@@ -31,14 +31,15 @@ class MetadataBounds(unittest.TestCase):
                               capture_output=True, text=True, timeout=60)
 
     def snapshot(self):
-        return {p.name: p.read_bytes() for p in [self.source, *(self.rules / n for n in li.FILES)]}
+        files = {p.name: p.read_bytes() for p in [self.source, *(self.rules / n for n in li.FILES)]}
+        files['queue'] = {p.name: p.read_bytes() for p in self.queue.iterdir()}
+        return files
 
     def assert_refused_untouched(self, before, result):
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn('metadata size cap', result.stderr)
         self.assertEqual(self.snapshot(), before)
         self.assertFalse(self.pending.exists())
-        self.assertFalse(list(self.queue.iterdir()))
 
     def test_generated_index_over_cap_refuses_before_journal(self):
         lesson = 'A' * (li.MAX_METADATA_BYTES - 1000)
@@ -73,19 +74,64 @@ class MetadataBounds(unittest.TestCase):
                 before = self.snapshot()
                 self.assert_refused_untouched(before, self.invoke(TEXT))
 
-    def test_oversized_routing_update_refuses_before_journal(self):
-        index = li.load_json(self.index_path)
-        core = li.load_json(self.rules / li.FILES[1])
-        routing = li.empty_routing(2)
-        route = dict(id='R' * (li.MAX_METADATA_BYTES + 1), tags=['authority'],
-                     applicability=dict(roles=['reviewer'], flows=['prep-review']),
-                     review=dict(author='author', reviewer='reviewer', batch_id='b', source_sha256='0'*64))
-        route['review']['source_sha256'] = li.metadata_review_hash(route)
-        routing['routes'] = [route]
-        candidate = self.root / 'candidate.json'
-        candidate.write_text(json.dumps(dict(index=index, core=core, routing=routing)))
+    def test_oversized_core_and_routing_updates_refuse_before_journal(self):
+        for member in ('core', 'routing'):
+            with self.subTest(member=member):
+                self.setUp()
+                index = li.load_json(self.index_path)
+                core = li.load_json(self.rules / li.FILES[1])
+                routing = li.load_json(self.rules / li.FILES[2])
+                if member == 'core':
+                    item = dict(id='large', source_ids=[1], text='A valid reviewed core rule.',
+                                rationale='R' * (li.MAX_METADATA_BYTES + 1),
+                                review=dict(author='supervisor', reviewer='Sol', batch_id='b', source_sha256='0'*64))
+                    item['review']['source_sha256'] = li.metadata_review_hash(
+                        item, {1: index['lessons'][0]})
+                    core['rules'] = [item]
+                else:
+                    route = dict(id='R' * (li.MAX_METADATA_BYTES + 1), tags=['authority'],
+                                 applicability=dict(roles=['reviewer'], flows=['prep-review']),
+                                 review=dict(author='supervisor', reviewer='Sol', batch_id='b', source_sha256='0'*64))
+                    route['review']['source_sha256'] = li.metadata_review_hash(route)
+                    routing['routes'] = [route]
+                candidate = self.root / 'candidate.json'
+                candidate.write_text(json.dumps(dict(index=index, core=core, routing=routing)))
+                before = self.snapshot()
+                result = self.invoke('--update-index', str(candidate), 'supervisor', 'Sol')
+                self.assert_refused_untouched(before, result)
+                self.assertIn(f'{li.FILES[1 if member == "core" else 2]} exceeds metadata size cap of '
+                              f'{li.MAX_METADATA_BYTES} bytes', result.stderr)
+
+    def test_index_only_update_measures_retained_core_disk_bytes_at_exact_cap(self):
+        core_path = self.rules / li.FILES[1]
+
+        def update():
+            index = li.load_json(self.index_path)
+            index['lessons'][1]['dependencies'] = [1]
+            candidate = self.root / 'candidate.json'
+            candidate.write_text(json.dumps(index))
+            return self.invoke('--update-index', str(candidate), 'author', 'reviewer')
+
+        compact = json.dumps(li.empty_core(2), ensure_ascii=False, indent=2) + '\n'
+        self.assertEqual(self.invoke().returncode, 0)
+        core_path.write_bytes(compact.encode() + b' ' * (li.MAX_METADATA_BYTES - len(compact.encode())))
+        self.assertEqual(core_path.stat().st_size, li.MAX_METADATA_BYTES)
+        self.assertLess(len(json.dumps(li.load_json(core_path), ensure_ascii=False, indent=2).encode()),
+                        li.MAX_METADATA_BYTES)
+        accepted = update()
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+
+        self.setUp()
+        self.assertEqual(self.invoke().returncode, 0)
+        core_path = self.rules / li.FILES[1]
+        core_path.write_bytes(compact.encode() + b' ' * (li.MAX_METADATA_BYTES + 1 - len(compact.encode())))
+        self.assertEqual(core_path.stat().st_size, li.MAX_METADATA_BYTES + 1)
+        self.assertLess(len(json.dumps(li.load_json(core_path), ensure_ascii=False, indent=2).encode()),
+                        li.MAX_METADATA_BYTES)
         before = self.snapshot()
-        self.assert_refused_untouched(before, self.invoke('--update-index', str(candidate), 'author', 'reviewer'))
+        refused = update()
+        self.assert_refused_untouched(before, refused)
+        self.assertIn(f'{li.FILES[1]} exceeds metadata size cap of {li.MAX_METADATA_BYTES} bytes', refused.stderr)
 
     def test_below_cap_append_and_index_only_update_succeed(self):
         result = self.invoke()

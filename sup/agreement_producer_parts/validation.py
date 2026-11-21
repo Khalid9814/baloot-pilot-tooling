@@ -28,6 +28,8 @@ def position_checks(_module_context, /, directory, base, number, reject):
         work = _module_context['debate'].position_directory(directory, agent, number)
         name = agent.lower()+'-position.md'
         try:
+            raw_revision = (_module_context['debate'].capture_receipt(work/'revision.json')
+                            if number > 1 else None)
             meta, body = _module_context['pa'].document(work/name)
             ev = work/(agent.lower()+'-isolation'); receipt = _module_context['verify'](ev)
             cfg = _module_context['json'].loads((ev/'config.json').read_text())
@@ -37,7 +39,7 @@ def position_checks(_module_context, /, directory, base, number, reject):
                        'dry_run' not in meta,
                        'fresh independent position required')
             _module_context['pa'].require(meta.get('inputs_sha256') == ih and cfg.get('position') == dict(base=base, inputs_sha256=ih, **({} if number == 1 else
-                           dict(round=number, revision_sha256=_module_context['pa'].sha(work/'revision.json')))),
+                           dict(round=number, revision_sha256=_module_context['hashlib'].sha256(raw_revision).hexdigest()))),
                        'position inputs/base differs')
             _module_context['pa'].require(meta.get('run_id') == receipt['run_id'] and receipt['run_id'] not in runs,
                        'position run reused/differs')
@@ -55,7 +57,10 @@ def position_checks(_module_context, /, directory, base, number, reject):
             except ValueError as error:
                 raise ValueError(agent+' malformed position: '+str(error)) from error
             if work != directory:
-                _module_context['debate'].check_revision(meta, body, _module_context['json'].loads((work/'revision.json').read_text()), agent)
+                try:
+                    _module_context['debate'].check_revision(meta, body, _module_context['debate'].parse_receipt(raw_revision), agent)
+                except (AttributeError, RecursionError, KeyError, TypeError):
+                    raise ValueError('packet agreement: malformed receipt') from None
             if _module_context['sources'].packet_evidence(body):
                 raise ValueError('EVIDENCE_FILE is supplied by the pilot only')
             measured = _module_context['headers'](body)

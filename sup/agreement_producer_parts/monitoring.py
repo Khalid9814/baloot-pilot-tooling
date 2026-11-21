@@ -3,10 +3,17 @@
 
 def observe_wait(_module_context, /, state, report, now):
     import math
+    import errno
+    from repair_lifecycle.records import read
     now=_module_context['time'].time() if now is None else now
     path=_module_context['Path'](state)/'agreement-wait.json'
-    try:previous=_module_context['json'].loads(path.read_text())
-    except FileNotFoundError:previous={}
+    try:
+        raw=read(path,65536,missing=None)
+    except OSError as error:
+        if error.errno==errno.ELOOP:raise ValueError('agreement telemetry symlink refused: '+path.name) from error
+        raise
+    try:previous={} if raw is None else _module_context['json'].loads(raw)
+    except RecursionError as error:raise ValueError('agreement telemetry JSON nesting exceeds limit') from error
     if not isinstance(previous,dict):raise ValueError('agreement wait record must be one object')
     old=previous.get('waits',{previous.get('slice_id'):previous} if previous else {})
     if (not isinstance(old,dict) or any(not isinstance(sid,str) or not isinstance(row,dict)
@@ -27,14 +34,21 @@ def observe_wait(_module_context, /, state, report, now):
 
 def wait_alerts(_module_context, /, state, now):
     import math
+    import errno
+    from repair_lifecycle.records import read
     now=_module_context['time'].time() if now is None else now
     state=_module_context['Path'](state);alerts={}
     def optional(path):
         try:
-            saved=_module_context['json'].loads(path.read_text())
+            raw=read(path,65536,missing=None)
+            if raw is None:return None
+            saved=_module_context['json'].loads(raw)
             if not isinstance(saved,dict):raise ValueError('telemetry record must be one object')
             return saved
-        except FileNotFoundError:return None
+        except OSError as error:
+            if error.errno==errno.ELOOP:raise ValueError('agreement telemetry symlink refused: '+path.name) from error
+            raise
+        except RecursionError as error:raise ValueError('agreement telemetry JSON nesting exceeds limit') from error
     try:
         saved=optional(state/'agreement-wait.json')
         if saved is not None:

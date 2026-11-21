@@ -16,20 +16,25 @@ def load_json(path, expected_root, message, reader):
     return loads_json(reader(path).decode(), expected_root, message)
 
 
-def config(config):
-    if not isinstance(config.get('skeleton_dirs'), list) or any(not isinstance(x, str) for x in config['skeleton_dirs']):
-        raise ValueError('invalid sandbox configuration mounts')
-    mounts = config.get('mounts')
-    if not isinstance(mounts, list):
-        raise ValueError('invalid sandbox configuration mounts')
-    for mount in mounts:
-        if not isinstance(mount, dict) or not isinstance(mount.get('target'), str) or not isinstance(mount.get('kind'), str):
+def config(config, require_cwd=True, require_policy=True):
+    if require_policy or 'skeleton_dirs' in config:
+        if not isinstance(config.get('skeleton_dirs'), list) or any(not isinstance(x, str) for x in config['skeleton_dirs']):
             raise ValueError('invalid sandbox configuration mounts')
-        if (mount['kind'] in ('bind', 'ro-bind') and not isinstance(mount.get('source'), str)) or ('source' in mount and not isinstance(mount['source'], str)):
+    if require_policy or 'mounts' in config:
+        mounts = config.get('mounts')
+        if not isinstance(mounts, list):
             raise ValueError('invalid sandbox configuration mounts')
-    if not isinstance(config.get('login'), list) or any(not isinstance(x, str) for x in config['login']):
-        raise ValueError('invalid sandbox configuration login')
-    if not isinstance(config.get('cwd'), str) or ('trace_initial_cwd' in config and not isinstance(config['trace_initial_cwd'], str)):
+        for mount in mounts:
+            if not isinstance(mount, dict) or not isinstance(mount.get('target'), str) or not isinstance(mount.get('kind'), str):
+                raise ValueError('invalid sandbox configuration mounts')
+            if (mount['kind'] in ('bind', 'ro-bind') and not isinstance(mount.get('source'), str)) or ('source' in mount and not isinstance(mount['source'], str)):
+                raise ValueError('invalid sandbox configuration mounts')
+    if require_policy or 'login' in config:
+        if not isinstance(config.get('login'), list) or any(not isinstance(x, str) for x in config['login']):
+            raise ValueError('invalid sandbox configuration login')
+    if ((require_cwd and not isinstance(config.get('cwd'), str)) or
+            ('cwd' in config and not isinstance(config['cwd'], str)) or
+            ('trace_initial_cwd' in config and not isinstance(config['trace_initial_cwd'], str))):
         raise ValueError('invalid sandbox configuration cwd')
     objects = config.get('executable_objects')
     if 'executable_objects' in config:
@@ -56,5 +61,5 @@ def receipt_shape(receipt):
 
 
 def proxy_row(row):
-    if any(key not in row for key in ('event', 'seq', 'ok', 'run_id', 'config_hash')):
+    if any(key not in row for key in ('event', 'seq', 'run_id', 'config_hash')):
         raise ValueError('invalid proxy evidence: missing required field')

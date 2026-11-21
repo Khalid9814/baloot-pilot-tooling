@@ -1,7 +1,7 @@
 {
   "parent_commit": "8fe3111f84fd33cb4ac505011be4474c0f60bbfa",
   "parent_sha256": "f0044a9d2467e5552888de3239d6a4116069ee4bcb3bbfa0af07f644703fa23e",
-  "entry_sha256": "91f6cbf5862962a53761d9b9a618176a4a8084e9791d8f13fde8e1891f657d9d",
+  "entry_sha256": "586b687ad473f45379ac0c560c2d5684062a5cc17068e847efdcf9d498db4fbe",
   "functions": [
     {
       "name": "token_re",
@@ -326,5 +326,11 @@
       "storage.py",
       "waiting.py"
     ]
+  }
+,
+  "isolation_audit_shapes_revision": {
+    "before_entry_sha256": "91f6cbf5862962a53761d9b9a618176a4a8084e9791d8f13fde8e1891f657d9d",
+    "after_entry_sha256": "586b687ad473f45379ac0c560c2d5684062a5cc17068e847efdcf9d498db4fbe",
+    "reason": "Add the extracted isolation audit shapes module to the chooser legacy receipt closure; preserve original extraction evidence."
   }
 }

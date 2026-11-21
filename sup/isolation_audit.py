@@ -16,7 +16,7 @@ from pathlib import Path
 import re
 from isolation_policy import digest, visible
 from isolation_strace import open_result
-from isolation_audit_shapes import load_json, loads_json, config as validate_config, receipt_shape, proxy_row
+from isolation_audit_parts.shapes import load_json, loads_json, config as validate_config, receipt_shape, proxy_row
 
 
 RECEIPT_BYTES = 512 * 1024
@@ -222,6 +222,7 @@ def bwrap_setup_records(paths):
 
 def setup_target(path, line, config):
     """Only O_PATH mount handles at exact declared binds or bwrap's dev nodes."""
+    validate_config(config, require_cwd=False)
     if not path or not path.startswith('/newroot/'):
         return None
     # Strings cannot impersonate flags, and data opens get no setup exception.
@@ -238,9 +239,21 @@ def setup_target(path, line, config):
     return None
 
 
+def _visible_path(path, config):
+    policy_fields = {'skeleton_dirs', 'mounts', 'login'}
+    if not policy_fields <= config.keys():
+        # Partial synthetic audit inputs have no complete grant surface. Treat
+        # them as invisible; production evidence carries all three fields.
+        if len(policy_fields & config.keys()) > 1:
+            validate_config(config, require_cwd=False, require_policy=True)
+        return False
+    validate_config(config, require_cwd=False, require_policy=True)
+    return visible(path, config)
+
+
 def access_events(directory, config, mode):
     config=dict(config)
-    validate_config(config)
+    validate_config(config, require_cwd=False, require_policy=False)
     proof_path=Path(directory)/'executable-objects.json'
     if proof_path.exists():
         proof=load_json(proof_path, dict, 'invalid executable object evidence', _read_path)
@@ -267,7 +280,13 @@ def access_events(directory, config, mode):
         return [], False
     setup_records = bwrap_setup_records(paths) if mode in ('enforce', 'prove') else set()
     from executable_evidence import cwd_evidence
-    cwd_at=cwd_evidence(paths,config.get('trace_initial_cwd',config.get('cwd')),config)
+    needs_cwd = any(re.search(r'\bexecve\("(?!/)', line)
+                    for path in paths for line in _read_path(path).decode().splitlines())
+    if needs_cwd:
+        validate_config(config, require_cwd=True, require_policy=False)
+        cwd_at=cwd_evidence(paths,config.get('trace_initial_cwd',config.get('cwd')),config)
+    else:
+        cwd_at={}
     # Any successful filesystem mutation or write-open makes pre/post pathname
     # snapshots insufficient to prove relative executable identity in this run.
     mutations = _trace_mutations(paths)
@@ -308,7 +327,8 @@ def access_events(directory, config, mode):
                         else:path=None
                 except (ValueError,UnicodeError,Warning):path=None
                 if result is None or (executed and path is None):complete=False
-                event.update(path=path,executed=executed,would_deny=path is None or not visible(path,config))
+                is_visible = _visible_path(path, config) if path is not None else False
+                event.update(path=path,executed=executed,would_deny=path is None or not is_visible)
             elif call[1] in ('kill','tkill','tgkill','pidfd_send_signal'):
                 result=re.search(r'\)\s+= (-?\d+)(?: .*)?$',line)
                 signalled=result is not None and int(result[1])==0
@@ -378,8 +398,10 @@ def access_events(directory, config, mode):
                     path = None
                 if result is None:
                     complete = False
-                event.update(path=path, would_deny=path is None or not visible(path, config), opened=opened)
+                is_visible = _visible_path(path, config) if path is not None else False
+                event.update(path=path, would_deny=path is None or not is_visible, opened=opened)
                 if opened and (event['pid'], line) in setup_records:
+                    validate_config(config, require_cwd=False, require_policy=True)
                     target = setup_target(path, line, config)
                     if target is not None:
                         event.update(phase='bwrap-setup', setup_path=target, would_deny=False)
@@ -530,7 +552,7 @@ def verify(directory, require_enforce=True):
         raise ValueError('shadow evidence cannot prove isolation')
     if digest(config) != receipt['config_hash']:
         raise ValueError('sandbox configuration hash differs')
-    validate_config(config)
+    validate_config(config, require_cwd=False, require_policy=False)
     if config.get('purpose') == 'scoped-analysis':
         from isolate_parts.scope_contract import verify_files
         verify_files(directory, config)  # bound scoped members before generic file hashing
@@ -555,10 +577,12 @@ def verify(directory, require_enforce=True):
             raise ValueError('actual access escaped the declared sandbox surface')
         proxy = [loads_json(s, dict, 'invalid proxy evidence') for s in _read_path(directory / 'proxy.jsonl').decode().splitlines()]
         for row in proxy:
-            if not isinstance(row, dict):
-                raise ValueError('invalid proxy evidence: missing required field')
             proxy_row(row)
-        if not proxy or proxy[0]['event'] != 'start' or proxy[-1]['event'] != 'complete' or proxy[-1]['ok'] is not True:
+        if not proxy:
+            raise ValueError('proxy log is incomplete')
+        if type(proxy[-1].get('ok')) is not bool:
+            raise ValueError('proxy log is incomplete')
+        if proxy[0]['event'] != 'start' or proxy[-1]['event'] != 'complete' or proxy[-1]['ok'] is not True:
             raise ValueError('proxy log is incomplete')
         for number, row in enumerate(proxy, 1):
             if row['seq'] != number or row['run_id'] != receipt['run_id'] or row['config_hash'] != receipt['config_hash']:

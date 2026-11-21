@@ -13,7 +13,9 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'sup/record-gate-pass.py'
 HEAD = 'a' * 40
 LIMIT = 16 * 1024 * 1024
+MANIFEST_LIMIT = 1024 * 1024
 MESSAGE = 'bounded gate log capture refused'
+MANIFEST_MESSAGE = 'bounded gate manifest capture refused'
 
 
 class RecorderInputBounds(unittest.TestCase):
@@ -43,6 +45,14 @@ class RecorderInputBounds(unittest.TestCase):
         self.assertFalse((self.state / 'heavy-gate-pass.tsv').exists())
         self.assertFalse((self.state / 'postmerge-heavy-7.attempt.json').exists())
 
+    def padded_manifest(self, manifest, size):
+        raw = Path(manifest).read_bytes().rstrip(b'\n')
+        prefix = b',"ignored":"'
+        suffix = b'"}'
+        padding = size - len(raw[:-1]) - len(prefix) - len(suffix)
+        self.assertGreaterEqual(padding, 0)
+        return raw[:-1] + prefix + b'x' * padding + suffix
+
     def test_cli_rejects_symlink_with_bounded_message(self):
         target = self.root / 'target.log'; target.write_bytes(b'valid symlink payload')
         write_manifest(target, HEAD)
@@ -51,7 +61,63 @@ class RecorderInputBounds(unittest.TestCase):
         Path(str(link) + '.manifest.json').write_bytes(Path(str(target) + '.manifest.json').read_bytes())
         result = self.invoke(link)
         self.assertEqual(result.returncode, 1)
-        self.assertIn(MESSAGE, result.stderr)
+        self.assertEqual(result.stderr.strip(), MESSAGE)
+        self.assert_no_publication()
+
+    def test_cli_rejects_missing_log_with_exact_message(self):
+        result = self.invoke()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.strip(), MESSAGE)
+        self.assert_no_publication()
+
+    def test_cli_rejects_missing_manifest_with_exact_message(self):
+        self.log.write_bytes(b'valid log')
+        result = self.invoke(attempt=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.strip(), 'executing gate manifest required')
+        self.assert_no_publication()
+
+    def test_cli_accepts_exact_manifest_limit(self):
+        self.log.write_bytes(b'valid log')
+        manifest = write_manifest(self.log, HEAD)
+        manifest.write_bytes(self.padded_manifest(manifest, MANIFEST_LIMIT))
+        result = self.invoke(manifest=manifest)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_cli_rejects_manifest_limit_plus_one_before_publication(self):
+        self.log.write_bytes(b'valid log')
+        manifest = write_manifest(self.log, HEAD, mode='post-merge-main')
+        manifest.write_bytes(self.padded_manifest(manifest, MANIFEST_LIMIT + 1))
+        result = self.invoke(manifest=manifest, attempt=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.strip(), MANIFEST_MESSAGE + ': limit exceeded')
+        self.assert_no_publication()
+
+    def test_cli_rejects_manifest_symlink_leaf(self):
+        self.log.write_bytes(b'valid log')
+        target = write_manifest(self.log, HEAD, mode='post-merge-main', output=self.root / 'target.manifest')
+        link = self.root / 'link.manifest'
+        link.symlink_to(target)
+        result = self.invoke(manifest=link, attempt=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.strip(), MANIFEST_MESSAGE)
+        self.assert_no_publication()
+
+    def test_cli_accepts_manifest_beneath_symlinked_ancestor(self):
+        self.log.write_bytes(b'valid log')
+        directory = self.root / 'real-dir'; directory.mkdir()
+        manifest = write_manifest(self.log, HEAD, output=directory / 'manifest.json')
+        ancestor = self.root / 'linked-dir'; ancestor.symlink_to(directory, target_is_directory=True)
+        result = self.invoke(manifest=ancestor / manifest.name)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_cli_converts_manifest_recursion_error_to_refusal(self):
+        self.log.write_bytes(b'valid log')
+        manifest = self.root / 'deep.json'
+        manifest.write_bytes(b'[' * 100000)
+        result = self.invoke(manifest=manifest, attempt=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.strip(), 'invalid executing gate manifest nesting')
         self.assert_no_publication()
 
     def test_cli_rejects_prefilled_fifo_with_bounded_message(self):

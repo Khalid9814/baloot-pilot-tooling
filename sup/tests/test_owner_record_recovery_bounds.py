@@ -42,6 +42,10 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
         self.assertEqual((ledger.read_bytes(), chain.read_bytes(), checkpoint.read_bytes()), before)
         self.assertTrue(self.journal.exists())
 
+    def source_bytes(self):
+        return tuple(Path(self.paths[key]).read_bytes() for key in
+                     ('LEDGER', 'OWNER_CHAIN', 'OWNER_CHAIN_CHECKPOINT'))
+
     def pending(self, question='Authorize next?', answer='yes'):
         ledger_path = Path(self.paths['LEDGER'])
         chain_path = Path(self.paths['OWNER_CHAIN'])
@@ -158,10 +162,81 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
                 path = Path(self.paths[key])
                 before = path.read_bytes()
                 path.write_bytes(before + payload * (cap - len(before) + 1))
+                unchanged = self.source_bytes()
                 result = self.cli(timeout=5)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('regular bounded repair record required: ' + path.name, result.stderr)
+                self.assertEqual(self.source_bytes(), unchanged)
                 path.write_bytes(before)
+
+    def test_oversized_chain_at_recovery_verify_site_refuses_unchanged(self):
+        import owner_record
+        valid_chain = Path(self.paths['OWNER_CHAIN']).read_text()
+        quote_answer = '"' * 1_500_000
+        extra = ('- 2026-11-20T00:00:00Z OWNER chat FIXTURE Question: «q» '
+                 f'Answer verbatim: «{quote_answer}»\n')
+        paths = owner_fixture.write(self.root, extra=extra)
+        self.paths.update(paths)
+        ledger = Path(self.paths['LEDGER'])
+        chain = Path(self.paths['OWNER_CHAIN'])
+        self.assertLess(ledger.stat().st_size, 4 * 1024 * 1024)
+        self.assertGreater(chain.stat().st_size, 4 * 1024 * 1024)
+        base = ledger.read_text()
+        old = base + '\n'
+        ledger.write_text(old)
+        stamp = '2026-11-20T00:00:00Z'
+        block = f'- {stamp} OWNER chat NEXT Question: «Authorize next?» Answer verbatim: «yes»'
+        addition = block + '\n'
+        from plan_owner import CHAIN
+        pending = dict(before_length=len(base), before_sha256=CHAIN.digest(base),
+                       after_sha256=CHAIN.digest(base + addition), addition=addition,
+                       line=old.count('\n') + 1, stamp=stamp, head='fixture-head', block=block)
+        self.journal.write_text(json.dumps(pending, ensure_ascii=False))
+        pending = json.loads(self.journal.read_text())
+        before = self.source_bytes()
+        snapshot = owner_record._snapshot
+        calls = 0
+        def first_chain_snapshot(path, limit, **kwargs):
+            nonlocal calls
+            if Path(path) == chain and calls == 0:
+                calls += 1
+                return valid_chain
+            return snapshot(path, limit, **kwargs)
+        from unittest.mock import patch
+        with patch.object(owner_record, '_snapshot', first_chain_snapshot):
+            with self.assertRaisesRegex(
+                    ValueError, '^regular bounded repair record required: ' + chain.name + '$'):
+                owner_record._finish(ledger, chain, Path(self.paths['OWNER_CHAIN_PLAN']), pending)
+        self.assertEqual(calls, 1)
+        self.assertEqual(self.source_bytes(), before)
+        self.assertTrue(self.journal.exists())
+
+    def test_source_fifo_members_refuse_without_blocking(self):
+        for key in ('LEDGER', 'OWNER_CHAIN', 'OWNER_CHAIN_PLAN'):
+            with self.subTest(path=key):
+                path = Path(self.paths[key])
+                original = path.read_bytes()
+                before = self.source_bytes()
+                path.unlink()
+                os.mkfifo(path)
+                held = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+                try:
+                    os.write(held, original)
+                    result = self.cli(timeout=3)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('regular bounded repair record required: ' + path.name, result.stderr)
+                finally:
+                    os.close(held)
+                    path.unlink()
+                    path.write_bytes(original)
+                self.assertEqual(self.source_bytes(), before)
+
+    def test_source_below_caps_is_valid(self):
+        self.assertLess(Path(self.paths['LEDGER']).stat().st_size, 4 * 1024 * 1024)
+        self.assertLess(Path(self.paths['OWNER_CHAIN']).stat().st_size, 4 * 1024 * 1024)
+        self.assertLess(Path(self.paths['OWNER_CHAIN_PLAN']).stat().st_size, 16 * 1024 * 1024)
+        result = self.cli()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_absent_plan_uses_chain_seed_fallback(self):
         path = Path(self.paths['OWNER_CHAIN_PLAN'])
@@ -174,6 +249,7 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
         for key in ('LEDGER', 'OWNER_CHAIN', 'OWNER_CHAIN_PLAN'):
             with self.subTest(path=key):
                 path = Path(self.paths[key])
+                before = self.source_bytes()
                 target = self.root / (key + '.target')
                 path.replace(target)
                 path.symlink_to(target)
@@ -181,6 +257,7 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('regular bounded repair record required: ' + path.name, result.stderr)
                 path.unlink(); target.replace(path)
+                self.assertEqual(self.source_bytes(), before)
 
     def test_missing_required_ledger_or_chain_names_path(self):
         for key in ('LEDGER', 'OWNER_CHAIN'):
@@ -200,6 +277,7 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
         invalid = ((b'{', malformed), (b'{"a":' * 10000 + b'0' + b'}' * 10000, malformed),
                    (b'[]', SHAPE_ERROR), (b'{"execution_policy": []}', SHAPE_ERROR),
                    (b'{"execution_policy":{"owner_answers_chain_seed":{}}}', SHAPE_ERROR),
+                   (b'{"execution_policy":{"owner_answers_chain_seed":[1]}}', SHAPE_ERROR),
                    (b'{"execution_policy":{"owner_answers_chain_seed":[{}]}}', SHAPE_ERROR),
                    (b'{"execution_policy":{"owner_answers_chain_seed":[{"ledger_lines":1,"block_sha256":"x","chain_sha256":"x"}]}}', SHAPE_ERROR))
         for raw, expected in invalid:
@@ -209,6 +287,29 @@ class OwnerRecordRecoveryBounds(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(expected, result.stderr)
         path.write_bytes(valid)
+
+    def test_snapshot_rejects_file_changed_during_read(self):
+        from unittest.mock import patch
+        import repair_lifecycle.records as records
+        import owner_record
+        probe = self.root / 'changing-snapshot'
+        probe.write_bytes(b'a' * 70000)
+        unchanged = self.source_bytes()
+        actual = records.os.read
+        changed = False
+        def append_after_read(fd, size):
+            nonlocal changed
+            chunk = actual(fd, size)
+            if not changed:
+                changed = True
+                with probe.open('ab') as stream:
+                    stream.write(b'changed')
+            return chunk
+        with patch.object(records.os, 'read', append_after_read):
+            with self.assertRaisesRegex(ValueError, '^repair record changed during read$'):
+                owner_record._snapshot(probe, 100000)
+        self.assertTrue(changed)
+        self.assertEqual(self.source_bytes(), unchanged)
 
     def test_snapshot_open_requests_close_on_exec(self):
         from unittest.mock import patch

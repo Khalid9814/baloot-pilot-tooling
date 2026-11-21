@@ -40,6 +40,41 @@ CLI_FLAGS = [
 ]
 
 
+def bounded_leaf(path, limit, kind, directory_ok=False):
+    """Read one bounded regular leaf without following its final component."""
+    import errno
+    import stat
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError(kind + ' is a symlink') from exc
+        raise
+    try:
+        info = os.fstat(fd)
+        if stat.S_ISDIR(info.st_mode) and directory_ok:
+            return None
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(kind + ' is not regular')
+        chunks = []
+        remaining = limit + 1
+        while remaining:
+            chunk = os.read(fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        value = b''.join(chunks)
+        if len(value) > limit:
+            raise ValueError(kind + ' too large')
+        return value
+    finally:
+        os.close(fd)
+
+
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
@@ -49,10 +84,12 @@ def contained(path, root):
 
 
 def git_config_snapshot(cwd):
-    from git_worktree_guard import read_metadata, REF_BYTES
+    from git_worktree_guard import read_metadata
+    from git_worktree_guard import REF_BYTES
     dotgit = Path(cwd) / '.git'
-    if dotgit.is_file() and not dotgit.is_symlink():
-        value = read_metadata(dotgit, REF_BYTES).decode().strip()
+    marker = bounded_leaf(dotgit, REF_BYTES, 'git marker', directory_ok=True)
+    if marker is not None:
+        value = marker.decode().strip()
         if not value.startswith('gitdir: '):
             raise ValueError('invalid gitdir pointer')
         dotgit = (dotgit.parent / value[8:]).resolve()
@@ -76,6 +113,7 @@ def verify_git_config(config):
 
 
 def configuration(cwd, profile='task'):
+    from git_worktree_guard import REF_BYTES
     cwd = Path(cwd).resolve(strict=True)
     home = Path.home()
     if not cwd.is_dir() or cwd in (Path('/'), home) or contained(str(home), str(cwd)):
@@ -95,8 +133,9 @@ def configuration(cwd, profile='task'):
     # Enforce never adds the old sibling gitdir to the task's readable surface.
     dotgit = cwd / '.git'
     metadata = dotgit
-    if dotgit.is_file() and not dotgit.is_symlink():
-        value = dotgit.read_text().strip()
+    marker = bounded_leaf(dotgit, REF_BYTES, 'git marker', directory_ok=True)
+    if marker is not None:
+        value = marker.decode().strip()
         if not value.startswith('gitdir: '): raise ValueError('invalid gitdir pointer')
         metadata = (dotgit.parent / value[8:]).resolve(strict=True)
     unsafe_git_metadata = (dotgit.is_symlink() or
@@ -114,10 +153,20 @@ def configuration(cwd, profile='task'):
                 raise ValueError('dependency mount may not point outside the task')
             dependency_trees.append(str(dependency))
             dirs.remove('node_modules')
-    sources = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-               for p in Path(__file__).parent.glob('isola*.py')}
-    sources.update({str(p.relative_to(Path(__file__).parent)): hashlib.sha256(p.read_bytes()).hexdigest()
-                    for p in (Path(__file__).parent/'isolate_parts').glob('*.py')})
+    source_root = Path(__file__).parent
+    members = sorted((*source_root.glob('isola*.py'),
+                      *(source_root/'isolate_parts').glob('*.py')), key=lambda p: str(p))
+    if len(members) > 256:
+        raise ValueError('policy source member count exceeded')
+    sources = {}
+    aggregate = 0
+    for path in members:
+        value = bounded_leaf(path, 1024 * 1024, 'policy source member')
+        aggregate += len(value)
+        if aggregate > 4 * 1024 * 1024:
+            raise ValueError('policy source aggregate too large')
+        key = path.name if path.parent == source_root else str(path.relative_to(source_root))
+        sources[key] = hashlib.sha256(value).hexdigest()
     controls = git_config_snapshot(cwd)
     for name in ('config', 'hooks', 'info', 'config.worktree'):
         path = metadata / name

@@ -506,7 +506,7 @@ log stale-claim-refused
 
     def test_handover_sites_are_guarded(self):
         prep = read_prep((ROOT / 'prep.sh'))
-        self.assertIn('author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1', prep)
+        self.assertIn('author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" --stage-only || return 1', prep)
         self.assertIn('author_selfcheck "$pr" || return 1', prep)
         self.assertIn('author_selfcheck "" || return 0', prep)
         self.assertIn('nochange_prelaunch "$fixpr" "$br"', prep)

@@ -1,15 +1,15 @@
 {
   "schema": "baloot-current-wiring/v1",
-  "reason": "PR83 P2 4579833189: preserve original S2 evidence while gate-summary propagates the required split-disposition label failure. Issue #91 (A2-15): gate-summary keeps its exit status under pipefail by bounding output inside awk and testing the summary with here-strings. Issue #359: publish decision mutations and inventory under one mutex generation.",
+  "reason": "PR83 P2 4579833189: preserve original S2 evidence while gate-summary propagates the required split-disposition label failure. Issue #91 (A2-15): gate-summary keeps its exit status under pipefail by bounding output inside awk and testing the summary with here-strings. Issue #359: publish decision mutations and inventory under one mutex generation. PR #364: resolve decision writer from the selected code root and report failed light-gate recording.",
   "base_certificate_sha256": "067f20304ec435535bbfe6fd92271ea9479babf484a2663571e80b7f3ee05e98",
   "historical_entry_sha256": "f59684a07437fbaf4e6370e586af3fcac12f5cb89d3f5496e801a4d875defa00",
   "historical_closure_sha256": "e7434ec23680ecfaf8c2ce0cd41ef7679e6fe88043cd092e45d401853a1e3f27",
-  "current_entry_sha256": "a50a574fb104d2326a11b27042ad7cee271d81ba27fdbabe429fa7fc8d940efd",
-  "current_closure_sha256": "f39982dd1d32f59d23e81a817c156713b862689618e9bd27e5a278aa00619613",
+  "current_entry_sha256": "157a84d5a16efb2f1b9b3fdeca213640d0289925147cc3b7593e852f049e74d1",
+  "current_closure_sha256": "5dc0ab47d28191f67f2ca54b47a0deaffaf4f13516ec7cb33a5c1e61896647b3",
   "external_revision": {
     "path": "gate-summary.sh",
     "before_sha256": "e6c5dfaec81164ee854278b964636e1904393f153972df9dfe19059d9a93db34",
-    "after_sha256": "f9ba0a3b1b3f147cc9b1683b4bd53528d0475cd8d6ac638394d5ff0536fc8ce0"
+    "after_sha256": "05a061b611090d97f7531139abaff4a4c6d1c116675780b6ef7825bdb6c93b7b"
   },
   "review_boundary": {
     "schema": "baloot-review-boundary/v1",

@@ -103,6 +103,8 @@ os.execv(sys.executable, [sys.executable, '-B', str(Path(__file__).with_name('de
                 (bindir / 'gh').write_text('#!/bin/bash\nprintf "7\\tapp/dependabot\\tfixture\\n"\n')
                 if failure == 'write': (state / 'github-ci-only-7.tmp').mkdir()
             (bindir / 'gh').chmod(0o755)
+            if failure == 'mv':
+                fail_mv=root/'fail-mv.sh'; fail_mv.write_text('mv() { return 29; }\n'); env['BASH_ENV']=str(fail_mv)
             env['FIXTURE_FAIL_MODE'] = 'first' if failure == 'publish' else 'never'
             result = subprocess.run(['bash', str(script)], env=env, capture_output=True, text=True, timeout=15)
         elif writer == 'sync':
@@ -111,7 +113,7 @@ os.execv(sys.executable, [sys.executable, '-B', str(Path(__file__).with_name('de
             result = subprocess.run(['bash', str(sup / 'decision-sync.sh')], env=env,
                                     capture_output=True, text=True, timeout=15)
         else:
-            env.update(S=str(state), SUP=str(sup), pr='7', h='abc123',
+            env.update(S=str(state), SUP=str(sup), D=str(root), pr='7', h='abc123',
                        link='ledger:2026-11-20T00:00:00Z', head='abc123def456',
                        FIXTURE_FAIL_MODE='run' if failure == 'publish' else 'never')
             source, needle = ((SUP / 'approve-github.sh', 'owner-approved-github-$pr') if writer == 'approve'
@@ -122,8 +124,11 @@ os.execv(sys.executable, [sys.executable, '-B', str(Path(__file__).with_name('de
     def run_exact_writer_block(self, source, needle, *, state, env):
         lines = [line for line in source.read_text().splitlines() if needle in line]
         self.assertEqual(len(lines), 1, f'expected one exact writer line in {source}')
-        runner = state.parent / (source.name + '.writer.sh')
-        runner.write_text('set -euo pipefail\n' + lines[0] + '\n')
+        runner_dir = state.parent / 'snapshot'; runner_dir.mkdir(exist_ok=True)
+        runner = runner_dir / (source.name + '.writer.sh')
+        self.assertFalse((runner_dir / 'sup/decision_inventory.py').exists())
+        body = 'log() { echo \"$*\" >&2; }\nwriter() {\n' + lines[0] + '\n}\nwriter\n' if source.name == 'gate-summary.sh' else lines[0] + '\n'
+        runner.write_text('set -euo pipefail\n' + body)
         return subprocess.run(['bash', str(runner)], env=env, capture_output=True, text=True, timeout=10)
 
     def test_publish_current_success_noop_and_deletion_are_exact(self):
@@ -199,8 +204,8 @@ os.execv(sys.executable, [sys.executable, '-B', str(Path(__file__).with_name('de
     def test_light_gate_writers_publish_and_refuse(self):
         markers = {'pr': ('github-ci-only-7', 'owner chat 2026-11-08T20:16:37Z «اعتمد» (claude-ledger, lesson 231; Dependabot PRs) (light-gate-sync, lesson 110)\n'),
                    'task': ('github-ci-only-task-ABC-1', 'packet task.md declares LOCAL GATE owner exception (#1527 c6699296350; lesson 139)\n')}
-        for writer, failure in (('pr', None), ('pr', 'write'), ('pr', 'publish'),
-                                ('task', None), ('task', 'write'), ('task', 'publish')):
+        for writer, failure in (('pr', None), ('pr', 'write'), ('pr', 'publish'), ('pr', 'mv'),
+                                ('task', None), ('task', 'write'), ('task', 'publish'), ('task', 'mv')):
             with self.subTest(writer=writer, failure=failure), tempfile.TemporaryDirectory() as td:
                 state, result = self.fixture_run(Path(td), writer, failure)
                 marker, contents = markers[writer]
@@ -214,6 +219,9 @@ os.execv(sys.executable, [sys.executable, '-B', str(Path(__file__).with_name('de
                     if failure == 'publish':
                         self.assertEqual(result.stderr, 'fixture publication failure\n')
                         if writer == 'task': self.assertTrue((state / marker).exists())
+                    elif failure == 'mv':
+                        self.assertFalse((state / marker).exists())
+                        self.assertEqual((state / (marker + '.tmp')).read_text(), contents)
                     else:
                         line = '58' if writer == 'pr' else '40'
                         self.assertEqual(result.stderr, f'{state.parent}/pilot/sup/light-gate-sync.sh: line {line}: {state}/{marker}.tmp: Is a directory\n')
@@ -225,11 +233,29 @@ os.execv(sys.executable, [sys.executable, '-B', str(Path(__file__).with_name('de
             with self.subTest(writer=writer, failure=failure), tempfile.TemporaryDirectory() as td:
                 state, result = self.fixture_run(Path(td), writer, failure)
                 if failure:
-                    self.assertEqual((result.returncode, result.stderr), (1, 'decision inventory publication failed; refusing\n'))
+                    self.assertEqual(result.returncode,1);self.assertIn('decision inventory publication failed; refusing',result.stderr)
+                    if writer == 'gate': self.assertIn('could not record light gate; refusing',result.stderr)
                     self.assertFalse((state / 'decision-inventory.json').exists())
                 else:
-                    self.assertEqual((result.returncode, result.stderr), (0, ''))
+                    self.assertEqual(result.returncode,0)
+                    if writer == 'gate': self.assertIn('light local gate from now on',result.stderr)
                     self.assert_inventory_has(state, *expectations[writer])
+
+    def test_gate_path_uses_code_root_and_approval_backup_failure_refuses(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);state=root/'state';state.mkdir();sup=root/'sup';sup.mkdir();self.install_inventory(sup)
+            env=env_without_pythonpath(S=str(state),D=str(root),pr='7',BALOOT_STATE=str(state),
+                PATH=str(self.fixture_bin(root))+':'+os.environ['PATH'])
+            result=self.run_exact_writer_block(ROOT/'gate-summary.sh','owner 2026-11-09 light gate after 2 local timeouts',state=state,env=env)
+            self.assertEqual(result.returncode,0);self.assertIn('light local gate from now on',result.stderr);self.assertTrue((state/'decision-inventory.json').exists())
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);state=root/'state';state.mkdir();sup=root/'sup';sup.mkdir();self.install_inventory(sup)
+            marker=state/'owner-approved-github-7';marker.write_text('old\n');bindir=self.fixture_bin(root)
+            (bindir/'cp').write_text('#!/bin/sh\nexit 29\n');(bindir/'cp').chmod(0o755)
+            env=env_without_pythonpath(S=str(state),SUP=str(sup),pr='7',h='abc123',link='ledger:x',head='abc123def456',PATH=str(bindir)+':'+os.environ['PATH'])
+            result=self.run_exact_writer_block(SUP/'approve-github.sh','owner-approved-github-$pr',state=state,env=env)
+            self.assertNotEqual(result.returncode,0);self.assertEqual(marker.read_text(),'old\n')
+            self.assertFalse((state/'decision-inventory.json').exists());self.assertFalse(list(state.glob('*.tmp')))
 
     def test_decision_sync_success_noop_and_deletion_keep_inventory_current(self):
         (self.state / 'fix-round-limit').write_text('5\n')

@@ -40,5 +40,5 @@ _chk=$h; _hd=$want
 # Lesson 218: one parser (sup/ledger-approval-check.sh): fixed fields pr/head/diff (full values) + an unambiguous affirmative answer.
 bash /home/khalid/work/baloot-autopilot3/sup/ledger-approval-check.sh "$pr" "$head" "$_chk" "$ts" || { echo "ledger approval check failed; refusing" >&2; exit 1; }
 # Lesson 217: the record binds the FULL approved head too ("<diff sha256> <ledger link> <head sha>"); mergegate requires head == merge head.
-PYTHONDONTWRITEBYTECODE=1 python3 -B "$SUP/decision_inventory.py" run "$S" -- bash -c 'if [ -e "$1" ]; then cp "$1" "$1.prev-$(date -u +%m%d%H%M)"; fi; echo "$2 $3 $4" > "$1.tmp" && mv "$1.tmp" "$1"' _ "$S/owner-approved-github-$pr" "$h" "$link" "$head"
+PYTHONDONTWRITEBYTECODE=1 python3 -B "$SUP/decision_inventory.py" run "$S" -- bash -c 'if [ -e "$1" ]; then cp "$1" "$1.prev-$(date -u +%m%d%H%M)" || exit $?; fi; echo "$2 $3 $4" > "$1.tmp" && mv "$1.tmp" "$1"' _ "$S/owner-approved-github-$pr" "$h" "$link" "$head"
 echo "recorded #$pr head ${head:0:8} .github sha256 $h"

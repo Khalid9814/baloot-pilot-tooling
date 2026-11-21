@@ -81,7 +81,9 @@
       "original_sha256": "7143247368e3eeed220dc8da1c23ec89ae33fe7cd3001090d7643527332548a6",
       "header": "def verify_receipt(path, files=None):\n",
       "body_sha256": "4723f9781e037842a922c84fe9dc452c6f72cdbb13e555124f544c083ab80829",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='path'), arg(arg='files')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path'), arg(arg='files')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
+      "behavior_body_sha256": "030cefe9c11910f3b000ac3e7d2dcd43578e0070effc05752f8c112df91c42a1",
+      "behavior_reason": "B15-115: capture receipt bytes once within a bounded no-follow regular-file snapshot and pass that preimage through verification."
     },
     {
       "name": "owner_start_override",
@@ -116,9 +118,15 @@
       "header": "def executable_problems(plan, receipt, files=None):\n",
       "body_sha256": "5044ddcc9b639b25c9c2268854d98f93da896d249fb74ecf20a2adecd4a60ab5",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='receipt'), arg(arg='files')], kwonlyargs=[arg(arg='context')], kw_defaults=[Constant(value=None)], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "aa76f5dc6cefaaaf635f48bc93cf00d3aed19ee1c79f59cc263a9446da0bf7f8",
-      "behavior_reason": "A1-18: preserve explicit current owner sources, state and captured replay context without global mutation.",
-      "original_signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='receipt'), arg(arg='files')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+      "original_signature": "arguments(posonlyargs=[], args=[arg(arg='plan'), arg(arg='receipt'), arg(arg='files')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
+      "behavior_history": [
+        {
+          "body_sha256": "aa76f5dc6cefaaaf635f48bc93cf00d3aed19ee1c79f59cc263a9446da0bf7f8",
+          "reason": "A1-18: preserve explicit current owner sources, state and captured replay context without global mutation."
+        }
+      ],
+      "behavior_body_sha256": "bd63ec3bf1606b34b3497b48fa4f7097a1233a3d53c6738a534d37247154a423",
+      "behavior_reason": "B15-115: capture receipt bytes once within a bounded no-follow regular-file snapshot and pass that preimage through verification."
     },
     {
       "name": "report_owner_start_override",

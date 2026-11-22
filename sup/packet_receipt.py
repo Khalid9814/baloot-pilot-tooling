@@ -22,9 +22,35 @@ from pathlib import Path
 import re
 import stat
 import sys
+from jsonschema import Draft7Validator
 
 from packet_scope import parse_expected
 from packet_dryrun_verdict import unique_object, invalid_constant
+
+
+_RECEIPT_SCHEMA = {
+    'type': 'object',
+    'required': ['version', 'packet_sha256', 'base', 'reviewed_base', 'issued_at',
+                 'verdict', 'complete', 'report', 'report_sha256', 'override'],
+    'properties': {key: {} for key in ('version', 'packet_sha256', 'base', 'reviewed_base', 'issued_at',
+                                       'verdict', 'complete', 'report', 'report_sha256', 'override')},
+    'additionalProperties': False,
+}
+_OVERRIDE_SCHEMA = {
+    'type': 'object', 'required': ['kind', 'reason'], 'additionalProperties': False,
+    'properties': {'kind': {}, 'reason': {}},
+}
+_REPORT_SCHEMA = {
+    'type': 'object',
+    'required': ['version', 'complete', 'blockers', 'verdict', 'expected_files', 'gaps', 'notes'],
+    'properties': {key: {} for key in ('version', 'complete', 'blockers', 'verdict',
+                                       'expected_files', 'gaps', 'notes')},
+    'additionalProperties': False,
+}
+
+
+def _has_shape(value, schema):
+    return Draft7Validator(schema).is_valid(value)
 
 
 def canonical(value):
@@ -45,8 +71,7 @@ def measured_base(text):
 def validate(row, packet_hash, text):
     if not isinstance(packet_hash, str) or not re.fullmatch('[0-9a-f]{64}', packet_hash):
         raise ValueError('invalid packet hash')
-    if (not isinstance(row, dict) or set(row) != {'version','packet_sha256','base','reviewed_base','issued_at',
-                                               'verdict','complete','report','report_sha256','override'} or
+    if (not _has_shape(row, _RECEIPT_SCHEMA) or
         type(row['version']) is not int or row['version'] != 2 or row['packet_sha256'] != packet_hash or
         row['base'] != measured_base(text) or row['verdict'] != 'SCOPE_OK' or row['complete'] is not True):
         raise ValueError('receipt version, packet, base or completeness mismatch')
@@ -55,7 +80,7 @@ def validate(row, packet_hash, text):
     if not paths or bad: raise ValueError('receipt packet scope unavailable')
     if row['override'] is not None:
         proof = row['override']
-        if (not isinstance(proof, dict) or set(proof) != {'kind','reason'} or
+        if (not _has_shape(proof, _OVERRIDE_SCHEMA) or
             proof['kind'] != 'supervisor-acceptance' or not isinstance(proof['reason'], str) or
             len(proof['reason'].strip()) < 20 or row['report'] is not None or row['report_sha256'] is not None or
             row['reviewed_base'] is not None):
@@ -63,7 +88,7 @@ def validate(row, packet_hash, text):
     else:
         report = row['report']
         if (not isinstance(row['reviewed_base'], str) or not re.fullmatch('[0-9a-f]{40}', row['reviewed_base']) or
-            not isinstance(report, dict) or set(report) != {'version','complete','blockers','verdict','expected_files','gaps','notes'} or
+            not _has_shape(report, _REPORT_SCHEMA) or
             type(report['version']) is not int or report['version'] != 2 or report['verdict'] != 'SCOPE_OK' or
             report['complete'] is not True or report['blockers'] != [] or
             report['gaps'] != [] or not isinstance(report['notes'], list) or

@@ -113,13 +113,35 @@ class AllowedPathsMarkdown(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(pilot.allowed_paths(text), expected)
 
+    def test_legacy_thematic_break_boundaries_truncate(self):
+        cases = (
+            '## Allowed files\n- `a`\n\n---\n\n- `b`\n',
+            '## Allowed files\n- `a`\n\n***\n\n- `b`\n',
+            '## Allowed files\n- `a`\n\n___\n\n- `b`\n',
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertEqual(legacy_allowed_paths(text), ['a'])
+                self.assertEqual(pilot.allowed_paths(text), ['a'])
+
+    def test_legacy_prose_between_lists_truncates(self):
+        cases = (
+            '## Allowed files\n- `a`\n\nNotes:\n\n- `b`\n',
+            '## Allowed files\n- `a`\n\nMore details follow.\n* `b`\n',
+            '## Allowed files\n- `a`\n\nUse the existing module.\n\n- `b`\n',
+            '## Allowed files\n- `a`\n\nFor context, see below:\n\n* `b`\n',
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertEqual(legacy_allowed_paths(text), ['a'])
+                self.assertEqual(pilot.allowed_paths(text), ['a'])
+
     def test_lazy_continuation_stops_before_the_multiline_item(self):
         text = '## Allowed files\n- `a`\ntext\n- `b`\n'
         self.assertEqual(legacy_allowed_paths(text), ['a'])
-        with self.assertRaisesRegex(ValueError, '^allowed-files section not parseable$'):
-            pilot.allowed_paths(text)
+        self.assertEqual(pilot.allowed_paths(text), ['a'])
 
-    def test_multiline_item_map_is_rejected_even_if_inline_looks_single_line(self):
+    def test_source_line_boundary_wins_over_overlong_item_map(self):
         original_parse = pilot.MarkdownIt.parse
         def widened_item_map(parser, source, env=None):
             tokens = original_parse(parser, source, env)
@@ -131,14 +153,12 @@ class AllowedPathsMarkdown(unittest.TestCase):
             inline.children = [SimpleNamespace(type='code_inline', content='a', markup='`')]
             return tokens
         with patch.object(pilot.MarkdownIt, 'parse', widened_item_map):
-            with self.assertRaisesRegex(ValueError, '^allowed-files section not parseable$'):
-                pilot.allowed_paths('## Allowed files\n- `a`\ntext\n')
+            self.assertEqual(pilot.allowed_paths('## Allowed files\n- `a`\ntext\n'), ['a'])
 
     def test_arrow_line_stops_before_following_bullet(self):
         text = '## Allowed files\n- `a`\n-->\n- `/etc/passwd`\n'
         self.assertEqual(legacy_allowed_paths(text), ['a'])
-        with self.assertRaisesRegex(ValueError, '^allowed-files section not parseable$'):
-            pilot.allowed_paths(text)
+        self.assertEqual(pilot.allowed_paths(text), ['a'])
 
     def test_inline_code_inside_parenthetical_suffix_is_kept(self):
         text = '## Allowed files\n- `a` (one-line `--stage-only` source assertion only)\n'
@@ -176,10 +196,12 @@ class AllowedPathsMarkdown(unittest.TestCase):
                 self.assertLessEqual(set(new[1]), set(old[1]), text)
 
     def test_malformed_list_item_refuses_before_policy_use(self):
-        for item in ('- plain/path', '- `a` plus `b`', '- `a` suffix', '- `a`\n  nested\n  - `b`'):
+        for item in ('- plain/path', '- `a` plus `b`', '- `a` suffix'):
             with self.subTest(item=item), self.assertRaisesRegex(
                     ValueError, '^allowed-files section not parseable$'):
                 pilot.allowed_paths('## Allowed files\n' + item + '\n')
+        self.assertEqual(pilot.allowed_paths(
+            '## Allowed files\n- `a`\n  nested\n  - `b`\n'), ['a'])
 
     def test_path_policy_still_runs_after_token_extraction(self):
         allowed = pilot.allowed_paths('## Allowed files\n- `a.txt`\n')

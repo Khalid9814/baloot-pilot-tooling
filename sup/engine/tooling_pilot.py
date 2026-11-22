@@ -55,80 +55,60 @@ def allowed_paths(text):
     first_line = heading_line + 1
     while first_line < len(source_lines) and not source_lines[first_line].strip():
         first_line += 1
-    idx = heading_close + 1
-    if idx >= len(tokens) or tokens[idx].type != 'bullet_list_open' or not tokens[idx].map or tokens[idx].map[0] != first_line:
+    first_list = heading_close + 1
+    if (first_list >= len(tokens) or tokens[first_list].type != 'bullet_list_open'
+            or not tokens[first_list].map or tokens[first_list].map[0] != first_line):
         raise ValueError('allowed-files section not parseable')
 
-    allowed = []
-    while idx < len(tokens) and tokens[idx].type == 'bullet_list_open':
-        list_token = tokens[idx]
-        if not list_token.map:
+    # The legacy scanner treats every source line after the heading
+    # independently: blank lines are skipped, a non-bullet line ends the
+    # section, and a bullet-looking line must be a complete allowed-path item.
+    # Use token maps to confirm that a bullet-looking line is a top-level list
+    # item, while retaining the legacy start test for the stop/refuse boundary.
+    item_lines = {token.map[0] for token in tokens
+                  if token.type == 'list_item_open' and token.map and token.level == 1}
+    scan_lines = []
+    for line_number in range(first_line, len(source_lines)):
+        line = source_lines[line_number]
+        if not line.strip():
+            continue
+        if not re.match(r'\s*[-*]\s', line):
+            if line.strip() == '`':
+                raise ValueError('allowed-files section not parseable')
             break
-        list_end = list_token.map[1]
-        idx += 1
-        while idx < len(tokens) and tokens[idx].type != 'bullet_list_close':
-            item = tokens[idx]
-            if item.type != 'list_item_open':
-                idx += 1
-                continue
-            if item.level != 1 or not item.map:
-                raise ValueError('allowed-files section not parseable')
-            inline = next((token for token in tokens[idx + 1:]
-                           if token.type == 'inline' and token.map
-                           and token.map[0] == item.map[0]), None)
-            # Lazy continuation can make a later bullet part of this item.
-            # A trailing blank separator can also extend item.map even though
-            # the actual inline item remains on one source line.
-            if item.map[1] != item.map[0] + 1:
-                blank_tail = source_lines[item.map[0] + 1:item.map[1]]
-                if not (inline is not None and inline.map == [item.map[0], item.map[0] + 1]
-                        and blank_tail and all(not line.strip() for line in blank_tail)):
-                    if inline is None or not inline.children or inline.children[0].type != 'code_inline':
-                        raise ValueError('allowed-files section not parseable')
-                    idx = len(tokens)
-                    break
-            if inline is None:
-                raise ValueError('allowed-files section not parseable')
-            item_line = item.map[0]
-            line = source_lines[item_line]
-            if not re.match(r'[-*]\s', line):
-                idx = len(tokens)
-                break
-            close = next((end for end in range(idx + 1, len(tokens))
-                          if tokens[end].type == 'list_item_close' and tokens[end].level == item.level), len(tokens))
-            inline = next((token for token in tokens[idx + 1:close]
-                           if token.type == 'inline' and token.map
-                           and token.map[0] == item_line), inline)
-            if inline is None:
-                raise ValueError('allowed-files section not parseable')
-            children = inline.children or []
-            if not children or children[0].type != 'code_inline':
-                raise ValueError('allowed-files section not parseable')
-            code = children[0]
-            if code.markup != '`' or not code.content or '\n' in code.content:
-                raise ValueError('allowed-files section not parseable')
-            suffix_parts = []
-            for child in children[1:]:
-                if child.type == 'text':
-                    suffix_parts.append(child.content)
-                elif child.type == 'code_inline' and child.markup == '`':
-                    suffix_parts.extend(('`', child.content, '`'))
-                else:
-                    raise ValueError('allowed-files section not parseable')
-            suffix = ''.join(suffix_parts)
-            if suffix and not re.fullmatch(r'\s+\([^()\n]*\)', suffix):
-                raise ValueError('allowed-files section not parseable')
-            allowed.append(code.content)
-            idx = close + 1
-        if idx < len(tokens) and tokens[idx].type == 'bullet_list_close':
-            idx += 1
-        if idx >= len(tokens) or tokens[idx].type != 'bullet_list_open' or not tokens[idx].map:
-            break
-        between = source_lines[list_end:tokens[idx].map[0]]
-        if any(line.strip() for line in between):
-            break
-    if not allowed:
+        if line_number not in item_lines:
+            raise ValueError('allowed-files section not parseable')
+        scan_lines.append(line_number)
+    if not scan_lines:
         raise ValueError('allowed-files section not parseable')
+    item_tokens = {token.map[0]: i for i, token in enumerate(tokens)
+                   if token.type == 'list_item_open' and token.map and token.level == 1}
+    allowed = []
+    for item_line in scan_lines:
+        idx = item_tokens[item_line]
+        item = tokens[idx]
+        if item.level != 1 or item.markup not in ('-', '*'):
+            raise ValueError('allowed-files section not parseable')
+        if (idx + 2 >= len(tokens) or tokens[idx + 1].type != 'paragraph_open'
+                or tokens[idx + 2].type != 'inline'):
+            raise ValueError('allowed-files section not parseable')
+        inline = tokens[idx + 2]
+        if not inline.map or inline.map[0] != item_line:
+            raise ValueError('allowed-files section not parseable')
+        line = source_lines[item_line]
+        if not line.startswith(item.markup):
+            raise ValueError('allowed-files section not parseable')
+        children = inline.children or []
+        if not children or children[0].type != 'code_inline':
+            raise ValueError('allowed-files section not parseable')
+        code = children[0]
+        if code.markup != '`' or not code.content or '\n' in code.content:
+            raise ValueError('allowed-files section not parseable')
+        legacy_item = re.fullmatch(
+            r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', line)
+        if legacy_item is None or legacy_item.group(1) != code.content:
+            raise ValueError('allowed-files section not parseable')
+        allowed.append(legacy_item.group(1))
     return allowed
 
 

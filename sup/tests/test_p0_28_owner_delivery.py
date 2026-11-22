@@ -314,12 +314,54 @@ class OwnerDeliveryBoundary(unittest.TestCase):
             data=self.q.load();data['active']['delivery'].pop('completion',None)
             data['active']['delivery'].pop('last_attempt',None);data['active']['delivery']['woken']=False
             data['active']['delivery']['next_retry']=0;self.q.save(data)
-        with patch('owner_requests.subprocess.run',side_effect=replace_identity):
+        with patch('owner_requests.time.time',return_value=self.q.now), \
+             patch('owner_requests.subprocess.run',side_effect=replace_identity):
             from owner_requests import _deliver
             _deliver(self.q,revalidate=False)
         active=self.q.load()['active']
         self.assertEqual((active['requested'],active['head']),(self.q.now-1,'b'*40))
         self.assertNotIn('completion',active['delivery'])
+
+    def test_concurrent_decision_retirement_discards_outcome_without_crit(self):
+        from owner_delivery.defer import defer_delivery
+        self.q._reserve(self.r,'MERGE-APPROVAL',[self.r])
+        with defer_delivery():
+            publish_question(self.root/'outbox','Question','retired-7',['fixture-wake'],state=self.state)
+        original_now=self.q.now
+        clock=[self.q.now]
+        def retire_during_wake(command,**kwargs):
+            self.probe_locks();clock[0]=self.q.now+1
+            Requests(self.state,clock[0]).decision([row(7,head='b'*40,owner_merge=True)])
+            receipt=Path(command[command.index('--receipt')+1]);attempt=command[command.index('--attempt')+1]
+            receipt.write_text(json.dumps(dict(attempt=attempt,key=command[1],
+                message_sha256=hashlib.sha256(command[2].encode()).hexdigest(),
+                status='success',completed_at=clock[0])))
+        with patch('owner_requests.time.time',side_effect=lambda:clock[0]), \
+             patch('owner_requests.subprocess.run',side_effect=retire_during_wake):
+            self.assertEqual(_deliver(self.q,revalidate=False),1)
+        data=self.q.load()
+        self.assertIsNone(data['active'])
+        self.assertEqual(data['retired'][-1]['head'],'a'*40)
+        self.assertGreater(data['retired'][-1]['ended'],original_now)
+        self.assertNotIn('completion',data['retired'][-1]['delivery'])
+        self.assertFalse((self.state/'enforcement-question-alert.json').exists())
+
+    def test_malformed_state_during_wake_still_raises_crit(self):
+        from owner_delivery.defer import defer_delivery
+        self.q._reserve(self.r,'MERGE-APPROVAL',[self.r])
+        with defer_delivery():
+            publish_question(self.root/'outbox','Question','malformed-7',['fixture-wake'],state=self.state)
+        def corrupt_during_wake(command,**kwargs):
+            self.q.path.write_text('{')
+            receipt=Path(command[command.index('--receipt')+1]);attempt=command[command.index('--attempt')+1]
+            receipt.write_text(json.dumps(dict(attempt=attempt,key=command[1],
+                message_sha256=hashlib.sha256(command[2].encode()).hexdigest(),
+                status='success',completed_at=self.q.now)))
+        with patch('owner_requests.subprocess.run',side_effect=corrupt_during_wake):
+            self.assertEqual(_deliver(self.q,revalidate=False),1)
+        alert=json.loads((self.state/'enforcement-question-alert.json').read_text())
+        self.assertEqual(alert['severity'],'CRIT')
+        self.assertIn('malformed owner request state',alert['reason'])
 
 
 if __name__=='__main__':unittest.main()

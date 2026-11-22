@@ -472,6 +472,7 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform',merge_lo
                 result=parsed
         except (OSError,ValueError,subprocess.SubprocessError) as exc:error=exc
         with q.transaction():
+            q.now=time.time()
             try:latest=q.load()
             except (OSError,ValueError,KeyError,TypeError):return 1
             current=latest['active']

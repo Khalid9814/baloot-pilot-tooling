@@ -103,6 +103,35 @@ fail() { FAIL_REASON=$1; [ -z "${REPAIR_PR:-}" ] || log "generic failure handler
 task_fail() { [ -z "${REPAIR_PR:-}" ] && fail "$1" || repair_refuse 1 "$1"; }
 trap 'if [ -n "$ISSUE" ] && [ -z "${REPAIR_PR:-}" ]; then FAIL_REASON=${FAIL_REASON:-unexpected stop}; finish_failed; fi' EXIT
 
+fetch_size_guard_history() {
+  local commits sha parent_blob
+  commits=$(python3 -I -B - "$ENGINE/sup/checks/size_guard.py" <<'PY'
+import importlib, pathlib, re, sys
+checks = pathlib.Path(sys.argv[1]).resolve().parent
+sys.path.insert(0, str(checks))
+guard = importlib.import_module('size_guard')
+inventory = importlib.import_module('size_inventory')
+commits = (*guard.MIGRATION_BASES, guard.TEXT_MIGRATION_ANCHOR,
+           inventory.WORKER_CERTIFICATE_ORIGIN, inventory.VENDOR_TRANSITION_ORIGIN)
+for sha in dict.fromkeys(commits):
+    if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha):
+        raise SystemExit('invalid size guard pinned commit')
+    print('commit\t' + sha)
+PY
+) || { echo "size guard history list failed" >&2; return 1; }
+  while IFS=$'\t' read -r kind sha; do
+    [ "$kind" = commit ] || { echo "size guard history list invalid" >&2; return 1; }
+    git fetch --depth=1 --no-tags origin "$sha" >/dev/null 2>&1 || { echo "size guard commit fetch failed: $sha" >&2; return 1; }
+  done <<< "$commits"
+  parent_blob=$(git show "$(python3 -I -B - "$ENGINE/sup/checks/size_guard.py" <<'PY'
+import importlib, pathlib, sys
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parent))
+print(importlib.import_module('size_inventory').WORKER_CERTIFICATE_ORIGIN)
+PY
+):sup/cmdlink/extraction.json" | python3 -I -B -c 'import json,re,sys; value=json.load(sys.stdin).get("parent_blob"); sys.exit(1) if not isinstance(value,str) or not re.fullmatch(r"[0-9a-f]{40}",value) else print(value)') || { echo "size guard parent blob lookup failed" >&2; return 1; }
+  git fetch --no-tags origin "$parent_blob" >/dev/null 2>&1 || { echo "size guard parent blob fetch failed: $parent_blob" >&2; return 1; }
+}
+
 REPAIR_PR= REPAIR_SHA= REPAIR_ISSUE= REPAIR_BRANCH=
 needsfix_intake
 status=$?
@@ -117,6 +146,7 @@ if [ "$status" -eq 0 ]; then
   TITLE=$(head -1 "$RUN/issue.md" | sed 's/^# //')
   git clone -q --depth 200 "https://github.com/$REPO" "$RUN/repo" || repair_refuse 2 "clone failed"
   cd "$RUN/repo" || repair_refuse 2 "clone missing"
+  fetch_size_guard_history || repair_refuse 2 "size guard history fetch failed"
   hgit() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrackedCache=false -c commit.gpgsign=false "$@"; }
   hgit fetch --no-tags origin "refs/pull/$REPAIR_PR/head:refs/pilot/needs-fix/$REPAIR_PR" || repair_refuse 2 "exact PR head fetch failed"
   FETCHED=$(hgit rev-parse "refs/pilot/needs-fix/$REPAIR_PR") || repair_refuse 2 "fetched head missing"
@@ -206,6 +236,7 @@ TITLE=$(head -1 "$RUN/issue.md" | sed 's/^# //')
 
 git clone -q --depth 200 "https://github.com/$REPO" "$RUN/repo" || task_fail "clone failed"
 cd "$RUN/repo" || task_fail "clone missing"
+fetch_size_guard_history || task_fail "size guard history fetch failed"
 git checkout -q -b "$BRANCH" || task_fail "branch failed"
 git config user.name "tooling-pilot"
 git config user.email "tooling-pilot@users.noreply.github.com"

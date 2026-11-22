@@ -12,6 +12,7 @@ from code_generation import pilot_runtime_member,COMPANION_RUNTIME,COMPANION_OUT
 
 WORKER_CERTIFICATE_ORIGIN='4610ffbe380e3b986b96721abce8f3f30c0216f9'
 WORKER_CERTIFICATE_SHA256='0738b43db26ce5e9b88469cb2d4e1ecfd82f2cf0b0717959c6a42e5549fb00dd'
+VENDOR_TRANSITION_ORIGIN='c58ef4f0e47e44b8aa11c710df8706de70923bfb'
 # 4610ffbe first adds sup/cmdlink/extraction.json and is not an ancestor of
 # 4256335; the SHA-256 above pins the certificate bytes.
 
@@ -48,8 +49,7 @@ def vendor_seal(root,repository,base,git,read,*,transition_base=None):
     if not companion.exists() and not companion.is_symlink():return None
     raw=read(root,'companion/manifest.json')
     if raw is None:raise ValueError('missing sealed vendor manifest')
-    origin = ('c58ef4f0e47e44b8aa11c710df8706de70923bfb'
-              if base == transition_base else base)
+    origin = VENDOR_TRANSITION_ORIGIN if base == transition_base else base
     trusted=git(repository,'show',origin+':companion/manifest.json')
     if raw!=trusted:raise ValueError('vendor manifest differs from trusted base; provenance migration requires separate approval')
     manifest=json.loads(raw)

@@ -102,10 +102,13 @@ class Fixture:
         (self.repo/'file.txt').write_text('H1\n');self.git('add','file.txt');self.git('commit','-qm','H1')
         self.h1=self.git('rev-parse','HEAD');self.git('remote','add','origin',str(self.remote))
         self.git('push','-q','-u','origin',BRANCH)
+        self.git('--git-dir',str(self.remote),'update-ref','refs/heads/main',self.h1)
+        self.git('update-ref','refs/remotes/origin/main',self.h1)
         (self.repo/'file.txt').write_text('H2\n');self.git('commit','-qam','H2');self.h2=self.git('rev-parse','HEAD')
         (self.root/'body.md').write_text('Actual local H2 metadata\n')
         (self.root/'provider-body').write_bytes(b'Provider baseline body\n')
         directory=self.root/'bin';directory.mkdir()
+        python=directory/'python';python.symlink_to(sys.executable)
         for name,source in [('gh',GH),('git',GIT)]:
             path=directory/name;path.write_text('#!'+sys.executable+'\n'+source);path.chmod(0o755)
         credit.adopt(self.root,0)
@@ -159,6 +162,7 @@ exit "$rc"
         return {p.name:p.read_bytes() for p in (self.state/'claimlock-7').iterdir() if p.is_file()}
 
     def gpush(self, *, pending=b'Updated provider body\n', selfcheck='stub', extra_env=None,
+              caller_selfcheck=False,
               provider_head=None, local_h4=False, empty_pr=False, marker_head=None):
         """Run production gpush, real lease_publish and actual Git/claim harness."""
         module=SUP/'prep/publication.sh'
@@ -197,7 +201,7 @@ published_head_matches(){ record_event published_head_matches; published_head_ma
 '''
         if selfcheck=='stub':
             check='''author_selfcheck(){
- printf '%s\\n' "$*" > "$ROOT/selfcheck-args"
+ printf '%s\\n' "$*" >> "$ROOT/selfcheck-args"
  [ -n "${1:-}" ] || return 0
  [ -e .autopilot/pr-body-update.md ] || return 0
  git rev-parse HEAD > .autopilot/pr-body-update-head
@@ -222,10 +226,93 @@ codex_run(){ printf 'repair committed\\n' > repaired.txt; }
         finish='''
 ensure_draft(){ return 0; }
 '''+check+'''
-gpush origin HEAD
+'''+('author_selfcheck 7 --stage-only; _author_selfcheck_passed=1 _review_defer_body=1\n' if caller_selfcheck else '')+'''gpush origin HEAD
 '''
         env=dict(self.env,ROOT=str(self.root),LOG=str(self.root/'gpush.log'))
         if empty_pr: setup=setup.replace('fixpr=7;adopt="";newpr=""','fixpr="";adopt="";newpr=""')
         if extra_env:env.update(extra_env)
         return subprocess.run(['bash','-c',setup+finish],cwd=self.repo,env=env,
                               capture_output=True,text=True,timeout=60)
+
+    def repair_push_path(self, retry=False):
+        """Execute the production post-gate push/handoff block with isolated effects."""
+        source=(SUP/'prep/repair-existing.sh').read_text()
+        start=source.index('  pe=$(gpush -q ${sq:+--force-with-lease=')
+        end=source.index('\nfi\n',source.index('  log "PR #$fixpr fixed; pre-reviewing"',start))+4
+        block=source[start:end]
+        auto=self.repo/'.autopilot';auto.mkdir(exist_ok=True)
+        (auto/'pr-body-update.md').write_bytes(b'pending after provider failure\n')
+        lines=[
+            'set +e',
+            'S=$ROOT/state; mkdir -p "$S"; fixpr=7; br=codex/task-7; sq=""; gate=0; cnt=0; LA_NEW=""; LA_RB=""',
+            'LOG=$ROOT/repair.log; calls=0; prepared=0',
+            'log(){ printf "%s\\n" "$*" >> "$LOG"; }',
+            'gh(){ return 0; }; git(){ return 0; }; prep_gate_and_fix(){ return 0; }; gate_failed(){ :; }',
+            'la_publish(){ :; }; mark_prepared(){ prepared=$((prepared+1)); log "MARK_PREPARED:$1"; }',
+            'gpush(){ if [ "$RETRY" = 1 ] && [ ! -e "$ROOT/first-push" ]; then touch "$ROOT/first-push"; echo 1 > "$ROOT/gpush-status"; echo "rejected non-fast-forward"; return 1; fi; echo 64 > "$ROOT/gpush-status"; return 64; }',
+            block,
+            'printf "RESULT calls=%s prepared=%s\\n" "$calls" "$prepared"',
+        ]
+        return subprocess.run(['bash','-c','\n'.join(lines)],cwd=self.repo,
+            env=dict(self.env,ROOT=str(self.root),RETRY='1' if retry else '0'),
+            capture_output=True,text=True,timeout=30)
+
+    def review_prefix(self, *, equal_head=False):
+        """Run prereview's publication prefix with real Git and isolated provider effects."""
+        if equal_head:
+            self.git('push','-q','origin',BRANCH)
+        review=(SUP/'prep/review.sh').read_text()
+        start=review.index('prereview() {')
+        end=review.index('  publication_gate && published_head_matches "$pr" || return 2',start)
+        prefix=review[start:end]+'  return 0\n}'
+        auto=self.repo/'.autopilot';auto.mkdir(exist_ok=True)
+        (auto/'pr-body-current.md').write_bytes((self.root/'provider-body').read_bytes())
+        (auto/'pr-body-update.md').write_bytes(b'review body pending\n')
+        (self.root/'provider-head').write_text((self.h2 if equal_head else self.h1)+'\n')
+        script='''set -uo pipefail
+D=$ROOT; S=$ROOT/baloot-state; W=$ROOT/work; R=Khalid9814/baloot-platform; LOG=$ROOT/review.log
+claim_pr(){ :; }; claim_fence(){ echo "claim:$1" >> "$LOG"; }
+author_selfcheck(){ echo "$*" >> "$ROOT/selfcheck-calls"; printf '%s\\n' "$(git rev-parse HEAD)" > .autopilot/pr-body-update-head; }
+gpush(){ echo "push:${_author_selfcheck_passed:-0}:${_review_defer_body:-0}" >> "$LOG"; "$PUSH_REAL_GIT" push -q origin HEAD:codex/task-7 || return 1; echo "$H2" > "$ROOT/provider-head"; return 0; }
+published_head_matches(){ echo "verify:$1" >> "$LOG"; return 0; }
+lease_publish(){ local target=${fixpr:-${adopt:-${newpr:-${_review_pr:-}}}}; [ "${_review_pr:-}" = 7 ] && [ "$target" = 7 ] || return 91; echo "lease:$target" >> "$LOG"; if [ "${1:-}" = gh ] && [ "${3:-}" = edit ] && [ "${7:-}" = --body-file ]; then cp "$8" "$ROOT/provider-body"; fi; return 0; }
+gh(){ if [ "${7:-}" = body ]; then cat "$ROOT/provider-body"; elif [ "${1:-}" = pr ] && [ "${2:-}" = ready ]; then echo READY >> "$LOG"; fi; }
+publication_gate(){ return 0; }; git(){ if [ "$1" = fetch ]; then "$PUSH_REAL_GIT" "$@"; else "$PUSH_REAL_GIT" "$@"; fi; }
+'''+prefix+'''
+prereview 7
+'''
+        return subprocess.run(['bash','-c',script],cwd=self.repo,
+            env=dict(self.env,ROOT=str(self.root),H2=self.h2),capture_output=True,text=True,timeout=30)
+
+    def repair_body_logic(self):
+        source=(SUP/'prep/repair-existing.sh').read_text()
+        start=source.index('  bodyupd=""')
+        end=source.index('  if [ -n "$(git diff --name-only --diff-filter=U)"',start)
+        staging=source[start:end]
+        auto=self.repo/'.autopilot';auto.mkdir(exist_ok=True)
+        (auto/'pr-body-current.md').write_text('old body\n')
+        (auto/'pr-body-update.md').write_text('corrected body\n')
+        lines=[line.strip() for line in source.splitlines()
+               if line.strip().startswith(('if [ -z "${_infra_only:-}"','if ! nochange_has_repair'))]
+        script='\n'.join([
+            'set -u',
+            'fixpr=7; br=codex/task-7; S=$ROOT/state; cnt=1; _infra_only=""; _verdict=""; W=$ROOT; R=fixture',
+            'mkdir -p "$S"; log(){ echo "$*"; }; nochange_has_repair(){ return 1; }',
+            'lease_publish(){ echo EDIT >> "$ROOT/body-events"; }; gpush(){ echo GPUSH >> "$ROOT/body-events"; echo GPUSH; }',
+            staging,
+            'echo "BODYUPD:$bodyupd"',
+            'gpush',
+        ])
+        staged=subprocess.run(['bash','-c',script],cwd=self.repo,env=dict(self.env,ROOT=str(self.root)),
+                              capture_output=True,text=True,timeout=20)
+        decisions=[]
+        for condition in lines[-2:]:
+            clean=condition.removeprefix('if ').removesuffix('; then')
+            command='\n'.join([
+                'bodyupd=1; fixpr=7; br=codex/task-7; S=$ROOT/state; _infra_only=""',
+                'nochange_has_repair(){ return 1; }; log(){ echo "$*"; }',
+                'if '+clean+'; then echo BLOCKED; else echo GOPUSH; fi',
+            ])
+            decisions.append(subprocess.run(['bash','-c',command],env=dict(self.env,ROOT=str(self.root)),
+                                             capture_output=True,text=True,timeout=10))
+        return staged,decisions,staging,lines

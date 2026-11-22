@@ -12,7 +12,7 @@ lifecycle() { # Authoritative host; each operation takes the central claim mutex
   else python3 "$D/sup/pr_lifecycle.py" "$S" "$pr" "$op" "$sig" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi
 }
 lease_publish() { # Execute the mutation while the central claim mutex stays held.
-  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
+  local pr=${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
   if [ -z "$pr" ]; then "$@"; return; fi
   if [ "$1" = gh ]; then shift; set -- bash -c 'gh "$@"' _ "$@"; fi
   local -a args=(--state "$S" --pr "$pr" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --generation "${CLAIM_GENERATION:-}")
@@ -35,7 +35,7 @@ lease_publish() { # Execute the mutation while the central claim mutex stays hel
   python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
 }
 claim_fence() {
-  local pr=${1:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
+  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
   [ -n "$pr" ] || return 0
   [ -n "${CLAIM_GENERATION:-}" ] || return 1
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then

@@ -197,7 +197,8 @@ class GoIssueFinishTests(unittest.TestCase):
     def test_MUTATION_FINISH_COMPLETION_IDENTITY(self):
         self.issue()
         good = self.completion()
-        for changed in (dict(good, task_code='A6-22'), dict(good, generation='e' * 32)):
+        for changed in (dict(good, publication_id='2' * 32),
+                        dict(good, task_code='A6-22'), dict(good, generation='e' * 32)):
             with self.subTest(completion=changed):
                 self.setUp()
                 self.issue()

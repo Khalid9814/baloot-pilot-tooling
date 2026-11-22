@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from sup import lesson_index as li
-from sup.landing_parts.assembly import TOOLING_CLOSURE
+from sup.landing_parts.assembly import TOOLING_CLOSURE; import sup.tests.test_audit8_b4_sync as sync_fixture
 
 SOURCE = Path(os.environ.get('B2_CMDLINK', str(Path(__file__).resolve().parents[1] / 'cmdlink-worker.sh')))
 
@@ -42,7 +42,7 @@ class ManagedSync(unittest.TestCase):
         for name in ('landing_parts/assembly.py','test-isolated.sh','test-network-filter.py'):
             source=Path(__file__).resolve().parents[1]/name
             target=self.remote/'baloot-autopilot3/sup'/name;target.parent.mkdir(parents=True,exist_ok=True)
-            target.write_bytes(source.read_bytes());(self.local/'baloot-autopilot3/sup/test-isolated.sh').write_bytes(source.read_bytes()) if name=='test-isolated.sh' else None
+            target.write_bytes(source.read_bytes())
         source_root=self.remote
         subprocess.run(['git','init','-q',str(source_root)],check=True)
         subprocess.run(['git','-C',str(source_root),'add','.'],check=True)
@@ -53,12 +53,12 @@ class ManagedSync(unittest.TestCase):
     def pack(self):
         with self.archive.open('wb') as stream:
             result = subprocess.run(['python3', '-c', self.code, 'pack', str(self.remote)],
-                                    stdout=stream, stderr=subprocess.PIPE,env=dict(os.environ,AP3_TRUSTED_LAUNCHER=str(self.local/'baloot-autopilot3/sup/test-isolated.sh')))
+                                    stdout=stream, stderr=subprocess.PIPE,env=sync_fixture.SyncTests().trusted_env(self.root))
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def install(self, ok=True):
         result = subprocess.run(['python3', '-c', self.code, 'install', str(self.local),
-                                 str(self.archive)], capture_output=True, text=True,env=dict(os.environ,AP3_TRUSTED_LAUNCHER=str(self.local/'baloot-autopilot3/sup/test-isolated.sh')))
+                                 str(self.archive)], capture_output=True, text=True,env=sync_fixture.SyncTests().trusted_env(self.root))
         if ok:
             self.assertEqual(result.returncode, 0, result.stderr)
         return result
@@ -106,7 +106,7 @@ class ManagedSync(unittest.TestCase):
         # A named synchronization object is excluded before any open/read.
         with self.archive.open('wb') as stream:
             result = subprocess.run(['python3', '-c', self.code, 'pack', str(self.remote)],
-                                    stdout=stream, stderr=subprocess.PIPE, timeout=10,env=dict(os.environ,AP3_TRUSTED_LAUNCHER=str(self.local/'baloot-autopilot3/sup/test-isolated.sh')))
+                                    stdout=stream, stderr=subprocess.PIPE, timeout=10,env=sync_fixture.SyncTests().trusted_env(self.root))
         self.assertEqual(result.returncode, 0, result.stderr)
 
 

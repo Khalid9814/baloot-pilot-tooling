@@ -225,8 +225,7 @@ class DependencyClosure(unittest.TestCase):
         for api, changed in mutations:
             with self.subTest(api=api):
                 source.write_bytes(changed);packed=self.pack();self.reject(packed,('tooling API contract failed: gate_speed.'+api).encode())
-                source.write_bytes(original)
-                self.assertEqual(self.pack().returncode, 0)
+                source.write_bytes(original);self.assertEqual(self.pack().returncode, 0)
                 self.rewrite_archive(replace=('codex-tasks/devtools/gate_speed.py', changed))
                 rejected=self.install();self.reject(rejected,'tooling API contract failed: gate_speed.'+api)
                 self.assertEqual(before,{p.relative_to(self.local).as_posix():p.read_bytes() for p in self.local.rglob('*') if p.is_file() and p.name!='.ap3-install.lock'})

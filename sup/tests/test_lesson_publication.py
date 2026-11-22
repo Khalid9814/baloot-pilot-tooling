@@ -153,7 +153,7 @@ class SyncGeneration(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        sync_fixture.SyncTests().fixture(self.root)
+        sync_fixture.SyncTests().fixture(self.root);patcher=patch.dict(os.environ,sync_fixture.SyncTests().trusted_env(self.root));patcher.start();self.addCleanup(patcher.stop)
         self.remote = self.root/'remote'
         self.rules = self.remote/'baloot-autopilot3/rules'
 

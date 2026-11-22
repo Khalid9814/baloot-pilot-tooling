@@ -107,6 +107,7 @@ gh() { command gh "$@"; }
 ''' + (ROOT/'sup/prep/claims.sh').read_text().replace('lifecycle() {','fixture_central_lifecycle() {',1) + '\n' + shell_initialize(42) + r'''
 lifecycle() {
   if [ "$1" = ask-continue ]; then echo owner-request-deferred >> "$W/events"; return 0; fi
+  if [ "$1" = ask-scope ]; then echo scope-owner-request >> "$W/events"; return 0; fi
   fixture_central_lifecycle "$@"
 }
 fixture_writer() {

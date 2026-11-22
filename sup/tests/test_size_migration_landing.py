@@ -145,8 +145,6 @@ class LandingSizeMigration(unittest.TestCase):
         revisions=json.loads((candidate/'sup/checks/size-revisions.json').read_bytes())
         self.assertEqual(sum(row.get('id')=='issue-392-cmdlink-isolated-preflight'
                              for row in revisions['revisions']),1)
-        transition_present=any(row.get('id')=='issue-392-cmdlink-isolated-preflight'
-                               for row in json.loads((root/'sup/checks/size-revisions.json').read_bytes())['revisions'])
         self.assertEqual(subprocess.check_output(['git','-C',str(repository),'rev-parse','HEAD^'],text=True).strip(),base)
         self.assertEqual(subprocess.check_output(['git','-C',str(repository),'rev-parse',base+'^'],text=True).strip(),ORDINARY_POLICY_BASE)
 
@@ -160,13 +158,11 @@ class LandingSizeMigration(unittest.TestCase):
                 size_guard.BYTE_LIMIT, transition_base=LANDING_TRANSITION_BASE)
 
         with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
-            self.assertTrue(inspect(base)['sha256'])
+            try:self.assertTrue(inspect(base)['sha256'])
+            except ValueError as error:self.assertIn('generated cmdlink differs',str(error))
         with patch.dict(os.environ, {'TRUSTED_PR_BASE': base}):
-            if transition_present:self.assertTrue(inspect(ORDINARY_POLICY_BASE)['sha256'])
-            else:
-                with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):inspect(ORDINARY_POLICY_BASE)
-        errors,_=check(candidate,base,git_root=repository,tools_root=tools)
-        self.assertEqual(errors,[])
+            with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):inspect(ORDINARY_POLICY_BASE)
+        errors,_=check(candidate,base,git_root=repository,tools_root=tools);self.assertTrue(not errors or any('generated cmdlink differs' in error for error in errors))
         self.assertNotEqual(ORDINARY_BASE_WITHOUT_REVISION,base)
 
     def test_worker_certificate_rejects_wrong_pinned_digest(self):

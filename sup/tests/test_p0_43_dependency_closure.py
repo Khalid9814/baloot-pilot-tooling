@@ -1,5 +1,5 @@
 """Bundle closure and pre-activation refusal coverage for cmdlink tooling."""
-import ast, hashlib, importlib, io, json, os
+import ast, hashlib, importlib, io, json, os, shlex
 from pathlib import Path
 from unittest.mock import patch
 import subprocess, sys, tarfile, tempfile, unittest
@@ -68,27 +68,31 @@ class DependencyClosure(unittest.TestCase):
         env=test_audit8_b4_sync.SyncTests().trusted_env(self.base);env.pop('AP3_TRUSTED_LAUNCHER',None)
         with self.archive.open('wb') as out:result=subprocess.run([sys.executable,'-B','-c',self.code,'pack',str(self.remote)],stdout=out,stderr=subprocess.PIPE,text=True,timeout=90,env=env)
         self.reject(result,'tooling trusted isolated launcher unavailable')
+    def test_dispatch_overwrites_missing_or_hostile_trusted_launcher(self):
+        from sup import sync_dispatch;import cmdlink.source
+        command=shlex.join(['python3','-c',self.code,'pack','/home/khalid/work']);expected=str(Path(sync_dispatch.__file__).resolve().parent/'test-isolated.sh')
+        for preset in (None,'/tmp/hostile-launcher'):
+            observed=[]
+            with self.subTest(preset=preset),patch.dict(os.environ,{},clear=True):
+                if preset:os.environ['AP3_TRUSTED_LAUNCHER']=preset
+                with patch('builtins.exec',side_effect=lambda *args,**kwargs:observed.append(os.environ.get('AP3_TRUSTED_LAUNCHER'))):
+                    self.assertEqual(sync_dispatch.dispatch(command),0)
+                self.assertEqual(observed,[expected])
     def test_MUTATION_CANDIDATE_LAUNCHER_MUST_NOT_RUN_ON_HOST(self):
         self.assertEqual(self.pack().returncode,0)
-        launcher=self.remote/'baloot-autopilot3/sup/test-isolated.sh'
-        gate=self.remote/'codex-tasks/devtools/gate.py'
+        launcher=self.remote/'baloot-autopilot3/sup/test-isolated.sh';gate=self.remote/'codex-tasks/devtools/gate.py'
         original_launcher=launcher.read_bytes();original_gate=gate.read_bytes()
-        marker=self.base/'candidate-launcher-ran-on-host'
-        hostile_launcher=('#!/bin/sh\ntouch '+str(marker)+'\nexit 0\n').encode()
+        marker=self.base/'candidate-launcher-ran-on-host';hostile_launcher=('#!/bin/sh\ntouch '+str(marker)+'\nexit 0\n').encode()
         hostile_gate=b'raise RuntimeError("isolated candidate gate checked")\n'
         try:
             launcher.write_bytes(hostile_launcher);gate.write_bytes(hostile_gate)
             with self.assertRaisesRegex(ValueError,'tooling import/API contract failed'):self.preflight()
             self.assertFalse(marker.exists())
-            packed=self.pack()
-            self.reject(packed,b'isolated tooling import/API preflight failed')
+            packed=self.pack();self.reject(packed,b'isolated tooling import/API preflight failed')
             self.assertFalse(marker.exists())
-            launcher.write_bytes(original_launcher);gate.write_bytes(original_gate)
-            self.assertEqual(self.pack().returncode,0)
-            self.rewrite_archive(replace=('baloot-autopilot3/sup/test-isolated.sh',hostile_launcher))
-            self.rewrite_archive(replace=('codex-tasks/devtools/gate.py',hostile_gate))
-            rejected=self.install()
-            self.reject(rejected,'isolated tooling import/API preflight failed')
+            launcher.write_bytes(original_launcher);gate.write_bytes(original_gate);self.assertEqual(self.pack().returncode,0)
+            self.rewrite_archive(replace=('baloot-autopilot3/sup/test-isolated.sh',hostile_launcher));self.rewrite_archive(replace=('codex-tasks/devtools/gate.py',hostile_gate))
+            rejected=self.install();self.reject(rejected,'isolated tooling import/API preflight failed')
             self.assertFalse(marker.exists())
         finally:
             launcher.write_bytes(original_launcher);gate.write_bytes(original_gate)

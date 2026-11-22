@@ -115,6 +115,9 @@ class Requests:
                     invalid('invalid in-flight notification receipt',r if request is r['active'] else None)
             if 'completion' in d and (not completion_valid(d,d['completion']) or d['completion']['status']!='success'):
                 invalid('invalid completed notification receipt',r if request is r['active'] else None)
+            if 'ask' in d:
+                from owner_delivery.ask import validate as validate_ask
+                validate_ask(d,lambda message:invalid(message,r if request is r['active'] else None))
             if 'last_attempt' in d and (not isinstance(d['last_attempt'],str) or not re.fullmatch('[0-9a-f]{32}',d['last_attempt'])):
                 invalid('invalid terminal notification attempt',r if request is r['active'] else None)
         return r
@@ -340,6 +343,9 @@ def _delivery_merge_lock(q,lock=None):
 
 def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform',merge_lock=None):
     """Persist a delivery attempt, run its notifier unlocked, then record it."""
+    from owner_delivery.ask import deliver_if_ask
+    ask_result=deliver_if_ask(q,revalidate,repo,merge_lock)
+    if ask_result is not None:return ask_result
     with _delivery_merge_lock(q,merge_lock) as release_merge:
         if release_merge is None:return 0
         command=None; identity=None; delivery_key=None; attempt=None; receipt=None
@@ -365,7 +371,7 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform',merge_lo
             if q.expire(data):
                 q.save(data);alert.unlink(missing_ok=True);return 0
             delivery=active.get('delivery') if active else None
-            if delivery and delivery['woken'] and 'completion' not in delivery:
+            if delivery and delivery['woken'] and 'completion' not in delivery and delivery.get('ask',{}).get('status')!='sent':
                 # Pre-receipt versions acknowledged scheduler success. That bit has
                 # no delivery authority; migrate to a bounded real notification.
                 delivery['woken']=False;q.save(data)
@@ -439,6 +445,7 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform',merge_lo
                 receipt_root=q.root/'owner-delivery-receipts';receipt_root.mkdir(exist_ok=True)
                 receipt=receipt_root/(attempt+'.json')
                 delivery['inflight']=dict(attempt=attempt,receipt=str(receipt),deadline=q.now+30)
+                delivery.setdefault('channel','wake')
                 # Save the receipt identity BEFORE scheduling. A crash after enqueue
                 # reconciles the same attempt instead of publishing another message.
                 q.save(data)

@@ -158,11 +158,10 @@ class LandingSizeMigration(unittest.TestCase):
                 size_guard.BYTE_LIMIT, transition_base=LANDING_TRANSITION_BASE)
 
         with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
-            try:self.assertTrue(inspect(base)['sha256'])
-            except ValueError as error:self.assertIn('generated cmdlink differs',str(error))
+            with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):inspect(base)
         with patch.dict(os.environ, {'TRUSTED_PR_BASE': base}):
             with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):inspect(ORDINARY_POLICY_BASE)
-        errors,_=check(candidate,base,git_root=repository,tools_root=tools);self.assertTrue(not errors or any('generated cmdlink differs' in error for error in errors))
+        errors,_=check(candidate,base,git_root=repository,tools_root=tools);self.assertEqual(len(errors),1);self.assertIn('generated cmdlink differs',errors[0])
         self.assertNotEqual(ORDINARY_BASE_WITHOUT_REVISION,base)
 
     def test_worker_certificate_rejects_wrong_pinned_digest(self):

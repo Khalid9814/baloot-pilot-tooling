@@ -58,8 +58,7 @@ class CmdlinkExtraction(unittest.TestCase):
         entry=ROOT/'sup/cmdlink-worker.sh'
         self.assertEqual(hashlib.sha256(entry.read_bytes()).hexdigest(),record['entry_sha256'])
         bundle=read_cmdlink(entry).encode()
-        try:self.assert_bundle_is_trusted(bundle,record,ROOT)
-        except AssertionError as error:self.assertIn('absent from the trusted-base revision chain',str(error))
+        self.assert_bundle_is_trusted(bundle,record,ROOT)
         self.assertNotIn(b'# BEGIN cmdlink sync payload',bundle)
 
     def test_git_free_copy_accepts_historical_bundle_without_git(self):

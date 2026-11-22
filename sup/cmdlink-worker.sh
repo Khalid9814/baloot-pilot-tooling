@@ -31,7 +31,7 @@ export AP3_TRUSTED_LAUNCHER=${d%/codex-tasks}/baloot-autopilot3/sup/test-isolate
 # Runtime state is deliberately outside this code inventory.
 # BEGIN cmdlink sync payload
 _cmdlink_payload="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cmdlink/sync-payload.sh"
-[ "$(sha256sum "$_cmdlink_payload" | cut -d' ' -f1)" = "dba0ebdcca2ca0e3794c934ceec3fe8866c171d913884fe010776ba07f712b25" ] || { echo 'cmdlink payload identity mismatch' >&2; exit 1; }
+[ "$(sha256sum "$_cmdlink_payload" | cut -d' ' -f1)" = "a187f1e592a8152d6db1203c98c7ac7c727edeb15fc425422d5013ba5d922355" ] || { echo 'cmdlink payload identity mismatch' >&2; exit 1; }
 . "$_cmdlink_payload"
 unset _cmdlink_payload
 # END cmdlink sync payload

@@ -11,28 +11,19 @@ from sup.cmdlink.source import read_cmdlink
 EXPECTED_CLOSURE = tuple('codex-tasks/'+name for name in '''devtools/common.py devtools/flutter_machine.py devtools/gate.py devtools/gate_dart_inputs.py devtools/gate_dart_refs.dart devtools/gate_failures.py devtools/gate_flutter_outputs.py devtools/gate_import_refs.cjs devtools/gate_run_manifest.py devtools/gate_slots.py devtools/gate_slot_run.py devtools/gate_speed.py devtools/gate_test_inputs.py devtools/gate_workflow_inputs.py devtools/gate_workflow_refs.cjs devtools/mainsync.py devtools/overlap-claim-paths.json devtools/overlap-released-paths.json devtools/overlap-retired-claims.json devtools/overlap-stacks.json devtools/overlap_claim_paths.py devtools/overlap_retirements.py devtools/overlapcheck.py devtools/post_packet.py devtools/resource_lifetime.py devtools/workflow_classification.py devtools/workflow_composites.py devtools/wt.py conductor/common.py conductor/tracker.py'''.split())
 class DependencyClosure(unittest.TestCase):
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.base=Path(self.temp.name)
-        self.script=test_audit8_b4_sync.SyncTests().fixture(self.base);self.remote=self.base/'remote';self.local=self.base/'local'
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.base=Path(self.temp.name);self.script=test_audit8_b4_sync.SyncTests().fixture(self.base);self.remote=self.base/'remote';self.local=self.base/'local'
         self.code=read_cmdlink(test_audit8_b4_sync.SOURCE).split("AP3_SYNC_PY=$(cat <<'PY'\n",1)[1].split('\nPY\n)',1)[0];self.archive=self.base/'bundle.tar'
-    def python(self, *args, **kwargs):
-        return subprocess.run([sys.executable, '-B', *args], capture_output=True,
-                              text=True, timeout=90, **kwargs)
-    def reject(self, result, message):
-        self.assertNotEqual(result.returncode, 0);self.assertIn(message, result.stderr)
+    def python(self, *args, **kwargs): return subprocess.run([sys.executable, '-B', *args], capture_output=True,text=True, timeout=90, **kwargs)
+    def reject(self, result, message): self.assertNotEqual(result.returncode, 0);self.assertIn(message, result.stderr)
     def pack(self):
         with self.archive.open('wb') as out:
-            env=test_audit8_b4_sync.SyncTests().trusted_env(self.base)
-            return subprocess.run([sys.executable,'-B','-c',self.code,'pack',str(self.remote)],stdout=out,stderr=subprocess.PIPE,timeout=90,env=env)
-    def install(self):
-        env=test_audit8_b4_sync.SyncTests().trusted_env(self.base)
-        return self.python('-c', self.code, 'install', str(self.local), str(self.archive),env=env)
+            env=test_audit8_b4_sync.SyncTests().trusted_env(self.base);return subprocess.run([sys.executable,'-B','-c',self.code,'pack',str(self.remote)],stdout=out,stderr=subprocess.PIPE,timeout=90,env=env)
+    def install(self): return self.python('-c', self.code, 'install', str(self.local), str(self.archive),env=test_audit8_b4_sync.SyncTests().trusted_env(self.base))
     def preflight(self, **options):
-        home=Path(os.environ.get('PILOT_TEST_HOST_HOME',Path.home())).resolve()
-        inputs=dict(PILOT_CODEX_INSTALL=os.environ.get('PILOT_CODEX_INSTALL',str(home/'.npm-global/lib/node_modules/@openai/codex')),PILOT_TEST_HOST_HOME=str(home),PILOT_TEST_HOST_CONFIG=os.environ.get('PILOT_TEST_HOST_CONFIG',str(home/'.config')))
+        home=Path(os.environ.get('PILOT_TEST_HOST_HOME',Path.home())).resolve();inputs=dict(PILOT_CODEX_INSTALL=os.environ.get('PILOT_CODEX_INSTALL',str(home/'.npm-global/lib/node_modules/@openai/codex')),PILOT_TEST_HOST_HOME=str(home),PILOT_TEST_HOST_CONFIG=os.environ.get('PILOT_TEST_HOST_CONFIG',str(home/'.config')))
         return check_companion_bundle(self.remote,isolation_inputs=inputs,**options)
     def edit_archive(self, change):
-        with tarfile.open(self.archive) as source:
-            data = {item.name: source.extractfile(item).read() for item in source if item.isfile()}
+        with tarfile.open(self.archive) as source:data = {item.name: source.extractfile(item).read() for item in source if item.isfile()}
         manifest = json.loads(data['manifest.json'])
         change(data, manifest)
         data['manifest.json'] = json.dumps(manifest, sort_keys=True).encode()
@@ -69,8 +60,7 @@ class DependencyClosure(unittest.TestCase):
         with self.archive.open('wb') as out:result=subprocess.run([sys.executable,'-B','-c',self.code,'pack',str(self.remote)],stdout=out,stderr=subprocess.PIPE,text=True,timeout=90,env=env)
         self.reject(result,'tooling trusted isolated launcher unavailable')
     def test_dispatch_overwrites_missing_or_hostile_trusted_launcher(self):
-        from sup import sync_dispatch;import cmdlink.source
-        command=shlex.join(['python3','-c',self.code,'pack','/home/khalid/work']);expected=str(Path(sync_dispatch.__file__).resolve().parent/'test-isolated.sh')
+        from sup import sync_dispatch;import cmdlink.source;command=shlex.join(['python3','-c',self.code,'pack','/home/khalid/work']);expected=str(Path(sync_dispatch.__file__).resolve().parent/'test-isolated.sh')
         for preset in (None,'/tmp/hostile-launcher'):
             observed=[]
             with self.subTest(preset=preset),patch.dict(os.environ,{},clear=True):
@@ -81,9 +71,7 @@ class DependencyClosure(unittest.TestCase):
     def test_MUTATION_CANDIDATE_LAUNCHER_MUST_NOT_RUN_ON_HOST(self):
         self.assertEqual(self.pack().returncode,0)
         launcher=self.remote/'baloot-autopilot3/sup/test-isolated.sh';gate=self.remote/'codex-tasks/devtools/gate.py'
-        original_launcher=launcher.read_bytes();original_gate=gate.read_bytes()
-        marker=self.base/'candidate-launcher-ran-on-host';hostile_launcher=('#!/bin/sh\ntouch '+str(marker)+'\nexit 0\n').encode()
-        hostile_gate=b'raise RuntimeError("isolated candidate gate checked")\n'
+        original_launcher=launcher.read_bytes();original_gate=gate.read_bytes();marker=self.base/'candidate-launcher-ran-on-host';hostile_launcher=('#!/bin/sh\ntouch '+str(marker)+'\nexit 0\n').encode();hostile_gate=b'raise RuntimeError("isolated candidate gate checked")\n'
         try:
             launcher.write_bytes(hostile_launcher);gate.write_bytes(hostile_gate)
             with self.assertRaisesRegex(ValueError,'tooling import/API contract failed'):self.preflight()
@@ -96,9 +84,21 @@ class DependencyClosure(unittest.TestCase):
             self.assertFalse(marker.exists())
         finally:
             launcher.write_bytes(original_launcher);gate.write_bytes(original_gate)
+    def test_MUTATION_CANDIDATE_NETWORK_FILTER_MUST_NOT_RUN(self):
+        candidate=self.remote/'baloot-autopilot3/sup/test-network-filter.py';gate=self.remote/'codex-tasks/devtools/gate.py'
+        original_filter=candidate.read_bytes();original_gate=gate.read_bytes();marker=self.base/'candidate-filter-ran'
+        candidate.write_text('from pathlib import Path\nPath('+repr(str(marker))+').touch()\nraise SystemExit(0)\n')
+        try:
+            self.assertEqual(self.pack().returncode,0);gate.write_text('raise RuntimeError("trusted filter must execute checks")\n')
+            self.reject(self.pack(),b'isolated tooling import/API preflight failed');self.assertFalse(marker.exists())
+            gate.write_bytes(original_gate);self.assertEqual(self.pack().returncode,0);self.assertFalse(marker.exists())
+            self.assertEqual(self.install().returncode,0);self.assertFalse(marker.exists())
+        finally:candidate.write_bytes(original_filter);gate.write_bytes(original_gate)
+    def test_pack_install_run_with_inherited_isolation_context(self):
+        if Path('/run/pilot-test-isolation.json').exists(): self.assertTrue(os.environ.get('PILOT_TEST_CONTEXT'))
+        self.assertEqual(self.pack().returncode,0);self.assertEqual(self.install().returncode,0)
     def test_pack_install_read_closure_without_host_execution(self):
-        path=self.remote/'baloot-autopilot3/sup/landing_parts/assembly.py';original=path.read_bytes()
-        marker=Path.home()/('.hostile-assembly-'+self.base.name)
+        path=self.remote/'baloot-autopilot3/sup/landing_parts/assembly.py';original=path.read_bytes();marker=Path.home()/('.hostile-assembly-'+self.base.name)
         path.write_bytes(b'from pathlib import Path\nPath.home().joinpath('+repr(marker.name).encode()+b').write_text("unsafe")\n'+original)
         try:
             # MUTATION_EXEC_MODULE: restoring host exec_module must create marker and fail this test.
@@ -112,8 +112,7 @@ class DependencyClosure(unittest.TestCase):
                 with self.subTest(reason=reason):path.write_bytes(source);self.reject(self.pack(),('tooling dependency closure declaration '+reason).encode())
         finally:path.write_bytes(original)
     def test_pack_and_install_isolate_hostile_gate(self):
-        path=self.remote/'codex-tasks/devtools/gate.py';original=path.read_bytes();marker=Path(__file__).resolve().parents[2]/'.hostile-gate-probe'
-        hostile=b'from pathlib import Path\nPath('+repr(str(marker)).encode()+b').write_text("unsafe")\n'
+        path=self.remote/'codex-tasks/devtools/gate.py';original=path.read_bytes();marker=Path(__file__).resolve().parents[2]/'.hostile-gate-probe';hostile=b'from pathlib import Path\nPath('+repr(str(marker)).encode()+b').write_text("unsafe")\n'
         path.write_bytes(hostile)
         try:
             with self.assertRaisesRegex(ValueError,'tooling import/API contract failed'):self.preflight()

@@ -13,7 +13,8 @@ from sup import lesson_index as li
 SOURCE = Path(os.environ.get('B4_CMDLINK', str(Path(__file__).resolve().parents[1] / 'cmdlink-worker.sh')))
 
 class SyncTests(unittest.TestCase):
-    def trusted_env(self,p,host='local'):return dict(os.environ,AP3_TRUSTED_LAUNCHER=str(p/host/'baloot-autopilot3/sup/test-isolated.sh'))
+    def trusted_env(self,p,host='local'):
+        root=Path(os.environ.get('PILOT_SIZE_GIT_ROOT',Path(__file__).resolve().parents[2]));home=Path(os.environ.get('PILOT_TEST_HOST_HOME',Path.home())).resolve();return dict(os.environ,AP3_TRUSTED_LAUNCHER=str(root/'sup/test-isolated.sh'),PILOT_TEST_HOST_HOME=str(home),PILOT_TEST_HOST_CONFIG=os.environ.get('PILOT_TEST_HOST_CONFIG',str(home/'.config')),PILOT_CODEX_INSTALL=os.environ.get('PILOT_CODEX_INSTALL',str(home/'.npm-global/lib/node_modules/@openai/codex')))
 
     def fixture(self,p):
         for name in ('remote','local'):
@@ -27,7 +28,7 @@ class SyncTests(unittest.TestCase):
                 if helper=='decision-sync.sh':
                     text=text.replace('/home/khalid/work',str(p/host))
                     text=text.replace('$W/ap3-landed/runtime/baloot-state','$W/baloot-autopilot3/baloot-state')
-                elif helper=='sync_dispatch.py':text=text.replace('/home/khalid/work',str(p/host))
+                elif helper=='sync_dispatch.py':text=text.replace('/home/khalid/work',str(p/host)).replace("str(pilot/'sup/test-isolated.sh')", "str(Path(os.environ['PILOT_SIZE_GIT_ROOT'])/'sup/test-isolated.sh')")
                 (p/host/'baloot-autopilot3/sup'/helper).write_text(text)
             shutil.copytree(Path(__file__).resolve().parents[1]/'cmdlink',p/host/'baloot-autopilot3/sup/cmdlink')
             shutil.copytree(Path(__file__).resolve().parents[1]/'repair_projection',p/host/'baloot-autopilot3/sup/repair_projection')
@@ -59,12 +60,12 @@ bash -c "$cmd"
         text=read_cmdlink(SOURCE).split('while :; do\n  self_update')[0]
         # The two fixture hosts select their own installed state directories;
         # selftest.sh's inherited state override must not collapse them into one.
-        return 'unset BALOOT_STATE\n'+text.replace('/home/khalid/work',str(p/'local'))
+        trusted=Path(os.environ.get('PILOT_SIZE_GIT_ROOT',Path(__file__).resolve().parents[2]));return 'unset BALOOT_STATE\n'+text.replace('/home/khalid/work',str(p/'local')).replace('export AP3_TRUSTED_LAUNCHER=${d%/codex-tasks}/baloot-autopilot3/sup/test-isolated.sh','export AP3_TRUSTED_LAUNCHER='+str(trusted/'sup/test-isolated.sh'))
 
     def run_sync(self,code,fail=False):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);script=self.fixture(p)
-            env=dict(os.environ,PATH=str(p/'bin')+':'+os.environ['PATH'],LOCAL_WORK=str(p/'local'),REMOTE_WORK=str(p/'remote'),FAIL_SSH=str(int(fail)))
+            env=self.trusted_env(p);env.update(PATH=str(p/'bin')+':'+os.environ['PATH'],LOCAL_WORK=str(p/'local'),REMOTE_WORK=str(p/'remote'),FAIL_SSH=str(int(fail)))
             r=subprocess.run(['bash','-c',script+'\n'+code],env=env,text=True,capture_output=True,timeout=20)
             return r
 

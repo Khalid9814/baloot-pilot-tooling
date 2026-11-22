@@ -53,10 +53,10 @@ def preflight(contents, entries):
             if entries[name]['type'] != 'file':
                 raise ValueError('tooling dependency closure invalid type: ' + name)
         launcher=Path(os.environ.get('AP3_TRUSTED_LAUNCHER',''))
-        network_filter=candidate/'baloot-autopilot3/sup/test-network-filter.py'
+        network_filter=launcher.parent/'test-network-filter.py'
         if not launcher.is_file() or launcher.is_symlink():
             raise ValueError('tooling trusted isolated launcher unavailable')
-        if not network_filter.is_file():
+        if network_filter.is_symlink() or not network_filter.is_file():
             raise ValueError('tooling isolated launcher inputs unavailable')
         try:
             import pwd

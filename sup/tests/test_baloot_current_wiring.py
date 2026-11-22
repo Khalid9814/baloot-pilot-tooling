@@ -10,6 +10,46 @@ from sup.checks.verify_baloot_extraction import verify
 
 ROOT=Path(__file__).resolve().parents[2]
 
+def legacy_row(path):
+    row=json.loads(path.read_bytes()); old={k:v for k,v in row.items() if k!='revisions'}
+    for r in row['revisions']:
+        d=r['declaration']; name=r['member']; p=r['policy']
+        if p=='external':old['external_revision']={'path':name,'before_sha256':r['source_sha256'],'after_sha256':r['destination_sha256']}
+        elif p=='review':
+            boundary=old.setdefault('review_boundary',dict(r['declaration'],members={}))
+            boundary['members'][name]={'historical_sha256':r['source_sha256'],'current_sha256':r['destination_sha256']}
+        elif p in ('rollout','sources','ledger'):
+            old[{'rollout':'enforcement_rollout','sources':'review_batch_sources','ledger':'review_batch_ledger'}[p]]=d
+        elif p=='helper':
+            parent='review_batch_sources' if name.endswith('sources.py') else 'review_batch_ledger'
+            key='review_batch_sources' if parent=='review_batch_sources' else 'review_batch_ledger'
+            old.setdefault(key,{'schema':'baloot-review-batch-'+('sources' if key.endswith('sources') else 'ledger')+'/v1','reason':r['reason']})
+            old[key]['helper']={'path':name,'sha256':r['destination_sha256']}
+    return old
+
+def generic_row(row):
+    out={k:v for k,v in row.items() if k not in ('external_revision','review_boundary','enforcement_rollout','review_batch_sources','review_batch_ledger')}
+    records=[]
+    def add(i,policy,name,src,dst,reason,parent=None,hpath=None,hsha=None,declaration=None):
+        records.append({'id':i,'policy':policy,'member':name,'source_sha256':src,'destination_sha256':dst,'reason':reason,'parent':parent,'history_path':hpath,'history_sha256':hsha,'declaration':declaration or {}})
+    x=row['external_revision'];add('gate-summary','external',x['path'],x['before_sha256'],x['after_sha256'],row['reason'])
+    b=row.get('review_boundary')
+    if b:
+        for name,m in b['members'].items():
+            hp='sup/baloot/history/before-review-boundary-'+Path(name).name+'.txt';add('review-'+Path(name).name,'review',name,m['historical_sha256'],m['current_sha256'],b['reason'],hpath=hp,hsha=m['historical_sha256'],declaration={k:v for k,v in b.items() if k!='members'})
+    x=row.get('enforcement_rollout')
+    if x:
+        m=x['member'];add('rollout','rollout',m['path'],m['historical_sha256'],m['current_sha256'],x['reason'],hpath='sup/baloot/history/before-enforcement-rollout-mergegate.sh.txt',hsha=m['historical_sha256'],declaration=x)
+    x=row.get('review_batch_sources')
+    if x:
+        m=x['member'];add('sources','sources',m['path'],m['historical_sha256'],m['current_sha256'],x['reason'],hpath='sup/baloot/history/before-review-batch-sources-review-batch.sh.txt',hsha=m['historical_sha256'],declaration=x)
+        h=x['helper'];add('sources-helper','helper',h['path'],h['sha256'],h['sha256'],x['reason'])
+    x=row.get('review_batch_ledger')
+    if x:
+        m=x['member'];add('ledger','ledger',m['path'],m['historical_sha256'],m['current_sha256'],x['reason'],parent='sources',hpath='sup/baloot/history/before-review-batch-ledger-review-batch.sh.txt',hsha=m['historical_sha256'],declaration=x)
+        h=x['helper'];add('ledger-helper','helper',h['path'],h['sha256'],h['sha256'],x['reason'])
+    out['revisions']=records;return out
+
 
 class CurrentBalootWiring(unittest.TestCase):
     def setUp(self):
@@ -22,9 +62,9 @@ class CurrentBalootWiring(unittest.TestCase):
             shutil.copyfile(ROOT/name,dest)
         self.sidecar=self.root/'sup/baloot/current-wiring.json'
 
-    def row(self):return json.loads(self.sidecar.read_bytes())
+    def row(self):return legacy_row(self.sidecar)
 
-    def save_row(self,row):self.sidecar.write_text(json.dumps(row,indent=2)+'\n')
+    def save_row(self,row):self.sidecar.write_text(json.dumps(generic_row(row),indent=2)+'\n')
 
     def repin_current(self):
         """An updated claimed hash is insufficient to authorize a larger delta."""
@@ -69,7 +109,7 @@ class CurrentBalootWiring(unittest.TestCase):
         closure=self.root/'sup/baloot/closure.json';row=json.loads(closure.read_bytes())
         row['files'][name]=hashlib.sha256(path.read_bytes()).hexdigest()
         closure.write_text(json.dumps(row,indent=2)+'\n');self.repin_current()
-        with self.assertRaisesRegex(ValueError,'beyond the external gate revision'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'declared revision hash mismatch|beyond the external gate revision'):verify(self.root)
 
     def test_updated_source_wiring_is_not_part_of_the_gate_hash_revision(self):
         path=self.root/'sup/baloot/closure.json';row=json.loads(path.read_bytes())
@@ -85,14 +125,14 @@ class CurrentBalootWiring(unittest.TestCase):
         finally:self.sidecar.write_bytes(original)
         for change in (dict(schema='unrecognized'),dict(extra=True)):
             with self.subTest(change=change):
-                row=json.loads(original);row.update(change);self.save_row(row)
+                row=json.loads(original);row.update(change);self.sidecar.write_text(json.dumps(row))
                 with self.assertRaisesRegex(ValueError,'revision schema'):verify(self.root)
         self.sidecar.write_text('{broken')
         with self.assertRaises(json.JSONDecodeError):verify(self.root)
 
     def test_foreign_external_revision_cannot_authorize_another_path(self):
         row=self.row();row['external_revision']['path']='threads.sh';self.save_row(row)
-        with self.assertRaisesRegex(ValueError,'only the declared external gate'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'unknown declared revision member'):verify(self.root)
 
     def test_gate_bytes_and_original_module_behavior_checks_remain_mandatory(self):
         path=self.root/'gate-summary.sh';original=path.read_bytes()

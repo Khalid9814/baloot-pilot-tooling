@@ -13,7 +13,25 @@ REVIEW_MEMBERS = ('sup/baloot/active-slot.sh', 'sup/baloot/repair.sh',
                   'sup/baloot/review-runtime.sh', 'threads.sh')
 FIELDS = {'schema', 'reason', 'base_certificate_sha256', 'historical_entry_sha256',
           'historical_closure_sha256', 'current_entry_sha256', 'current_closure_sha256',
-          'external_revision'}
+          'revisions'}
+REVISION_MEMBERS = {'gate-summary.sh', *REVIEW_MEMBERS, 'mergegate.sh',
+                    'sup/review-batch.sh', 'sup/review_batch/sources.py',
+                    'sup/review_batch/findings.py'}
+REVISION_POLICIES = {'external', 'review', 'rollout', 'sources', 'ledger', 'helper'}
+EXACT_REWRITES = {
+    'mergegate.sh': ((b'python3 - "$D/sup" "$S" <<\'PYMODE\'',
+                      b'python3 - "$D/sup" "$S" "$W/repo" "$pr" <<\'PYMODE\''),
+                     (b'completion_enforced(sys.argv[2])',
+                      b'completion_enforced(sys.argv[2],sys.argv[3],int(sys.argv[4]))')),
+    'sup/review-batch.sh': (
+        (b'  touch "$S/rbchk-$pr-$h"; return 0\n}\nrb_combine() {',
+         b'  touch "$S/rbchk-$pr-$h"; return 0\n}\nrb_source() { # pr head source cap < complete text; retain locally beside evidence\n  python3 "$(dirname "${BASH_SOURCE[0]}")/review_batch/sources.py" "$S" "$1" "$2" "$3" "$4"\n}\nrb_combine() {'),
+        (b"sed 's/!\\[P\\([0-9]\\) Badge\\]([^)]*)/P\\1/g' | head -c 12000)",
+         b"sed 's/!\\[P\\([0-9]\\) Badge\\]([^)]*)/P\\1/g' | rb_source \"$pr\" \"$h\" bot 12000) || return 1"),
+        (b'printf \'%s\\n\' "${pre:-(pre-review output unavailable)}" | head -c 12000',
+         b'printf \'%s\\n\' "${pre:-(pre-review output unavailable)}" | rb_source "$pr" "$h" pre 12000 || return 1'),
+        (b'printf \'%s\\n\' "${luna:-(not run for this diff, or no output)}" | head -c 6000',
+         b'printf \'%s\\n\' "${luna:-(not run for this diff, or no output)}" | rb_source "$pr" "$h" luna 6000 || return 1'))}
 
 
 def digest(raw):return hashlib.sha256(raw).hexdigest()
@@ -37,10 +55,7 @@ def verify_rollout_member(root, boundary, before):
     if digest(historical)!=member['historical_sha256'] or member['historical_sha256']!=before['files']['mergegate.sh']:
         raise ValueError('enforcement rollout history differs from original closure')
     expected=historical
-    for old,new in ((b'python3 - "$D/sup" "$S" <<\'PYMODE\'',
-                     b'python3 - "$D/sup" "$S" "$W/repo" "$pr" <<\'PYMODE\''),
-                    (b'completion_enforced(sys.argv[2])',
-                     b'completion_enforced(sys.argv[2],sys.argv[3],int(sys.argv[4]))')):
+    for old,new in EXACT_REWRITES['mergegate.sh']:
         if expected.count(old)!=1:raise ValueError('enforcement rollout historical callsite is not unique')
         expected=expected.replace(old,new,1)
     source=root/'mergegate.sh'
@@ -75,17 +90,7 @@ def verify_review_batch_sources(root, boundary, before):
             member['historical_sha256']!=before['files']['sup/review-batch.sh']):
         raise ValueError('review batch sources history differs from original closure')
     expected=historical
-    pairs=(
-        (b'  touch "$S/rbchk-$pr-$h"; return 0\n}\nrb_combine() {',
-         b'  touch "$S/rbchk-$pr-$h"; return 0\n}\nrb_source() { # pr head source cap < complete text; retain locally beside evidence\n  python3 "$(dirname "${BASH_SOURCE[0]}")/review_batch/sources.py" "$S" "$1" "$2" "$3" "$4"\n}\nrb_combine() {'),
-        (b"sed 's/!\\[P\\([0-9]\\) Badge\\]([^)]*)/P\\1/g' | head -c 12000)",
-         b"sed 's/!\\[P\\([0-9]\\) Badge\\]([^)]*)/P\\1/g' | rb_source \"$pr\" \"$h\" bot 12000) || return 1"),
-        (b'printf \'%s\\n\' "${pre:-(pre-review output unavailable)}" | head -c 12000',
-         b'printf \'%s\\n\' "${pre:-(pre-review output unavailable)}" | rb_source "$pr" "$h" pre 12000 || return 1'),
-        (b'printf \'%s\\n\' "${luna:-(not run for this diff, or no output)}" | head -c 6000',
-         b'printf \'%s\\n\' "${luna:-(not run for this diff, or no output)}" | rb_source "$pr" "$h" luna 6000 || return 1'),
-    )
-    for old,new in pairs:
+    for old,new in EXACT_REWRITES['sup/review-batch.sh']:
         if expected.count(old)!=1:raise ValueError('review batch sources historical callsite is not unique')
         expected=expected.replace(old,new,1)
     source=root/'sup/review-batch.sh'
@@ -149,12 +154,12 @@ def verify_current_wiring(root, certificate):
         return
     raw=path.read_bytes()
     if len(raw)>16384:raise ValueError('oversized baloot wiring revision')
-    row=json.loads(raw)
-    optional={'review_boundary','enforcement_rollout','review_batch_sources','review_batch_ledger'}
-    if (not isinstance(row,dict) or not FIELDS<=set(row) or set(row)-FIELDS-optional or row['schema']!='baloot-current-wiring/v1' or
+    try:row=json.loads(raw)
+    except RecursionError as exc:raise ValueError('invalid baloot wiring revision schema') from exc
+    if (not isinstance(row,dict) or set(row)!=FIELDS or row['schema']!='baloot-current-wiring/v1' or
             not isinstance(row['reason'],str) or not row['reason'].strip()):
         raise ValueError('invalid baloot wiring revision schema')
-    for key in FIELDS-{'schema','reason','external_revision'}:
+    for key in FIELDS-{'schema','reason','revisions'}:
         if not isinstance(row[key],str) or not re.fullmatch('[0-9a-f]{64}',row[key]):
             raise ValueError('invalid baloot wiring revision digest')
     if digest((root/'sup/baloot/extraction.json').read_bytes())!=row['base_certificate_sha256']:
@@ -173,49 +178,93 @@ def verify_current_wiring(root, certificate):
             original_entry.count(b"hexdigest() != '"+oldpin+b"'")!=1 or
             entry!=original_entry.replace(oldpin,newpin,1)):
         raise ValueError('baloot entry changed beyond the unique closure pin')
-    revision=row['external_revision']
-    if (not isinstance(revision,dict) or set(revision)!={'path','before_sha256','after_sha256'} or
-            revision['path']!='gate-summary.sh'):
-        raise ValueError('only the declared external gate revision is supported')
     before=json.loads(original_closure)
     after=json.loads(closure)
-    if (revision['before_sha256']!=before['files']['gate-summary.sh'] or
-            revision['after_sha256']!=digest((root/'gate-summary.sh').read_bytes()) or
-            revision['before_sha256']==revision['after_sha256']):
-        raise ValueError('external gate revision identity differs')
-    before['files']['gate-summary.sh']=revision['after_sha256']
     projection={}
-    if 'review_boundary' in row:
-        boundary=row['review_boundary']
-        if (not isinstance(boundary,dict) or set(boundary)!={'schema','reason','members'} or
-                boundary['schema']!='baloot-review-boundary/v1' or
-                not isinstance(boundary['reason'],str) or not boundary['reason'].strip() or
-                not isinstance(boundary['members'],dict) or set(boundary['members'])!=set(REVIEW_MEMBERS)):
-            raise ValueError('invalid baloot review boundary schema')
-        for name in REVIEW_MEMBERS:
-            member=boundary['members'][name]
-            if (not isinstance(member,dict) or set(member)!={'historical_sha256','current_sha256'} or
-                    any(not isinstance(v,str) or not re.fullmatch('[0-9a-f]{64}',v) for v in member.values())):
-                raise ValueError('invalid baloot review boundary digest')
-            history=root/'sup/baloot/history'/('before-review-boundary-'+Path(name).name+'.txt')
+    records=row['revisions']
+    if not isinstance(records,list) or not records:
+        raise ValueError('invalid declared revision records')
+    seen=set(); current={}; prior={}
+    for record in records:
+        if not isinstance(record,dict) or set(record)!={'id','policy','member','source_sha256','destination_sha256','reason','parent','history_path','history_sha256','declaration'}:
+            raise ValueError('invalid declared revision record')
+        name=record['member']; policy=record['policy']; ident=record['id']
+        if not isinstance(name,str) or name not in REVISION_MEMBERS:
+            raise ValueError('unknown declared revision member')
+        if (not isinstance(ident,str) or not ident or ident in seen or
+                not isinstance(policy,str) or policy not in REVISION_POLICIES):
+            raise ValueError('invalid declared revision record')
+        allowed={'external':{'gate-summary.sh'},'review':set(REVIEW_MEMBERS),
+                 'rollout':{'mergegate.sh'},'sources':{'sup/review-batch.sh'},
+                 'ledger':{'sup/review-batch.sh'},
+                 'helper':{'sup/review_batch/sources.py','sup/review_batch/findings.py'}}
+        if name not in allowed[policy]:
+            raise ValueError('unknown declared revision member')
+        if not isinstance(record['reason'],str) or not record['reason'].strip():
+            raise ValueError('invalid declared revision record')
+        source=record['source_sha256']; destination=record['destination_sha256']
+        for value in (source,destination):
+            if not isinstance(value,str) or not re.fullmatch('[0-9a-f]{64}',value):
+                raise ValueError('declared revision hash mismatch')
+        parent=record['parent']
+        if parent is not None and not isinstance(parent,str):
+            raise ValueError('invalid declared revision chain')
+        if parent is None:
+            pinned=before['files'].get(name)
+        else:
+            if parent not in prior or prior[parent][0]!=name:
+                raise ValueError('invalid declared revision chain')
+            pinned=prior[parent][1]
+        if (pinned != source or (name in current and current[name] != source) or
+                (name not in before['files'] and parent is None and policy!='helper')):
+            raise ValueError('declared revision hash mismatch')
+        declaration=record['declaration']
+        if not isinstance(declaration,dict):raise ValueError('invalid declared revision record')
+        history_path=record['history_path']
+        expected_history = (('sup/baloot/history/before-review-boundary-'+Path(name).name+'.txt')
+                            if policy=='review' else
+                            ROLLOUT_HISTORY if policy=='rollout' else
+                            SOURCES_HISTORY if policy=='sources' else
+                            LEDGER_HISTORY if policy=='ledger' else None)
+        if history_path!=expected_history:
+            raise ValueError('invalid declared revision history reference')
+        if policy=='external':
+            if name!='gate-summary.sh' or record['history_path'] is not None or record['history_sha256'] is not None or set(declaration):
+                raise ValueError('invalid declared revision record')
+            if source==destination or digest((root/name).read_bytes())!=destination:
+                raise ValueError('declared revision hash mismatch')
+        elif policy=='review':
+            if (name not in REVIEW_MEMBERS or set(declaration)!={'schema','reason'} or
+                    declaration['schema']!='baloot-review-boundary/v1' or
+                    declaration['reason']!=record['reason']):
+                raise ValueError('invalid declared revision record')
+            if not isinstance(record['history_path'],str):raise ValueError('declared revision history missing or changed')
+            history=root/record['history_path']
             if history.is_symlink() or not history.is_file() or history.stat().st_size>262144:
-                raise ValueError('invalid baloot review boundary history')
-            historical=history.read_bytes()
-            if (digest(historical)!=member['historical_sha256'] or
-                    member['historical_sha256']!=before['files'][name]):
-                raise ValueError('baloot review boundary history differs from original closure')
-            if digest((root/name).read_bytes())!=member['current_sha256']:
-                raise ValueError('baloot closure changed beyond the external gate revision: review member')
-            before['files'][name]=member['current_sha256']
+                raise ValueError('declared revision history missing or changed')
+            raw_history=history.read_bytes()
+            if digest(raw_history)!=record['history_sha256'] or record['history_sha256']!=source:
+                raise ValueError('declared revision history missing or changed')
+            if digest((root/name).read_bytes())!=destination:raise ValueError('declared revision hash mismatch')
             if name.startswith('sup/baloot/'):
                 if name not in {r['path'] for r in certificate['ranges']}:
                     raise ValueError('review projection is not an extracted stage')
-                projection[name]=historical
-    if 'enforcement_rollout' in row:
-        verify_rollout_member(root,row['enforcement_rollout'],before)
-    if 'review_batch_sources' in row:
-        verify_review_batch_sources(root,row['review_batch_sources'],before)
-    if 'review_batch_ledger' in row:
-        verify_review_batch_ledger(root,row['review_batch_ledger'],before)
+                projection[name]=raw_history
+        else:
+            if policy not in ('rollout','sources','ledger','helper'):
+                raise ValueError('invalid declared revision record')
+            # Existing exact rewrite and helper checks remain the byte authority.
+            payload=declaration
+            if policy=='rollout':verify_rollout_member(root,payload,before)
+            elif policy=='sources':verify_review_batch_sources(root,payload,before)
+            elif policy=='ledger':verify_review_batch_ledger(root,payload,before)
+            elif policy=='helper':
+                path=root/name
+                if source!=destination or record['history_path'] is not None or record['history_sha256'] is not None or path.is_symlink() or not path.is_file() or digest(path.read_bytes())!=destination:
+                    raise ValueError('declared revision hash mismatch')
+                before['files'][name]=destination
+        if policy in ('external','review'):
+            before['files'][name]=destination
+        current[name]=destination; prior[ident]=(name,destination); seen.add(ident)
     if after!=before:raise ValueError('baloot closure changed beyond the external gate revision')
     return projection

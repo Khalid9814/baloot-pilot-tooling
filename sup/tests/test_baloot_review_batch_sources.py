@@ -102,7 +102,7 @@ class ReviewBatchSources(original.CurrentBalootWiring):
         row=self.row()
         row['review_batch_sources']['member']['historical_sha256']=sha(path.read_bytes())
         self.save_row(row)
-        with self.assertRaisesRegex(ValueError,'differs from original closure'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'declared revision hash mismatch|differs from original closure'):verify(self.root)
 
     def test_source_and_helper_symlinks_are_rejected(self):
         self.declare()
@@ -144,7 +144,7 @@ class ReviewBatchSources(original.CurrentBalootWiring):
             row=json.loads(json.dumps(base))
             mutate(row['review_batch_sources'])
             self.save_row(row)
-            with self.assertRaisesRegex(ValueError,'review batch sources '+error):verify(self.root)
+            with self.assertRaisesRegex(ValueError,'unknown declared revision member|review batch sources '+error):verify(self.root)
 
     def test_absent_declaration_keeps_existing_rules(self):
         self.assertEqual(verify(self.root)['reconstruction'],'PASS')

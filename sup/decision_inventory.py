@@ -8,10 +8,12 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import base64,fcntl,hashlib,json,os,re,sys,tempfile
+from contextlib import nullcontext
 from dataclasses import dataclass
 from types import MappingProxyType
 from pathlib import Path
 PATTERN=re.compile(r'(?:github-ci-only-(?:task-)?(?!.*\.tmp$)[A-Za-z0-9._-]+|squash-[0-9]+|owner-continue-[0-9]+|owner-approved-github-[0-9]+|packet-amendment-[0-9]+\.json|no-light-gate-codes|fix-round-limit|focus-only.txt|prep-first.txt)')
+INVENTORY_BYTES=1024*1024;DECISION_BYTES=64*1024  # Bound the manifest and each decision record.
 
 class InventoryUnavailable(ValueError):
     """The published inventory cannot establish a complete decision view."""
@@ -32,12 +34,12 @@ class DecisionView:
             raise ValueError('invalid decision name')
         return name not in self.inventory
 
-def read_view(state):
+def read_view(state,*,locked=False):
     state=Path(state)
     try:
-        with (state/'.claimlock.mutex').open('a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX)
-            record=json.loads((state/'decision-inventory.json').read_text())
+        with (nullcontext() if locked else (state/'.claimlock.mutex').open('a')) as lock:
+            if lock:fcntl.flock(lock,fcntl.LOCK_EX)
+            from repair_lifecycle.records import read;record=json.loads(read(state/'decision-inventory.json',INVENTORY_BYTES))
             if not isinstance(record,dict):
                 raise InventoryUnavailable('invalid decision inventory')
             files=record.get('files')
@@ -47,13 +49,8 @@ def read_view(state):
                     any(not isinstance(n,str) or not PATTERN.fullmatch(n) or not isinstance(v,str) for n,v in files.items()) or
                     snapshot_digest(files)!=generation):
                 raise InventoryUnavailable('invalid decision inventory')
-            disk={}
-            for path in state.iterdir():
-                if not PATTERN.fullmatch(path.name):
-                    continue
-                if path.is_symlink() or not path.is_file():
-                    raise InventoryUnavailable('invalid decision file')
-                disk[path.name]=path
+            disk={p.name:p for p in state.iterdir() if PATTERN.fullmatch(p.name)}
+            if any(p.is_symlink() or not p.is_file() for p in disk.values()):raise InventoryUnavailable('invalid decision file')
             if set(disk)!=set(files):
                 raise InventoryUnavailable('decision inventory is incomplete')
             decoded={}
@@ -61,7 +58,7 @@ def read_view(state):
                 try: expected=base64.b64decode(encoded,validate=True)
                 except (ValueError,base64.binascii.Error) as exc:
                     raise InventoryUnavailable('invalid decision bytes') from exc
-                actual=disk[name].read_bytes()
+                actual=read(disk[name],DECISION_BYTES)
                 if actual!=expected:
                     raise InventoryUnavailable('decision bytes differ')
                 decoded[name]=actual
@@ -69,6 +66,8 @@ def read_view(state):
             return DecisionView(generation,frozen,frozen)
     except InventoryUnavailable:
         raise
+    except RecursionError as exc:
+        raise InventoryUnavailable('invalid decision inventory') from exc
     except (OSError,ValueError,KeyError,TypeError,AttributeError) as exc:
         raise InventoryUnavailable('decision inventory unavailable') from exc
 

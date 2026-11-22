@@ -1,20 +1,10 @@
-"""Opt-in owner-request delivery through the canonical Telegram ask API."""
-import hashlib
-import json
-import os
-from pathlib import Path
-import stat
-import subprocess
-import time
+"""Opt-in owner-request delivery through the canonical Telegram ask API.""";import hashlib;import json;import os;from pathlib import Path;import stat;import subprocess;import time;import math;import psutil
 
-FAILED = 'owner-ask delivery failed'
-UNCERTAIN = 'owner-ask delivery uncertain; reconciliation required'
-MISMATCH = 'owner-ask receipt missing or mismatched'
+FAILED = 'owner-ask delivery failed';UNCERTAIN = 'owner-ask delivery uncertain; reconciliation required';MISMATCH = 'owner-ask receipt missing or mismatched'
 
 
 def validate(delivery, invalid):
-    statuses=('inflight','sent','failed','uncertain',FAILED,UNCERTAIN)
-    ask=delivery['ask']
+    statuses=('inflight','sent','failed','uncertain',FAILED,UNCERTAIN);ask=delivery['ask']
     if (not isinstance(ask,dict) or ask.get('channel')!='ask' or
         type(ask.get('attempts'))!=int or not 0<=ask['attempts']<=3 or
         ask.get('status') not in statuses or
@@ -32,11 +22,16 @@ def validate(delivery, invalid):
             invalid('invalid delivery receipt')
     elif 'receipt' in ask:
         invalid('invalid delivery receipt')
+    child=ask.get('child')
+    if child is not None and (not isinstance(child,dict) or set(child)!={'pid','created','deadline'} or
+        type(child.get('pid')) is not int or child['pid']<=0 or
+        type(child.get('created')) not in (int,float) or not math.isfinite(child['created']) or
+        type(child.get('deadline')) not in (int,float) or not math.isfinite(child['deadline'])):
+        invalid('invalid delivery child identity')
 
 
 def enabled(state):
-    marker=Path(state)/'owner-ask.enabled'
-    return not marker.is_symlink() and marker.is_file()
+    marker=Path(state)/'owner-ask.enabled';return not marker.is_symlink() and marker.is_file()
 
 
 def canonical(active):
@@ -91,13 +86,7 @@ def _bridge(q,key,question,stdout=None):
 def prepare(q,data,delivery,active):
     key,question=canonical(active)
     if delivery.get('marker') is not None:Path(delivery['marker']).touch()
-    ask=delivery.setdefault('ask',dict(channel='ask',attempts=0,status='failed'))
-    ask['channel']='ask';ask['attempts']+=1;ask['status']='inflight'
-    ask.pop('receipt',None);ask.pop('detail',None)
-    delivery['channel']='ask';delivery['key']=key;delivery['ask_question']=question
-    q.save(data)
-    script=script_path()
-    return ['bash',str(script),key,question],dict(os.environ,OWNER_APPROVAL_STATE=str(q.root)),key,question
+    ask=delivery.setdefault('ask',dict(channel='ask',attempts=0,status='failed'));ask['channel']='ask';ask['attempts']+=1;ask['status']='inflight';ask.pop('receipt',None);ask.pop('detail',None);delivery['channel']='ask';delivery['key']=key;delivery['ask_question']=question;q.save(data);script=script_path();return ['bash',str(script),key,question],dict(os.environ,OWNER_APPROVAL_STATE=str(q.root)),key,question
 
 
 def finish(q,delivery,key,question,stdout,returncode,error=None):
@@ -110,14 +99,12 @@ def finish(q,delivery,key,question,stdout,returncode,error=None):
     if state=='uncertain' or returncode==0:
         ask['status']=UNCERTAIN;ask['detail']=MISMATCH;return UNCERTAIN
     if state=='missing' and returncode not in (None,0):
-        ask['status']=FAILED if ask['attempts']>=3 else 'failed'
-        return ask['status']
+        ask['status']=FAILED if ask['attempts']>=3 else 'failed';return ask['status']
     ask['status']=UNCERTAIN;ask['detail']=MISMATCH;return UNCERTAIN
 
 
 def reconcile(q,delivery):
-    key,question=delivery['key'],delivery['ask_question']
-    state,receipt=_bridge(q,key,question);ask=delivery['ask']
+    key,question=delivery['key'],delivery['ask_question'];state,receipt=_bridge(q,key,question);ask=delivery['ask']
     if state=='success':
         ask.update(status='sent',receipt=receipt);delivery['woken']=True;return 'sent'
     if state=='missing':
@@ -125,14 +112,39 @@ def reconcile(q,delivery):
     ask['status']=UNCERTAIN;ask['detail']=MISMATCH;return UNCERTAIN
 
 
+def child_live(ask,now):
+    """Unknown or matching child identity remains protected until its deadline.""";child=ask.get('child')
+    if not child:return False
+    if now>=child['deadline']:return False
+    try:
+        process=psutil.Process(child['pid'])
+        return (process.create_time()==child['created'] and process.is_running() and
+                process.status() not in (psutil.STATUS_ZOMBIE,psutil.STATUS_DEAD))
+    except psutil.NoSuchProcess:return False
+    except (OSError,psutil.Error):return True
+
+
+def _launch(command,env):
+    return subprocess.Popen(command,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+
+
+def _spawn(q,data,delivery,identity,call):
+    process=_launch(call[0],call[1]);created=psutil.Process(process.pid).create_time();child=dict(pid=process.pid,created=created,deadline=time.time()+30)
+    with q.transaction():
+        q.now=time.time()
+        latest=q.load();active=latest['active'];current=active.get('delivery') if active else None
+        same=((active or {}).get('kind'),(active or {}).get('pr'),(active or {}).get('head'),
+              (active or {}).get('requested'),(active or {}).get('attempt',1))==identity
+        if same and current and current.get('ask',{}).get('status')=='inflight':current['ask']['child']=child;q.save(latest)
+    return process
+
+
 def alert(q,status):
-    severity='CRIT' if status in (FAILED,UNCERTAIN) else 'WARN'
-    (q.root/'enforcement-question-alert.json').write_text(json.dumps(dict(severity=severity,reason=status))+'\n')
+    severity='CRIT' if status in (FAILED,UNCERTAIN) else 'WARN';(q.root/'enforcement-question-alert.json').write_text(json.dumps(dict(severity=severity,reason=status))+'\n')
 
 
 def deliver_if_ask(q,revalidate=True,repo='/home/khalid/work/baloot-platform',merge_lock=None):
-    """Handle only pinned or newly opted-in requests; otherwise let wake delivery run."""
-    from owner_requests import MalformedDelivery, _delivery_merge_lock
+    """Handle only pinned or newly opted-in requests; otherwise let wake delivery run.""";from owner_requests import MalformedDelivery, _delivery_merge_lock
     with _delivery_merge_lock(q,merge_lock) as release_merge:
         if release_merge is None:return 0
         with q.transaction():
@@ -152,8 +164,7 @@ def deliver_if_ask(q,revalidate=True,repo='/home/khalid/work/baloot-platform',me
             if q.expire(data):q.save(data);(q.root/'enforcement-question-alert.json').unlink(missing_ok=True);return 0
             if revalidate:
                 try:
-                    from merge_slot import collect,ruleset_execution
-                    rows=collect(repo,q.root,active['pr'])
+                    from merge_slot import collect,ruleset_execution;rows=collect(repo,q.root,active['pr'])
                     if any(r.get('collection_error') for r in rows):raise ValueError('readiness evidence unavailable')
                     execution=ruleset_execution(q.root,repo) if active['kind']=='OWN-RULESET-PRE' or any(
                         r.get('task_code')=='CI-READY-2-P1B3B' for r in rows) else None
@@ -170,23 +181,35 @@ def deliver_if_ask(q,revalidate=True,repo='/home/khalid/work/baloot-platform',me
             status=delivery.get('ask',{}).get('status')
             if delivery.get('woken') and status=='sent':return 0
             if status=='sent':
-                delivery['woken']=True;(q.root/'enforcement-question-alert.json').unlink(missing_ok=True)
-                q.save(data);return 0
+                delivery['woken']=True;(q.root/'enforcement-question-alert.json').unlink(missing_ok=True);q.save(data);return 0
             if status=='inflight':
+                if child_live(delivery.get('ask',{}),time.time()):return 0
                 outcome=reconcile(q,delivery)
                 if outcome=='sent':(q.root/'enforcement-question-alert.json').unlink(missing_ok=True)
                 else:alert(q,outcome)
                 q.save(data);return 0 if outcome=='sent' else 1
             if status in ('uncertain',UNCERTAIN,FAILED):alert(q,status);return 1
             try:
-                call=prepare(q,data,delivery,active)
-                identity=(active['kind'],active['pr'],active['head'],active['requested'],active.get('attempt',1))
+                call=prepare(q,data,delivery,active);identity=(active['kind'],active['pr'],active['head'],active['requested'],active.get('attempt',1));delivery['ask']['child']=dict(pid=os.getpid(),created=psutil.Process().create_time(),deadline=time.time()+30);q.save(data)
             except (OSError,ValueError,TypeError) as exc:alert(q,str(exc));return 1
         release_merge()
+        try:
+            process=_spawn(q,data,delivery,identity,call)
+            if process is None:return 1
+        except (OSError,ValueError,TypeError,subprocess.SubprocessError) as exc:
+            with q.transaction():
+                q.now=time.time()
+                latest=q.load();current=(latest['active'] or {}).get('delivery')
+                if current and current.get('ask',{}).get('status')=='inflight':
+                    ask=current['ask'];ask.pop('child',None);ask['status']='failed' if ask['attempts']<3 else FAILED;q.save(latest);status=ask['status']
+                else:status=str(exc)
+            alert(q,status);return 1
         error=None;result=None
         try:
-            completed=subprocess.run(call[0],env=call[1],check=False,capture_output=True,timeout=30)
-            result=(completed.stdout,completed.returncode)
+            try:stdout,_=process.communicate(timeout=30)
+            except subprocess.TimeoutExpired as exc:
+                process.kill();process.communicate();error=exc
+            if error is None:result=(stdout,process.returncode)
         except (OSError,subprocess.SubprocessError) as exc:error=exc
         with q.transaction():
             q.now=time.time()
@@ -199,7 +222,7 @@ def deliver_if_ask(q,revalidate=True,repo='/home/khalid/work/baloot-platform',me
                     current_delivery.get('ask',{}).get('status')!='inflight'):return 1
             outcome=finish(q,current_delivery,call[2],call[3],result[0] if result else None,
                            result[1] if result else None,error)
-            path=q.root/'enforcement-question-alert.json'
+            current_delivery['ask'].pop('child',None);path=q.root/'enforcement-question-alert.json'
             if outcome=='sent':path.unlink(missing_ok=True)
             else:alert(q,outcome)
             q.save(latest);return 0 if outcome=='sent' else 1

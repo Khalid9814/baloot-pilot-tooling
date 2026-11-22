@@ -224,6 +224,7 @@ class Requests:
                 row=current
                 rows=[row if r['number']==row['number'] else r for r in rows]
             result=self._reserve(row,kind,rows,ruleset_execution)
+            durable=False
             # Reservation, durable outbox publication and wake scheduling precede
             # any competing guard/PUT. A durable delivery retries independently.
             if publish is not None:
@@ -242,7 +243,7 @@ class Requests:
                     durable=(active is not None and
                         all(active.get(k)==result.get(k) for k in ('kind','pr','head','requested','attempt')) and
                         isinstance(active.get('delivery'),dict))
-                if durable:_deliver(self,revalidate=False,merge_lock=lock)
+        if publish is not None and durable:_deliver(self,revalidate=False)
         return result
 
     def publication_snapshot(self):
@@ -333,7 +334,8 @@ def _delivery_merge_lock(q,lock=None):
     released=False
     def release():
         nonlocal released
-        if not released:
+        # Borrowed descriptors belong to the caller's merge transaction.
+        if owned and not released:
             fcntl.flock(lock,fcntl.LOCK_UN);released=True
     try:yield release
     finally:

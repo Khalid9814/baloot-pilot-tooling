@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 SUP=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SUP))
-from owner_requests import Requests,publish_question,deliver_questions,_deliver
+from owner_requests import Requests,publish_question,deliver_questions,_deliver,_delivery_merge_lock
 from sup.tests.test_enforce_0d import row
 
 
@@ -30,6 +30,16 @@ class OwnerDeliveryBoundary(unittest.TestCase):
                 try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
                 except BlockingIOError:self.fail(f'delivery subprocess owns {path.name}')
                 finally:fcntl.flock(lock,fcntl.LOCK_UN)
+
+    def test_borrowed_merge_lock_remains_held_after_delivery_probe(self):
+        path=self.root/'.baloot.lock'
+        with path.open('a') as borrowed:
+            fcntl.flock(borrowed,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with _delivery_merge_lock(self.q,borrowed):pass
+            with path.open('a') as contender:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(contender,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            fcntl.flock(borrowed,fcntl.LOCK_UN)
 
     def completed_wake(self,command,**kwargs):
         self.probe_locks()
@@ -146,6 +156,24 @@ class OwnerDeliveryBoundary(unittest.TestCase):
             publish_question(self.root/'outbox','Question','direct-7',['fixture-wake'],state=self.state)
         wake.assert_called_once()
         self.assertTrue(self.q.load()['active']['delivery']['woken'])
+
+    def test_expired_reservation_gets_new_bridge_identity_and_live_one_stays_sent(self):
+        from owner_requests import TTL
+        keys=[]
+        def send(command,**kwargs):keys.append(command[1]);return self.completed_wake(command,**kwargs)
+        with patch('owner_requests.subprocess.run',side_effect=send) as wake, patch('owner_requests.time.time',side_effect=lambda:self.q.now):
+            self.q._reserve(self.r,'MERGE-APPROVAL',[self.r])
+            publish_question(self.root/'outbox','Question','renew',['fixture-wake'],state=self.state)
+            first=self.q.load()['active']['delivery']['key']
+            from owner_requests import _deliver
+            self.assertEqual(_deliver(self.q,revalidate=False),0)
+            self.assertEqual(len(keys),1,'an unexpired delivered reservation must not resend')
+            self.q.now+=TTL
+            self.q._reserve(self.r,'MERGE-APPROVAL',[self.r])
+            publish_question(self.root/'outbox','Question','renew',['fixture-wake'],state=self.state)
+        self.assertEqual(wake.call_count,2)
+        self.assertEqual(len(keys),2);self.assertNotEqual(first,self.q.load()['active']['delivery']['key'])
+        self.assertEqual(keys[0],first);self.assertEqual(keys[1],self.q.load()['active']['delivery']['key'])
 
     def test_watchdog_runs_delivery_after_releasing_merge_and_request_locks(self):
         from owner_delivery.defer import defer_delivery

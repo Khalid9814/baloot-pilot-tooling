@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != 'baa1ecf4c1b8c3e604ecdcb84e9249e3f755edd6219fd10be94d3f89b6bade85':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '8c39fff8cfb7bd0db043f40d9040011f3a98abbd2824b890616c47959155f565':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -108,7 +108,10 @@
 +-    log "PR #$pr: regate without agent"
 +-    return 2
 +@@ -138 +143 @@
-@@ -228 +319,12 @@
+@@ -225,0 +317,2 @@
++@@ -140,0 +146 @@
+++    lifecycle ask-scope "$pr" "$paths" > /dev/null || log "PR #$pr: scope owner ask deferred; identical refused request is not retried automatically"
+@@ -228 +321,12 @@
 -@@ -92 +92 @@
 +@@ -32 +32,2 @@
 +-  local pr=${1:-} t0=$SECONDS packet=.autopilot/task-packet.md body admission rc=1
@@ -122,7 +125,7 @@
 ++      mv .autopilot/pr-body-update-head.tmp .autopilot/pr-body-update-head || return 1
 ++    elif [ -n "$pr" ] && [ "$body" = .autopilot/pr-body-update.md ]; then
 +@@ -92 +97 @@
-@@ -243 +345,7 @@
+@@ -243 +347,7 @@
 -@@ -5 +5 @@
 +@@ -2 +2,4 @@
 +-  local op=$1; shift
@@ -131,7 +134,7 @@
 ++    context=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
 ++  fi
 +@@ -5,2 +8,3 @@
-@@ -245 +353,13 @@
+@@ -245 +355,13 @@
 -+    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
 +-  else python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
 ++    local context_arg; printf -v context_arg '%q' "$context"
@@ -146,7 +149,7 @@
 ++  elif [ -n "${TASK_INCIDENT:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"terminal-held\",\"incident\":\"$TASK_INCIDENT\"}" >/dev/null || return 1
 ++  elif [ -n "${TASK_START_HEAD:-}${TASK_HAS_EFFECTS:-}" ]; then task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null || return 1
 ++  else task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null || return 1; fi
-@@ -273 +393,20 @@
+@@ -273 +395,20 @@
 -@@ -94 +94 @@
 +@@ -35 +35 @@
 +-  local pr=$1 v pid base review_head
@@ -168,10 +171,10 @@
 ++    mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 2
 ++    rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 2
 +@@ -94 +104 @@
-@@ -276 +415 @@
+@@ -276 +417 @@
 -@@ -128 +128 @@
 +@@ -128 +138 @@
-@@ -278,0 +418,41 @@
+@@ -278,0 +420,41 @@
 +@@ -160 +170,3 @@
 +-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
 ++    # A review BLOCK on the published head remains a needs-fix handoff. Local
@@ -213,7 +216,7 @@
 ++    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
 +@@ -109,0 +124 @@
 ++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
-@@ -302 +482,16 @@
+@@ -302 +484,16 @@
 -@@ -105 +105 @@
 +@@ -91,2 +91,2 @@
 +-  local draft_pr=${fixpr:-${adopt:-${newpr:-}}}
@@ -231,7 +234,7 @@
 ++    }
 ++  fi
 +@@ -105 +112 @@
-@@ -304,0 +500,20 @@
+@@ -304,0 +502,20 @@
 +@@ -114,0 +122,19 @@
 ++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
 ++        local _staged_head _fresh_head _fresh_body
@@ -252,12 +255,24 @@
 ++        mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 1
 ++        rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 1
 ++      fi
-@@ -313 +528,25 @@
+@@ -310 +527,10 @@
+-@@ -11 +11 @@
++@@ -9,0 +10,8 @@
+++  if [ "$op" = ask-scope ]; then
+++    local encoded
+++    encoded=$(printf '%s' "$sig" | base64 | tr -d '\n') || return 1
+++    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++      printf '%s' "$encoded" | $KW_SSH "python3 '${KW_S%/baloot-state}/sup/prep/scope_delivery.py' '$KW_S' '$pr'"
+++    else printf '%s' "$encoded" | python3 "$D/sup/prep/scope_delivery.py" "$S" "$pr"; fi
+++    return
+++  fi
++@@ -11 +19 @@
+@@ -313 +539,25 @@
 -@@ -32 +32 @@
-+@@ -15 +15 @@
++@@ -15 +23 @@
 +-  local pr=${fixpr:-${adopt:-}}
 ++  local pr=${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
-+@@ -20,2 +20,9 @@
++@@ -20,2 +28,9 @@
 +-  local expected_head=""
 +-  if [ "$1" = git ] && [ "${2:-}" = push ] && [ -n "${br:-}" ]; then expected_head=$(git rev-parse "origin/$br") || return 1
 ++  local expected_head="" push_branch upstream result_head
@@ -269,48 +284,48 @@
 ++      [ "$upstream" = "refs/remotes/origin/$push_branch" ] || return 1
 ++    fi
 ++    expected_head=$(git rev-parse --verify "refs/remotes/origin/$push_branch^{commit}") || return 1
-+@@ -24 +31,4 @@
++@@ -24 +39,4 @@
 +-  if [ "$1" = git ] && [ "${2:-}" = push ]; then args+=(--result-head "$(git rev-parse HEAD)"); fi
 ++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
 ++    result_head=$(git rev-parse --verify 'HEAD^{commit}') || return 1
 ++    args+=(--result-head "$result_head")
 ++  fi
-+@@ -28 +38 @@
++@@ -28 +46 @@
 +-  local pr=${1:-${fixpr:-${adopt:-}}}
 ++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
-+@@ -32 +42 @@
-@@ -316 +555 @@
++@@ -32 +50 @@
+@@ -316 +566 @@
 -@@ -40 +40 @@
-+@@ -40,2 +50,2 @@
-@@ -318,2 +557,4 @@
++@@ -40,2 +58,2 @@
+@@ -318,2 +568,4 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 ++    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-v1 '$1' sknana '$$' '$boot' '$created'") || return 1
 ++  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim-repair-v1 "$1" khalidWorks $$) || return 1; fi
-+@@ -44 +54 @@
-@@ -322 +563 @@
++@@ -44 +62 @@
+@@ -322 +574 @@
 -@@ -50 +50 @@
-+@@ -50 +60 @@
-@@ -325 +566,3 @@
++@@ -50 +68 @@
+@@ -325 +577,3 @@
 -@@ -54 +54 @@
-+@@ -52,0 +63 @@
++@@ -52,0 +71 @@
 ++sys.path.insert(0,str(root.parent/'sup'))
-+@@ -54,2 +65,2 @@
-@@ -326,0 +570 @@
++@@ -54,2 +73,2 @@
+@@ -326,0 +581 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
-@@ -328 +572,6 @@
+@@ -328 +583,6 @@
 -@@ -77,3 +77,5 @@
 ++             f"fixcount-{pr}", f"pr-lifecycle-{pr}.json", f"github-ci-only-{pr}", "fix-round-limit",
-+@@ -75 +86,2 @@
++@@ -75 +94,2 @@
 +-    return result
 ++    from repair_projection import claim_source
 ++    return claim_source(root,pr,result)
-+@@ -77,3 +89,5 @@
-@@ -337 +586 @@
++@@ -77,3 +97,5 @@
+@@ -337 +597 @@
 -@@ -87,45 +89 @@
-+@@ -87,2 +101,40 @@
-@@ -340 +589,41 @@
++@@ -87,2 +109,40 @@
+@@ -340 +600,41 @@
 --from pathlib import Path
 ++  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 ++  rc=$?; rm -f "$snapshot"; return "$rc"
@@ -352,8 +367,8 @@
 ++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
-+@@ -90,45 +142,93 @@
-@@ -383 +672,96 @@
++@@ -90,45 +150,93 @@
+@@ -383 +683,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -387,3 +402,49 @@
 ++    REPAIR_ATTEMPT_PR=$pr; REPAIR_STEP=0
 ++  fi
 ++  [ "$REPAIR_ATTEMPT_PR" = "$pr" ] || return 1
+++  REPAIR_STEP=$((REPAIR_STEP + 1))
+++  row=$(repair_rpc round-step "$pr" "attempt=$REPAIR_ATTEMPT" "ordinal=$REPAIR_STEP" \
+++    "head=$head" "prompt_sha256=$prompt" "guidance_sha256=$REPAIR_GUIDANCE_SHA" "flow=${ISOLATION_FLOW:-prep-implementation}") || return 1
+++  launch=$(python3 -c 'import json,sys;print("yes" if json.load(sys.stdin)["round_receipt"]["launch"] is True else "no")' <<< "$row") || return 1
+++  [ "$launch" = yes ] # A replayed reservation is observation, never another launch.
+++}
+++repair_round_complete() { # Must run before releasing the exact original process lease.
+++  [ -n "${REPAIR_ATTEMPT:-}" ] || return 0
+++  local head status=interrupted
+++  head=$(git -C "${FIX_REPO:-$W/repo}" rev-parse HEAD) || return 1
+++  # Completion describes the writer effect, not success of subsequent gates or
+++  # the shell. A definite failed environment round still needs reviewed credit.
+++  [ "${REPAIR_WRITER_UNCERTAIN:-1}" != 0 ] || status=completed
+++  repair_rpc round-complete "$REPAIR_ATTEMPT_PR" "attempt=$REPAIR_ATTEMPT" "status=$status" "head=$head" > /dev/null || {
+++    log "PR #$REPAIR_ATTEMPT_PR: completion unresolved; central reservation remains charged"; return 1;
+++  }
+++}
+++
+++repair_credit_regated() {
+++  local pr=$1 head=$2 row run sha
+++  row=$(repair_rpc round-view "$pr") || return 1
+++  [ "$(python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["regate_required"]))' <<< "$row")" = 1 ] || return 0
+++  run=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["run"])' "$S/evidence-$pr.md.identity.json") || return 1
+++  sha=$(sha256sum "$S/evidence-$pr.md" | cut -d' ' -f1) || return 1
+++  repair_rpc round-regated "$pr" "head=$head" "run=$run" "sha256=$sha" > /dev/null
+++}
+++
+++repair_guidance_pending() {
+++  local row
+++  row=$(repair_rpc round-view "$1") || return 1
+++  python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["guidance_pending"]))' <<< "$row"
+++}
+++
+++repair_guidance_append() { # Use the immutable captured bytes, never re-read mutable guidance for a prompt.
+++  case "${ISOLATION_FLOW:-prep-implementation}" in prep-library|prep-review) return 0 ;; esac
+++  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
+++  [ -n "$pr" ] || return 0
+++  if [ -z "${REPAIR_GUIDANCE_CAPTURE:-}" ]; then
+++    standing_guidance "$pr" "$W/standing-guidance.md" || [ "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" = - ] || return 1
+++  fi
+++  python3 - "$D/sup" "${REPAIR_GUIDANCE_CAPTURE:-}" "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" "$1" <<'PYGUIDANCEINPUT'
+++import hashlib,sys
+++from pathlib import Path
+++sys.path.insert(0,sys.argv[1])
+++from repair_lifecycle.records import read
+++raw=read(Path(sys.argv[2]),16*1024*1024,missing=None) if sys.argv[2] else None

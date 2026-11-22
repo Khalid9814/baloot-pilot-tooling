@@ -143,6 +143,7 @@ nochange_prelaunch() { # copied evidence + repair packet exist; 0 launch, 1 esca
     { echo "# SCOPE_UPDATE_REQUIRED PR #$pr"; printf '%s\n' "$paths"; cat .autopilot/fix-evidence.md; } > "$S/repair-notes-$pr.md"
     echo "$pr SCOPE_UPDATE_REQUIRED $paths" > "$S/ESCALATE-$pr"
     log "NOCHANGE-PREVENTED reason=scope pr=$pr SCOPE_UPDATE_REQUIRED $paths"; mirror_esc "$pr"
+    lifecycle ask-scope "$pr" "$paths" > /dev/null || log "PR #$pr: scope owner ask deferred; identical refused request is not retried automatically"
     gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --add-label autopilot:escalated > /dev/null
     return 1
   fi

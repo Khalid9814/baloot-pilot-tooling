@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from sup.checks.baloot_wiring_revision import CLOSURE_HISTORY, LEDGER_HISTORY, REVIEW_MEMBERS
 from sup.checks.verify_baloot_extraction import verify
+from sup.tests.test_baloot_current_wiring import generic_row, legacy_row
 
 ROOT=Path(__file__).resolve().parents[2]
 sha=lambda raw:hashlib.sha256(raw).hexdigest()
@@ -25,8 +26,8 @@ class BalootReviewProjection(unittest.TestCase):
             shutil.copyfile(ROOT/name,dest)
         self.sidecar=self.root/'sup/baloot/current-wiring.json'
 
-    def row(self):return json.loads(self.sidecar.read_bytes())
-    def save(self,row):self.sidecar.write_text(json.dumps(row,indent=2)+'\n')
+    def row(self):return legacy_row(self.sidecar)
+    def save(self,row):self.sidecar.write_text(json.dumps(generic_row(row),indent=2)+'\n')
 
     def test_full_reconstruction_uses_verified_history_with_original_mutation_reversal(self):
         result=verify(self.root)
@@ -80,14 +81,19 @@ class BalootReviewProjection(unittest.TestCase):
         original=self.sidecar.read_bytes()
         for kind in ('missing','extra','traversal','unknownfield'):
             with self.subTest(kind=kind):
-                row=json.loads(original)
+                self.sidecar.write_bytes(original)
+                row=self.row()
                 members=row['review_boundary']['members']
                 if kind=='missing':del members['threads.sh']
                 elif kind=='extra':members['sup/baloot/startup.sh']=members['threads.sh']
                 elif kind=='traversal':members['../threads.sh']=members.pop('threads.sh')
                 else:row['review_boundary']['history_path']='elsewhere'
                 self.save(row)
-                with self.assertRaisesRegex(ValueError,'review boundary schema'):verify(self.root)
+                expected={'missing':'^baloot closure changed beyond the external gate revision$',
+                          'extra':'^unknown declared revision member$',
+                          'traversal':'^unknown declared revision member$',
+                          'unknownfield':'^invalid declared revision record$'}[kind]
+                with self.assertRaisesRegex(ValueError,expected):verify(self.root)
         self.sidecar.write_bytes(original)
 
     def test_repinning_history_cannot_replace_the_original_closure_anchor(self):
@@ -97,17 +103,17 @@ class BalootReviewProjection(unittest.TestCase):
         history.write_bytes(history.read_bytes()+b'\n# fabricated history\n')
         row['review_boundary']['members'][name]['historical_sha256']=sha(history.read_bytes())
         self.save(row)
-        with self.assertRaisesRegex(ValueError,'history differs from original closure'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):verify(self.root)
 
     def test_symlink_or_missing_historical_stage_is_rejected(self):
         history=self.root/'sup/baloot/history/before-review-boundary-repair.sh.txt'
         raw=history.read_bytes()
         history.unlink()
-        with self.assertRaisesRegex(ValueError,'invalid baloot review boundary history'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'^declared revision history missing or changed$'):verify(self.root)
         target=self.root/'other'
         target.write_bytes(raw)
         history.symlink_to(target)
-        with self.assertRaisesRegex(ValueError,'invalid baloot review boundary history'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'^declared revision history missing or changed$'):verify(self.root)
 
     def test_current_whole_closure_is_verified_before_projection(self):
         path=self.root/'sup/baloot/review-runtime.sh'
@@ -118,7 +124,7 @@ class BalootReviewProjection(unittest.TestCase):
         row=self.row()
         row['review_boundary']['members']['sup/baloot/repair.sh']['current_sha256']='0'*64
         self.save(row)
-        with self.assertRaisesRegex(ValueError,'beyond the external gate revision'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):verify(self.root)
 
     def test_original_mutation_history_remains_mandatory_after_projection(self):
         path=self.root/'sup/baloot/mutation-revision.json'

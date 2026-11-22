@@ -1,0 +1,13 @@
+{
+  "core": [
+    "test_merge_slot_required_checks.py",
+    "test_main_known.py",
+    "test_health_invariants.py",
+    "test_checks_judge_attempts.py",
+    "test_size_migration_landing.py",
+    "test_baloot_enforcement_wiring.py",
+    "test_isolation_setup.py",
+    "test_pilot_git_metadata_bounds.py",
+    "e2e/smoke.py"
+  ]
+}

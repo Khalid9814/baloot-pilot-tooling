@@ -13,6 +13,9 @@ case "${PILOT_SIZE_BOOTSTRAP_MIGRATION:-0}" in
   *) echo 'selftest: PILOT_SIZE_BOOTSTRAP_MIGRATION must be 0 or 1' >&2; exit 1 ;;
 esac
 export PILOT_TREE=$(readlink -f "${PILOT_TREE:-$(dirname "$(dirname "$(readlink -f "$0")")")}")
+if [ -f "$PILOT_TREE/.pilot-test-selection.json" ]; then
+  export PILOT_TEST_SELECTION_FILE="$PILOT_TREE/.pilot-test-selection.json"
+fi
 if [ -z "${PILOT_TEST_ROOT:-}" ]; then
   exec bash "$PILOT_TREE/sup/test-isolated.sh" bash "$PILOT_TREE/sup/selftest.sh" "$@"
 fi

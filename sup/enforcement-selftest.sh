@@ -13,4 +13,8 @@ fi
 cd "$PILOT_TREE"
 # The suite contains real child-process wall-clock deadlines. Demoting only
 # its processes lets unrelated normal-priority work starve those contracts.
+if [ -n "${PILOT_TEST_SELECTION_FILE:-}" ]; then
+  [ "$PILOT_TEST_SELECTION_FILE" = "$PILOT_TREE/.pilot-test-selection.json" ] || { echo 'enforcement selftest: unexpected selection file path' >&2; exit 1; }
+  exec python3 "$PILOT_TREE/sup/ci/run_unittests.py" --selection-file "$PILOT_TEST_SELECTION_FILE"
+fi
 exec python3 "$PILOT_TREE/sup/ci/run_unittests.py"

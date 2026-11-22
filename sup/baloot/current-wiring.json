@@ -6,66 +6,170 @@
   "historical_closure_sha256": "e7434ec23680ecfaf8c2ce0cd41ef7679e6fe88043cd092e45d401853a1e3f27",
   "current_entry_sha256": "157a84d5a16efb2f1b9b3fdeca213640d0289925147cc3b7593e852f049e74d1",
   "current_closure_sha256": "5dc0ab47d28191f67f2ca54b47a0deaffaf4f13516ec7cb33a5c1e61896647b3",
-  "external_revision": {
-    "path": "gate-summary.sh",
-    "before_sha256": "e6c5dfaec81164ee854278b964636e1904393f153972df9dfe19059d9a93db34",
-    "after_sha256": "05a061b611090d97f7531139abaff4a4c6d1c116675780b6ef7825bdb6c93b7b"
-  },
-  "review_boundary": {
-    "schema": "baloot-review-boundary/v1",
-    "reason": "Independent reviews are read-only; unaccounted merge-slot writers are refused. The dormant repair entry has no immutable judged-head receipt and fails closed before any read or disposition.",
-    "members": {
-      "sup/baloot/active-slot.sh": {
-        "historical_sha256": "ee356811d206a35966d692aac5f9fd953626d6486d88b1ad4952a135b9a0360d",
-        "current_sha256": "460a35f9df6ded84e7692a108717e785915b0e45d5ebe629e4ae3aaecdd61d21"
-      },
-      "sup/baloot/repair.sh": {
-        "historical_sha256": "b1195bb7dfbbd78625e98352526937953ecaf10514c217156187b615f32e3f7a",
-        "current_sha256": "585101c37667f8a6ac4d262430719363a7afe229ecf2e3b284d3f06f4abbddb0"
-      },
-      "sup/baloot/review-runtime.sh": {
-        "historical_sha256": "3bd44dcddee9bc061141e65edf2ba0d91fbd2f8d48e6a4d25bd908b2c8d568ce",
-        "current_sha256": "687ea0cc39060c28b0bd3817381275b8d1b80471761e12a9731d425294a5316f"
-      },
-      "threads.sh": {
-        "historical_sha256": "0c3648e62d71e4a38a4009c4f3b6b54ef1c873a0fd1c375b6d63d36fa0aab7bd",
-        "current_sha256": "cb2f65654d9a5981114a72f29c350d5664b89767bc7fa58011e928a57a3ada4f"
+  "revisions": [
+    {
+      "id": "gate-summary",
+      "policy": "external",
+      "member": "gate-summary.sh",
+      "source_sha256": "e6c5dfaec81164ee854278b964636e1904393f153972df9dfe19059d9a93db34",
+      "destination_sha256": "05a061b611090d97f7531139abaff4a4c6d1c116675780b6ef7825bdb6c93b7b",
+      "reason": "PR83 P2 4579833189: preserve original S2 evidence while gate-summary propagates the required split-disposition label failure. Issue #91 (A2-15): gate-summary keeps its exit status under pipefail by bounding output inside awk and testing the summary with here-strings. Issue #359: publish decision mutations and inventory under one mutex generation. PR #364: resolve decision writer from the selected code root and report failed light-gate recording.",
+      "parent": null,
+      "history_path": null,
+      "history_sha256": null,
+      "declaration": {}
+    },
+    {
+      "id": "review-active-slot.sh",
+      "policy": "review",
+      "member": "sup/baloot/active-slot.sh",
+      "source_sha256": "ee356811d206a35966d692aac5f9fd953626d6486d88b1ad4952a135b9a0360d",
+      "destination_sha256": "460a35f9df6ded84e7692a108717e785915b0e45d5ebe629e4ae3aaecdd61d21",
+      "reason": "Independent reviews are read-only; unaccounted merge-slot writers are refused. The dormant repair entry has no immutable judged-head receipt and fails closed before any read or disposition.",
+      "parent": null,
+      "history_path": "sup/baloot/history/before-review-boundary-active-slot.sh.txt",
+      "history_sha256": "ee356811d206a35966d692aac5f9fd953626d6486d88b1ad4952a135b9a0360d",
+      "declaration": {
+        "schema": "baloot-review-boundary/v1",
+        "reason": "Independent reviews are read-only; unaccounted merge-slot writers are refused. The dormant repair entry has no immutable judged-head receipt and fails closed before any read or disposition."
       }
-    }
-  },
-  "enforcement_rollout": {
-    "schema": "baloot-enforcement-rollout/v1",
-    "reason": "Issue20 A5-15: forward the exact product checkout and PR to bounded current Owner staging verification; only these two unique callsite substitutions are authorized, preserving all original S2/history/review-boundary proofs.",
-    "member": {
-      "path": "mergegate.sh",
-      "historical_sha256": "89af3c9a117a02ecb8640270506eca16f7e194d737ae04d1483f4f873570b731",
-      "current_sha256": "b2dd739731c80e0fd7cd2ef187c6008361b0c2467e091f57b3c7fe83c78cefe6"
-    }
-  },
-  "review_batch_sources": {
-    "schema": "baloot-review-batch-sources/v1",
-    "reason": "Issue #93 / A2-19 slice 1: retain complete review sources locally and mark every truncation.",
-    "member": {
-      "path": "sup/review-batch.sh",
-      "historical_sha256": "15268bddcf97980247353c33e50b0982b7d36b280e2bbd5cefb34387ccd3de7f",
-      "current_sha256": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c"
     },
-    "helper": {
-      "path": "sup/review_batch/sources.py",
-      "sha256": "4b085edaa2a23d0d4758a66921c8ddc2f6725b74d54c0325a06ad6dfc66e08c0"
-    }
-  },
-  "review_batch_ledger": {
-    "schema": "baloot-review-batch-ledger/v1",
-    "reason": "Issue #216 B15-02a: seal the deterministic source ledger helper before production wiring in 02b.",
-    "member": {
-      "path": "sup/review-batch.sh",
-      "historical_sha256": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c",
-      "current_sha256": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c"
+    {
+      "id": "review-repair.sh",
+      "policy": "review",
+      "member": "sup/baloot/repair.sh",
+      "source_sha256": "b1195bb7dfbbd78625e98352526937953ecaf10514c217156187b615f32e3f7a",
+      "destination_sha256": "585101c37667f8a6ac4d262430719363a7afe229ecf2e3b284d3f06f4abbddb0",
+      "reason": "Independent reviews are read-only; unaccounted merge-slot writers are refused. The dormant repair entry has no immutable judged-head receipt and fails closed before any read or disposition.",
+      "parent": null,
+      "history_path": "sup/baloot/history/before-review-boundary-repair.sh.txt",
+      "history_sha256": "b1195bb7dfbbd78625e98352526937953ecaf10514c217156187b615f32e3f7a",
+      "declaration": {
+        "schema": "baloot-review-boundary/v1",
+        "reason": "Independent reviews are read-only; unaccounted merge-slot writers are refused. The dormant repair entry has no immutable judged-head receipt and fails closed before any read or disposition."
+      }
     },
-    "helper": {
-      "path": "sup/review_batch/findings.py",
-      "sha256": "f5ec926db9c580b619c91bbb2a40c3709c3be3130f1cd29a2bdd4cdcb2e18e01"
+    {
+      "id": "review-review-runtime.sh",
+      "policy": "review",
+      "member": "sup/baloot/review-runtime.sh",
+      "source_sha256": "3bd44dcddee9bc061141e65edf2ba0d91fbd2f8d48e6a4d25bd908b2c8d568ce",
+      "destination_sha256": "687ea0cc39060c28b0bd3817381275b8d1b80471761e12a9731d425294a5316f",
+      "reason": "Independent reviews are read-only; unaccounted merge-slot writers are refused. The dormant repair entry has no immutable judged-head receipt and fails closed before any read or disposition.",
+      "parent": null,
+      "history_path": "sup/baloot/history/before-review-boundary-review-runtime.sh.txt",
+      "history_sha256": "3bd44dcddee9bc061141e65edf2ba0d91fbd2f8d48e6a4d25bd908b2c8d568ce",
+      "declaration": {
+        "schema": "baloot-review-boundary/v1",
+        "reason": "Independent reviews are read-only; unaccounted merge-slot writers are refused. The dormant repair entry has no immutable judged-head receipt and fails closed before any read or disposition."
+      }
+    },
+    {
+      "id": "review-threads.sh",
+      "policy": "review",
+      "member": "threads.sh",
+      "source_sha256": "0c3648e62d71e4a38a4009c4f3b6b54ef1c873a0fd1c375b6d63d36fa0aab7bd",
+      "destination_sha256": "cb2f65654d9a5981114a72f29c350d5664b89767bc7fa58011e928a57a3ada4f",
+      "reason": "Independent reviews are read-only; unaccounted merge-slot writers are refused. The dormant repair entry has no immutable judged-head receipt and fails closed before any read or disposition.",
+      "parent": null,
+      "history_path": "sup/baloot/history/before-review-boundary-threads.sh.txt",
+      "history_sha256": "0c3648e62d71e4a38a4009c4f3b6b54ef1c873a0fd1c375b6d63d36fa0aab7bd",
+      "declaration": {
+        "schema": "baloot-review-boundary/v1",
+        "reason": "Independent reviews are read-only; unaccounted merge-slot writers are refused. The dormant repair entry has no immutable judged-head receipt and fails closed before any read or disposition."
+      }
+    },
+    {
+      "id": "rollout",
+      "policy": "rollout",
+      "member": "mergegate.sh",
+      "source_sha256": "89af3c9a117a02ecb8640270506eca16f7e194d737ae04d1483f4f873570b731",
+      "destination_sha256": "b2dd739731c80e0fd7cd2ef187c6008361b0c2467e091f57b3c7fe83c78cefe6",
+      "reason": "Issue20 A5-15: forward the exact product checkout and PR to bounded current Owner staging verification; only these two unique callsite substitutions are authorized, preserving all original S2/history/review-boundary proofs.",
+      "parent": null,
+      "history_path": "sup/baloot/history/before-enforcement-rollout-mergegate.sh.txt",
+      "history_sha256": "89af3c9a117a02ecb8640270506eca16f7e194d737ae04d1483f4f873570b731",
+      "declaration": {
+        "schema": "baloot-enforcement-rollout/v1",
+        "reason": "Issue20 A5-15: forward the exact product checkout and PR to bounded current Owner staging verification; only these two unique callsite substitutions are authorized, preserving all original S2/history/review-boundary proofs.",
+        "member": {
+          "path": "mergegate.sh",
+          "historical_sha256": "89af3c9a117a02ecb8640270506eca16f7e194d737ae04d1483f4f873570b731",
+          "current_sha256": "b2dd739731c80e0fd7cd2ef187c6008361b0c2467e091f57b3c7fe83c78cefe6"
+        }
+      }
+    },
+    {
+      "id": "sources",
+      "policy": "sources",
+      "member": "sup/review-batch.sh",
+      "source_sha256": "15268bddcf97980247353c33e50b0982b7d36b280e2bbd5cefb34387ccd3de7f",
+      "destination_sha256": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c",
+      "reason": "Issue #93 / A2-19 slice 1: retain complete review sources locally and mark every truncation.",
+      "parent": null,
+      "history_path": "sup/baloot/history/before-review-batch-sources-review-batch.sh.txt",
+      "history_sha256": "15268bddcf97980247353c33e50b0982b7d36b280e2bbd5cefb34387ccd3de7f",
+      "declaration": {
+        "schema": "baloot-review-batch-sources/v1",
+        "reason": "Issue #93 / A2-19 slice 1: retain complete review sources locally and mark every truncation.",
+        "member": {
+          "path": "sup/review-batch.sh",
+          "historical_sha256": "15268bddcf97980247353c33e50b0982b7d36b280e2bbd5cefb34387ccd3de7f",
+          "current_sha256": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c"
+        },
+        "helper": {
+          "path": "sup/review_batch/sources.py",
+          "sha256": "4b085edaa2a23d0d4758a66921c8ddc2f6725b74d54c0325a06ad6dfc66e08c0"
+        }
+      }
+    },
+    {
+      "id": "sources-helper",
+      "policy": "helper",
+      "member": "sup/review_batch/sources.py",
+      "source_sha256": "4b085edaa2a23d0d4758a66921c8ddc2f6725b74d54c0325a06ad6dfc66e08c0",
+      "destination_sha256": "4b085edaa2a23d0d4758a66921c8ddc2f6725b74d54c0325a06ad6dfc66e08c0",
+      "reason": "Issue #93 / A2-19 slice 1: retain complete review sources locally and mark every truncation.",
+      "parent": null,
+      "history_path": null,
+      "history_sha256": null,
+      "declaration": {}
+    },
+    {
+      "id": "ledger",
+      "policy": "ledger",
+      "member": "sup/review-batch.sh",
+      "source_sha256": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c",
+      "destination_sha256": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c",
+      "reason": "Issue #216 B15-02a: seal the deterministic source ledger helper before production wiring in 02b.",
+      "parent": "sources",
+      "history_path": "sup/baloot/history/before-review-batch-ledger-review-batch.sh.txt",
+      "history_sha256": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c",
+      "declaration": {
+        "schema": "baloot-review-batch-ledger/v1",
+        "reason": "Issue #216 B15-02a: seal the deterministic source ledger helper before production wiring in 02b.",
+        "member": {
+          "path": "sup/review-batch.sh",
+          "historical_sha256": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c",
+          "current_sha256": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c"
+        },
+        "helper": {
+          "path": "sup/review_batch/findings.py",
+          "sha256": "f5ec926db9c580b619c91bbb2a40c3709c3be3130f1cd29a2bdd4cdcb2e18e01"
+        }
+      }
+    },
+    {
+      "id": "ledger-helper",
+      "policy": "helper",
+      "member": "sup/review_batch/findings.py",
+      "source_sha256": "f5ec926db9c580b619c91bbb2a40c3709c3be3130f1cd29a2bdd4cdcb2e18e01",
+      "destination_sha256": "f5ec926db9c580b619c91bbb2a40c3709c3be3130f1cd29a2bdd4cdcb2e18e01",
+      "reason": "Issue #216 B15-02a: seal the deterministic source ledger helper before production wiring in 02b.",
+      "parent": null,
+      "history_path": null,
+      "history_sha256": null,
+      "declaration": {}
     }
-  }
+  ]
 }

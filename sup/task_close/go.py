@@ -142,3 +142,110 @@ def accept(challenge, *, task_row, claim=None, profile_provider=None, actor=None
     if actor != challenge['holder'].get('identity'): _fail('Task GO actor differs from Task holder')
     return dict(schema='task-effect-go/v1', publication_id=challenge['publication_id'],
                 challenge=challenge, actor={key: actor[key] for key in ('pid', 'boot', 'created')})
+
+
+def issue(state, message, session_provider=None, profile_provider=None):
+    message = _input(message)
+    if not isinstance(message, dict) or set(message) != {'schema', 'publication_id', 'challenge', 'actor'} or message.get('schema') != 'task-effect-go/v1':
+        _fail('Task GO message shape differs')
+    with records.locked(state):
+        _expire(state, _now())
+        pub = message.get('publication_id')
+        if not isinstance(pub, str) or not re.fullmatch('[0-9a-f]{32}', pub):
+            _fail('Task GO message shape differs')
+        challenge = _input(message.get('challenge'))
+        if not isinstance(challenge, dict) or challenge.get('publication_id') != pub:
+            _fail('Task GO message shape differs')
+        generation = challenge.get('generation')
+        if not isinstance(generation, str) or not re.fullmatch('[0-9a-f]{32}', generation):
+            _fail('Task GO message shape differs')
+        reservation_path, receipt_path, _ = _paths(state, generation, pub)
+        try:
+            reservation = records.load(reservation_path)
+        except (ValueError, UnicodeError, RecursionError):
+            _fail('Task GO reservation is corrupt')
+        if reservation is None:
+            _fail('Task GO reservation or receipt is missing')
+        support.reservation(reservation)
+        if reservation.get('phase') not in ('starting', 'registered'):
+            _fail('Task GO reservation phase is unknown')
+        session = support.session(session_provider)
+        try:
+            row = _task(state, reservation['task_code'], reservation['generation'])
+            profile = _profile(state, row, profile_provider)
+            claim = _claim(state, row.get('pr'), reservation.get('claim'))
+        except ValueError:
+            _fail('Task GO reservation differs from current Task')
+        if support.binding_differs(reservation, row, profile, claim):
+            _fail('Task GO reservation differs from current Task')
+        if session['peer'] != reservation['peer'] or session['issuer_key_sha256'] != reservation['issuer_key_sha256'] or session['account'] != reservation['account']:
+            _fail('Task GO authenticated SSH peer differs from reservation')
+        expected = _input(_challenge(reservation))
+        actor = message.get('actor')
+        if challenge != expected or not support.actor(actor) or actor != reservation['actor']:
+            _fail('Task GO challenge differs from reservation')
+        wanted = support.receipt(message, reservation)
+        try:
+            saved = records.load(receipt_path)
+        except (ValueError, UnicodeError, RecursionError):
+            _fail('Task GO replay conflicts with durable receipt')
+        if saved is None:
+            if reservation['phase'] == 'registered':
+                _fail('Task GO replay conflicts with durable receipt')
+            records.save(receipt_path, wanted)
+        elif saved != wanted:
+            _fail('Task GO replay conflicts with durable receipt')
+        if reservation['phase'] != 'registered':
+            records.save(reservation_path, dict(reservation, phase='registered', registered_at=_now()))
+        return wanted
+
+
+def finish(state, publication_id, task_code, generation, completion, profile_provider=None):
+    completion = _input(completion)
+    with records.locked(state):
+        _expire(state, _now())
+        if (not isinstance(publication_id, str) or not re.fullmatch('[0-9a-f]{32}', publication_id) or
+                not isinstance(task_code, str) or not isinstance(generation, str) or not re.fullmatch('[0-9a-f]{32}', generation)):
+            _fail('Task GO message shape differs')
+        reservation_path, receipt_path, completion_path = _paths(state, generation, publication_id)
+        try:
+            reservation = records.load(reservation_path)
+            saved_receipt = records.load(receipt_path)
+            saved_completion = records.load(completion_path)
+        except (ValueError, UnicodeError, RecursionError):
+            _fail('Task GO reservation or receipt is missing')
+        if reservation is None or saved_receipt is None:
+            _fail('Task GO reservation or receipt is missing')
+        support.reservation(reservation)
+        if reservation.get('task_code') != task_code or reservation.get('generation') != generation or reservation.get('publication_id') != publication_id:
+            _fail('Task GO reservation differs from current Task')
+        if reservation['phase'] not in ('registered', 'completed'):
+            _fail('Task GO reservation phase is unknown')
+        try:
+            row = _task(state, task_code, generation)
+            profile = _profile(state, row, profile_provider)
+            claim = _claim(state, row.get('pr'), reservation.get('claim'))
+        except ValueError:
+            _fail('Task GO reservation differs from current Task')
+        if support.binding_differs(reservation, row, profile, claim):
+            _fail('Task GO reservation differs from current Task')
+        expected_receipt = support.receipt(
+            {'actor': reservation['actor'], 'challenge': _challenge(reservation)}, reservation)
+        if saved_receipt != expected_receipt:
+            _fail('Task GO reservation or receipt is missing')
+        if saved_completion is not None:
+            if saved_completion != completion:
+                _fail('Task GO completion replay differs')
+            if reservation['phase'] != 'completed':
+                records.save(reservation_path, dict(reservation, phase='completed', completed_at=_now()))
+            return saved_completion
+        if not isinstance(completion, dict) or completion.get('publication_id') != publication_id or completion.get('task_code') != task_code or completion.get('generation') != generation:
+            _fail('Task GO completion identity differs')
+        actor = completion.get('actor')
+        if not support.actor(actor) or actor != reservation['actor']:
+            _fail('Task GO completion identity differs')
+        if reservation['phase'] == 'completed':
+            _fail('Task GO completion replay differs')
+        records.save(completion_path, completion)
+        records.save(reservation_path, dict(reservation, phase='completed', completed_at=_now()))
+        return completion

@@ -148,21 +148,61 @@ class LandingSizeMigration(unittest.TestCase):
         self.assertEqual(subprocess.check_output(['git','-C',str(repository),'rev-parse','HEAD^'],text=True).strip(),base)
         self.assertEqual(subprocess.check_output(['git','-C',str(repository),'rev-parse',base+'^'],text=True).strip(),ORDINARY_POLICY_BASE)
 
-        def inspect(base):
-            sealed = vendor_seal(candidate, repository, base, size_guard.git,
+        def inspect(trusted_base):
+            sealed = vendor_seal(candidate, repository, trusted_base, size_guard.git,
                                  size_guard.candidate_bytes,
                                  transition_base=LANDING_TRANSITION_BASE)
             return size_inventory.check_tools(
-                candidate, tools, repository, base, size_guard.git,
+                candidate, tools, repository, trusted_base, size_guard.git,
                 size_guard.candidate_bytes, sealed, size_guard.count,
                 size_guard.BYTE_LIMIT, transition_base=LANDING_TRANSITION_BASE)
 
-        with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
-            with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):inspect(base)
+        # Build a second trusted commit from this fixture's base by removing
+        # its final generated-output revision. The candidate output is accepted
+        # only by the fixture base that contains the matching digest row.
+        raw=subprocess.check_output(['git','-C',str(repository),'show',base+':sup/checks/size-revisions.json'])
+        base_rows=json.loads(raw)
+        self.assertTrue(base_rows['revisions'])
+        removed=base_rows['revisions'].pop()
+        self.assertEqual(removed['to_sha256'],hashlib.sha256(
+            __import__('cmdlink.source',fromlist=['read_cmdlink']).read_cmdlink(
+                candidate/'sup/cmdlink-worker.sh').encode()).hexdigest())
+        no_row=self.commit_with_size_revisions(repository,base,base_rows)
+        with patch.dict(os.environ, {'TRUSTED_PR_BASE': no_row}):
+            with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):inspect(no_row)
+        with patch.dict(os.environ, {'TRUSTED_PR_BASE': no_row}):
+            generated=inspect(base)
+        self.assertEqual(generated['sha256'],removed['to_sha256'])
+        # The caller's explicit trusted base remains authoritative even when
+        # the environment names the opposite fixture commit.
+        errors,_=check(candidate,base,git_root=repository,tools_root=tools)
+        self.assertEqual(errors,[])
         with patch.dict(os.environ, {'TRUSTED_PR_BASE': base}):
-            with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):inspect(ORDINARY_POLICY_BASE)
-        errors,_=check(candidate,base,git_root=repository,tools_root=tools);self.assertEqual(len(errors),1);self.assertIn('generated cmdlink differs',errors[0])
-        self.assertNotEqual(ORDINARY_BASE_WITHOUT_REVISION,base)
+            sealed=vendor_seal(candidate,repository,no_row,size_guard.git,
+                size_guard.candidate_bytes,transition_base=LANDING_TRANSITION_BASE)
+            with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):
+                size_inventory.check_tools(candidate,tools,repository,no_row,size_guard.git,
+                    size_guard.candidate_bytes,sealed,size_guard.count,size_guard.BYTE_LIMIT,
+                    transition_base=LANDING_TRANSITION_BASE)
+
+    def commit_with_size_revisions(self,repository,parent,data):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as temp:
+            index=Path(temp)/'index'
+            env=dict(os.environ,GIT_INDEX_FILE=str(index))
+            def git(*args,**kwargs):
+                return subprocess.run(['git','-C',str(repository),*args],env=env,
+                    check=True,capture_output=True,**kwargs)
+            git('read-tree',parent)
+            blob=subprocess.run(['git','-C',str(repository),'hash-object','-w','--stdin'],
+                input=(json.dumps(data,indent=2)+'\n').encode(),check=True,capture_output=True).stdout.decode().strip()
+            git('update-index','--add','--cacheinfo','100644',blob,'sup/checks/size-revisions.json')
+            tree=git('write-tree').stdout.decode().strip()
+            commit=subprocess.run(['git','-C',str(repository),'commit-tree',tree,'-p',parent],
+                input=b'fixture without final cmdlink revision\n',check=True,capture_output=True,
+                env=dict(os.environ,GIT_AUTHOR_NAME='fixture',GIT_AUTHOR_EMAIL='fixture@local',
+                         GIT_COMMITTER_NAME='fixture',GIT_COMMITTER_EMAIL='fixture@local')).stdout.decode().strip()
+        return commit
 
     def test_worker_certificate_rejects_wrong_pinned_digest(self):
         root = Path(__file__).resolve().parents[2]

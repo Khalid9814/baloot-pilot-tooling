@@ -1,6 +1,7 @@
 """Landing assembly; explicit call-time context preserves public dependency seams."""
 
 
+
 TOOLING_CLOSURE = (
     'codex-tasks/devtools/common.py', 'codex-tasks/devtools/flutter_machine.py',
     'codex-tasks/devtools/gate.py', 'codex-tasks/devtools/gate_dart_inputs.py',
@@ -67,14 +68,17 @@ class _CompanionBundle:
                                    cwd=root, env=env, capture_output=True, text=True)
             if check.returncode:
                 raise ValueError('tooling external dependency unavailable: ' + module)
-        launcher=Path(trusted_launcher) if trusted_launcher is not None else Path(__file__).resolve().parents[1]/'test-isolated.sh'
+        launcher=Path(trusted_launcher) if trusted_launcher is not None else None
         network_filter=root/'baloot-autopilot3/sup/test-network-filter.py'
-        if not already_isolated and (not launcher.is_file() or launcher.is_symlink()):
+        if (not already_isolated and trusted_launcher is not None and
+                (launcher is None or not launcher.is_file() or launcher.is_symlink())):
             raise ValueError('tooling trusted isolated launcher unavailable')
         if not already_isolated and not network_filter.is_file():
             raise ValueError('tooling isolated launcher inputs unavailable')
         if isolation_inputs is None and not already_isolated:
             raise ValueError('tooling isolated launcher inputs unavailable')
+        if not already_isolated and launcher is None:
+            raise ValueError('tooling trusted isolated launcher unavailable')
         if isolation_inputs is not None:env.update(isolation_inputs)
         env.update(PILOT_TREE=str(root/'baloot-autopilot3'),
                    PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'))
@@ -196,8 +200,9 @@ def check_companions(_module_context, /, root, evidence):
     except (SyntaxError,ValueError,RecursionError) as error:raise ValueError('tooling dependency closure declaration invalid') from error
     if not members:raise ValueError('tooling dependency closure declaration empty')
     if len(members)!=len(set(members)):raise ValueError('tooling dependency closure declaration duplicated')
+    trusted_launcher=_module_context['Path'](_module_context['__file__']).resolve().with_name('test-isolated.sh')
     globals()['check_companion_bundle'](root,members=members,
-        isolation_inputs=_module_context['isolated_host_inputs']())
+        isolation_inputs=_module_context['isolated_host_inputs'](),trusted_launcher=trusted_launcher)
     tools = root/'codex-tasks/devtools'
     for name in _module_context['REQUIRED']:
         if not (tools/name).is_file():
@@ -236,7 +241,6 @@ for name in ('gate','gate_slot_run','gate_flutter_outputs','gate_speed','gate_fa
                PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'))
     for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME','PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR'):
         env.pop(key,None)
-    trusted_launcher=_module_context['Path'](_module_context['__file__']).resolve().with_name('test-isolated.sh')
     if not trusted_launcher.is_file() or trusted_launcher.is_symlink():
         raise ValueError('tooling trusted isolated launcher unavailable')
     command=['bash',str(trusted_launcher),'python3',

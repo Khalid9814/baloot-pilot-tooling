@@ -21,7 +21,8 @@ class DependencyClosure(unittest.TestCase):
     def install(self): return self.python('-c', self.code, 'install', str(self.local), str(self.archive),env=test_audit8_b4_sync.SyncTests().trusted_env(self.base))
     def preflight(self, **options):
         home=Path(os.environ.get('PILOT_TEST_HOST_HOME',Path.home())).resolve();inputs=dict(PILOT_CODEX_INSTALL=os.environ.get('PILOT_CODEX_INSTALL',str(home/'.npm-global/lib/node_modules/@openai/codex')),PILOT_TEST_HOST_HOME=str(home),PILOT_TEST_HOST_CONFIG=os.environ.get('PILOT_TEST_HOST_CONFIG',str(home/'.config')))
-        return check_companion_bundle(self.remote,isolation_inputs=inputs,**options)
+        return check_companion_bundle(self.remote,isolation_inputs=inputs,
+            trusted_launcher=test_audit8_b4_sync.SOURCE.parent/'test-isolated.sh',**options)
     def edit_archive(self, change):
         with tarfile.open(self.archive) as source:data = {item.name: source.extractfile(item).read() for item in source if item.isfile()}
         manifest = json.loads(data['manifest.json'])
@@ -145,12 +146,12 @@ class DependencyClosure(unittest.TestCase):
         with patch.object(sys,'_base_executable',str(wrapper)),self.assertRaisesRegex(ValueError,'^tooling external dependency unavailable: yaml$'):self.preflight()
     def test_check_companions_wires_shared_bundle_preflight(self):
         from unittest.mock import Mock,patch
-        context=dict(REQUIRED=(),COMPANION_DIRS=('devtools','conductor'),ast=ast,importlib=importlib,subprocess=Mock(run=Mock(return_value=Mock(returncode=0,stdout='',stderr=''))),os=os,isolated_host_inputs=lambda:{})
+        context=dict(REQUIRED=(),COMPANION_DIRS=('devtools','conductor'),ast=ast,importlib=importlib,subprocess=Mock(run=Mock(return_value=Mock(returncode=0,stdout='',stderr=''))),os=os,isolated_host_inputs=lambda:{},Path=Path,__file__=str(Path(__file__).resolve().parents[1]/'landing.py'))
         # MUTATION_CHECK_COMPANIONS_UNWIRED: this call must reach the shared preflight.
         with patch('sup.landing_parts.assembly.check_companion_bundle',side_effect=ValueError('wired preflight reached')) as preflight:
             with self.assertRaisesRegex(ValueError,'wired preflight reached'):
                 from sup.landing_parts.assembly import check_companions;check_companions(context,self.remote,None)
-        preflight.assert_called_once_with(self.remote,members=TOOLING_CLOSURE,isolation_inputs={})
+        preflight.assert_called_once_with(self.remote,members=TOOLING_CLOSURE,isolation_inputs={},trusted_launcher=Path(__file__).resolve().parents[1]/'test-isolated.sh')
         path=self.remote/'baloot-autopilot3/sup/landing_parts/assembly.py';original=path.read_bytes()
         try:
             path.write_bytes(b'TOOLING_CLOSURE = (\n')

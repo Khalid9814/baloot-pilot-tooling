@@ -138,7 +138,7 @@
       "header": "def check_companions(root, evidence=None):\n",
       "body_sha256": "2fcc69d3b4d694f97ecd7b8045eddd3c63ef8f0a5267a24b8ce8d3f1cacb8eec",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "206a6d8a7f9cd857e240f106d6c557e0944585902a4423f607f43634bd2da732",
+      "behavior_body_sha256": "030f0bc395ad21ade99704fbbfd5838ed3cb87225d3bf1ac716e4bd14572d865",
       "behavior_reason": "Run candidate tooling import/API preflight inside the isolated launcher before central promotion and worker activation; refuse missing launcher inputs."
     },
     {

@@ -6,7 +6,7 @@
       "class_name": "Landing",
       "api_name": "_test_api",
       "parent_sha256": "a46e6c40f2c887384d0129bd6f5d5326a8267106da2876d6a0470ace31b97e02",
-      "entry_sha256": "862fe59e76e67c9746f7eaad47d327df9c321fbabc9528f61ed0f229e9345bae",
+      "entry_sha256": "f1820d831ba4650ef7c7705860e07b7f79ba53d0da00ab435d5cc507e29ba348",
       "methods": [
         {
           "name": "test_complete_generation_pointer_retains_old_code_and_queues_real_command",

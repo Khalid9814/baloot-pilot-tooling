@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "e94e5b84b7a3d76a16b737adcbe5cc1a4b24972fa936148a7d5b83e3367c9fcb",
-  "closure_sha256": "8d588fb53a1017584e4b07d0d4123097f9019db54eac605387e712b56c371bb8",
+  "entry_sha256": "4fe142f9f029c2644cab02b610c4f2e51e479e993ea3b5d9d95c3c2f2765a5ff",
+  "closure_sha256": "afcc058dbd5deccbb4e946eaa71aad432e974260cec116f9a34a10b859a89a66",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -19,7 +19,7 @@
       "path": "sup/prep/claims.sh",
       "historical_path": "sup/prep/history/claims.sh.before",
       "historical_sha256": "1ce873e88eae5ff4f6ee0570458813b13801ed8eb8068777435e47836a19a743",
-      "current_sha256": "ebb7e1d5732fe9baf2510f4fb10601bed73f9e07276f6c918638a560bac2f00b",
+      "current_sha256": "41eee88e3aa02ed9166f10321dd76ff77aa9f76933265ae8316023b8e61b95cc",
       "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. Issue7 CI repair: claim refresh derives counter snapshots only from validated central accounting proofs, preserves unreviewed legacy counter history and immutable prior projections, and never promotes worker scalar/JSON authority. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; Issue 394 P0-06b: resolve claim and lease fallback to the dynamically scoped review PR. Issue 400 P0-28b: relay canonical scope paths over base64 stdin to central owner delivery and bind exact escalation incident bytes; failed delivery cannot grant scope. Issue 418 P0-34: capture the worker claim-state baseline before the central snapshot round trip, fence the exact claim generation immediately before the CAS install, require a durable generation-bound receipt, and transfer the explicit scope/lifecycle/grant authority set through the typed central reader. P0-34 review corrections: shared member names, central decision view and mutex, baseline delegation, pre-install local preservation, content-only conflict detection, and exact durable receipt validation.",
       "prior_current_sha256": [
         "c9f8cd60198133f3872ee8bf29938c74a718a738128319bb4828b6470040d0b7",
@@ -30,7 +30,8 @@
         "ebcb14baacaf2d3df112f83581ef5739ede7baf3b40975c806b69931e3edcebb",
         "b69a72e89d023e1544aa6a595e8049e6142d9be26ee7981b2610bdcd45861977",
         "5cab1de2097592c170f11ad6f6ed237cd989b7527be1e7943d48a9a8a56c74d9",
-        "ed9acaac2cbb307c1ffa65f1ffca9cd083ae6f5e897ee60d4094de3581f269ef"
+        "ed9acaac2cbb307c1ffa65f1ffca9cd083ae6f5e897ee60d4094de3581f269ef",
+        "ebb7e1d5732fe9baf2510f4fb10601bed73f9e07276f6c918638a560bac2f00b"
       ]
     },
     {
@@ -203,8 +204,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "bb21eea5501513522a136d5f4d1f6f657834f73701de422f8cbd36d5743bd2d2",
-  "wiring_delta_sha256": "e11f42c88b83db7199e09694f1d2f0198b55ee802759b06070e9fdf34a1aa1ea",
+  "current_wiring_sha256": "69bdf9a25b3a8cb277e1299ae04c683efcaf570ad3ba96777d4ca0b9a322c538",
+  "wiring_delta_sha256": "e711dd6828531cea34f7d7c72e469293f521c8950914f868081d49109bfd1708",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -218,7 +219,8 @@
     "8d1eda9a3896a83b1a499f3d4a84f4ead20b56f29a0b006b70d4a51ae276057c",
     "d565bae1cb99f546704258eabd62fad61f3bc493e417441683ff73b7e959ea21",
     "e681aa7beee41d650161f31e19d57f6bff8d3fe1936646758d7afb8b3d241f79",
-    "307148416d0f32a35451b7cab78a458359404a71a383c9160a13af75ed28b8ed"
+    "307148416d0f32a35451b7cab78a458359404a71a383c9160a13af75ed28b8ed",
+    "e94e5b84b7a3d76a16b737adcbe5cc1a4b24972fa936148a7d5b83e3367c9fcb"
   ],
   "prior_closure_sha256": [
     "eb63c4c6194499f435827ed2542bd1fef5e0b4e3451b6a2cfe78acab50625499",
@@ -234,16 +236,17 @@
     "74a2ca2b560a04bb9d666f12bc4ac780e9fa0773f30682db0c5cedc6614d69f1",
     "baa1ecf4c1b8c3e604ecdcb84e9249e3f755edd6219fd10be94d3f89b6bade85",
     "8c39fff8cfb7bd0db043f40d9040011f3a98abbd2824b890616c47959155f565",
-    "bb895774bcc844182e151161d95ecd9eeddfcea464f1a2a7b5cbbbba7f96a9c4"
+    "bb895774bcc844182e151161d95ecd9eeddfcea464f1a2a7b5cbbbba7f96a9c4",
+    "8d588fb53a1017584e4b07d0d4123097f9019db54eac605387e712b56c371bb8"
   ],
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "7df261c1acce59ca12207a15c9a17ee880cf85060d13389c308ac959f4454854"
+      "sha256": "4cc3d04010223e10d1be4aad1de4a29c584c2038d46846b9ecdebc3252e85ef6"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "1774058edae2a0336f9ceb951a2fd9f27da0509c209644fc97e1902204861d41"
+      "sha256": "3b4ae0fbda850b93a75a63d4b2a54a046b9237ba83f70fc26bc593be69fbd93a"
     }
   ]
 }

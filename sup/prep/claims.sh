@@ -70,7 +70,7 @@ refresh_claim_state() { # Never start a remote writer from partial/failed state 
   if ! python3 "$D/sup/claim_snapshot.py" baseline "$S" "$1" > "$baseline"; then
     rm -f "$snapshot" "$baseline"; return 1
   fi
-  if ! $KW_SSH "python3 '${KW_S%/baloot-state}/sup/claim_snapshot_central.py' '$KW_S' '$1'" > "$snapshot"; then
+  if ! $KW_SSH "python3 '${KW_S%/baloot-state}/sup/claim_snapshot.py' central-snapshot '$KW_S' '$1'" > "$snapshot"; then
     rm -f "$snapshot" "$baseline"; return 1
   fi
   if ! claim_fence "$1"; then

@@ -13,7 +13,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'sup'))
 import claim_snapshot as worker
-import claim_snapshot_central as central
+from repair_projection import central_snapshot as central
 import decision_inventory
 import state_generation
 
@@ -184,9 +184,9 @@ class ClaimRefreshCAS(unittest.TestCase):
         from pr_lifecycle import InstallRecoveryRefused
         error=io.StringIO()
         with patch('decision_inventory.read_view',side_effect=InstallRecoveryRefused('journal pending')), \
-             patch.object(sys,'argv',['claim_snapshot_central.py',str(self.central_state),'42']), \
+             patch.object(sys,'argv',['claim_snapshot.py','central-snapshot',str(self.central_state),'42']), \
              contextlib.redirect_stderr(error),self.assertRaises(SystemExit) as raised:
-            runpy.run_path(central.__file__,run_name='__main__')
+            runpy.run_path(worker.__file__,run_name='__main__')
         self.assertEqual(raised.exception.code,1)
         self.assertIn('authoritative state unavailable: journal pending',error.getvalue())
 

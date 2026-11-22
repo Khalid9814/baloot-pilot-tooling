@@ -18,6 +18,22 @@ class RuntimeEntries(unittest.TestCase):
     def test_every_production_entry_is_fenced(self):
         land.check_runtime_entries(SUP.parent)
 
+    def test_claim_snapshot_reader_stays_behind_the_inventoried_fence(self):
+        import tempfile
+        inventory=json.loads((SUP/'tests/runtime-entry-inventory.json').read_text())
+        declared={row['path'] for row in inventory}
+        self.assertNotIn('sup/claim_snapshot_central.py',declared)
+        self.assertFalse((SUP/'claim_snapshot_central.py').exists())
+        self.assertIn('sup/claim_snapshot.py',declared)
+        source=(SUP/'claim_snapshot.py').read_text()
+        self.assertIn('_ap3_fence(__file__)',source)
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'sup/tests').mkdir(parents=True)
+            shutil.copy2(SUP/'tests/runtime-entry-inventory.json',root/'sup/tests/runtime-entry-inventory.json')
+            (root/'sup/claim_snapshot_central.py').write_text('print("unfenced")\n')
+            with self.assertRaisesRegex(ValueError,'unfenced runtime CLI entry: sup/claim_snapshot_central.py'):
+                land.check_runtime_entries(root)
+
     def test_new_or_unfenced_supervisor_script_refuses(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:

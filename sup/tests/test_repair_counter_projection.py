@@ -326,8 +326,8 @@ class CounterProjection(unittest.TestCase):
         from sup import decision_inventory; (self.central / 'decision-inventory.json').write_text(json.dumps(decision_inventory.snapshot_locked(self.central)))
         env = dict(os.environ, PYTHONPATH=str(Path(sg.__file__).parent))
         def collect():
-            return subprocess.run([sys.executable,'-B',str(Path(sg.__file__).parent/'claim_snapshot_central.py'),
-                                   str(self.central),'7'],env=env,capture_output=True,text=True,timeout=10)
+            return subprocess.run([sys.executable,'-B',str(Path(sg.__file__).parent/'claim_snapshot.py'),
+                                   'central-snapshot',str(self.central),'7'],env=env,capture_output=True,text=True,timeout=10)
         legacy = collect(); self.assertEqual(legacy.returncode,0,legacy.stderr)
         value = json.loads(legacy.stdout)
         self.assertEqual(set(value), {'pr','records','sha256'})

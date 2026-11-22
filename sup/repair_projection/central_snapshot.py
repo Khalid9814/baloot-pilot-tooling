@@ -82,10 +82,12 @@ def snapshot(root, pr):
     return dict(pr=str(pr), sha256=hashlib.sha256(payload).hexdigest(), records=second)
 
 
-if __name__ == '__main__':
+def dispatch(args):
+    """Preserve the former central CLI's output and refusal status."""
     from pr_lifecycle import InstallRecoveryRefused
     try:
-        print(json.dumps(snapshot(sys.argv[1], sys.argv[2]), sort_keys=True))
+        print(json.dumps(snapshot(args[0], args[1]), sort_keys=True))
     except (OSError, ValueError, KeyError, TypeError, InstallRecoveryRefused) as error:
         print(f'authoritative state unavailable: {error}', file=sys.stderr)
-        sys.exit(1)
+        return 1
+    return 0

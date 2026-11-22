@@ -302,7 +302,7 @@ def bounded_read(path, label):
 
 
 def member(state,name,pr):
-    from claim_snapshot_central import member_names
+    from repair_projection.central_snapshot import member_names
     allowed=set(member_names(state,pr))
     grant=bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(pr)+r'-[0-9a-f]{64}\.json',name))
     if name not in allowed and not grant and not re.fullmatch(r'guidance-used-'+re.escape(pr)+r'-[^/]+\.md',name): raise ValueError('invalid snapshot state path')
@@ -474,7 +474,7 @@ def apply_if_unchanged(snapshot,state,pr,baseline,generation):
 
 def capture_baseline_locked(state,pr):
     """Capture helper for callers that already own claim_mutex."""
-    from claim_snapshot_central import member_names
+    from repair_projection.central_snapshot import member_names
     names=member_names(state,pr)
     members={}
     for name in sorted(names):
@@ -489,6 +489,9 @@ def _snapshot_revision(snapshot,pr):
 
 
 if __name__=='__main__':
+    if len(sys.argv)>1 and sys.argv[1]=='central-snapshot':
+        from repair_projection.central_snapshot import dispatch
+        sys.exit(dispatch(sys.argv[2:]))
     if len(sys.argv)>1 and sys.argv[1]=='baseline':
         try:print(json.dumps(capture_baseline(sys.argv[2],sys.argv[3]),sort_keys=True))
         except (OSError,ValueError,KeyError,TypeError,InstallRecoveryRefused) as error:

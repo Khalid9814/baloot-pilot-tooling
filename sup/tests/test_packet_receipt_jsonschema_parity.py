@@ -101,6 +101,19 @@ class ReceiptJsonschemaParity(unittest.TestCase):
                          (ValueError, 'receipt version, packet, base or completeness mismatch'))
         self.assert_parity(row)
 
+    def test_non_object_and_missing_outer_fields_refuse(self):
+        expected = (ValueError, 'receipt version, packet, base or completeness mismatch')
+        for value in (None, [], 0, 's'):
+            with self.subTest(row=value):
+                self.assertEqual(outcome(validate, value), expected)
+                self.assert_parity(value)
+        for field in self.receipt:
+            row = copy.deepcopy(self.receipt)
+            del row[field]
+            with self.subTest(missing=field):
+                self.assertEqual(outcome(validate, row), expected)
+                self.assert_parity(row)
+
     def test_exact_integer_semantics_are_preserved(self):
         for value in (2.0, True):
             row = copy.deepcopy(self.receipt)
@@ -122,9 +135,20 @@ class ReceiptJsonschemaParity(unittest.TestCase):
                 del row['report']['notes']
             else:
                 row['report']['extra'] = 'x'
+                row['report_sha256'] = digest(canonical(row['report']))
             self.assertEqual(outcome(validate, row),
                              (ValueError, 'reviewed report identity, scope or verdict mismatch'))
             self.assert_parity(row)
+
+    def test_override_required_fields_refuse(self):
+        expected = (ValueError, 'explicit override provenance missing')
+        for field in ('kind', 'reason'):
+            row = json.loads(encode(HASH, PACKET, STAMP,
+                                    reason='This is a sufficiently long reason.'))
+            del row['override'][field]
+            with self.subTest(missing=field):
+                self.assertEqual(outcome(validate, row), expected)
+                self.assert_parity(row)
 
     def test_semantic_binding_remains_outside_schema(self):
         wrong_packet = copy.deepcopy(self.receipt)

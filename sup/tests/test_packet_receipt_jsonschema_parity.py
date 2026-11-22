@@ -140,6 +140,16 @@ class ReceiptJsonschemaParity(unittest.TestCase):
                              (ValueError, 'reviewed report identity, scope or verdict mismatch'))
             self.assert_parity(row)
 
+    def test_each_report_required_field_is_enforced(self):
+        expected = (ValueError, 'reviewed report identity, scope or verdict mismatch')
+        for field in valid_report():
+            row = copy.deepcopy(self.receipt)
+            del row['report'][field]
+            row['report_sha256'] = digest(canonical(row['report']))
+            with self.subTest(missing=field):
+                self.assertEqual(outcome(validate, row), expected)
+                self.assert_parity(row)
+
     def test_override_required_fields_refuse(self):
         expected = (ValueError, 'explicit override provenance missing')
         for field in ('kind', 'reason'):

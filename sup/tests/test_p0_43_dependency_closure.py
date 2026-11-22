@@ -49,9 +49,9 @@ class DependencyClosure(unittest.TestCase):
         return self.python('-c', self.code, 'install', str(self.local), str(self.archive))
 
     def preflight(self, **options):
-        home=Path.home().resolve()
-        inputs=dict(PILOT_CODEX_INSTALL=str(home/'.npm-global/lib/node_modules/@openai/codex'),
-                    PILOT_TEST_HOST_HOME=str(home),PILOT_TEST_HOST_CONFIG=str(home/'.config'))
+        home=Path(os.environ.get('PILOT_TEST_HOST_HOME',Path.home())).resolve()
+        inputs=dict(PILOT_CODEX_INSTALL=os.environ.get('PILOT_CODEX_INSTALL',str(home/'.npm-global/lib/node_modules/@openai/codex')),
+                    PILOT_TEST_HOST_HOME=str(home),PILOT_TEST_HOST_CONFIG=os.environ.get('PILOT_TEST_HOST_CONFIG',str(home/'.config')))
         return check_companion_bundle(self.remote,isolation_inputs=inputs,**options)
 
     def edit_archive(self, change):
@@ -97,81 +97,82 @@ class DependencyClosure(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '^tooling dependency closure empty$'):
             check_companion_bundle(self.remote, members=(), already_isolated=True)
 
+    def test_isolated_launcher_refusals(self):
+        launcher=self.remote/'baloot-autopilot3/sup/test-isolated.sh'; raw=launcher.read_bytes()
+        launcher.unlink()
+        with self.assertRaisesRegex(ValueError,'^tooling isolated launcher unavailable$'):self.preflight()
+        launcher.write_bytes(raw)
+        with self.assertRaisesRegex(ValueError,'^tooling isolated launcher inputs unavailable$'):
+            check_companion_bundle(self.remote)
+
+    def test_pack_and_install_isolate_hostile_gate(self):
+        path=self.remote/'codex-tasks/devtools/gate.py';original=path.read_bytes();marker=Path(__file__).resolve().parents[2]/'.hostile-gate-probe'
+        hostile=b'from pathlib import Path\nPath('+repr(str(marker)).encode()+b').write_text("unsafe")\n'
+        path.write_bytes(hostile)
+        try:
+            with self.assertRaisesRegex(ValueError,'tooling import/API contract failed'):self.preflight()
+            self.assertFalse(marker.exists())
+            packed=self.pack();self.assertNotEqual(packed.returncode,0);self.assertFalse(marker.exists())
+            path.write_bytes(original);self.assertEqual(self.pack().returncode,0)
+            self.rewrite_archive(replace=('codex-tasks/devtools/gate.py',hostile))
+            snapshot=lambda:{p.relative_to(self.local).as_posix():p.read_bytes() for p in self.local.rglob('*') if p.is_file() and p.name!='.ap3-install.lock'}
+            before=snapshot()
+            rejected=self.install();self.assertNotEqual(rejected.returncode,0);self.assertFalse(marker.exists())
+            self.assertEqual(before,snapshot())
+        finally:path.write_bytes(original);marker.unlink() if marker.exists() else None
+
     def test_overlapcheck_child_preflight_is_required(self):
-        # MUTATION_OVERLAPCHECK_PREFLIGHT_SKIPPED: the second child is essential.
-        path = self.remote/'codex-tasks/devtools/overlapcheck.py'
-        original = path.read_bytes()
+        path=self.remote/'codex-tasks/devtools/overlapcheck.py';original=path.read_bytes()
         path.write_bytes(original+b'\nfrom common import __missing_overlapcheck_only__\n')
         try:
-            with self.assertRaisesRegex(ValueError, 'tooling import/API contract failed'):
-                self.preflight()
-        finally:
-            path.write_bytes(original)
+            with self.assertRaisesRegex(ValueError,'tooling import/API contract failed'):self.preflight()
+        finally:path.write_bytes(original)
 
     def test_candidate_gate_must_not_be_imported_from_live_tree(self):
-        live = self.base/'live'; live.mkdir()
-        (live/'gate.py').write_text('LIVE_TREE_GATE = True\n')
+        live=self.base/'live';live.mkdir();(live/'gate.py').write_text('LIVE_TREE_GATE = True\n')
         wrapper = self.interpreter_wrapper('python-with-live-module',
             ' sys.path.insert(0, '+repr(str(live))+')\n import gate\n')
         self.addCleanup(wrapper.unlink)
         # MUTATION_LIVE_TREE_IMPORT: a cached live module must fail origin check.
-        with patch.object(sys, 'executable', str(wrapper)):
-            with self.assertRaisesRegex(ValueError, 'tooling import/API contract failed'):
-                self.preflight()
+        with patch.object(sys,'executable',str(wrapper)),self.assertRaisesRegex(ValueError,'tooling import/API contract failed'):self.preflight()
 
     def test_overlapcheck_must_not_be_imported_from_live_tree(self):
-        live = self.base/'live-overlap'; live.mkdir()
-        (live/'overlapcheck.py').write_text('LIVE_OVERLAP = True\n')
+        live=self.base/'live-overlap';live.mkdir();(live/'overlapcheck.py').write_text('LIVE_OVERLAP = True\n')
         wrapper = self.interpreter_wrapper('python-with-live-overlap',
             ' sys.path.insert(0, '+repr(str(live))+')\n import overlapcheck\n')
         self.addCleanup(wrapper.unlink)
         # MUTATION_OVERLAPCHECK_LIVE_IMPORT: cached live overlapcheck must fail origin check.
-        with patch.object(sys, 'executable', str(wrapper)):
-            with self.assertRaisesRegex(ValueError, 'tooling import/API contract failed'):
-                self.preflight()
+        with patch.object(sys,'executable',str(wrapper)),self.assertRaisesRegex(ValueError,'tooling import/API contract failed'):self.preflight()
 
     def test_external_dependency_unavailable_refuses_in_child(self):
-        wrapper = self.interpreter_wrapper('python-without-yaml',
-            ' if args[-1] in ("yaml", "jsonschema"): sys.exit(1)\n')
+        wrapper=self.interpreter_wrapper('python-without-yaml',' if args[-1] in ("yaml", "jsonschema"): sys.exit(1)\n')
         self.addCleanup(wrapper.unlink)
         # MUTATION_EXTERNAL_DEPENDENCY: child interpreter cannot resolve yaml.
-        with patch.object(sys, '_base_executable', str(wrapper)):
-            with self.assertRaisesRegex(ValueError, '^tooling external dependency unavailable: yaml$'):
-                self.preflight()
+        with patch.object(sys,'_base_executable',str(wrapper)),self.assertRaisesRegex(ValueError,'^tooling external dependency unavailable: yaml$'):self.preflight()
 
     def test_check_companions_wires_shared_bundle_preflight(self):
-        import os
-        from unittest.mock import Mock, patch
-        context = dict(REQUIRED=(), COMPANION_DIRS=('devtools', 'conductor'), ast=ast,
-                       importlib=importlib, subprocess=Mock(run=Mock(return_value=Mock(returncode=0,
-                           stdout='', stderr=''))), os=os, isolated_host_inputs=lambda: {})
+        from unittest.mock import Mock,patch
+        context=dict(REQUIRED=(),COMPANION_DIRS=('devtools','conductor'),ast=ast,importlib=importlib,
+                     subprocess=Mock(run=Mock(return_value=Mock(returncode=0,stdout='',stderr=''))),os=os,isolated_host_inputs=lambda:{})
         # MUTATION_CHECK_COMPANIONS_UNWIRED: this call must reach the shared preflight.
-        with patch('sup.landing_parts.assembly.check_companion_bundle',
-                   side_effect=ValueError('wired preflight reached')) as preflight:
-            with self.assertRaisesRegex(ValueError, 'wired preflight reached'):
-                from sup.landing_parts.assembly import check_companions
-                check_companions(context, self.remote, None)
+        with patch('sup.landing_parts.assembly.check_companion_bundle',side_effect=ValueError('wired preflight reached')) as preflight:
+            with self.assertRaisesRegex(ValueError,'wired preflight reached'):
+                from sup.landing_parts.assembly import check_companions;check_companions(context,self.remote,None)
         preflight.assert_called_once_with(self.remote, isolation_inputs={})
 
     def test_companion_bundle_rejects_symlink_and_nonregular_members(self):
         # MUTATION_INVALID_TYPE_MEMBER: both non-regular shapes must refuse.
-        relative = 'codex-tasks/devtools/gate.py'
-        path = self.remote/relative
-        original = path.read_bytes()
-        other = self.remote/'codex-tasks/devtools/gate.py.target'
+        relative='codex-tasks/devtools/gate.py';path=self.remote/relative;original=path.read_bytes()
+        other=self.remote/'codex-tasks/devtools/gate.py.target'
         other.write_bytes(original)
-        path.unlink(); path.symlink_to(other)
+        path.unlink();path.symlink_to(other)
         try:
-            with self.assertRaisesRegex(ValueError, 'tooling dependency closure invalid type: '+relative):
-                self.preflight()
-        finally:
-            path.unlink(); other.unlink(); path.write_bytes(original)
-        path.unlink(); path.mkdir()
+            with self.assertRaisesRegex(ValueError,'tooling dependency closure invalid type: '+relative):self.preflight()
+        finally:path.unlink();other.unlink();path.write_bytes(original)
+        path.unlink();path.mkdir()
         try:
-            with self.assertRaisesRegex(ValueError, 'tooling dependency closure missing: '+relative):
-                self.preflight()
-        finally:
-            path.rmdir(); path.write_bytes(original)
+            with self.assertRaisesRegex(ValueError,'tooling dependency closure missing: '+relative):self.preflight()
+        finally:path.rmdir();path.write_bytes(original)
 
     def test_pack_and_install_reject_invalid_manifest_types(self):
         self.assertEqual(self.pack().returncode, 0)
@@ -197,22 +198,18 @@ class DependencyClosure(unittest.TestCase):
 
     def test_install_rejects_mixed_source_commits(self):
         self.assertEqual(self.pack().returncode, 0)
-        managed = self.local/'codex-tasks/.ap3-managed.json'
-        managed.parent.mkdir(parents=True,exist_ok=True)
+        managed=self.local/'codex-tasks/.ap3-managed.json';managed.parent.mkdir(parents=True,exist_ok=True)
         managed.write_text('{"baloot-autopilot3/sup/prior.py": {}}')
-        pointer = code_generation.materialize(self.local,
-            {'baloot-autopilot3/sup/prior.py': b'prior'}, 'a'*40)
-        pointer_before = (self.local/'codex-tasks/.ap3-current.json').read_bytes()
-        tree_before = {p.relative_to(self.local).as_posix(): ('link', os.readlink(p)) if p.is_symlink() else ('file', p.read_bytes()) for p in self.local.rglob('*') if p.is_file() or p.is_symlink()}
-        name = 'baloot-autopilot3/sup/landing_parts/assembly.py'
+        pointer=code_generation.materialize(self.local,{'baloot-autopilot3/sup/prior.py':b'prior'},'a'*40)
+        pointer_before=(self.local/'codex-tasks/.ap3-current.json').read_bytes()
+        snapshot=lambda:{p.relative_to(self.local).as_posix():('link',os.readlink(p)) if p.is_symlink() else ('file',p.read_bytes()) for p in self.local.rglob('*') if p.is_file() or p.is_symlink()}
+        tree_before=snapshot();name='baloot-autopilot3/sup/landing_parts/assembly.py'
         self.rewrite_manifest(lambda manifest: manifest[name].update(source_commit='f'*40))
-        rejected = self.install()
-        self.assertNotEqual(rejected.returncode, 0)
-        self.assertIn('mixed source commits', rejected.stderr)
-        self.assertEqual((self.local/'codex-tasks/.ap3-current.json').read_bytes(), pointer_before)
-        tree_after = {p.relative_to(self.local).as_posix(): ('link', os.readlink(p)) if p.is_symlink() else ('file', p.read_bytes()) for p in self.local.rglob('*') if (p.is_file() or p.is_symlink()) and p.name != '.ap3-install.lock'}
+        rejected=self.install();self.assertNotEqual(rejected.returncode,0);self.assertIn('mixed source commits',rejected.stderr)
+        self.assertEqual((self.local/'codex-tasks/.ap3-current.json').read_bytes(),pointer_before)
+        tree_after={p.relative_to(self.local).as_posix():('link',os.readlink(p)) if p.is_symlink() else ('file',p.read_bytes()) for p in self.local.rglob('*') if (p.is_file() or p.is_symlink()) and p.name!='.ap3-install.lock'}
         tree_before.pop('codex-tasks/.ap3-install.lock', None)
-        self.assertEqual(tree_after, tree_before)
+        self.assertEqual(tree_after,tree_before)
 
     def test_candidate_assembly_without_closure_has_named_refusal(self):
         self.assertEqual(self.pack().returncode, 0)
@@ -228,33 +225,22 @@ class DependencyClosure(unittest.TestCase):
     def test_pack_and_install_refuse_each_missing_dependency(self):
         for relative in EXPECTED_CLOSURE:
             with self.subTest(member=relative):
-                source = self.remote/relative
-                original = source.read_bytes()
+                source=self.remote/relative;original=source.read_bytes()
                 source.unlink()
                 try:
-                    packed = self.pack()
-                    message = ('tooling dependency closure missing: ' + relative).encode()
-                    self.assertNotEqual(packed.returncode, 0)
-                    self.assertIn(message, packed.stderr)
+                    packed=self.pack();message=('tooling dependency closure missing: '+relative).encode()
+                    self.assertNotEqual(packed.returncode,0);self.assertIn(message,packed.stderr)
                     source.write_bytes(original)
                     self.assertEqual(self.pack().returncode, 0)
                     self.rewrite_archive(remove=relative)
-                    rejected = self.install()
-                    self.assertNotEqual(rejected.returncode, 0)
-                    self.assertIn(message.decode(), rejected.stderr)
-                finally:
-                    if not source.exists():
-                        source.write_bytes(original)
+                    rejected=self.install();self.assertNotEqual(rejected.returncode,0);self.assertIn(message.decode(),rejected.stderr)
+                finally:source.write_bytes(original) if not source.exists() else None
 
     def test_pack_and_install_refuse_incompatible_gate_speed_before_activation(self):
-        source = self.remote/'codex-tasks/devtools/gate_speed.py'
-        original = source.read_bytes()
-        prior_contents = {'baloot-autopilot3/sup/prior-generation.py': b'VALUE = "old bundle"\n'}
-        prior_generation = code_generation.materialize(self.local, prior_contents, 'a'*40)
-        pointer = self.local/'codex-tasks/.ap3-current.json'
-        prior_pointer = pointer.read_bytes()
-        before = {p.relative_to(self.local).as_posix(): p.read_bytes()
-                  for p in self.local.rglob('*') if p.is_file()}
+        source=self.remote/'codex-tasks/devtools/gate_speed.py';original=source.read_bytes()
+        prior_generation=code_generation.materialize(self.local,{'baloot-autopilot3/sup/prior-generation.py':b'VALUE = "old bundle"\n'},'a'*40)
+        pointer=self.local/'codex-tasks/.ap3-current.json';prior_pointer=pointer.read_bytes()
+        before={p.relative_to(self.local).as_posix():p.read_bytes() for p in self.local.rglob('*') if p.is_file()}
         mutations = (
             ('client_or_docs_only', original.replace(b'client_or_docs_only', b'client_docs_only')),
             ('area_skip', original.replace(b'def area_skip(specs: list, changed: list, selection_error)',
@@ -265,41 +251,26 @@ class DependencyClosure(unittest.TestCase):
         )
         for api, changed in mutations:
             with self.subTest(api=api):
-                source.write_bytes(changed)
-                packed = self.pack()
-                self.assertNotEqual(packed.returncode, 0)
+                source.write_bytes(changed);packed=self.pack();self.assertNotEqual(packed.returncode,0)
                 self.assertIn(('tooling API contract failed: gate_speed.'+api).encode(), packed.stderr)
                 source.write_bytes(original)
                 self.assertEqual(self.pack().returncode, 0)
                 self.rewrite_archive(replace=('codex-tasks/devtools/gate_speed.py', changed))
-                rejected = self.install()
-                self.assertNotEqual(rejected.returncode, 0)
-                self.assertIn('tooling API contract failed: gate_speed.'+api, rejected.stderr)
-                after = {p.relative_to(self.local).as_posix(): p.read_bytes()
-                         for p in self.local.rglob('*') if p.is_file() and p.name != '.ap3-install.lock'}
-                self.assertEqual(before, after)
-                self.assertEqual(pointer.read_bytes(), prior_pointer)
-                self.assertEqual(code_generation.pinned(self.local), prior_generation)
+                rejected=self.install();self.assertNotEqual(rejected.returncode,0)
+                self.assertIn('tooling API contract failed: gate_speed.'+api,rejected.stderr)
+                self.assertEqual(before,{p.relative_to(self.local).as_posix():p.read_bytes() for p in self.local.rglob('*') if p.is_file() and p.name!='.ap3-install.lock'})
+                self.assertEqual(pointer.read_bytes(),prior_pointer);self.assertEqual(code_generation.pinned(self.local),prior_generation)
 
     def test_sync_devtools_refuses_coupled_names_before_backup_or_scp(self):
-        names = ('gate.py','gate_test_inputs.py','gate_slots.py','overlapcheck.py',
-                 'gate_import_refs.cjs','overlap-claim-paths.json','overlap-released-paths.json',
-                 'overlap-retired-claims.json','overlap-retired-claims.proposed.json',
-                 'overlap-stacks.json','overlap_claim_paths.py','overlap_retirements.py','post_packet.py')
-        env = dict(os.environ, PATH=str(self.base/'bin')+':'+os.environ['PATH'],
-                   LOCAL_WORK=str(self.local), REMOTE_WORK=str(self.remote))
+        names=('gate.py','gate_test_inputs.py','gate_slots.py','overlapcheck.py','gate_import_refs.cjs','overlap-claim-paths.json','overlap-released-paths.json','overlap-retired-claims.json','overlap-retired-claims.proposed.json','overlap-stacks.json','overlap_claim_paths.py','overlap_retirements.py','post_packet.py')
+        env=dict(os.environ,PATH=str(self.base/'bin')+':'+os.environ['PATH'],LOCAL_WORK=str(self.local),REMOTE_WORK=str(self.remote))
         for name in names:
             with self.subTest(name=name):
-                target = self.local/'devtools'/name
-                target.parent.mkdir(parents=True, exist_ok=True); target.write_text('before')
-                source = self.remote/'devtools'/name
-                source.parent.mkdir(parents=True, exist_ok=True); source.write_text('incoming')
-                result = subprocess.run(['bash','-c',self.script+'\nrun_handler "sync-devtools '+name+'"'],
-                                        env=env,capture_output=True,text=True,timeout=20)
-                self.assertIn('REFUSED: coupled gate module; use ap3-sync', result.stdout+result.stderr)
-                self.assertEqual(target.read_text(), 'before')
-                self.assertFalse((target.parent/(name+'.new')).exists())
-                self.assertEqual(list(target.parent.glob(name+'.bak-*')), [])
+                target=self.local/'devtools'/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_text('before')
+                source=self.remote/'devtools'/name;source.parent.mkdir(parents=True,exist_ok=True);source.write_text('incoming')
+                result=subprocess.run(['bash','-c',self.script+'\nrun_handler "sync-devtools '+name+'"'],env=env,capture_output=True,text=True,timeout=20)
+                self.assertIn('REFUSED: coupled gate module; use ap3-sync',result.stdout+result.stderr);self.assertEqual(target.read_text(),'before')
+                self.assertFalse((target.parent/(name+'.new')).exists());self.assertEqual(list(target.parent.glob(name+'.bak-*')),[])
 
 
 if __name__ == '__main__':

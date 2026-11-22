@@ -39,9 +39,10 @@ class ManagedSync(unittest.TestCase):
             source=companion/relative.removeprefix('codex-tasks/')
             target=self.remote/relative;target.parent.mkdir(parents=True,exist_ok=True)
             target.write_bytes(source.read_bytes())
-        assembly=Path(__file__).resolve().parents[1]/'landing_parts/assembly.py'
-        target=self.remote/'baloot-autopilot3/sup/landing_parts/assembly.py';target.parent.mkdir(parents=True,exist_ok=True)
-        target.write_bytes(assembly.read_bytes())
+        for name in ('landing_parts/assembly.py','test-isolated.sh','test-network-filter.py'):
+            source=Path(__file__).resolve().parents[1]/name
+            target=self.remote/'baloot-autopilot3/sup'/name;target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes(source.read_bytes())
         source_root=self.remote
         subprocess.run(['git','init','-q',str(source_root)],check=True)
         subprocess.run(['git','-C',str(source_root),'add','.'],check=True)

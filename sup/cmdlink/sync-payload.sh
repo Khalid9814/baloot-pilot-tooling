@@ -50,7 +50,7 @@ def preflight(contents, entries):
                  PILOT_CODEX_INSTALL=str(cli), PILOT_TEST_HOST_HOME=str(home),
                  PILOT_TEST_HOST_CONFIG=str(home/'.config'))
         for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME',
-                    'PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR','PILOT_TEST_CONTEXT'):
+                    'PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR'):
             env.pop(key,None)
         script="import sys;sys.path.insert(0,sys.argv[1]+'/baloot-autopilot3/sup');from landing_parts.assembly import check_companion_bundle;check_companion_bundle(sys.argv[1],already_isolated=True)"
         result=subprocess.run(['bash',str(launcher),'python3',str(network_filter),

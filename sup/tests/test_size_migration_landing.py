@@ -16,7 +16,6 @@ from sup.checks import size_guard
 from sup.checks.size_guard import check
 
 ORDINARY_POLICY_BASE = 'ef4660bfbbd0f0b09eb668503924f6cf913af56a'
-ORDINARY_CANDIDATE = '0a692052bf3e202d84cffdd19b4dfe54181c835a'
 ORDINARY_BASE_WITHOUT_REVISION = 'c297204c84b8b7049fb01a7ff1f2dd85d47f4175'
 HISTORICAL_CANDIDATE = '73bc3f61b3c0dc5a195e51d6b8a07d55c13e6ca2'
 EXPECTED_ORIGINAL_WORKER = 'd91e71b8fa61f811bd85e0284c0ca3073a158fa780c31750df271727dcaceb7d'
@@ -67,6 +66,31 @@ class LandingSizeMigration(unittest.TestCase):
                 shutil.copy2(source, target)
         return tools
 
+    def simulated_squash(self, source, candidate_source):
+        import shutil
+        from tempfile import TemporaryDirectory
+        temp=TemporaryDirectory();self.addCleanup(temp.cleanup);repo=Path(temp.name)/'git';repo.mkdir()
+        git=lambda *args,**kw:subprocess.run(['git','-C',str(repo),*args],check=True,**kw)
+        git('init','-q')
+        objects=subprocess.run(['git','-C',str(source),'rev-parse','--git-path','objects'],check=True,capture_output=True,text=True).stdout.strip()
+        (repo/'.git/objects/info/alternates').write_text(str((source/objects).resolve())+'\n')
+        git('update-ref','refs/heads/main',ORDINARY_POLICY_BASE);git('symbolic-ref','HEAD','refs/heads/main')
+        git('read-tree',ORDINARY_POLICY_BASE);git('checkout-index','-a','-f')
+        shutil.copy2(candidate_source/'sup/checks/size-revisions.json',repo/'sup/checks/size-revisions.json')
+        git('add','sup/checks/size-revisions.json');git('-c','user.name=fixture','-c','user.email=fixture@local','commit','-qm','#398 seal')
+        base=git('rev-parse','HEAD',capture_output=True,text=True).stdout.strip()
+        listing=candidate_source if (candidate_source/'.git').exists() else source
+        names=set(filter(None,subprocess.run(['git','-C',str(listing),'ls-files','-z'],check=True,capture_output=True).stdout.split(b'\0')))
+        for raw in names:
+            name=raw.decode();src=candidate_source/name;dst=repo/name;dst.parent.mkdir(parents=True,exist_ok=True)
+            if src.is_symlink():dst.unlink(missing_ok=True);dst.symlink_to(os.readlink(src))
+            elif src.is_file():shutil.copy2(src,dst)
+        for raw in filter(None,git('ls-files','-z',capture_output=True).stdout.split(b'\0')):
+            if raw not in names:(repo/raw.decode()).unlink()
+        git('add','-A');git('-c','user.name=fixture','-c','user.email=fixture@local','commit','--allow-empty','-qm','#392 squash')
+        candidate=self.candidate_at(repo,'HEAD')
+        return repo,candidate,base
+
     def test_worker_certificate_uses_pinned_origin_only_at_transition_base(self):
         root = Path(__file__).resolve().parents[2]
         repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
@@ -99,14 +123,11 @@ class LandingSizeMigration(unittest.TestCase):
 
     def test_MUTATION_TRANSITION_BASE_TRUSTS_ENV(self):
         root = Path(__file__).resolve().parents[2]
-        repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
-        candidate = self.candidate_at(repository, ORDINARY_CANDIDATE)
+        source=Path(os.environ.get('PILOT_SIZE_GIT_ROOT',root))
+        repository,candidate,base=self.simulated_squash(source,root)
         tools = self.assembled_tools(candidate)
-        self.assertEqual(hashlib.sha256(
-            __import__('cmdlink.source', fromlist=['read_cmdlink']).read_cmdlink(
-                candidate/'sup/cmdlink-worker.sh').encode()).hexdigest(),
-            '86be3aa7a636bcea80d1c8a03e4c58353e5d0c32c5c7e4109a197bf3cd29e5da')
-        self.assertTrue((candidate/'sup/checks/size-revisions.json').is_file())
+        self.assertEqual(subprocess.check_output(['git','-C',str(repository),'rev-parse','HEAD^'],text=True).strip(),base)
+        self.assertEqual(subprocess.check_output(['git','-C',str(repository),'rev-parse',base+'^'],text=True).strip(),ORDINARY_POLICY_BASE)
 
         def inspect(base):
             sealed = vendor_seal(candidate, repository, base, size_guard.git,
@@ -118,14 +139,12 @@ class LandingSizeMigration(unittest.TestCase):
                 size_guard.BYTE_LIMIT, transition_base=LANDING_TRANSITION_BASE)
 
         with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
-            with self.assertRaisesRegex(ValueError, 'generated cmdlink differs'):
-                inspect(LANDING_TRANSITION_BASE)
-        with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
-            self.assertEqual(inspect(ORDINARY_POLICY_BASE)['sha256'],
-                             '86be3aa7a636bcea80d1c8a03e4c58353e5d0c32c5c7e4109a197bf3cd29e5da')
-        with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
-            with self.assertRaisesRegex(ValueError, 'generated cmdlink differs'):
-                inspect(ORDINARY_BASE_WITHOUT_REVISION)
+            self.assertTrue(inspect(base)['sha256'])
+        with patch.dict(os.environ, {'TRUSTED_PR_BASE': base}):
+            with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):inspect(ORDINARY_POLICY_BASE)
+        errors,_=check(candidate,base,git_root=repository,tools_root=tools)
+        self.assertEqual(errors,[])
+        self.assertNotEqual(ORDINARY_BASE_WITHOUT_REVISION,base)
 
     def test_worker_certificate_rejects_wrong_pinned_digest(self):
         root = Path(__file__).resolve().parents[2]

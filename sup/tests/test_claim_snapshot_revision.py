@@ -8,6 +8,33 @@ import claim_snapshot as leases
 from pr_lifecycle import claim_mutex
 from sup.tests.support.claim_snapshot_fixture import ClaimSnapshotFixture
 class ClaimSnapshotRevision(ClaimSnapshotFixture, unittest.TestCase):
+    def test_renew_caps_expiry_and_refuses_at_maximum(self):
+        row=self.acquire()
+        issued=leases._load_lease(self.state,self.pr)['issued_at_ns']
+        for seconds in range(100,801,100):
+            self.now=issued+seconds*1_000_000_000
+            renewed=self.locked(leases.renew_locked,self.holder,row['token'])
+        self.assertEqual(renewed['expires_at_ns'],issued+leases.LEASE_MAX_NS)
+        self.now=renewed['expires_at_ns']
+        with self.assertRaisesRegex(ValueError,'^lease expired$'):
+            self.locked(leases.renew_locked,self.holder,row['token'])
+
+    def test_renew_refuses_expired_and_changed_digest(self):
+        row=self.acquire();self.now=row['expires_at_ns']
+        with self.assertRaisesRegex(ValueError,'^lease expired$'):
+            self.locked(leases.renew_locked,self.holder,row['token'])
+        self.now=leases._load_lease(self.state,self.pr)['issued_at_ns']+1
+        (self.state/'required-12.txt').write_text('file.py\ttext\n')
+        with self.assertRaisesRegex(ValueError,'^lease digest mismatch$'):
+            self.locked(leases.renew_locked,self.holder,row['token'])
+
+    def test_release_preserves_revision_for_reacquire(self):
+        row=self.acquire()
+        released=self.locked(leases.release_locked,self.holder,row['token'])
+        self.assertEqual(released,dict(ok=True,revision=row['revision'],released=True))
+        fresh=self.acquire()
+        self.assertEqual(fresh['revision'],row['revision']+1)
+        self.assertNotEqual(fresh['token'],row['token'])
     def test_public_acquire_validate_wrappers_use_bounded_mutex(self):
         with mock.patch.object(leases,'claim_mutex',wraps=claim_mutex) as mutex:
             first=leases.acquire(self.state,self.pr,self.holder)

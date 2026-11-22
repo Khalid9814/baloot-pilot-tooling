@@ -264,17 +264,35 @@ def _locked(state,pr,operation,holder,token=None):
         if row['digest']!=current: _refuse('lease digest mismatch')
         if now>=row['expires_at_ns']: _refuse('lease expired')
         row['last_server_time_ns']=now;_store(state,pr,row);return _result(row,token)
+    if operation=='renew':
+        if now>=row['expires_at_ns'] or now>=row['max_expires_at_ns']: _refuse('lease expired')
+        current=_capture(state,pr)
+        if row['digest']!=current: _refuse('lease digest mismatch')
+        expires=min(now+LEASE_TTL_NS,row['issued_at_ns']+LEASE_MAX_NS)
+        if expires<=now: _refuse('lease expired')
+        row['expires_at_ns']=expires;row['last_server_time_ns']=now;_store(state,pr,row)
+        return _result(row,token)
+    if operation=='release':
+        if now>=row['expires_at_ns']: _refuse('lease expired')
+        current=_capture(state,pr)
+        if row['digest']!=current: _refuse('lease digest mismatch')
+        row.update(holder=None,token_sha256=None,digest=None,expires_at_ns=0,last_server_time_ns=now)
+        _store(state,pr,row);return dict(ok=True,revision=row['revision'],released=True)
     _refuse('lease request invalid')
 
 def _result(row,token): return dict(ok=True,revision=row['revision'],digest=row['digest'],expires_at_ns=row['expires_at_ns'],holder=row['holder'],token=token)
 
 def acquire_locked(state,pr,holder): return _locked(state,pr,'acquire',holder)
 def validate_locked(state,pr,holder,token): return _locked(state,pr,'validate',holder,token)
+def renew_locked(state,pr,holder,token): return _locked(state,pr,'renew',holder,token)
+def release_locked(state,pr,holder,token): return _locked(state,pr,'release',holder,token)
 
 def _public(operation,state,pr,holder,token=None):
     with claim_mutex(state): return _locked(state,pr,operation,holder,token)
 def acquire(state,pr,holder): return _public('acquire',state,pr,holder)
 def validate(state,pr,holder,token): return _public('validate',state,pr,holder,token)
+def renew(state,pr,holder,token): return _public('renew',state,pr,holder,token)
+def release(state,pr,holder,token): return _public('release',state,pr,holder,token)
 
 
 def digest(raw):return hashlib.sha256(raw).hexdigest()
@@ -400,6 +418,12 @@ def install(snapshot,state,pr):
 
 
 if __name__=='__main__':
+    commands={'acquire','renew','validate','release'}
+    if len(sys.argv)>1 and sys.argv[1] in commands:
+        from claim_lease_cli import dispatch
+        sys.exit(dispatch(sys.argv[1:],sys.modules[__name__]))
+    if len(sys.argv)!=4:
+        print('lease request invalid',file=sys.stderr);sys.exit(1)
     try:install(*sys.argv[1:])
     except InstallRecoveryRefused as error:
         print('authoritative snapshot not installed: '+str(error),file=sys.stderr);sys.exit(1)

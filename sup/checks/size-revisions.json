@@ -24,6 +24,14 @@
       "to_sha256": "4bf8f7ffe516692239836592d447917930d43f7333cbc9c4741f27b46b583bd2",
       "reason": "Take the isolation network filter from the trusted generation and keep the nested isolation context.",
       "parent_row": "issue-392-cmdlink-isolated-preflight"
+    },
+    {
+      "id": "issue-392-cmdlink-deployment-launcher",
+      "target": "sknana-tools/cmdlink.sh",
+      "from_sha256": "4bf8f7ffe516692239836592d447917930d43f7333cbc9c4741f27b46b583bd2",
+      "to_sha256": "0e44875ecbe68aca1733754648fb24a226cbe60983381f39a59dc901c01b64b6",
+      "reason": "Select the trusted launcher from the active deployment generation and stage the trusted network filter for nested isolation.",
+      "parent_row": "issue-392-cmdlink-trusted-network-filter"
     }
   ]
 }

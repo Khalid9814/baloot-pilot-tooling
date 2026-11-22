@@ -190,7 +190,12 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
             ('question_sha256 length',dict(valid,question_sha256='b'*63)),
             ('question_sha256 hex',dict(valid,question_sha256='g'*64)),
             ('non-sent receipt',dict(valid,status='failed')),('attempts maximum',dict(valid,attempts=4)),
-            ('attempts type',dict(valid,attempts=True)))
+            ('attempts type',dict(valid,attempts=True)),('attempts zero',dict(valid,attempts=0)),('channel',dict(valid,channel='x')),
+            ('bogus status',dict(valid,status='bogus')),('detail type',dict(valid,detail=1)),
+            ('inflight receipt',dict(valid,status='inflight')),('uncertain receipt',dict(valid,status='uncertain')),
+            ('FAILED receipt',dict(valid,status='owner-ask delivery failed')),
+            ('UNCERTAIN receipt',dict(valid,status='owner-ask delivery uncertain; reconciliation required')),
+            ('non-dict ask',None))
         for name,bad in bad_receipts:
             with self.subTest(field=name):
                 with self.fresh_case() as case:
@@ -201,7 +206,9 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
                             status='sent',receipt=dict(valid)));case.q.save(data)
                     with case.q.transaction():
                         data=case.q.load();ask=data['active']['delivery']['ask']
-                        if name=='non-sent receipt':ask['status']=bad['status']
+                        if name=='non-dict ask':data['active']['delivery']['ask']=[]
+                        elif name in ('channel','detail type'):ask[name if name=='channel' else 'detail']=bad[name if name=='channel' else 'detail']
+                        elif name in ('non-sent receipt','bogus status','inflight receipt','uncertain receipt','FAILED receipt','UNCERTAIN receipt'):ask['status']=bad['status']; ask.pop('receipt',None) if name=='bogus status' else None
                         elif name.startswith('attempts'):ask['attempts']=bad['attempts']
                         else:ask['receipt']=bad
                         case.q.save(data)
@@ -209,17 +216,20 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
     def test_alert_clears_after_reconcile_and_expire(self):
         from owner_delivery.ask import canonical
         from owner_requests import TTL
-        for outcome in ('reconcile success','expire'):
+        for outcome in ('reconcile success','reconcile sent','expire'):
             with self.subTest(outcome=outcome):
                 with self.fresh_case() as case:
                     case.publish();alert=case.state/'enforcement-question-alert.json'
                     alert.write_text('stale alert')
-                    if outcome=='reconcile success':
+                    if outcome.startswith('reconcile'):
                         data=case.q.load();delivery=data['active']['delivery'];key,question=canonical(data['active'])
                         delivery.update(channel='ask',key=key,ask_question=question,
                             ask=dict(channel='ask',attempts=1,status='inflight'))
                         case.q.save(data)
                         case.delivered(['bash','stub',key,question])
+                        if outcome=='reconcile sent':
+                            ask=delivery['ask'];ask.update(status='sent',receipt=dict(question_id=hashlib.sha256(key.encode()).hexdigest(),message_id=91,question_sha256=hashlib.sha256(question.encode()).hexdigest()))
+                            delivery['woken']=False;case.q.save(data)
                     else:case.q.now+=TTL
                     with patch('merge_slot.collect',return_value=[case.r]), \
                          patch('merge_slot.ruleset_execution',return_value=None), \
@@ -227,7 +237,7 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
                         self.assertEqual(case.watchdog(),0)
                     run.assert_not_called()
                     self.assertFalse(alert.exists())
-                    if outcome=='reconcile success':self.assertTrue(case.q.load()['active']['delivery']['woken'])
+                    if outcome.startswith('reconcile'):self.assertTrue(case.q.load()['active']['delivery']['woken'])
     def test_reconcile_wakes_only_after_verified_success(self):
         from owner_delivery.ask import canonical
         for outcome in ('success','missing','uncertain'):

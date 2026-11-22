@@ -59,3 +59,12 @@ class PrepRevisions(unittest.TestCase):
         raw=json.dumps(self.original).encode();(self.domain/'extraction.json').write_bytes(raw)
         self.revision['base_certificate_sha256']=digest(raw);self.save()
         with self.assertRaisesRegex(ValueError,'changed historical'):certificate(self.root)
+
+    def test_current_prep_reseal_retains_superseded_entry_and_closure_hashes(self):
+        current=json.loads((Path(__file__).resolve().parents[2]/'sup/prep/behavior-revisions.json').read_bytes())
+        # These are the exact entry and closure identities immediately before
+        # this revision. Omitting either append breaks the reseal history chain.
+        self.assertIn('e681aa7beee41d650161f31e19d57f6bff8d3fe1936646758d7afb8b3d241f79',
+                      current.get('prior_entry_sha256', []))
+        self.assertIn('baa1ecf4c1b8c3e604ecdcb84e9249e3f755edd6219fd10be94d3f89b6bade85',
+                      current.get('prior_closure_sha256', []))

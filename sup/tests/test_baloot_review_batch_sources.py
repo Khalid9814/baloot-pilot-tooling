@@ -102,7 +102,7 @@ class ReviewBatchSources(original.CurrentBalootWiring):
         row=self.row()
         row['review_batch_sources']['member']['historical_sha256']=sha(path.read_bytes())
         self.save_row(row)
-        with self.assertRaisesRegex(ValueError,'differs from original closure'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):verify(self.root)
 
     def test_source_and_helper_symlinks_are_rejected(self):
         self.declare()
@@ -138,13 +138,13 @@ class ReviewBatchSources(original.CurrentBalootWiring):
     def test_unknown_fields_and_paths_are_rejected(self):
         self.declare()
         base=self.row()
-        for mutate,error in ((lambda b:b.update(extra=True),'schema'),
-          (lambda b:b['member'].update(path='other'),'member'),
-          (lambda b:b['helper'].update(path='other'),'member')):
+        for mutate,error in ((lambda b:b.update(extra=True),'^invalid baloot review batch sources schema$'),
+          (lambda b:b['member'].update(path='other'),'^unknown declared revision member$'),
+          (lambda b:b['helper'].update(path='other'),'^invalid baloot review batch sources member$')):
             row=json.loads(json.dumps(base))
             mutate(row['review_batch_sources'])
             self.save_row(row)
-            with self.assertRaisesRegex(ValueError,'review batch sources '+error):verify(self.root)
+            with self.assertRaisesRegex(ValueError,error):verify(self.root)
 
     def test_absent_declaration_keeps_existing_rules(self):
         self.assertEqual(verify(self.root)['reconstruction'],'PASS')

@@ -45,6 +45,17 @@ def completion_valid(delivery,receipt):
         type(receipt.get('completed_at')) in (int,float) and math.isfinite(receipt['completed_at']))
 
 
+def _pending(q,data,delivery,error):
+    delivery['attempts']+=1
+    delivery['next_retry']=q.now+min(3600,60*2**min(delivery['attempts']-1,6))
+    message=f"owner question delivery pending ({delivery['key']}), attempt {delivery['attempts']}: {error}"
+    (q.root/'enforcement-question-alert.json').write_text(json.dumps(dict(
+        severity='CRIT' if delivery['attempts']>=3 else 'WARN',reason=message))+'\n')
+    import sys
+    print('WARN '+message,file=sys.stderr)
+    q.save(data);return 1
+
+
 class Requests:
     def __init__(self,state,now):
         self.root=Path(state);self.now=now;self.path=self.root/'owner-request.json'
@@ -371,35 +382,29 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
         if inflight:
             try:
                 receipt=Path(inflight['receipt'])
-                result=json.loads(receipt.read_text()) if receipt.exists() else None
-                if result is not None:
-                    if (receipt.is_symlink() or not completion_valid(delivery,result) or
-                        result['attempt']!=inflight['attempt']):
+                parsed=json.loads(receipt.read_text()) if receipt.exists() else None
+                if parsed is not None:
+                    if (receipt.is_symlink() or not completion_valid(delivery,parsed) or
+                        parsed['attempt']!=inflight['attempt']):
                         raise ValueError('invalid or mismatched terminal wake receipt')
                     delivery['last_attempt']=inflight['attempt'];delivery.pop('inflight')
-                    if result['status']=='success':
-                        delivery['woken']=True;delivery['completion']=result
+                    if parsed['status']=='success':
+                        delivery['woken']=True;delivery['completion']=parsed
                         alert.unlink(missing_ok=True);q.save(data);return 0
-                    delivery['attempts']+=1
-                    delivery['next_retry']=q.now+min(3600,60*2**min(delivery['attempts']-1,6))
-                    q.save(data);return 1
+                    return _pending(q,data,delivery,'terminal notification '+parsed['status'])
                 if q.now<inflight['deadline']:
                     # Keep an observable pending alert, without dispatching again.
                     alert.write_text(json.dumps(dict(severity='WARN',reason='owner question scheduled; actual notification pending'))+'\n')
                     return 0
                 if delivery['next_retry']>q.now:return 0
                 delivery['last_attempt']=inflight['attempt'];delivery.pop('inflight')
-                delivery['attempts']+=1
-                delivery['next_retry']=q.now+min(3600,60*2**min(delivery['attempts']-1,6))
-                q.save(data);return 1
+                return _pending(q,data,delivery,'notification completion unknown after deadline')
             except (OSError,ValueError,KeyError,TypeError) as error:
                 # A malformed receipt is not delivery proof. Retain the attempt
                 # until its bounded deadline, then retry using a fresh identity.
                 if q.now>=inflight.get('deadline',q.now):
                     delivery['last_attempt']=inflight.get('attempt');delivery.pop('inflight',None)
-                delivery['attempts']+=1
-                delivery['next_retry']=q.now+min(3600,60*2**min(delivery['attempts']-1,6))
-                q.save(data);return 1
+                return _pending(q,data,delivery,error)
         if delivery['next_retry']>q.now:return 0
         try:
             token='<!-- OWNER-REQUEST:'+delivery['key']+' -->'
@@ -431,20 +436,18 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
             identity=(active['kind'],active['pr'],active['head'],active['requested'],active.get('attempt',1))
             delivery_key=delivery['key']
         except (OSError,ValueError,subprocess.SubprocessError) as error:
-            delivery['attempts']+=1
-            delivery['next_retry']=q.now+min(3600,60*2**min(delivery['attempts']-1,6))
-            alert.write_text(json.dumps(dict(severity='WARN',reason=f'owner question delivery pending ({delivery["key"]}): {error}'))+'\n')
-            q.save(data);return 1
+            return _pending(q,data,delivery,error)
         q.save(data)
     # The notifier can take 30 seconds and must never own either state lock.
     error=None;result=None
     try:
         subprocess.run(command,check=True,capture_output=True,timeout=30)
         if Path(receipt).exists():
-            result=json.loads(Path(receipt).read_text())
-            if (Path(receipt).is_symlink() or not completion_valid({'key':delivery_key,'block':data['active']['delivery']['block']},result)
-                    or result['attempt']!=attempt):
+            parsed=json.loads(Path(receipt).read_text())
+            if (Path(receipt).is_symlink() or not completion_valid({'key':delivery_key,'block':data['active']['delivery']['block']},parsed)
+                    or parsed['attempt']!=attempt):
                 raise ValueError('invalid or mismatched terminal wake receipt')
+            result=parsed
     except (OSError,ValueError,subprocess.SubprocessError) as exc:error=exc
     with q.transaction():
         try:latest=q.load()
@@ -466,10 +469,7 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
             d['last_attempt']=attempt;d.pop('inflight')
         elif isinstance(error,subprocess.CalledProcessError) and not Path(receipt).exists():
             d.pop('inflight',None)
-        d['attempts']+=1;d['next_retry']=q.now+min(3600,60*2**min(d['attempts']-1,6))
-        message=f"owner question delivery pending ({d['key']}), attempt {d['attempts']}: {error or (result or {}).get('status','notification pending')}"
-        alert.write_text(json.dumps(dict(severity='CRIT' if d['attempts']>=3 else 'WARN',reason=message))+'\n')
-        q.save(latest);return 1
+        return _pending(q,latest,d,error or (result or {}).get('status','notification pending'))
 
 
 def deliver_questions(state,now=None):

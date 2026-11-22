@@ -2,6 +2,8 @@
 import fcntl
 import hashlib
 import json
+import contextlib
+import io
 from pathlib import Path
 import sys
 import tempfile
@@ -11,7 +13,7 @@ from unittest.mock import patch
 
 SUP=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SUP))
-from owner_requests import Requests,publish_question,deliver_questions
+from owner_requests import Requests,publish_question,deliver_questions,_deliver
 from sup.tests.test_enforce_0d import row
 
 
@@ -57,6 +59,56 @@ class OwnerDeliveryBoundary(unittest.TestCase):
         publication.assert_called_once();wake.assert_not_called()
         self.assertIsNotNone(self.q.load()['active'])
 
+    def test_callback_failure_after_durable_intent_retains_loadable_request(self):
+        def publish(_):
+            publish_question(self.root/'outbox','Question','durable-7',['fixture-wake'],state=self.state)
+            raise OSError('callback failed after publication')
+        with self.assertRaises(OSError):
+            with patch('owner_requests.subprocess.run',side_effect=OSError('wake unavailable')):
+                self.q.reserve(self.r,'MERGE-APPROVAL',[self.r],publish=publish)
+        active=self.q.load()['active']
+        self.assertIsNotNone(active)
+        self.assertIsInstance(active.get('delivery'),dict)
+        self.assertEqual(active['delivery']['attempts'],0)
+
+    def test_callback_oserror_without_intent_releases_reservation(self):
+        with self.assertRaisesRegex(OSError,'callback failed'):
+            self.q.reserve(self.r,'MERGE-APPROVAL',[self.r],publish=lambda _:(_ for _ in ()).throw(OSError('callback failed')))
+        self.assertIsNone(self.q.load()['active'])
+
+    def test_interleaved_guard_sees_pending_intent_and_cannot_put(self):
+        seen=[]
+        def publish(_):
+            publish_question(self.root/'outbox','Question','guard-7',['fixture-wake'],state=self.state)
+            active=self.q.load()['active']
+            self.assertFalse(active['delivery']['woken'])
+            seen.append('pending')
+            with (self.root/'.baloot.lock').open('a') as lock:
+                try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError:seen.append('guard-blocked')
+                else:self.fail('interleaved guard acquired the PUT lock during publication')
+                finally:fcntl.flock(lock,fcntl.LOCK_UN)
+        with patch('owner_requests._deliver',return_value=1) as delivery:
+            self.q.reserve(self.r,'MERGE-APPROVAL',[self.r],publish=publish)
+        self.assertEqual(seen,['pending','guard-blocked'])
+        delivery.assert_called_once()
+
+    def test_scope_consumer_callback_without_intent_is_gated(self):
+        # Mirrors test_scope_merge_slot_consumers: callback is present but mocked.
+        self.assert_callback_without_intent_is_gated(publish=lambda request:None)
+
+    def test_enforce_0e_publish_none_is_gated(self):
+        self.assert_callback_without_intent_is_gated(publish=None)
+
+    def test_enforce_fix1_publish_none_is_gated(self):
+        self.assert_callback_without_intent_is_gated(publish=None)
+
+    def assert_callback_without_intent_is_gated(self,publish):
+        with patch('owner_requests._deliver') as delivery:
+            self.q.reserve(self.r,'MERGE-APPROVAL',[self.r],publish=publish)
+        delivery.assert_not_called()
+        self.assertIsNotNone(self.q.load()['active'])
+
     def test_direct_publish_still_delivers_immediately_once(self):
         self.q._reserve(self.r,'MERGE-APPROVAL',[self.r])
         with patch('owner_requests.subprocess.run',side_effect=self.completed_wake) as wake:
@@ -89,6 +141,49 @@ class OwnerDeliveryBoundary(unittest.TestCase):
         self.assertIsNotNone(active)
         self.assertEqual(active['delivery']['attempts'],1)
         self.assertGreater(active['delivery']['next_retry'],self.q.now)
+
+    def test_forged_success_receipts_never_wake_or_complete(self):
+        from owner_delivery.defer import defer_delivery
+        from owner_requests import _deliver
+        for forged in ('message_sha256','attempt','symlink'):
+            with self.subTest(forged=forged),tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);state=root/'state';q=Requests(state,time.time())
+                q._reserve(row(7,owner_merge=True),'MERGE-APPROVAL',[row(7,owner_merge=True)])
+                with defer_delivery():publish_question(root/'outbox','Question','forged-7',['fixture-wake'],state=state)
+                def forge(command,**kwargs):
+                    receipt=Path(command[command.index('--receipt')+1]);attempt=command[command.index('--attempt')+1]
+                    receipt.parent.mkdir(parents=True,exist_ok=True)
+                    target=receipt.with_suffix('.target')
+                    payload=dict(attempt=attempt,key=command[1],message_sha256=hashlib.sha256(command[2].encode()).hexdigest(),
+                                 status='success',completed_at=q.now)
+                    if forged=='message_sha256':payload['message_sha256']='0'*64
+                    if forged=='attempt':payload['attempt']='bogus'
+                    target.write_text(json.dumps(payload))
+                    if forged=='symlink':receipt.symlink_to(target)
+                    else:receipt.write_text(json.dumps(payload))
+                with patch('owner_requests.subprocess.run',side_effect=forge):
+                    self.assertEqual(_deliver(q,revalidate=False),1)
+                active=q.load()['active']
+                self.assertIsNotNone(active)
+                self.assertFalse(active['delivery']['woken'])
+                self.assertNotIn('completion',active['delivery'])
+                self.assertEqual(active['delivery']['attempts'],1)
+                self.assertGreater(active['delivery']['next_retry'],q.now)
+
+    def test_retry_failure_restores_legacy_alert_crit_and_stderr(self):
+        from owner_delivery.defer import defer_delivery
+        self.q._reserve(self.r,'MERGE-APPROVAL',[self.r])
+        with defer_delivery():
+            publish_question(self.root/'outbox','Question','alert-7',['fixture-wake'],state=self.state)
+        with self.q.transaction():
+            data=self.q.load();data['active']['delivery']['attempts']=2;self.q.save(data)
+        stderr=io.StringIO()
+        with contextlib.redirect_stderr(stderr),patch('owner_requests.subprocess.run',side_effect=OSError('offline')):
+            self.assertEqual(_deliver(self.q,revalidate=False),1)
+        alert=json.loads((self.state/'enforcement-question-alert.json').read_text())
+        self.assertEqual(alert['severity'],'CRIT')
+        self.assertIn('attempt 3',alert['reason'])
+        self.assertIn('WARN owner question delivery pending',stderr.getvalue())
 
     def test_unreserved_publication_still_raises_on_wake_oserror(self):
         with patch('owner_requests.subprocess.run',side_effect=OSError('fixture unavailable')):

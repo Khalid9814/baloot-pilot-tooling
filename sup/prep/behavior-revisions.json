@@ -105,7 +105,7 @@
       "historical_path": "sup/prep/history/repair-rounds.sh.before",
       "historical_sha256": "24f58e2cc63b32e1c6f999e9d71720633b73240d8f7b33af47a99b536d2ec296",
       "current_sha256": "01539875ac704527263dc30fe345b8c89e83f6e8b5a68bbb8b3ec075b5b46105",
-      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence Issue 400 P0-28b: relay canonical scope paths over base64 stdin to central owner delivery and bind exact escalation incident bytes; failed delivery cannot grant scope.",
+      "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; Issue 400 P0-28b: relay canonical scope paths over base64 stdin to central owner delivery and bind exact escalation incident bytes; failed delivery cannot grant scope.",
       "prior_current_sha256": [
         "e0ac2ddf825aeb98b433ab3298fe45d34d270dd6949da824e46800c147b52c67",
         "cc3deb221385fcef90126e050a43a84f9e6ccb72eafaa2d3b193376ffd89e97b"
@@ -214,7 +214,8 @@
     "7c6f06a1135ae56f2394941921ce39fd7d001dd26e29da6404d1ec66d7e1065e",
     "25d988822253bdfd027f57f3d5e75772be7568b06cd6ad903a3e1493af857018",
     "8d1eda9a3896a83b1a499f3d4a84f4ead20b56f29a0b006b70d4a51ae276057c",
-    "d565bae1cb99f546704258eabd62fad61f3bc493e417441683ff73b7e959ea21"
+    "d565bae1cb99f546704258eabd62fad61f3bc493e417441683ff73b7e959ea21",
+    "e681aa7beee41d650161f31e19d57f6bff8d3fe1936646758d7afb8b3d241f79"
   ],
   "prior_closure_sha256": [
     "eb63c4c6194499f435827ed2542bd1fef5e0b4e3451b6a2cfe78acab50625499",
@@ -227,7 +228,8 @@
     "1bc19e01cf0b398b8f85681fab7a5e8f1dfe232ddad896b682a0bb93256e71ff",
     "63b5ebef8d95eb75dff81a81f341e1cda255113a9f54ed7a19ef0c7d007f778d",
     "292274ed26b0560553d54d6d20c6d5de4d118b352269265850d4e5966b62bfa6",
-    "74a2ca2b560a04bb9d666f12bc4ac780e9fa0773f30682db0c5cedc6614d69f1"
+    "74a2ca2b560a04bb9d666f12bc4ac780e9fa0773f30682db0c5cedc6614d69f1",
+    "baa1ecf4c1b8c3e604ecdcb84e9249e3f755edd6219fd10be94d3f89b6bade85"
   ],
   "wiring_delta_parts": [
     {

@@ -16,7 +16,7 @@ def canonical_paths(raw):
         if not paths or any(not p for p in paths): raise ValueError
         for path in paths:
             item = PurePosixPath(path)
-            if (str(item) != path or item.is_absolute() or '..' in item.parts or
+            if (str(item) != path or item == PurePosixPath('.') or item.is_absolute() or '..' in item.parts or
                     any(c in path for c in '*?[]\\') or
                     any(ord(c) < 32 or ord(c) == 127 for c in path)):
                 raise ValueError
@@ -27,8 +27,7 @@ def canonical_paths(raw):
 
 
 def deliver(state, pr, payload, ask=None):
-    import sys as _sys
-    _sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from pr_lifecycle import scope_blocker
     if not re.fullmatch(r'[1-9][0-9]*', str(pr)): raise ValueError('invalid PR')
     paths = canonical_paths(base64.b64decode(payload, validate=True))
@@ -36,7 +35,11 @@ def deliver(state, pr, payload, ask=None):
     incident = state / f'ESCALATE-{pr}'
     if incident.is_symlink() or not incident.is_file(): raise ValueError('scope incident missing')
     incident_bytes = incident.read_bytes()
-    if not scope_blocker(incident_bytes, int(pr), paths): raise ValueError('scope incident differs')
+    header = f'{pr} SCOPE_UPDATE_REQUIRED '.encode()
+    if not scope_blocker(incident_bytes, int(pr), paths) or not incident_bytes.startswith(header):
+        raise ValueError('scope incident differs')
+    incident_paths = canonical_paths(incident_bytes[len(header):].removesuffix(b'\n'))
+    if incident_paths != paths: raise ValueError('scope incident differs')
     array_text = json.dumps(paths, ensure_ascii=True)
     array = array_text.encode('utf-8')
     key = f'SCOPE-UPDATE pr=#{pr} paths={hashlib.sha256(array).hexdigest()}'

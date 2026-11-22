@@ -495,6 +495,10 @@ log stale-claim-refused
         self.assertTrue((self.w / 'state/nochange-sig-42').is_file())
         self.assertIn('NOCHANGE class=scope', events)
 
+    def test_scope_owner_request_fixture_stub_is_observable(self):
+        events = self.run_shell('lifecycle ask-scope 42 "scripts/a.py"')
+        self.assertIn('scope-owner-request', events)
+
     def test_selfcheck_repair_commit_rejection_prevents_handover(self):
         (self.auto / 'task-packet.md').write_text('EXPECTED_FILES: scripts/tool.mjs package.json\nSAFETY_CHECK: safe\n')
         self.write('package.json', json.dumps({'scripts': {'verify:source-file-size': 'node -e "process.exit(1)"'}}))

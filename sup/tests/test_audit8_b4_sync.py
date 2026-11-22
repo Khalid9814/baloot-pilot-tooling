@@ -1,5 +1,6 @@
 """Offline cmdlink transfer tests with two disposable host trees and fake SSH."""
 from sup.cmdlink.source import read_cmdlink
+from sup.landing_parts.assembly import TOOLING_CLOSURE
 import os
 import shutil
 import json
@@ -39,22 +40,9 @@ class SyncTests(unittest.TestCase):
         root=p/'remote'
         for rel in ('baloot-autopilot3/prep.sh','baloot-autopilot3/hooks/prepare-commit-msg','baloot-autopilot3/units/worker.service','baloot-autopilot3/sup/git-bin/git','codex-tasks/devtools/gate.py','codex-tasks/devtools/gate_dart_refs.dart','codex-tasks/devtools/gate_import_refs.cjs','codex-tasks/devtools/lib-docs.mjs','codex-tasks/heavy.sh'):
             f=root/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('fixture '+rel)
-        # Real companion modules make this a valid candidate for the shared
-        # import/API preflight; unrelated transport fixtures remain synthetic.
-        companion=Path(__file__).resolve().parents[2]/'companion'
-        for directory in ('devtools','conductor'):
-            for source in (companion/directory).iterdir():
-                if source.is_file() and (directory=='conductor' or source.name in {
-                    'common.py','flutter_machine.py','gate.py','gate_dart_inputs.py','gate_dart_refs.dart',
-                    'gate_failures.py','gate_flutter_outputs.py','gate_import_refs.cjs','gate_run_manifest.py',
-                    'gate_slots.py','gate_slot_run.py','gate_speed.py','gate_test_inputs.py','gate_workflow_inputs.py',
-                    'gate_workflow_refs.cjs','mainsync.py','overlap-claim-paths.json','overlap-released-paths.json',
-                    'overlap-retired-claims.json','overlap-stacks.json','overlap_claim_paths.py',
-                    'overlap_retirements.py','overlapcheck.py','post_packet.py','resource_lifetime.py',
-                    'workflow_classification.py','workflow_composites.py','wt.py'}):
-                    target=root/'codex-tasks'/directory/source.name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,target)
-        assembly=Path(__file__).resolve().parents[1]/'landing_parts/assembly.py'
-        target=root/'baloot-autopilot3/sup/landing_parts/assembly.py';target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(assembly,target)
+        for member in (*TOOLING_CLOSURE,'baloot-autopilot3/sup/landing_parts/assembly.py','baloot-autopilot3/sup/test-isolated.sh','baloot-autopilot3/sup/test-network-filter.py'):
+            source=(Path(__file__).resolve().parents[2]/'companion'/member.removeprefix('codex-tasks/')) if member.startswith('codex-tasks/') else Path(__file__).resolve().parents[2]/member.removeprefix('baloot-autopilot3/')
+            target=root/member;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,target)
         (root/'baloot-autopilot3/baloot-state/focus-only.txt').write_text('SAFE')
         (p/'bin').mkdir()
         (p/'bin/ssh').write_text('''#!/bin/bash

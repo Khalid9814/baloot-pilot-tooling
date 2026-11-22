@@ -8,7 +8,9 @@ def preflight(contents, entries):
     with tempfile.TemporaryDirectory(prefix='ap3-tooling-candidate-') as directory:
         candidate = Path(directory)
         for name, data in contents.items():
-            if name == ASSEMBLY or name.startswith('codex-tasks/'):
+            if (name == ASSEMBLY or name.startswith('codex-tasks/') or
+                    name in ('baloot-autopilot3/sup/test-isolated.sh',
+                             'baloot-autopilot3/sup/test-network-filter.py')):
                 path = candidate/name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
@@ -31,7 +33,31 @@ def preflight(contents, entries):
                 raise ValueError('tooling dependency closure missing: ' + name)
             if entries[name]['type'] != 'file':
                 raise ValueError('tooling dependency closure invalid type: ' + name)
-        module.check_companion_bundle(candidate)
+        launcher=candidate/'baloot-autopilot3/sup/test-isolated.sh'
+        network_filter=candidate/'baloot-autopilot3/sup/test-network-filter.py'
+        if not launcher.is_file() or not network_filter.is_file():
+            raise ValueError('tooling isolated launcher unavailable')
+        try:
+            import pwd
+            home=Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
+            cli=(Path.home()/'.npm-global/lib/node_modules/@openai/codex').resolve(strict=True)
+            if not (home/'.config').is_dir() or not cli.is_dir():
+                raise ValueError('tooling isolated launcher inputs unavailable')
+        except (OSError, KeyError) as error:
+            raise ValueError('tooling isolated launcher inputs unavailable') from error
+        env=dict(os.environ, PILOT_TREE=str(candidate/'baloot-autopilot3'),
+                 PILOT_TEST_TOOLS_ROOT=str(candidate/'codex-tasks'),
+                 PILOT_CODEX_INSTALL=str(cli), PILOT_TEST_HOST_HOME=str(home),
+                 PILOT_TEST_HOST_CONFIG=str(home/'.config'))
+        for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME',
+                    'PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR','PILOT_TEST_CONTEXT'):
+            env.pop(key,None)
+        script="import sys;sys.path.insert(0,sys.argv[1]+'/baloot-autopilot3/sup');from landing_parts.assembly import check_companion_bundle;check_companion_bundle(sys.argv[1],already_isolated=True)"
+        result=subprocess.run(['bash',str(launcher),'python3',str(network_filter),
+            'python3','-B','-c',script,str(candidate)],
+            cwd=candidate,env=env,capture_output=True,text=True,timeout=120)
+        if result.returncode:
+            raise ValueError('isolated tooling import/API preflight failed: '+result.stderr[-1000:])
 
 REQUIRED = ('baloot-autopilot3/prep.sh', 'codex-tasks/devtools/gate.py',
             'codex-tasks/devtools/gate_dart_refs.dart', 'codex-tasks/heavy.sh',

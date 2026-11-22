@@ -17,13 +17,15 @@ devtools/workflow_composites.py devtools/wt.py conductor/common.py conductor/tra
 
 class _CompanionBundle:
     @staticmethod
-    def check_companion_bundle(root, members=TOOLING_CLOSURE):
+    def check_companion_bundle(root, members=TOOLING_CLOSURE, isolation_inputs=None, already_isolated=False):
         """Check the captured candidate's full tool closure and import/API contract."""
         import os
         from pathlib import Path
         import subprocess
         import sys
         import textwrap
+        if not isinstance(members, tuple) or not members:
+            raise ValueError('tooling dependency closure empty')
         root = Path(root)
         for name in members:
             path = root / name
@@ -48,21 +50,33 @@ class _CompanionBundle:
             (textwrap.dedent('''
     import sys
     sys.path[:0]=[sys.argv[1]+'/conductor',sys.argv[1]+'/devtools']
-    import overlapcheck
+    import markdown_it, overlapcheck
     assert str(overlapcheck.__file__).startswith(sys.argv[1]+'/devtools/')
     '''), str(tools)))
         env = dict(os.environ)
         for key in ('PYTHONPATH', 'PYTHONHOME'):
             env.pop(key, None)
-        for module in ('yaml', 'jsonschema'):
-            check = subprocess.run([sys.executable, '-B', '-c',
+        for module in ('yaml', 'jsonschema', 'markdown_it'):
+            check = subprocess.run([sys._base_executable, '-B', '-c',
                                     'import importlib.util,sys;sys.exit(importlib.util.find_spec(sys.argv[1]) is None)', module],
                                    cwd=root, env=env, capture_output=True, text=True)
             if check.returncode:
                 raise ValueError('tooling external dependency unavailable: ' + module)
+        launcher=root/'baloot-autopilot3/sup/test-isolated.sh'
+        network_filter=root/'baloot-autopilot3/sup/test-network-filter.py'
+        if not launcher.is_file() or not network_filter.is_file():
+            raise ValueError('tooling isolated launcher unavailable')
+        if isolation_inputs is None and not already_isolated:
+            raise ValueError('tooling isolated launcher inputs unavailable')
+        if isolation_inputs is not None:env.update(isolation_inputs)
+        env.update(PILOT_TREE=str(root/'baloot-autopilot3'),
+                   PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'))
+        for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME','PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR'):
+            env.pop(key,None)
         for script, argument in scripts:
-            result = subprocess.run([sys.executable, '-B', '-c', script, argument],
-                                    cwd=root, env=env, capture_output=True, text=True)
+            command=([sys.executable,'-B','-c',script,argument] if already_isolated else
+                     ['bash',str(launcher),'python3',str(network_filter),sys.executable,'-B','-c',script,argument])
+            result = subprocess.run(command,cwd=root,env=env,capture_output=True,text=True,timeout=120)
             if result.returncode:
                 error = result.stderr
                 for name in ('client_or_docs_only', 'area_skip', 'preexisting_on_main'):
@@ -156,7 +170,7 @@ def check_runtime_entries(_module_context, /, pilot):
 
 
 def check_companions(_module_context, /, root, evidence):
-    globals()['check_companion_bundle'](root)
+    globals()['check_companion_bundle'](root, isolation_inputs=_module_context['isolated_host_inputs']())
     tools = root/'codex-tasks/devtools'
     for name in _module_context['REQUIRED']:
         if not (tools/name).is_file():

@@ -446,7 +446,7 @@
     "module": "sup/tests/support/landing/reports.py",
     "name": "test_candidate_import_cannot_write_outside_private_test_state",
     "original_sha256": "faf48acc8167f8f834e9286d94811013922f66c0ec7ef5aead0033e65ff0b4e4",
-    "adapted_sha256": "88f817de0ff99899e98a7f797c93f971964014f18766c3a40e79cc50be0e0fd8",
-    "reason": "P0-43 fixture now calls the unsealed module-level bundle fixture helper; assertions are unchanged."
+    "adapted_sha256": "8b0c12df282264a18476f754a4abc731e6dd9f941da8dea66bc21b239ac5132b",
+    "reason": "P0-43: make the sandbox write probe unconditional and remove the redundant initial fixture copy; assertions are retained."
   }
 ]

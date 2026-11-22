@@ -15,7 +15,8 @@ from sup.checks.text_size_policy import validate_text_debt
 from sup.checks import size_guard
 from sup.checks.size_guard import check
 
-ORDINARY_POLICY_BASE = 'db9d7f55388726ab393d700dce9c74c8c5b668c6'
+ORDINARY_POLICY_BASE = 'ef4660bfbbd0f0b09eb668503924f6cf913af56a'
+ORDINARY_CANDIDATE = '0a692052bf3e202d84cffdd19b4dfe54181c835a'
 ORDINARY_BASE_WITHOUT_REVISION = 'c297204c84b8b7049fb01a7ff1f2dd85d47f4175'
 HISTORICAL_CANDIDATE = '73bc3f61b3c0dc5a195e51d6b8a07d55c13e6ca2'
 EXPECTED_ORIGINAL_WORKER = 'd91e71b8fa61f811bd85e0284c0ca3073a158fa780c31750df271727dcaceb7d'
@@ -23,20 +24,12 @@ EXPECTED_ORIGINAL_WORKER = 'd91e71b8fa61f811bd85e0284c0ca3073a158fa780c31750df27
 
 class LandingSizeMigration(unittest.TestCase):
     def candidate_at(self, repository, revision):
-        """Extract a frozen candidate tree; its Git authority stays separate."""
         from tempfile import TemporaryDirectory
-        import io
-        import tarfile
-        temp = TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        candidate = Path(temp.name) / 'candidate'
-        candidate.mkdir()
-        archive = subprocess.run(['git', '-C', str(repository), 'archive', revision],
-                                 check=True, capture_output=True).stdout
-        with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
+        import io, tarfile
+        temp=TemporaryDirectory();self.addCleanup(temp.cleanup);candidate=Path(temp.name)/'candidate';candidate.mkdir()
+        with tarfile.open(fileobj=io.BytesIO(subprocess.run(['git','-C',str(repository),'archive',revision],check=True,capture_output=True).stdout)) as bundle:
             bundle.extractall(candidate)
-        self.assertFalse((candidate/'.git').exists())
-        return candidate
+        self.assertFalse((candidate/'.git').exists());return candidate
 
     def assembled_tools(self, root):
         from tempfile import TemporaryDirectory
@@ -107,12 +100,12 @@ class LandingSizeMigration(unittest.TestCase):
     def test_MUTATION_TRANSITION_BASE_TRUSTS_ENV(self):
         root = Path(__file__).resolve().parents[2]
         repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
-        candidate = self.candidate_at(repository, ORDINARY_POLICY_BASE)
+        candidate = self.candidate_at(repository, ORDINARY_CANDIDATE)
         tools = self.assembled_tools(candidate)
         self.assertEqual(hashlib.sha256(
             __import__('cmdlink.source', fromlist=['read_cmdlink']).read_cmdlink(
                 candidate/'sup/cmdlink-worker.sh').encode()).hexdigest(),
-            '39227473146cee254c8bd90bfdbf710f9eed08b08888b869bba5d72636d9db6c')
+            '86be3aa7a636bcea80d1c8a03e4c58353e5d0c32c5c7e4109a197bf3cd29e5da')
         self.assertTrue((candidate/'sup/checks/size-revisions.json').is_file())
 
         def inspect(base):
@@ -129,7 +122,7 @@ class LandingSizeMigration(unittest.TestCase):
                 inspect(LANDING_TRANSITION_BASE)
         with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
             self.assertEqual(inspect(ORDINARY_POLICY_BASE)['sha256'],
-                             '39227473146cee254c8bd90bfdbf710f9eed08b08888b869bba5d72636d9db6c')
+                             '86be3aa7a636bcea80d1c8a03e4c58353e5d0c32c5c7e4109a197bf3cd29e5da')
         with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
             with self.assertRaisesRegex(ValueError, 'generated cmdlink differs'):
                 inspect(ORDINARY_BASE_WITHOUT_REVISION)

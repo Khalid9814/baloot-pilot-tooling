@@ -131,9 +131,6 @@ class ReportsMethods:
             path.write_text('')
 
     def test_candidate_import_cannot_write_outside_private_test_state(self):
-        __import__('sup.tests.support.landing.bundle_fixture', fromlist=['populate_bundle_fixture']).populate_bundle_fixture(
-            self.stage, self._test_api.SUP.parent/'companion',
-            self._test_api.land._landing_assembly.TOOLING_CLOSURE, self._test_api.shutil.copy2)
         tools=self.stage/'codex-tasks/devtools'
         for name in self._test_api.land.REQUIRED:(tools/name).write_text('')
         __import__('sup.tests.support.landing.bundle_fixture', fromlist=['populate_bundle_fixture']).populate_bundle_fixture(
@@ -141,7 +138,7 @@ class ReportsMethods:
             self._test_api.land._landing_assembly.TOOLING_CLOSURE, self._test_api.shutil.copy2)
         (tools/'helper.py').write_text('# valid fixture companion\n')
         marker=self.stage/'baloot-autopilot3/UNLANDED-WRITE'
-        (tools/'gate.py').write_text('import os\nfrom pathlib import Path\nif os.environ.get("PILOT_TREE"):\n Path('+repr(str(marker))+').write_text("unsafe import")\n')
+        (tools/'gate.py').write_text('from pathlib import Path\nPath('+repr(str(marker))+').write_text("unsafe import")\n')
         self._test_api.shutil.copy2(self._test_api.SUP/'test-isolated.sh',self.stage/'baloot-autopilot3/sup/test-isolated.sh')
         self._test_api.shutil.copy2(self._test_api.SUP/'test-network-filter.py',self.stage/'baloot-autopilot3/sup/test-network-filter.py')
         with self.assertRaisesRegex(ValueError,'Read-only file system'):

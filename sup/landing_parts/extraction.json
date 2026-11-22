@@ -138,8 +138,8 @@
       "header": "def check_companions(root, evidence=None):\n",
       "body_sha256": "2fcc69d3b4d694f97ecd7b8045eddd3c63ef8f0a5267a24b8ce8d3f1cacb8eec",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "2fcc69d3b4d694f97ecd7b8045eddd3c63ef8f0a5267a24b8ce8d3f1cacb8eec",
-      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment. Require the same captured 30-member bundle and import/API preflight before central promotion and worker activation."
+      "behavior_body_sha256": "cdc1620672464bf3529c1ff8a1629763e1b8314858abc610488750250507b1ca",
+      "behavior_reason": "Run candidate tooling import/API preflight inside the isolated launcher before central promotion and worker activation; refuse missing launcher inputs."
     },
     {
       "name": "expected_policy",

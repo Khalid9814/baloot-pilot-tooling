@@ -48,6 +48,12 @@ class DependencyClosure(unittest.TestCase):
     def install(self):
         return self.python('-c', self.code, 'install', str(self.local), str(self.archive))
 
+    def preflight(self, **options):
+        home=Path.home().resolve()
+        inputs=dict(PILOT_CODEX_INSTALL=str(home/'.npm-global/lib/node_modules/@openai/codex'),
+                    PILOT_TEST_HOST_HOME=str(home),PILOT_TEST_HOST_CONFIG=str(home/'.config'))
+        return check_companion_bundle(self.remote,isolation_inputs=inputs,**options)
+
     def edit_archive(self, change):
         with tarfile.open(self.archive) as source:
             data = {item.name: source.extractfile(item).read() for item in source if item.isfile()}
@@ -74,7 +80,7 @@ class DependencyClosure(unittest.TestCase):
         self.edit_archive(lambda _data, manifest: mutate(manifest))
 
     def interpreter_wrapper(self, name, preflight):
-        wrapper = self.base/name
+        wrapper = self.remote/'baloot-autopilot3/sup'/name;wrapper.parent.mkdir(parents=True,exist_ok=True)
         wrapper.write_text('#!'+sys.executable+'\nimport sys\nargs=sys.argv[1:]\n'
             'if args[:2] == ["-B", "-c"]:\n'+preflight+
             ' code, *tail=args[2:]\n sys.argv=["-c", *tail]\n'
@@ -84,7 +90,12 @@ class DependencyClosure(unittest.TestCase):
 
     def test_shared_central_preflight_accepts_complete_candidate(self):
         self.assertEqual(TOOLING_CLOSURE, EXPECTED_CLOSURE)
-        check_companion_bundle(self.remote)
+        self.preflight()
+
+    def test_empty_tooling_closure_is_refused(self):
+        # MUTATION_EMPTY_TOOLING_CLOSURE_CHECK: empty candidates must fail explicitly.
+        with self.assertRaisesRegex(ValueError, '^tooling dependency closure empty$'):
+            check_companion_bundle(self.remote, members=(), already_isolated=True)
 
     def test_overlapcheck_child_preflight_is_required(self):
         # MUTATION_OVERLAPCHECK_PREFLIGHT_SKIPPED: the second child is essential.
@@ -93,7 +104,7 @@ class DependencyClosure(unittest.TestCase):
         path.write_bytes(original+b'\nfrom common import __missing_overlapcheck_only__\n')
         try:
             with self.assertRaisesRegex(ValueError, 'tooling import/API contract failed'):
-                check_companion_bundle(self.remote)
+                self.preflight()
         finally:
             path.write_bytes(original)
 
@@ -106,7 +117,7 @@ class DependencyClosure(unittest.TestCase):
         # MUTATION_LIVE_TREE_IMPORT: a cached live module must fail origin check.
         with patch.object(sys, 'executable', str(wrapper)):
             with self.assertRaisesRegex(ValueError, 'tooling import/API contract failed'):
-                check_companion_bundle(self.remote)
+                self.preflight()
 
     def test_overlapcheck_must_not_be_imported_from_live_tree(self):
         live = self.base/'live-overlap'; live.mkdir()
@@ -117,16 +128,16 @@ class DependencyClosure(unittest.TestCase):
         # MUTATION_OVERLAPCHECK_LIVE_IMPORT: cached live overlapcheck must fail origin check.
         with patch.object(sys, 'executable', str(wrapper)):
             with self.assertRaisesRegex(ValueError, 'tooling import/API contract failed'):
-                check_companion_bundle(self.remote)
+                self.preflight()
 
     def test_external_dependency_unavailable_refuses_in_child(self):
         wrapper = self.interpreter_wrapper('python-without-yaml',
             ' if args[-1] in ("yaml", "jsonschema"): sys.exit(1)\n')
         self.addCleanup(wrapper.unlink)
         # MUTATION_EXTERNAL_DEPENDENCY: child interpreter cannot resolve yaml.
-        with patch.object(sys, 'executable', str(wrapper)):
+        with patch.object(sys, '_base_executable', str(wrapper)):
             with self.assertRaisesRegex(ValueError, '^tooling external dependency unavailable: yaml$'):
-                check_companion_bundle(self.remote)
+                self.preflight()
 
     def test_check_companions_wires_shared_bundle_preflight(self):
         import os
@@ -140,7 +151,7 @@ class DependencyClosure(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'wired preflight reached'):
                 from sup.landing_parts.assembly import check_companions
                 check_companions(context, self.remote, None)
-        preflight.assert_called_once_with(self.remote)
+        preflight.assert_called_once_with(self.remote, isolation_inputs={})
 
     def test_companion_bundle_rejects_symlink_and_nonregular_members(self):
         # MUTATION_INVALID_TYPE_MEMBER: both non-regular shapes must refuse.
@@ -152,13 +163,13 @@ class DependencyClosure(unittest.TestCase):
         path.unlink(); path.symlink_to(other)
         try:
             with self.assertRaisesRegex(ValueError, 'tooling dependency closure invalid type: '+relative):
-                check_companion_bundle(self.remote)
+                self.preflight()
         finally:
             path.unlink(); other.unlink(); path.write_bytes(original)
         path.unlink(); path.mkdir()
         try:
             with self.assertRaisesRegex(ValueError, 'tooling dependency closure missing: '+relative):
-                check_companion_bundle(self.remote)
+                self.preflight()
         finally:
             path.rmdir(); path.write_bytes(original)
 
@@ -186,11 +197,22 @@ class DependencyClosure(unittest.TestCase):
 
     def test_install_rejects_mixed_source_commits(self):
         self.assertEqual(self.pack().returncode, 0)
+        managed = self.local/'codex-tasks/.ap3-managed.json'
+        managed.parent.mkdir(parents=True,exist_ok=True)
+        managed.write_text('{"baloot-autopilot3/sup/prior.py": {}}')
+        pointer = code_generation.materialize(self.local,
+            {'baloot-autopilot3/sup/prior.py': b'prior'}, 'a'*40)
+        pointer_before = (self.local/'codex-tasks/.ap3-current.json').read_bytes()
+        tree_before = {p.relative_to(self.local).as_posix(): ('link', os.readlink(p)) if p.is_symlink() else ('file', p.read_bytes()) for p in self.local.rglob('*') if p.is_file() or p.is_symlink()}
         name = 'baloot-autopilot3/sup/landing_parts/assembly.py'
         self.rewrite_manifest(lambda manifest: manifest[name].update(source_commit='f'*40))
         rejected = self.install()
         self.assertNotEqual(rejected.returncode, 0)
         self.assertIn('mixed source commits', rejected.stderr)
+        self.assertEqual((self.local/'codex-tasks/.ap3-current.json').read_bytes(), pointer_before)
+        tree_after = {p.relative_to(self.local).as_posix(): ('link', os.readlink(p)) if p.is_symlink() else ('file', p.read_bytes()) for p in self.local.rglob('*') if (p.is_file() or p.is_symlink()) and p.name != '.ap3-install.lock'}
+        tree_before.pop('codex-tasks/.ap3-install.lock', None)
+        self.assertEqual(tree_after, tree_before)
 
     def test_candidate_assembly_without_closure_has_named_refusal(self):
         self.assertEqual(self.pack().returncode, 0)

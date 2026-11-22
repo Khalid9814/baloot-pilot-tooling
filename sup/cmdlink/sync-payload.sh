@@ -19,7 +19,10 @@ def preflight(contents, entries):
             raise ValueError('tooling dependency closure missing: ' + ASSEMBLY)
         if entries.get(ASSEMBLY, {}).get('type') != 'file':
             raise ValueError('tooling dependency closure invalid type: ' + ASSEMBLY)
-        tree = ast.parse(contents[ASSEMBLY], filename=ASSEMBLY)
+        try:
+            tree = ast.parse(contents[ASSEMBLY], filename=ASSEMBLY)
+        except (SyntaxError, RecursionError) as error:
+            raise ValueError('tooling dependency closure syntax invalid') from error
         declarations = [target for statement in tree.body
                         if isinstance(statement, (ast.Assign, ast.AnnAssign))
                         for target in (statement.targets if isinstance(statement, ast.Assign) else [statement.target])
@@ -36,7 +39,10 @@ def preflight(contents, entries):
         if not isinstance(value, ast.Tuple) or not all(
                 isinstance(item, ast.Constant) and type(item.value) is str for item in value.elts):
             raise ValueError('tooling dependency closure declaration invalid')
-        closure = ast.literal_eval(value)
+        try:
+            closure = ast.literal_eval(value)
+        except (SyntaxError, ValueError, RecursionError) as error:
+            raise ValueError('tooling dependency closure declaration invalid') from error
         if not closure:
             raise ValueError('tooling dependency closure declaration empty')
         if len(closure) != len(set(closure)):
@@ -46,10 +52,12 @@ def preflight(contents, entries):
                 raise ValueError('tooling dependency closure missing: ' + name)
             if entries[name]['type'] != 'file':
                 raise ValueError('tooling dependency closure invalid type: ' + name)
-        launcher=candidate/'baloot-autopilot3/sup/test-isolated.sh'
+        launcher=Path(os.environ.get('AP3_TRUSTED_LAUNCHER',''))
         network_filter=candidate/'baloot-autopilot3/sup/test-network-filter.py'
-        if not launcher.is_file() or not network_filter.is_file():
-            raise ValueError('tooling isolated launcher unavailable')
+        if not launcher.is_file() or launcher.is_symlink():
+            raise ValueError('tooling trusted isolated launcher unavailable')
+        if not network_filter.is_file():
+            raise ValueError('tooling isolated launcher inputs unavailable')
         try:
             import pwd
             home=Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)

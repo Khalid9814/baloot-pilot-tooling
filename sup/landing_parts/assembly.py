@@ -22,7 +22,7 @@ TOOLING_CLOSURE = (
 
 class _CompanionBundle:
     @staticmethod
-    def check_companion_bundle(root, members=TOOLING_CLOSURE, isolation_inputs=None, already_isolated=False):
+    def check_companion_bundle(root, members=TOOLING_CLOSURE, isolation_inputs=None, already_isolated=False, trusted_launcher=None):
         """Check the captured candidate's full tool closure and import/API contract."""
         import os
         from pathlib import Path
@@ -67,10 +67,12 @@ class _CompanionBundle:
                                    cwd=root, env=env, capture_output=True, text=True)
             if check.returncode:
                 raise ValueError('tooling external dependency unavailable: ' + module)
-        launcher=root/'baloot-autopilot3/sup/test-isolated.sh'
+        launcher=Path(trusted_launcher) if trusted_launcher is not None else Path(__file__).resolve().parents[1]/'test-isolated.sh'
         network_filter=root/'baloot-autopilot3/sup/test-network-filter.py'
-        if not launcher.is_file() or not network_filter.is_file():
-            raise ValueError('tooling isolated launcher unavailable')
+        if not already_isolated and (not launcher.is_file() or launcher.is_symlink()):
+            raise ValueError('tooling trusted isolated launcher unavailable')
+        if not already_isolated and not network_filter.is_file():
+            raise ValueError('tooling isolated launcher inputs unavailable')
         if isolation_inputs is None and not already_isolated:
             raise ValueError('tooling isolated launcher inputs unavailable')
         if isolation_inputs is not None:env.update(isolation_inputs)
@@ -179,7 +181,8 @@ def check_companions(_module_context, /, root, evidence):
     if assembly.is_symlink() or not assembly.is_file():
         raise ValueError('tooling dependency closure missing: baloot-autopilot3/sup/landing_parts/assembly.py')
     ast_module=_module_context['ast']
-    tree=ast_module.parse(assembly.read_bytes(),filename=str(assembly))
+    try:tree=ast_module.parse(assembly.read_bytes(),filename=str(assembly))
+    except (SyntaxError,RecursionError) as error:raise ValueError('tooling dependency closure syntax invalid') from error
     statements=[node for node in tree.body if isinstance(node,(ast_module.Assign,ast_module.AnnAssign))
                 and any(isinstance(target,ast_module.Name) and target.id=='TOOLING_CLOSURE'
                         for target in (node.targets if isinstance(node,ast_module.Assign) else [node.target]))]
@@ -189,7 +192,8 @@ def check_companions(_module_context, /, root, evidence):
     if not isinstance(value,ast_module.Tuple) or not all(
             isinstance(item,ast_module.Constant) and type(item.value) is str for item in value.elts):
         raise ValueError('tooling dependency closure declaration invalid')
-    members=ast_module.literal_eval(value)
+    try:members=ast_module.literal_eval(value)
+    except (SyntaxError,ValueError,RecursionError) as error:raise ValueError('tooling dependency closure declaration invalid') from error
     if not members:raise ValueError('tooling dependency closure declaration empty')
     if len(members)!=len(set(members)):raise ValueError('tooling dependency closure declaration duplicated')
     globals()['check_companion_bundle'](root,members=members,
@@ -204,7 +208,7 @@ def check_companions(_module_context, /, root, evidence):
     local = {p.stem for d in _module_context['COMPANION_DIRS'] for p in (root/'codex-tasks'/d).rglob('*.py')}
     for path in tools.rglob('*.py'):
         try:tree = _module_context['ast'].parse(path.read_bytes(), filename=str(path))
-        except SyntaxError as error:raise ValueError(f'candidate companion syntax error: {path.name}:{error.lineno}: {error.msg}') from error
+        except (SyntaxError,RecursionError) as error:raise ValueError(f'candidate companion syntax invalid: {path.name}') from error
         for node in _module_context['ast'].walk(tree):
             modules = [n.name for n in node.names] if isinstance(node,_module_context['ast'].Import) else [node.module] if isinstance(node,_module_context['ast'].ImportFrom) and not node.level else []
             for module in filter(None,modules):
@@ -232,7 +236,10 @@ for name in ('gate','gate_slot_run','gate_flutter_outputs','gate_speed','gate_fa
                PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'))
     for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME','PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR'):
         env.pop(key,None)
-    command=['bash',str(root/'baloot-autopilot3/sup/test-isolated.sh'),'python3',
+    trusted_launcher=_module_context['Path'](_module_context['__file__']).resolve().with_name('test-isolated.sh')
+    if not trusted_launcher.is_file() or trusted_launcher.is_symlink():
+        raise ValueError('tooling trusted isolated launcher unavailable')
+    command=['bash',str(trusted_launcher),'python3',
              str(root/'baloot-autopilot3/sup/test-network-filter.py'),'python3','-B','-c',script,str(tools)]
     result=_module_context['subprocess'].run(command,env=env,capture_output=True,text=True,timeout=120)
     if evidence is not None:

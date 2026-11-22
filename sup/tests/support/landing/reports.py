@@ -52,7 +52,7 @@ class ReportsMethods:
     def test_installed_launcher_refuses_pointer_change_after_stable_import(self):
         self._test_api.shutil.copy2(self._test_api.SUP/'run-landed.py',self.stage/'baloot-autopilot3/sup/run-landed.py')
         self._test_api.shutil.copy2(self._test_api.SUP/'landing.py',self.stage/'baloot-autopilot3/sup/landing.py')
-        self._test_api.shutil.copytree(self._test_api.SUP/'landing_parts',self.stage/'baloot-autopilot3/sup/landing_parts')
+        self._test_api.shutil.copytree(self._test_api.SUP/'landing_parts',self.stage/'baloot-autopilot3/sup/landing_parts',dirs_exist_ok=True)
         old,live=self.install();oldlauncher=self.deployment/'generations'/old/'baloot-autopilot3/sup/run-landed.py'
         (self.stage/'baloot-autopilot3/prep.sh').write_text('new generation\n')
         self._test_api.land.activate(self.stage,self._test_api.receipt(self.stage),self.deployment,self.tree,self.base,self.base,sync_queue=self.sync)
@@ -113,6 +113,9 @@ class ReportsMethods:
         self._test_api.land.finish_bootstrap(self.deployment,live)  # restart is idempotent
 
     def test_every_declared_companion_missing_is_refused_before_imports(self):
+        assembly=self.stage/'baloot-autopilot3/sup/landing_parts/assembly.py'
+        assembly.parent.mkdir(parents=True,exist_ok=True)
+        self._test_api.shutil.copy2(self._test_api.SUP/'landing_parts/assembly.py',assembly)
         __import__('sup.tests.support.landing.bundle_fixture', fromlist=['populate_bundle_fixture']).populate_bundle_fixture(
             self.stage, self._test_api.SUP.parent/'companion',
             self._test_api.land._landing_assembly.TOOLING_CLOSURE, self._test_api.shutil.copy2)
@@ -131,6 +134,9 @@ class ReportsMethods:
             path.write_text('')
 
     def test_candidate_import_cannot_write_outside_private_test_state(self):
+        assembly=self.stage/'baloot-autopilot3/sup/landing_parts/assembly.py'
+        assembly.parent.mkdir(parents=True,exist_ok=True)
+        self._test_api.shutil.copy2(self._test_api.SUP/'landing_parts/assembly.py',assembly)
         tools=self.stage/'codex-tasks/devtools'
         for name in self._test_api.land.REQUIRED:(tools/name).write_text('')
         __import__('sup.tests.support.landing.bundle_fixture', fromlist=['populate_bundle_fixture']).populate_bundle_fixture(
@@ -139,11 +145,12 @@ class ReportsMethods:
         (tools/'helper.py').write_text('# valid fixture companion\n')
         marker=self.stage/'baloot-autopilot3/UNLANDED-WRITE'
         (tools/'gate.py').write_text('from pathlib import Path\nPath('+repr(str(marker))+').write_text("unsafe import")\n')
-        self._test_api.shutil.copy2(self._test_api.SUP/'test-isolated.sh',self.stage/'baloot-autopilot3/sup/test-isolated.sh')
+        candidate_launcher_marker=self.stage/'baloot-autopilot3/CANDIDATE-LAUNCHER-RAN';launcher=self.stage/'baloot-autopilot3/sup/test-isolated.sh'
+        launcher.write_text('#!/bin/sh\ntouch '+str(candidate_launcher_marker)+'\nexit 0\n');launcher.chmod(0o755)
         self._test_api.shutil.copy2(self._test_api.SUP/'test-network-filter.py',self.stage/'baloot-autopilot3/sup/test-network-filter.py')
         with self.assertRaisesRegex(ValueError,'Read-only file system'):
             self._test_api.land.check_companions(self.stage)
-        self.assertFalse(marker.exists())
+        self.assertFalse(marker.exists());self.assertFalse(candidate_launcher_marker.exists())
 
     def test_health_reports_generation_mismatch(self):
         import health_invariants as health

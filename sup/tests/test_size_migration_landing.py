@@ -79,19 +79,28 @@ class LandingSizeMigration(unittest.TestCase):
         revisions=repo/'sup/checks/size-revisions.json';data=json.loads((candidate_source/'sup/checks/size-revisions.json').read_bytes())
         from sup.cmdlink.source import read_cmdlink
         output=hashlib.sha256(read_cmdlink(candidate_source/'sup/cmdlink-worker.sh').encode()).hexdigest()
-        data['revisions'].append(dict(id='issue-392-cmdlink-isolated-preflight',target='sknana-tools/cmdlink.sh',
-            from_sha256='86be3aa7a636bcea80d1c8a03e4c58353e5d0c32c5c7e4109a197bf3cd29e5da',
-            to_sha256=output,reason='Seal the final cmdlink output at #398.',
-            parent_row='issue-389-cmdlink-bundle-preflight'))
+        if not any(row.get('id')=='issue-392-cmdlink-isolated-preflight' for row in data['revisions']):
+            data['revisions'].append(dict(id='issue-392-cmdlink-isolated-preflight',target='sknana-tools/cmdlink.sh',
+                from_sha256='86be3aa7a636bcea80d1c8a03e4c58353e5d0c32c5c7e4109a197bf3cd29e5da',
+                to_sha256=output,reason='Seal the final cmdlink output at #398.',
+                parent_row='issue-389-cmdlink-bundle-preflight'))
         revisions.write_text(json.dumps(data,indent=2)+'\n')
         git('add','sup/checks/size-revisions.json');git('-c','user.name=fixture','-c','user.email=fixture@local','commit','-qm','#398 seal')
         base=git('rev-parse','HEAD',capture_output=True,text=True).stdout.strip()
+        base_revisions=json.loads(revisions.read_bytes())
         listing=candidate_source if (candidate_source/'.git').exists() else source
         names=set(filter(None,subprocess.run(['git','-C',str(listing),'ls-files','-z'],check=True,capture_output=True).stdout.split(b'\0')))
         for raw in names:
             name=raw.decode();src=candidate_source/name;dst=repo/name;dst.parent.mkdir(parents=True,exist_ok=True)
             if src.is_symlink():dst.unlink(missing_ok=True);dst.symlink_to(os.readlink(src))
             elif src.is_file():shutil.copy2(src,dst)
+        candidate_revisions=json.loads((candidate_source/'sup/checks/size-revisions.json').read_bytes())
+        preserved=[row for row in base_revisions['revisions']
+                   if row.get('id')=='issue-392-cmdlink-isolated-preflight']
+        if preserved and not any(row.get('id')=='issue-392-cmdlink-isolated-preflight'
+                                 for row in candidate_revisions['revisions']):
+            candidate_revisions['revisions'].extend(preserved)
+            (repo/'sup/checks/size-revisions.json').write_text(json.dumps(candidate_revisions,indent=2)+'\n')
         for raw in filter(None,git('ls-files','-z',capture_output=True).stdout.split(b'\0')):
             if raw not in names:(repo/raw.decode()).unlink()
         git('add','-A');git('-c','user.name=fixture','-c','user.email=fixture@local','commit','--allow-empty','-qm','#392 squash')
@@ -133,6 +142,11 @@ class LandingSizeMigration(unittest.TestCase):
         source=Path(os.environ.get('PILOT_SIZE_GIT_ROOT',root))
         repository,candidate,base=self.simulated_squash(source,root)
         tools = self.assembled_tools(candidate)
+        revisions=json.loads((candidate/'sup/checks/size-revisions.json').read_bytes())
+        self.assertEqual(sum(row.get('id')=='issue-392-cmdlink-isolated-preflight'
+                             for row in revisions['revisions']),1)
+        transition_present=any(row.get('id')=='issue-392-cmdlink-isolated-preflight'
+                               for row in json.loads((root/'sup/checks/size-revisions.json').read_bytes())['revisions'])
         self.assertEqual(subprocess.check_output(['git','-C',str(repository),'rev-parse','HEAD^'],text=True).strip(),base)
         self.assertEqual(subprocess.check_output(['git','-C',str(repository),'rev-parse',base+'^'],text=True).strip(),ORDINARY_POLICY_BASE)
 
@@ -148,7 +162,9 @@ class LandingSizeMigration(unittest.TestCase):
         with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
             self.assertTrue(inspect(base)['sha256'])
         with patch.dict(os.environ, {'TRUSTED_PR_BASE': base}):
-            with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):inspect(ORDINARY_POLICY_BASE)
+            if transition_present:self.assertTrue(inspect(ORDINARY_POLICY_BASE)['sha256'])
+            else:
+                with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):inspect(ORDINARY_POLICY_BASE)
         errors,_=check(candidate,base,git_root=repository,tools_root=tools)
         self.assertEqual(errors,[])
         self.assertNotEqual(ORDINARY_BASE_WITHOUT_REVISION,base)

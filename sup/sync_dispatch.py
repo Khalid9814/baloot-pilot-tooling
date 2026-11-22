@@ -90,6 +90,10 @@ def dispatch(command):
             permitted=(words[2]==payloads[0] and words[3:]==['pack',str(root)] or
                        words[2]==payloads[1] and words[3:] in (['read',state,'khalidWorks'],['write',state,'sknana']))
             if not permitted:raise ValueError('unreviewed remote sync payload operation')
+            if words[2]==payloads[0]:
+                # This dispatcher comes from the active generation. Keep the
+                # reviewed command shape and never select from the packed tree.
+                os.environ['AP3_TRUSTED_LAUNCHER']=str(pilot/'sup/test-isolated.sh')
             sys.argv=['sync-remote',*words[3:]]
             exec(compile(words[2],'<reviewed cmdlink sync>','exec'),{'__name__':'__main__'})
             return 0

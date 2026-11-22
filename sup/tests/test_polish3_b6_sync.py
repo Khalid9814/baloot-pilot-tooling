@@ -32,11 +32,11 @@ class SyncBoundaries(unittest.TestCase):
     def pack(self):
         with self.archive.open('wb') as stream:
             return subprocess.run(['python3','-c',self.code,'pack',str(self.remote)],
-                                  stdout=stream,stderr=subprocess.PIPE,timeout=10)
+                                  stdout=stream,stderr=subprocess.PIPE,timeout=10,env=SyncTests().trusted_env(self.root))
 
     def install(self):
         return subprocess.run(['python3','-c',self.code,'install',str(self.local),str(self.archive)],
-                              capture_output=True,text=True,timeout=10)
+                              capture_output=True,text=True,timeout=10,env=SyncTests().trusted_env(self.root))
 
     def test_G141_required_member_present_passes_missing_member_refuses(self):
         self.assertEqual(self.pack().returncode,0)

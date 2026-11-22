@@ -13,6 +13,8 @@ from sup import lesson_index as li
 SOURCE = Path(os.environ.get('B4_CMDLINK', str(Path(__file__).resolve().parents[1] / 'cmdlink-worker.sh')))
 
 class SyncTests(unittest.TestCase):
+    def trusted_env(self,p,host='local'):return dict(os.environ,AP3_TRUSTED_LAUNCHER=str(p/host/'baloot-autopilot3/sup/test-isolated.sh'))
+
     def fixture(self,p):
         for name in ('remote','local'):
             root=p/name
@@ -42,7 +44,7 @@ class SyncTests(unittest.TestCase):
             f=root/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('fixture '+rel)
         for member in (*TOOLING_CLOSURE,'baloot-autopilot3/sup/landing_parts/assembly.py','baloot-autopilot3/sup/test-isolated.sh','baloot-autopilot3/sup/test-network-filter.py'):
             source=(Path(__file__).resolve().parents[2]/'companion'/member.removeprefix('codex-tasks/')) if member.startswith('codex-tasks/') else Path(__file__).resolve().parents[2]/member.removeprefix('baloot-autopilot3/')
-            target=root/member;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,target)
+            target=root/member;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,target);shutil.copy2(source,p/'local'/member) if member=='baloot-autopilot3/sup/test-isolated.sh' else None
         (root/'baloot-autopilot3/baloot-state/focus-only.txt').write_text('SAFE')
         (p/'bin').mkdir()
         (p/'bin/ssh').write_text('''#!/bin/bash

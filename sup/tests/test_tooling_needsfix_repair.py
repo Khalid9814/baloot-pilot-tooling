@@ -51,7 +51,7 @@ if [[ " $* " == *" clone "* ]]; then
   args=("$@"); dest="${args[${#args[@]}-1]}"; url="${args[${#args[@]}-2]}"
   exec "$REAL_GIT" clone -q "${url/https:\/\/github.com\/$TEST_REPO/$TEST_ORIGIN}" "$dest"
 fi
-if [[ "$1" == fetch && "$*" != *refs/pull/* ]]; then exit 0; elif [[ "$1" == show && "$*" == *:sup/cmdlink/extraction.json* ]]; then "$REAL_GIT" -C "$TEST_ENGINE" show "${@: -1}"; exit $?; fi
+if [[ "$1" == fetch && "$*" != *refs/pull/* ]]; then exit 0; elif [[ "$1" == show && "$*" == *:sup/cmdlink/extraction.json* ]]; then [ "${TEST_SIZE_GUARD_SHOW_FAIL:-}" != yes ] || exit 1; printf '{"parent_blob":"%s"}\n' "$TEST_PARENT_BLOB"; exit 0; fi
 if [[ " $* " == *" push "* ]]; then
   echo "push $(date +%s%N) $*" >> "$TEST_ORDER"
   [ "${TEST_PUSH_FAIL:-}" != yes ] || exit 1

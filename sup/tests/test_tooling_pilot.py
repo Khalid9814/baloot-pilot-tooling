@@ -79,11 +79,7 @@ if [[ "$1" == fetch ]]; then
   echo "git fetch $*" >> "$TEST_CALLS"
   if [ "${TEST_REAL_CLONE:-}" != yes ]; then exit 0; fi
 fi
-if [[ "$1" == show && "$*" == *:sup/cmdlink/extraction.json* && "${TEST_REAL_CLONE:-}" != yes ]]; then
-  revision="${@: -1}"
-  "$REAL_GIT" -C "$TEST_ENGINE" show "$revision"
-  exit $?
-fi
+if [[ "$1" == show && "$*" == *:sup/cmdlink/extraction.json* && "${TEST_REAL_CLONE:-}" != yes ]]; then [ "${TEST_SIZE_GUARD_SHOW_FAIL:-}" != yes ] || exit 1; printf '{"parent_blob":"%s"}\n' "$TEST_PARENT_BLOB"; exit 0; fi
 if [[ " $* " == *" status "* ]]; then echo "git status $*" >> "$TEST_CALLS"; fi
 if [[ " $* " == *" push "* ]]; then echo "git push $*" >> "$TEST_CALLS"; exit 0; fi
 exec "$REAL_GIT" "$@"
@@ -164,7 +160,8 @@ esac
         self.env = dict(os.environ, PATH=f'{bins}:{os.environ["PATH"]}', PILOT_PROFILE='testp',
                         PILOT_PROFILE_DIR=str(profiles), PILOT_MIN_MEM_MB='0',
                         TEST_CALLS=str(self.calls), TEST_ISSUE='', REAL_GIT=shutil.which('git'),
-                        REAL_PYTHON=shutil.which('python3'), TEST_ENGINE=str(ROOT))
+                        REAL_PYTHON=shutil.which('python3'), TEST_ENGINE=str(ROOT),
+                        TEST_PARENT_BLOB='b822e0f6fefcae3647ce248db6d0594630bd5f97')
 
     def run_slot(self, **extra):
         return subprocess.run(['bash', str(SCRIPT)], env=dict(
@@ -234,6 +231,13 @@ esac
         self.assertTrue(any('--add-label pilot:prepared' in c for c in self.calls_made()))
 
     def test_size_guard_anchor_is_fetched_after_shallow_clone(self):
+        if subprocess.run([shutil.which('git'), '-C', str(ROOT), 'rev-parse', '--git-dir'],
+                          capture_output=True).returncode:
+            result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed')
+            self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+            self.assertTrue(any('fetch --depth=1 --no-tags origin 0c06debbdf31e8d3bd2101eaeb433303917978d8' in c
+                                for c in self.calls_made()), self.calls_made())
+            return
         origin = self.tmp / 'origin.git'
         subprocess.run([shutil.which('git'), 'clone', '--bare', str(ROOT), str(origin)],
                        check=True, capture_output=True, text=True, timeout=60)
@@ -248,6 +252,13 @@ esac
         subprocess.run([shutil.which('git'), '-C', str(clone), 'cat-file', '-e',
                         '0c06debbdf31e8d3bd2101eaeb433303917978d8^{commit}'],
                        check=True, capture_output=True, text=True, timeout=60)
+
+    def test_size_guard_history_show_failure_refuses_closed(self):
+        result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed',
+                                 TEST_SIZE_GUARD_SHOW_FAIL='yes')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('size guard history fetch failed', self.log.read_text())
+        self.assertFalse(any(c.startswith('codex ') for c in self.calls_made()))
 
     def test_rename_checks_old_and_new_paths(self):
         result = self.run_change('## Allowed files\n- `a2.txt`\n', 'rename')

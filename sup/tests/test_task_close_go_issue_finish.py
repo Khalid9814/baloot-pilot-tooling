@@ -32,8 +32,8 @@ class GoIssueFinishTests(unittest.TestCase):
         self.message = go.accept(challenge, task_row=self.row, claim=self.claim, profile_provider=self.profile_provider,
             actual_profile_digest='b' * 64, actor=self.row['identity'])
 
-    def issue(self, **kwargs):
-        return go.issue(self.state, self.message, session_provider=lambda: self.session,
+    def issue(self, message=None, **kwargs):
+        return go.issue(self.state, self.message if message is None else message, session_provider=lambda: self.session,
             profile_provider=self.profile_provider, **kwargs)
 
     def completion(self, **kwargs):
@@ -42,22 +42,35 @@ class GoIssueFinishTests(unittest.TestCase):
 
     def test_MUTATION_ISSUE_CURRENT_TASK_BINDING(self):
         path = self.state / 'task-leases' / (self.code + '.json')
-        for key, value in [('packet', 'changed'), ('pr', 18), ('host', 'other'),
+        for key, value in [('task_code', 'A6-22'), ('generation', 'e' * 32),
+                           ('packet', 'changed'), ('pr', 18), ('host', 'other'),
                            ('identity', dict(self.row['identity'], pid=124))]:
-            records.save(path, dict(self.row, **{key: value}))
-            with self.subTest(field=key), self.assertRaisesRegex(ValueError, 'Task GO reservation differs from current Task'):
-                self.issue()
-            records.save(path, self.row)
-        self.assertNotEqual(self.reservation['generation'], 'e' * 32)
-        changed = dict(self.reservation, source_profile_sha256='e' * 64)
-        records.save(self.state / 'task-publications' / self.generation / ('1' * 32 + '.json'), changed)
-        with self.assertRaisesRegex(ValueError, 'Task GO reservation differs from current Task'):
-            self.issue()
+            with self.subTest(field=key):
+                self.setUp()
+                path = self.state / 'task-leases' / (self.code + '.json')
+                records.save(path, dict(self.row, **{key: value}))
+                with self.assertRaisesRegex(ValueError, 'Task GO reservation differs from current Task'):
+                    self.issue()
+        self.setUp()
+        with self.subTest(field='source_profile_sha256'):
+            path = self.state / 'task-publications' / self.generation / ('1' * 32 + '.json')
+            changed = dict(self.reservation, source_profile_sha256='e' * 64)
+            records.save(path, changed)
+            message = dict(self.message, challenge=dict(self.message['challenge'], source_profile_sha256='e' * 64))
+            with self.assertRaisesRegex(ValueError, 'Task GO reservation differs from current Task'):
+                self.issue(message=message)
 
     def test_MUTATION_ISSUE_RECEIPT_REPLAY(self):
         self.issue()
         receipt = self.state / '.task-close' / 'task-effect-go' / ('1' * 32 + '.json')
-        records.save(receipt, {'conflict': True})
+        original = records.load(receipt)
+        records.save(receipt, dict(original, packet_sha256='e' * 64))
+        with self.assertRaisesRegex(ValueError, 'Task GO replay conflicts with durable receipt'):
+            self.issue()
+        records.save(receipt, original)
+        self.issue()
+        self.assertEqual(records.load(receipt)['packet_sha256'], self.reservation['packet_sha256'])
+        receipt.unlink()
         with self.assertRaisesRegex(ValueError, 'Task GO replay conflicts with durable receipt'):
             self.issue()
 
@@ -108,8 +121,41 @@ class GoIssueFinishTests(unittest.TestCase):
 
     def test_MUTATION_RESERVATION_READ_BOUND(self):
         path = self.state / 'task-publications' / self.generation / ('1' * 32 + '.json')
-        path.write_bytes(b' ' * (4 * 1024 * 1024 + 1))
+        path.write_bytes(json.dumps(self.reservation).encode() + b' ' * (4 * 1024 * 1024 + 1))
         with self.assertRaisesRegex(ValueError, 'Task GO reservation is corrupt'):
+            self.issue()
+
+    def test_MUTATION_ISSUE_SESSION_BINDING(self):
+        path = self.state / 'task-publications' / self.generation / ('1' * 32 + '.json')
+        for field, value in [('peer', ['192.0.2.9', '1234', '192.0.2.2', '22']),
+                             ('issuer_key_sha256', 'd' * 64), ('account', 'other')]:
+            with self.subTest(field=field):
+                self.setUp()
+                path = self.state / 'task-publications' / self.generation / ('1' * 32 + '.json')
+                original = records.load(path)
+                records.save(path, dict(original, **{field: value}))
+                message = self.message
+                if field == 'peer':
+                    message = dict(self.message, challenge=dict(self.message['challenge'], worker_peer=value))
+                with self.assertRaisesRegex(ValueError, '^Task GO authenticated SSH peer differs from reservation$'):
+                    self.issue(message=message)
+                records.save(path, original)
+
+    def test_MUTATION_ISSUE_CHALLENGE_AND_ACTOR_BINDING(self):
+        changed = dict(self.message, challenge=dict(self.message['challenge'], token='e' * 64))
+        with self.assertRaisesRegex(ValueError, '^Task GO challenge differs from reservation$'):
+            go.issue(self.state, changed, session_provider=lambda: self.session,
+                profile_provider=self.profile_provider)
+        changed_actor = dict(self.message, actor=dict(self.message['actor'], pid=124))
+        with self.assertRaisesRegex(ValueError, '^Task GO challenge differs from reservation$'):
+            go.issue(self.state, changed_actor, session_provider=lambda: self.session,
+                profile_provider=self.profile_provider)
+
+    def test_MUTATION_ISSUE_RECEIPT_READ_BOUND(self):
+        self.issue()
+        receipt = self.state / '.task-close' / 'task-effect-go' / ('1' * 32 + '.json')
+        receipt.write_bytes(json.dumps(records.load(receipt)).encode() + b' ' * (4 * 1024 * 1024 + 1))
+        with self.assertRaisesRegex(ValueError, '^Task GO replay conflicts with durable receipt$'):
             self.issue()
 
     def test_MUTATION_ISSUER_READ_BOUND(self):
@@ -130,7 +176,8 @@ class GoIssueFinishTests(unittest.TestCase):
             with self.subTest(path=path):
                 original = path.read_bytes() if path.exists() else None
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(b' ' * (4 * 1024 * 1024 + 1))
+                value = records.load(path) if original is not None else self.completion()
+                path.write_bytes(json.dumps(value).encode() + b' ' * (4 * 1024 * 1024 + 1))
                 expected = ('Task GO reservation is corrupt' if path.parent.name == self.generation
                             else 'Task GO reservation or receipt is missing')
                 with self.assertRaisesRegex(ValueError, expected):
@@ -139,6 +186,93 @@ class GoIssueFinishTests(unittest.TestCase):
                     path.unlink()
                 else:
                     path.write_bytes(original)
+
+    def test_MUTATION_FINISH_COMPLETION_ACTOR(self):
+        self.issue()
+        good = self.completion()
+        changed = dict(good, actor=dict(self.row['identity'], pid=124))
+        with self.assertRaisesRegex(ValueError, '^Task GO completion identity differs$'):
+            go.finish(self.state, '1' * 32, self.code, self.generation, changed, self.profile_provider)
+
+    def test_MUTATION_FINISH_COMPLETION_IDENTITY(self):
+        self.issue()
+        good = self.completion()
+        for changed in (dict(good, task_code='A6-22'), dict(good, generation='e' * 32)):
+            with self.subTest(completion=changed):
+                self.setUp()
+                self.issue()
+                with self.assertRaisesRegex(ValueError, '^Task GO completion identity differs$'):
+                    go.finish(self.state, '1' * 32, self.code, self.generation, changed, self.profile_provider)
+
+    def test_MUTATION_FINISH_BINDING_DIFFERS(self):
+        for key, value in [('packet', 'changed'), ('pr', 18), ('host', 'other'),
+                           ('identity', dict(self.row['identity'], pid=124))]:
+            with self.subTest(field=key):
+                self.setUp()
+                self.issue()
+                path = self.state / 'task-leases' / (self.code + '.json')
+                records.save(path, dict(self.row, **{key: value}))
+                with self.assertRaisesRegex(ValueError, '^Task GO reservation differs from current Task$'):
+                    go.finish(self.state, '1' * 32, self.code, self.generation,
+                        self.completion(), self.profile_provider)
+
+    def test_MUTATION_FINISH_RECEIPT_BINDING(self):
+        for field, value in [('publication_id', '2' * 32), ('task_code', 'A6-22'),
+                             ('generation', 'e' * 32), ('packet_sha256', 'e' * 64)]:
+            with self.subTest(field=field):
+                self.setUp()
+                self.issue()
+                path = self.state / '.task-close' / 'task-effect-go' / ('1' * 32 + '.json')
+                original = records.load(path)
+                records.save(path, dict(original, **{field: value}))
+                with self.assertRaisesRegex(ValueError, '^Task GO reservation or receipt is missing$'):
+                    go.finish(self.state, '1' * 32, self.code, self.generation,
+                        self.completion(), self.profile_provider)
+
+    def test_MUTATION_FINISH_RECEIPT_AUTHORIZATION_BINDING_FIELDS(self):
+        changed = {
+            'schema': 'task-effect-go-receipt/v2', 'publication_id': '2' * 32,
+            'task_code': 'A6-22', 'generation': 'e' * 32, 'packet_sha256': 'e' * 64,
+            'pr': 18, 'source_profile_sha256': 'f' * 64,
+            'peer': ['192.0.2.9', '1234', '192.0.2.2', '22'],
+            'issuer_key_sha256': 'd' * 64, 'account': 'other',
+            'actor': dict(self.row['identity'], pid=124),
+            'challenge': dict(self.message['challenge'], token='e' * 64),
+        }
+        for field, value in changed.items():
+            variants = (('conflicting', value), ('missing', None))
+            for variant, replacement in variants:
+                for replay in (False, True):
+                    with self.subTest(field=field, variant=variant, replay=replay):
+                        self.setUp()
+                        self.issue()
+                        completion = self.completion()
+                        receipt_path = self.state / '.task-close' / 'task-effect-go' / ('1' * 32 + '.json')
+                        if replay:
+                            completion = go.finish(self.state, '1' * 32, self.code, self.generation,
+                                completion, self.profile_provider)
+                        receipt = records.load(receipt_path)
+                        if replacement is None:
+                            receipt.pop(field)
+                        else:
+                            receipt[field] = replacement
+                        records.save(receipt_path, receipt)
+                        with self.assertRaisesRegex(ValueError, '^Task GO reservation or receipt is missing$'):
+                            go.finish(self.state, '1' * 32, self.code, self.generation,
+                                completion, self.profile_provider)
+
+    def test_MUTATION_FINISH_PHASE_AND_COMPLETION_REQUIRED(self):
+        self.issue()
+        path = self.state / 'task-publications' / self.generation / ('1' * 32 + '.json')
+        reservation = records.load(path)
+        records.save(path, dict(reservation, phase='expired'))
+        with self.assertRaisesRegex(ValueError, '^Task GO reservation phase is unknown$'):
+            go.finish(self.state, '1' * 32, self.code, self.generation,
+                self.completion(), self.profile_provider)
+        records.save(path, dict(reservation, phase='completed'))
+        with self.assertRaisesRegex(ValueError, '^Task GO completion replay differs$'):
+            go.finish(self.state, '1' * 32, self.code, self.generation,
+                self.completion(), self.profile_provider)
 
 
 if __name__ == '__main__':

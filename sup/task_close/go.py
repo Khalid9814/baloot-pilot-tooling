@@ -229,9 +229,9 @@ def finish(state, publication_id, task_code, generation, completion, profile_pro
             _fail('Task GO reservation differs from current Task')
         if support.binding_differs(reservation, row, profile, claim):
             _fail('Task GO reservation differs from current Task')
-        if (not isinstance(saved_receipt, dict) or saved_receipt.get('publication_id') != publication_id or
-                saved_receipt.get('task_code') != task_code or saved_receipt.get('generation') != generation or
-                saved_receipt.get('packet_sha256') != reservation['packet_sha256']):
+        expected_receipt = support.receipt(
+            {'actor': reservation['actor'], 'challenge': _challenge(reservation)}, reservation)
+        if saved_receipt != expected_receipt:
             _fail('Task GO reservation or receipt is missing')
         if saved_completion is not None:
             if saved_completion != completion:

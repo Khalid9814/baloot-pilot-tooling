@@ -323,6 +323,7 @@ class CounterProjection(unittest.TestCase):
     def test_central_reader_derives_counter_and_keeps_legacy_shape_without_account(self):
         (self.central / 'evidence-7.md').write_bytes(b'private external evidence input')
         (self.central / 'fixcount-7').write_bytes(b'1')
+        from sup import decision_inventory; (self.central / 'decision-inventory.json').write_text(json.dumps(decision_inventory.snapshot_locked(self.central)))
         env = dict(os.environ, PYTHONPATH=str(Path(sg.__file__).parent))
         def collect():
             return subprocess.run([sys.executable,'-B',str(Path(sg.__file__).parent/'claim_snapshot_central.py'),

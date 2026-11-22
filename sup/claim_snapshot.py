@@ -302,9 +302,8 @@ def bounded_read(path, label):
 
 
 def member(state,name,pr):
-    allowed={f'evidence-{pr}.md',f'evidence-{pr}.md.identity.json',f'pending-squash-{pr}.json',
-             f'pending-squash-{pr}.bundle',f'guidance-{pr}.md',f'repair-notes-{pr}.md',f'owner-continue-{pr}',
-             f'fixcount-{pr}',f'pr-lifecycle-{pr}.json',f'counter-projections/{pr}.json',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}',f'owner-scope-{pr}'}
+    from claim_snapshot_central import member_names
+    allowed=set(member_names(state,pr))
     grant=bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(pr)+r'-[0-9a-f]{64}\.json',name))
     if name not in allowed and not grant and not re.fullmatch(r'guidance-used-'+re.escape(pr)+r'-[^/]+\.md',name): raise ValueError('invalid snapshot state path')
     from state_generation import checked_member
@@ -411,7 +410,8 @@ def _install_records_locked(snapshot,state,pr):
         if name==f'repair-notes-{pr}.md':row=reconcile_notes(old,row)
         before[name]=old;updates[name]=row
     losing={name:dict(data=value['data'],sha256=value['sha256']) for name,value in before.items()
-            if value is not None and updates.get(name)!=value}
+            if value is not None and (updates.get(name) is None or
+            (updates[name]['data'],updates[name]['sha256'])!=(value['data'],value['sha256']))}
     if losing:
         names=sorted(losing)
         identity=digest(json.dumps([(name,losing[name]['sha256']) for name in names],separators=(',',':')).encode())
@@ -447,17 +447,7 @@ def capture_baseline(state,pr):
     if not re.fullmatch('[1-9][0-9]*',pr):raise ValueError('invalid PR')
     with claim_mutex(state):
         recover(state,pr,state/f'.claim-install-{pr}.json')
-        names={f'evidence-{pr}.md',f'evidence-{pr}.md.identity.json',f'pending-squash-{pr}.json',f'pending-squash-{pr}.bundle',f'guidance-{pr}.md',f'repair-notes-{pr}.md',f'owner-continue-{pr}',f'fixcount-{pr}',f'pr-lifecycle-{pr}.json',f'counter-projections/{pr}.json',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}',f'owner-scope-{pr}'}
-        names.update(p.name for p in state.glob(f'guidance-used-{pr}-*.md'))
-        grant_dir=state/'owner-grants'
-        if grant_dir.exists():
-            if grant_dir.is_symlink() or not grant_dir.is_dir():raise ValueError('nonregular snapshot destination')
-            names.update('owner-grants/'+p.name for p in grant_dir.iterdir() if re.fullmatch(r'(?:continue|scope)-'+re.escape(pr)+r'-[0-9a-f]{64}\.json',p.name))
-        values={}
-        for name in sorted(names):
-            path=member(state,name,pr);row=capture(path)
-            values[name]=None if row is None else {'data':row['data'],'sha256':row['sha256']}
-        return dict(version=1,pr=pr,members=values,revision=_revision(values))
+        return capture_baseline_locked(state,pr)
 
 
 def apply_if_unchanged(snapshot,state,pr,baseline,generation):
@@ -475,8 +465,8 @@ def apply_if_unchanged(snapshot,state,pr,baseline,generation):
         if current!=expected:raise ValueError('claim state CAS baseline changed')
         # Existing installer owns validation, custody and rollback under the same
         # lock via the internal operation below.
-        _install_locked(snapshot,state,pr)
-        receipt=dict(version=1,pr=pr,generation=generation,central_revision=_snapshot_revision(snapshot,pr),baseline_revision=expected['revision'],installed_revision=_installed_revision(state,pr))
+        _install_records_locked(snapshot,state,pr)
+        receipt=dict(version=1,pr=pr,generation=generation,central_revision=_snapshot_revision(snapshot,pr),baseline_revision=expected['revision'],installed_revision=capture_baseline_locked(state,pr)['revision'])
         from pr_lifecycle import save
         save(state/f'.claim-refresh-receipt-{pr}.json',receipt,durable=True)
     return receipt
@@ -484,10 +474,8 @@ def apply_if_unchanged(snapshot,state,pr,baseline,generation):
 
 def capture_baseline_locked(state,pr):
     """Capture helper for callers that already own claim_mutex."""
-    names={f'evidence-{pr}.md',f'evidence-{pr}.md.identity.json',f'pending-squash-{pr}.json',f'pending-squash-{pr}.bundle',f'guidance-{pr}.md',f'repair-notes-{pr}.md',f'owner-continue-{pr}',f'fixcount-{pr}',f'pr-lifecycle-{pr}.json',f'counter-projections/{pr}.json',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}',f'owner-scope-{pr}'}
-    names.update(p.name for p in Path(state).glob(f'guidance-used-{pr}-*.md'))
-    folder=Path(state)/'owner-grants'
-    if folder.exists():names.update('owner-grants/'+p.name for p in folder.iterdir() if re.fullmatch(r'(?:continue|scope)-'+re.escape(pr)+r'-[0-9a-f]{64}\.json',p.name))
+    from claim_snapshot_central import member_names
+    names=member_names(state,pr)
     members={}
     for name in sorted(names):
         row=capture(member(state,name,pr));members[name]=None if row is None else {'data':row['data'],'sha256':row['sha256']}
@@ -498,15 +486,6 @@ def _snapshot_revision(snapshot,pr):
     obj=json.loads(bounded_read(snapshot,'snapshot'));records=obj.get('records')
     if obj.get('pr')!=pr or not isinstance(records,dict) or digest(json.dumps(records,sort_keys=True).encode())!=obj.get('sha256'):raise ValueError('snapshot revision mismatch')
     return obj['sha256']
-
-
-def _installed_revision(state,pr):
-    baseline=capture_baseline_locked(state,pr)
-    return baseline['revision']
-
-
-def _install_locked(snapshot,state,pr):
-    _install_records_locked(snapshot,state,pr)
 
 
 if __name__=='__main__':

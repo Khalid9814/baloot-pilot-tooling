@@ -1,8 +1,6 @@
 """Typed central reader for the claim refresh transport."""
-import fcntl
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import stat
@@ -12,7 +10,9 @@ MAX_FILE = 32 * 1024 * 1024
 MAX_RECORDS = 256
 
 
-def _names(root, pr):
+def member_names(root, pr):
+    """Return the single explicit claim-refresh allowlist plus matching dynamic names."""
+    root = Path(root)
     names = {f'evidence-{pr}.md', f'evidence-{pr}.md.identity.json',
              f'pending-squash-{pr}.json', f'pending-squash-{pr}.bundle',
              f'guidance-{pr}.md', f'repair-notes-{pr}.md',
@@ -29,14 +29,21 @@ def _names(root, pr):
                      if re.fullmatch(r'(?:continue|scope)-' + pr + r'-[0-9a-f]{64}\.json', path.name))
     return sorted(names)
 
-
 def _scan(root, pr):
     from repair_lifecycle.records import read
+    import decision_inventory
     rows = {}
-    names = _names(root, pr)
+    view = decision_inventory.read_view(root, locked=True)
+    names = member_names(root, pr)
     if len(names) > MAX_RECORDS:
         raise ValueError('claim snapshot exceeds MAX_SNAPSHOT_RECORDS')
     for name in names:
+        if name in ('fix-round-limit', f'owner-continue-{pr}', f'github-ci-only-{pr}'):
+            raw = view.decisions.get(name)
+            rows[name] = None if raw is None else dict(
+                data=__import__('base64').b64encode(raw).decode(),
+                sha256=hashlib.sha256(raw).hexdigest(), mtime_ns=0)
+            continue
         path = root / name
         if path.is_symlink():
             raise ValueError('symlink state')
@@ -66,21 +73,10 @@ def snapshot(root, pr):
     root = Path(root)
     if not re.fullmatch(r'[1-9][0-9]*', str(pr)):
         raise ValueError('invalid PR')
-    lock_path = root / '.claimlock.mutex'
-    fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ValueError('regular central claim mutex required')
-        with os.fdopen(fd, 'a') as lock:
-            fd = -1
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            first = _scan(root, str(pr))
-            second = _scan(root, str(pr))
-            if first != second:
-                raise ValueError('state revision changed during snapshot')
-    finally:
-        if fd >= 0:
-            os.close(fd)
+    sys.path.insert(0, str(root.parent / 'sup'))
+    from pr_lifecycle import claim_mutex
+    with claim_mutex(root):
+        second = _scan(root, str(pr))
     payload = json.dumps(second, sort_keys=True).encode()
     return dict(pr=str(pr), sha256=hashlib.sha256(payload).hexdigest(), records=second)
 

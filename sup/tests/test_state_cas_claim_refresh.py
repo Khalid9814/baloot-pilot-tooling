@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'sup'))
 import claim_snapshot as worker
 import claim_snapshot_central as central
+import decision_inventory
+import state_generation
 
 
 def row(raw):
@@ -31,6 +33,8 @@ class ClaimRefreshCAS(unittest.TestCase):
         self.root = Path(self.tmp.name); self.state = self.root / 'worker'; self.state.mkdir()
         self.central_root = self.root / 'central'; self.central_root.mkdir()
         self.central_state = self.central_root / 'baloot-state'; self.central_state.mkdir()
+        inventory = decision_inventory.snapshot_locked(self.central_state)
+        (self.central_state / 'decision-inventory.json').write_text(json.dumps(inventory))
         self.snapshot = self.root / 'snapshot.json'; self.baseline = self.root / 'baseline.json'
 
     def source(self, extra=None):
@@ -82,15 +86,36 @@ class ClaimRefreshCAS(unittest.TestCase):
                 self.assertEqual(result['generation'], 'd' * 32)
 
     def test_conflicting_local_evidence_is_preserved_before_install(self):
-        (self.state / 'evidence-42.md').write_bytes(b'losing local evidence')
-        (self.state / 'evidence-42.md.identity.json').write_bytes(b'{}')
-        self.source(); self.capture()
-        worker.apply_if_unchanged(self.snapshot, self.state, '42', self.baseline, 'e' * 32)
-        self.assertEqual((self.state / 'evidence-42.md').read_bytes(), b'central evidence')
-        copies = list((self.state / '.state-conflicts').glob('claim-refresh-*/*.json'))
-        values = [json.loads(path.read_text()) for path in copies]
-        self.assertTrue(any(b'losing local evidence' in base64.b64decode(item['data'])
-                            for record in values for item in record['versions']['local'].values()))
+        cases = (("central bytes", 'evidence-42.md', b'losing local evidence', row(b'central evidence')),
+                 ("central absence", 'owner-scope-42', b'local scope bytes', None))
+        for label, name, local, remote in cases:
+            with self.subTest(case=label):
+                for path in self.state.iterdir():
+                    if path.is_file(): path.unlink()
+                live = self.state / name; live.write_bytes(local)
+                if name != 'evidence-42.md':
+                    (self.state / 'evidence-42.md').write_bytes(b'local evidence')
+                (self.state / 'evidence-42.md.identity.json').write_bytes(b'{}')
+                records = {'evidence-42.md': row(b'central evidence'),
+                           'evidence-42.md.identity.json': row(b'{}')}
+                if name != 'evidence-42.md': records[name] = remote
+                self.source(records); self.capture()
+                original = state_generation.preserve_versions
+                observed = []
+                def preserve(state, folder, versions, allowed, packed=False):
+                    data = versions['local'][name]['data']
+                    self.assertEqual((self.state / name).read_bytes(), base64.b64decode(data))
+                    observed.append(name)
+                    return original(state, folder, versions, allowed, packed=packed)
+                with patch.object(state_generation, 'preserve_versions', side_effect=preserve):
+                    worker.apply_if_unchanged(self.snapshot, self.state, '42', self.baseline, 'e' * 32)
+                self.assertEqual(observed, [name])
+                if remote is None: self.assertFalse(live.exists())
+                else: self.assertEqual(live.read_bytes(), b'central evidence')
+                copies = list((self.state / '.state-conflicts').glob('claim-refresh-*/*.json'))
+                values = [json.loads(path.read_text()) for path in copies]
+                self.assertTrue(any(local == base64.b64decode(item['data'])
+                                    for record in values for item in record['versions']['local'].values()))
 
     def test_content_consistent_baseline_accepts_future_mtime(self):
         (self.state / 'evidence-42.md').write_bytes(b'local evidence')
@@ -104,18 +129,19 @@ class ClaimRefreshCAS(unittest.TestCase):
         (self.central_state / 'evidence-42.md').write_bytes(b'old evidence')
         (self.central_state / 'evidence-42.md.identity.json').write_bytes(b'old identity')
         lock = (self.central_state / '.claimlock.mutex').open('a')
-        original = central.fcntl.flock
-        original(lock, central.fcntl.LOCK_EX)
+        import pr_lifecycle
+        original = pr_lifecycle.fcntl.flock
+        original(lock, pr_lifecycle.fcntl.LOCK_EX)
         reached = threading.Event(); result = []
         def wrapped(file, operation):
             reached.set(); return original(file, operation)
-        with patch.object(central.fcntl, 'flock', side_effect=wrapped):
+        with patch.object(pr_lifecycle.fcntl, 'flock', side_effect=wrapped):
             thread = threading.Thread(target=lambda: result.append(central.snapshot(self.central_state, '42')))
-            thread.start(); self.assertTrue(reached.wait(5))
+            thread.start(); arrived = reached.wait(5)
             (self.central_state / 'evidence-42.md').write_bytes(b'new evidence')
             (self.central_state / 'evidence-42.md.identity.json').write_bytes(b'new identity')
-            original(lock, central.fcntl.LOCK_UN); thread.join(5)
-        lock.close(); self.assertFalse(thread.is_alive())
+            original(lock, pr_lifecycle.fcntl.LOCK_UN); thread.join(5)
+        lock.close(); self.assertTrue(arrived); self.assertFalse(thread.is_alive())
         self.assertEqual(worker.decode(result[0]['records']['evidence-42.md']), b'new evidence')
         self.assertEqual(worker.decode(result[0]['records']['evidence-42.md.identity.json']), b'new identity')
         self.assertEqual(result[0]['sha256'], hashlib.sha256(json.dumps(result[0]['records'], sort_keys=True).encode()).hexdigest())

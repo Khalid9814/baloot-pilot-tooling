@@ -76,12 +76,13 @@ refresh_claim_state() { # Never start a remote writer from partial/failed state 
   if ! claim_fence "$1"; then
     rm -f "$snapshot" "$baseline"; echo 'claim no longer held' >&2; return 1
   fi
+  rm -f -- "$S/.claim-refresh-receipt-$1.json" || { rm -f "$snapshot" "$baseline"; return 1; }
   if ! python3 "$D/sup/claim_snapshot.py" install-if-current "$snapshot" "$S" "$1" "$baseline" "$CLAIM_GENERATION"; then
     rm -f "$snapshot" "$baseline"; return 1
   fi
   receipt="$S/.claim-refresh-receipt-$1.json"
   if ! python3 - "$receipt" "$snapshot" "$baseline" "$1" "$CLAIM_GENERATION" <<'PYRECEIPT'
-import json,sys
+import json,re,sys
 from pathlib import Path
 try:
     row=json.loads(Path(sys.argv[1]).read_bytes())
@@ -91,7 +92,8 @@ try:
         raise ValueError('claim refresh receipt generation mismatch')
     if (row.get('central_revision')!=snapshot.get('sha256') or
             row.get('baseline_revision')!=baseline.get('revision') or
-            not isinstance(row.get('installed_revision'),str)):
+            not isinstance(row.get('installed_revision'),str) or
+            not re.fullmatch(r'[0-9a-f]{64}',row['installed_revision'])):
         raise ValueError('claim refresh receipt mismatch')
 except FileNotFoundError:
     raise SystemExit('claim refresh receipt missing')

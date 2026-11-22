@@ -1,5 +1,6 @@
 """Execute prep's real shell functions/dispatch fragments in private fixtures only."""
 from sup.tests.support.prep_source import read_prep
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -223,12 +224,12 @@ class AuthoritativeRefresh(PrepFixture):
         # The central snapshot executes its real imported projection contract.
         import shutil
         remote_sup=central_root/'sup';remote_sup.mkdir(exist_ok=True)
-        shutil.copy2(ROOT/'sup/claim_snapshot_central.py',remote_sup/'claim_snapshot_central.py')
-        shutil.copy2(ROOT/'sup/state_generation.py',remote_sup/'state_generation.py')
+        for name in ('claim_snapshot_central.py','decision_inventory.py','pr_lifecycle.py','state_generation.py'): shutil.copy2(ROOT/'sup'/name,remote_sup/name)
         shutil.copytree(ROOT/'sup/repair_projection',remote_sup/'repair_projection',dirs_exist_ok=True)
         shutil.copytree(ROOT/'sup/repair_lifecycle',remote_sup/'repair_lifecycle',dirs_exist_ok=True)
         (remote / 'evidence-42.md').write_text('authoritative\n')
         (remote / 'repair-notes-42.md').write_text('unsealed diagnostic\n')
+        from sup import decision_inventory; (remote / 'decision-inventory.json').write_text(json.dumps(decision_inventory.snapshot_locked(remote)))
         (self.root / 'state/evidence-42.md').write_text('old local\n')
         os.utime(self.root / 'state/evidence-42.md', (1, 1))
         if newer:

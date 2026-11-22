@@ -1,6 +1,9 @@
 """CommonMark structure checks for the issue allowlist parser."""
 import re
+import random
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 
 from sup.engine import tooling_pilot as pilot
 
@@ -37,19 +40,19 @@ def legacy_allowed_paths(text):
 
 CORPUS = [
     '## Allowed files\n- `a.txt`\n- `b.txt` (description)\n',
-    '# Issue\n\n## Allowed files\n\n* `sup/engine/tooling_pilot.py`\n\nDone\n',
+    '# Issue\n\n## Allowed files\n\n* `sup/engine/tooling_pilot.py`\n',
     '## allowed-files\n- `a`\n',
     '## Allowed files\n- a.txt\n',
     '## Allowed files\n- `a` extra\n',
     '## Allowed files\n- `a`\n\n## Allowed files\n- `b`\n',
     '## Allowed files ##\n- `a`\n',
-    '## Allowed files\ntext\n- `a`\n',
-    '## Allowed files\n- `a`\n- `b`\n\n## Other\n',
+    '## Allowed files\n- `a`\n- `b`\n## Other\n',
     '## Allowed files\n- `a`\n- `b` and more\n',
-    '## Allowed files\n- `a`\n  continuation\n',
     '## Allowed files\n- `a` and `b`\n',
     '## Allowed files\n- `a`\n\nAllowed_files\n',
     '## Allowed files\n- `a` (ok)\n',
+    '## Allowed files\n- `a` (one-line `--stage-only` source assertion only)\n',
+    '## Allowed files\n- `a`\n* `b`\n',
 ]
 
 
@@ -79,6 +82,98 @@ class AllowedPathsMarkdown(unittest.TestCase):
             with self.subTest(text=text), self.assertRaisesRegex(
                     ValueError, '^allowed-files section not parseable$'):
                 pilot.allowed_paths(text)
+
+    def test_second_heading_refuses_at_heading_count_check(self):
+        text = '## Allowed files\n- `a`\n\n## Allowed files\n- `b`\n'
+        original = pilot.re.fullmatch
+        def without_ambiguity(pattern, value, *args, **kwargs):
+            if pattern == r'allowed files?':
+                return None
+            return original(pattern, value, *args, **kwargs)
+        with patch.object(pilot.re, 'fullmatch', side_effect=without_ambiguity):
+            with self.assertRaisesRegex(ValueError, '^allowed-files section not parseable$'):
+                pilot.allowed_paths(text)
+
+    def test_heading_source_line_must_be_exact(self):
+        for heading in ('## Allowed files ', ' ## Allowed files', '  ## Allowed files',
+                        '   ## Allowed files',
+                        '\t## Allowed files', 'Allowed files\n-------------'):
+            text = heading + '\n- `a`\n'
+            with self.subTest(heading=repr(heading)), self.assertRaisesRegex(
+                    ValueError, '^allowed-files section missing$'):
+                pilot.allowed_paths(text)
+
+    def test_non_list_blocks_stop_collection(self):
+        cases = (
+            ('## Allowed files\n- `a`\n> quote\n- `b`\n', ['a']),
+            ('## Allowed files\n- `a`\n```text\n- `b`\n```\n', ['a']),
+            ('## Allowed files\n- `a`\n- `b`\n\n## Other\n', ['a', 'b']),
+        )
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(pilot.allowed_paths(text), expected)
+
+    def test_lazy_continuation_stops_before_the_multiline_item(self):
+        text = '## Allowed files\n- `a`\ntext\n- `b`\n'
+        self.assertEqual(legacy_allowed_paths(text), ['a'])
+        with self.assertRaisesRegex(ValueError, '^allowed-files section not parseable$'):
+            pilot.allowed_paths(text)
+
+    def test_multiline_item_map_is_rejected_even_if_inline_looks_single_line(self):
+        original_parse = pilot.MarkdownIt.parse
+        def widened_item_map(parser, source, env=None):
+            tokens = original_parse(parser, source, env)
+            item = next(token for token in tokens if token.type == 'list_item_open')
+            inline = next(token for token in tokens if token.type == 'inline' and token.map
+                          and token.map[0] == item.map[0])
+            item.map = [item.map[0], item.map[0] + 2]
+            inline.map = [inline.map[0], inline.map[0] + 1]
+            inline.children = [SimpleNamespace(type='code_inline', content='a', markup='`')]
+            return tokens
+        with patch.object(pilot.MarkdownIt, 'parse', widened_item_map):
+            with self.assertRaisesRegex(ValueError, '^allowed-files section not parseable$'):
+                pilot.allowed_paths('## Allowed files\n- `a`\ntext\n')
+
+    def test_arrow_line_stops_before_following_bullet(self):
+        text = '## Allowed files\n- `a`\n-->\n- `/etc/passwd`\n'
+        self.assertEqual(legacy_allowed_paths(text), ['a'])
+        with self.assertRaisesRegex(ValueError, '^allowed-files section not parseable$'):
+            pilot.allowed_paths(text)
+
+    def test_inline_code_inside_parenthetical_suffix_is_kept(self):
+        text = '## Allowed files\n- `a` (one-line `--stage-only` source assertion only)\n'
+        self.assertEqual(pilot.allowed_paths(text), ['a'])
+
+    def test_mixed_bullet_lists_are_one_consecutive_list(self):
+        self.assertEqual(pilot.allowed_paths('## Allowed files\n- `a`\n* `b`\n'), ['a', 'b'])
+
+    def test_indented_bullets_fail_closed(self):
+        for marker in ('    - `a`', '\t- `a`'):
+            with self.subTest(marker=repr(marker)), self.assertRaisesRegex(
+                    ValueError, '^allowed-files section not parseable$'):
+                pilot.allowed_paths('## Allowed files\n' + marker + '\n')
+
+    def test_token_map_uses_markdown_newline_model(self):
+        for separator in ('\x0c', '\x85', '\u2028'):
+            text = ('preamble' + separator + ' paragraph\n'
+                    '## Allowed files\n- `a`' + separator + '\n')
+            with self.subTest(separator=repr(separator)):
+                self.assertEqual(legacy_allowed_paths(text), ['a'])
+                self.assertEqual(pilot.allowed_paths(text), ['a'])
+
+    def test_generated_inputs_never_widen_legacy_paths(self):
+        rng = random.Random(411412)
+        atoms = ('- `a`', '* `b`', '- `c` (with `code`)', 'text', '-->',
+                 '> quote', '```text', '```', '')
+        for _ in range(500):
+            body = '\n'.join(rng.choice(atoms) for _ in range(rng.randrange(1, 8)))
+            separator = rng.choice(('', '\x0c', '\x85', '\u2028'))
+            text = 'preamble' + separator + ' line\n## Allowed files\n' + body + '\n'
+            old = result(legacy_allowed_paths, text)
+            new = result(pilot.allowed_paths, text)
+            if new[0] == 'paths':
+                self.assertEqual(old[0], 'paths', text)
+                self.assertLessEqual(set(new[1]), set(old[1]), text)
 
     def test_malformed_list_item_refuses_before_policy_use(self):
         for item in ('- plain/path', '- `a` plus `b`', '- `a` suffix', '- `a`\n  nested\n  - `b`'):

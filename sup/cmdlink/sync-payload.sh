@@ -55,14 +55,20 @@ def preflight(contents, entries):
         launcher=Path(os.environ.get('AP3_TRUSTED_LAUNCHER',''))
         network_filter=launcher.parent/'test-network-filter.py'
         if not launcher.is_file() or launcher.is_symlink():
-            raise ValueError('tooling trusted isolated launcher unavailable')
+            raise ValueError('tooling trusted isolated launcher unavailable: '+str(launcher))
         if network_filter.is_symlink() or not network_filter.is_file():
             raise ValueError('tooling isolated launcher inputs unavailable')
+        # The nested launcher masks /tmp, where run-landed may pin this active
+        # generation. Stage only the trusted sibling filter under its bound tree.
+        isolated_filter=candidate/'baloot-autopilot3/sup/test-network-filter.py'
+        isolated_filter.write_bytes(network_filter.read_bytes())
+        isolated_filter.chmod(stat.S_IMODE(network_filter.stat().st_mode))
         try:
             import pwd
-            home=Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
-            cli=(Path.home()/'.npm-global/lib/node_modules/@openai/codex').resolve(strict=True)
-            if not (home/'.config').is_dir() or not cli.is_dir():
+            home=Path(os.environ.get('PILOT_TEST_HOST_HOME',pwd.getpwuid(os.getuid()).pw_dir)).resolve(strict=True)
+            config=Path(os.environ.get('PILOT_TEST_HOST_CONFIG',home/'.config')).resolve(strict=True)
+            cli=Path(os.environ.get('PILOT_CODEX_INSTALL',Path.home()/'.npm-global/lib/node_modules/@openai/codex')).resolve(strict=True)
+            if config!=home/'.config' or not config.is_dir() or not cli.is_dir():
                 raise ValueError('tooling isolated launcher inputs unavailable')
         except (OSError, KeyError) as error:
             raise ValueError('tooling isolated launcher inputs unavailable') from error
@@ -74,7 +80,7 @@ def preflight(contents, entries):
                     'PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR'):
             env.pop(key,None)
         script="import sys;sys.path.insert(0,sys.argv[1]+'/baloot-autopilot3/sup');from landing_parts.assembly import check_companion_bundle;check_companion_bundle(sys.argv[1],already_isolated=True)"
-        result=subprocess.run(['bash',str(launcher),'python3',str(network_filter),
+        result=subprocess.run(['bash',str(launcher),'python3',str(isolated_filter),
             'python3','-B','-c',script,str(candidate)],
             cwd=candidate,env=env,capture_output=True,text=True,timeout=120)
         if result.returncode:

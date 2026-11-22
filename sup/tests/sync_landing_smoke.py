@@ -95,7 +95,7 @@ def smoke(source,tools,evidence):
         row=json.loads((deployment/'receipts'/(identity+'.json')).read_text())
         row['companion_aliases']={n:str(canonical/'codex-tasks'/n) for n in (*land.ALIAS_DIRS,'heavy.sh')}
         land.save(deployment/'receipts'/(identity+'.json'),row)
-        ns=['bwrap','--unshare-user','--die-with-parent','--bind','/','/','--dev','/dev','--proc','/proc','--tmpfs','/home','--tmpfs',str(canonical),'--bind',str(host),str(canonical),'--chdir','/','--']
+        ns=['bwrap','--unshare-user','--die-with-parent','--bind','/','/','--dev','/dev','--proc','/proc','--ro-bind','/home','/home','--tmpfs',str(canonical),'--bind',str(host),str(canonical),'--chdir','/','--']
         env=dict(os.environ)
         for k in ('GIT_DIR','GIT_WORK_TREE','AP3_DEPLOYMENT','AP3_LANDED_GENERATION','BALOOT_STATE','PYTHONPATH','PYTHONHOME'):env.pop(k,None)
         # Run the REAL shell producers. Only SSH transport is replaced: each
@@ -107,7 +107,7 @@ def smoke(source,tools,evidence):
             +'if [[ "$cmd" == *" pack /home/khalid/work"* ]]; then\n  '
             +shlex.join([*ns,'bash','-c'])+' "$cmd" | tee "$SMOKE_ARCHIVE"\n'
             +'else\n  exec '+shlex.join([*ns,'bash','-c'])+' "$cmd"\nfi\n')
-        worker=base/'worker';(worker/'codex-tasks').mkdir(parents=True)
+        worker=host/'worker';(worker/'codex-tasks').mkdir(parents=True);shutil.copytree(stage/'baloot-autopilot3',worker/'baloot-autopilot3',dirs_exist_ok=True,ignore=shutil.ignore_patterns('baloot-state','baloot-runs'))
         (worker/'baloot-autopilot3/baloot-state').mkdir(parents=True)
         worker_state=worker/'baloot-autopilot3/baloot-state'
         for name,raw in held['worker'].items():(worker_state/name).write_bytes(base64.b64decode(raw))

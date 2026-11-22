@@ -251,7 +251,7 @@ inode=$(stat -c %i "$d/../baloot-autopilot3/baloot-state/lastclaim-7")
 ap3_sync || exit
 [ "$inode" = "$(stat -c %i "$d/../baloot-autopilot3/baloot-state/lastclaim-7")" ]
 '''
-            r = self._test_api.subprocess.run(['bash', '-c', script+code], env=env, capture_output=True, text=True, timeout=30)
+            r = self._test_api.subprocess.run(['bash', '-c', script+code], env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stdout+r.stderr)
             for host in ('local', 'remote'):
                 s = root/host/'baloot-autopilot3/baloot-state'

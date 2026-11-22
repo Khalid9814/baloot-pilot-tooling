@@ -238,9 +238,9 @@ log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit
     def test_MUTATION_REPAIR_BODY_EARLY_EDIT_body_only_stages_before_gpush(self):
         f=self.fixture();staged,_,_,_=f.repair_body_logic()
         self.assertEqual(staged.returncode,0,staged.stdout+staged.stderr)
-        events=staged.stdout.splitlines()
-        self.assertNotIn('EARLY_EDIT',events,'body bytes must remain pending before the Git push')
-        self.assertEqual(events[-2:],['BODYUPD:1','GPUSH'],
+        events=(f.root/'body-events').read_text().splitlines()
+        self.assertEqual(events,['GPUSH'],'no provider edit may happen before gpush')
+        self.assertEqual(staged.stdout.splitlines()[-2:],['BODYUPD:1','GPUSH'],
                          'body-only repair must reach gpush with pending bytes')
 
     def test_MUTATION_PENDING_BODY_NOT_WORK_body_only_is_counted_as_work(self):
@@ -285,6 +285,9 @@ log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         path=f.root/'review.log';events=path.read_text().splitlines() if path.exists() else []
         self.assertFalse(any(event.startswith('push:') for event in events))
+        edit=events.index('lease:7')
+        self.assertLess(events.index('verify:7'),edit,
+                        'published head must be verified before the body edit')
         self.assertEqual(events.count('lease:7'),1)
         self.assertEqual((f.root/'provider-body').read_bytes(),b'review body pending\n')
 

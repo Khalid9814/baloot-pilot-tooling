@@ -275,7 +275,7 @@ claim_pr(){ :; }; claim_fence(){ echo "claim:$1" >> "$LOG"; }
 author_selfcheck(){ echo "$*" >> "$ROOT/selfcheck-calls"; printf '%s\\n' "$(git rev-parse HEAD)" > .autopilot/pr-body-update-head; }
 gpush(){ echo "push:${_author_selfcheck_passed:-0}:${_review_defer_body:-0}" >> "$LOG"; "$PUSH_REAL_GIT" push -q origin HEAD:codex/task-7 || return 1; echo "$H2" > "$ROOT/provider-head"; return 0; }
 published_head_matches(){ echo "verify:$1" >> "$LOG"; return 0; }
-lease_publish(){ echo "lease:${4:-}" >> "$LOG"; if [ "${1:-}" = gh ] && [ "${3:-}" = edit ] && [ "${7:-}" = --body-file ]; then cp "$8" "$ROOT/provider-body"; fi; return 0; }
+lease_publish(){ local target=${fixpr:-${adopt:-${newpr:-${_review_pr:-}}}}; [ "${_review_pr:-}" = 7 ] && [ "$target" = 7 ] || return 91; echo "lease:$target" >> "$LOG"; if [ "${1:-}" = gh ] && [ "${3:-}" = edit ] && [ "${7:-}" = --body-file ]; then cp "$8" "$ROOT/provider-body"; fi; return 0; }
 gh(){ if [ "${7:-}" = body ]; then cat "$ROOT/provider-body"; elif [ "${1:-}" = pr ] && [ "${2:-}" = ready ]; then echo READY >> "$LOG"; fi; }
 publication_gate(){ return 0; }; git(){ if [ "$1" = fetch ]; then "$PUSH_REAL_GIT" "$@"; else "$PUSH_REAL_GIT" "$@"; fi; }
 '''+prefix+'''
@@ -298,7 +298,7 @@ prereview 7
             'set -u',
             'fixpr=7; br=codex/task-7; S=$ROOT/state; cnt=1; _infra_only=""; _verdict=""; W=$ROOT; R=fixture',
             'mkdir -p "$S"; log(){ echo "$*"; }; nochange_has_repair(){ return 1; }',
-            'lease_publish(){ echo EARLY_EDIT; }; gpush(){ echo GPUSH; }',
+            'lease_publish(){ echo EDIT >> "$ROOT/body-events"; }; gpush(){ echo GPUSH >> "$ROOT/body-events"; echo GPUSH; }',
             staging,
             'echo "BODYUPD:$bodyupd"',
             'gpush',

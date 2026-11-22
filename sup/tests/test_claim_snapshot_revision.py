@@ -8,6 +8,33 @@ import claim_snapshot as leases
 from pr_lifecycle import claim_mutex
 from sup.tests.support.claim_snapshot_fixture import ClaimSnapshotFixture
 class ClaimSnapshotRevision(ClaimSnapshotFixture, unittest.TestCase):
+    def test_renew_caps_expiry_and_refuses_at_maximum(self):
+        row=self.acquire()
+        issued=leases._load_lease(self.state,self.pr)['issued_at_ns']
+        for seconds in range(100,801,100):
+            self.now=issued+seconds*1_000_000_000
+            renewed=self.locked(leases.renew_locked,self.holder,row['token'])
+        self.assertEqual(renewed['expires_at_ns'],issued+leases.LEASE_MAX_NS)
+        self.now=renewed['expires_at_ns']
+        with self.assertRaisesRegex(ValueError,'^lease expired$'):
+            self.locked(leases.renew_locked,self.holder,row['token'])
+
+    def test_renew_refuses_expired_and_changed_digest(self):
+        row=self.acquire();self.now=row['expires_at_ns']
+        with self.assertRaisesRegex(ValueError,'^lease expired$'):
+            self.locked(leases.renew_locked,self.holder,row['token'])
+        self.now=leases._load_lease(self.state,self.pr)['issued_at_ns']+1
+        (self.state/'required-12.txt').write_text('file.py\ttext\n')
+        with self.assertRaisesRegex(ValueError,'^lease digest mismatch$'):
+            self.locked(leases.renew_locked,self.holder,row['token'])
+
+    def test_release_preserves_revision_for_reacquire(self):
+        row=self.acquire()
+        released=self.locked(leases.release_locked,self.holder,row['token'])
+        self.assertEqual(released,dict(ok=True,revision=row['revision'],released=True))
+        fresh=self.acquire()
+        self.assertEqual(fresh['revision'],row['revision']+1)
+        self.assertNotEqual(fresh['token'],row['token'])
     def test_public_acquire_validate_wrappers_use_bounded_mutex(self):
         with mock.patch.object(leases,'claim_mutex',wraps=claim_mutex) as mutex:
             first=leases.acquire(self.state,self.pr,self.holder)
@@ -140,20 +167,25 @@ class ClaimSnapshotRevision(ClaimSnapshotFixture, unittest.TestCase):
             self.validate(old_holder,old['token'])
     def test_identity_failure_mappings(self):
         row=self.acquire()
-        with mock.patch('repair_lifecycle.records.lease_identity',side_effect=ValueError('claim generation read')):
-            with self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):self.validate(self.holder,row['token'])
         from repair_lifecycle.records import read as record_read
-        def failed_generation_read(path,*args,**kwargs):
-            if Path(path).name=='generation':raise OSError('generation read')
-            return record_read(path,*args,**kwargs)
-        with mock.patch('repair_lifecycle.records.read',failed_generation_read):
-            with self.assertRaisesRegex(ValueError,'^wrong holder$'):self.validate(self.holder,row['token'])
-        from repair_lifecycle.records import read as bounded_read
-        def failed_identity_read(path,*args,**kwargs):
-            if path.name=='identity.json':raise OSError('identity read')
-            return bounded_read(path,*args,**kwargs)
-        with mock.patch('repair_lifecycle.records.read',failed_identity_read):
-            with self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):self.validate(self.holder,row['token'])
+        for filename,expected in (('generation','wrong holder'),('holder','wrong holder'),
+                                  ('identity.json','claim process identity is unavailable')):
+            def failed_read(path,*args,**kwargs):
+                if Path(path).name==filename:raise OSError(filename+' read')
+                return record_read(path,*args,**kwargs)
+            with self.subTest(read=filename),mock.patch('repair_lifecycle.records.read',failed_read):
+                with self.assertRaisesRegex(ValueError,'^'+expected+'$'):
+                    self.validate(self.holder,row['token'])
+        with self.subTest(source='lease_identity ValueError'), \
+             mock.patch('repair_lifecycle.records.lease_identity',side_effect=ValueError('claim generation read')):
+            with self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):
+                self.validate(self.holder,row['token'])
+        identity=self.claim/'identity.json'
+        identity.write_text('{broken')
+        with self.subTest(source='identity JSON'),self.assertRaisesRegex(
+                ValueError,'^claim process identity is unavailable$'):
+            self.validate(self.holder,row['token'])
+        identity.write_text(json.dumps(dict(pid=42,boot='boot-x',created=100.5)))
         identity=self.claim/'identity.json';valid=json.dumps(dict(pid=42,boot='boot-x',created=100.5)).encode()
         identity.write_bytes(valid+b' '*(4097-len(valid)))
         with self.subTest(input='oversized'),self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):self.validate(self.holder,row['token'])

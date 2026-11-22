@@ -1,6 +1,5 @@
 """Contract tests for the frozen primary evidence producer registry."""
 import unittest
-from dataclasses import FrozenInstanceError
 from types import MappingProxyType
 
 from sup.primary_evidence_parts import KIND_REQUIRED_BINDINGS, validate_receipt
@@ -51,13 +50,16 @@ class ProducerRegistry(unittest.TestCase):
         mutations=(
             ('content_sha256', 'A' * 64), ('pr', True), ('pr', 0),
             ('head', 'b' * 39), ('attempt', ''), ('attempt', 'has space'),
-            ('fencing_generation', 'C' * 32),
+            ('attempt', 'a' * 129), ('fencing_generation', 'C' * 32),
+            ('fencing_generation', 'c' * 16), ('fencing_generation', 'c' * 33),
         )
         for field, value in mutations:
             with self.subTest(field=field, value=value):
                 receipt=valid_receipt();receipt[field]=value
                 with self.assertRaises(ValueError):
                     validate_receipt('gate', receipt)
+        with self.assertRaisesRegex(ValueError, '^unknown producer kind$'):
+            validate_receipt([], valid_receipt())
 
     def test_kind_mismatch_missing_extra_and_non_mapping_refuse(self):
         with self.assertRaises(ValueError): validate_receipt('gate', valid_receipt('review'))

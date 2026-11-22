@@ -18,7 +18,7 @@ _TOKEN = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z', re.ASCII)
 
 def validate_receipt(kind, receipt):
     """Validate the exact typed bindings required for a producer receipt."""
-    if kind not in KIND_REQUIRED_BINDINGS:
+    if not isinstance(kind, str) or kind not in KIND_REQUIRED_BINDINGS:
         raise ValueError('unknown producer kind')
     if not isinstance(receipt, Mapping) or set(receipt) != _FIELDS:
         raise ValueError('receipt fields differ')

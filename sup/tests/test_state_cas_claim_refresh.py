@@ -146,6 +146,71 @@ class ClaimRefreshCAS(unittest.TestCase):
         self.assertEqual(worker.decode(result[0]['records']['evidence-42.md.identity.json']), b'new identity')
         self.assertEqual(result[0]['sha256'], hashlib.sha256(json.dumps(result[0]['records'], sort_keys=True).encode()).hexdigest())
 
+    def test_pending_journal_is_recovered_before_baseline_and_install(self):
+        for operation in ('baseline','install'):
+            with self.subTest(operation=operation):
+                for p in self.state.iterdir():
+                    if p.is_file():p.unlink()
+                old=b'rolled back evidence';path=self.state/'evidence-42.md';path.write_bytes(old)
+                (self.state/'evidence-42.md.identity.json').write_bytes(b'{}')
+                self.source();self.capture()
+                journal=self.state/'.claim-install-42.json'
+                journal.write_text(json.dumps(dict(version=1,pr='42',before={
+                    'evidence-42.md':worker.capture(path),
+                    'evidence-42.md.identity.json':worker.capture(self.state/'evidence-42.md.identity.json')})))
+                path.write_bytes(b'half applied')
+                if operation=='baseline':
+                    got=worker.capture_baseline(self.state,'42')
+                    self.assertEqual(base64.b64decode(got['members']['evidence-42.md']['data']),old)
+                else:
+                    worker.apply_if_unchanged(self.snapshot,self.state,'42',self.baseline,'a'*32)
+                    self.assertEqual(path.read_bytes(),b'central evidence')
+                self.assertFalse(journal.exists())
+
+    def test_decision_inventory_is_read_and_validated(self):
+        for name,raw in (('fix-round-limit',b'17\n'),('github-ci-only-42',b'authorized\n')):
+            (self.central_state/name).write_bytes(raw)
+        (self.central_state/'decision-inventory.json').write_text(json.dumps(decision_inventory.snapshot_locked(self.central_state)))
+        (self.central_state/'evidence-42.md').write_bytes(b'evidence')
+        records=central.snapshot(self.central_state,'42')['records']
+        for name,raw in (('fix-round-limit',b'17\n'),('github-ci-only-42',b'authorized\n')):
+            self.assertEqual(worker.decode(records[name]),raw)
+        (self.central_state/'decision-inventory.json').write_text('{}')
+        with self.assertRaisesRegex(ValueError,'invalid decision inventory'):
+            central.snapshot(self.central_state,'42')
+
+    def test_central_cli_reports_recovery_refusal_as_unavailable(self):
+        import contextlib,io,runpy
+        from pr_lifecycle import InstallRecoveryRefused
+        error=io.StringIO()
+        with patch('decision_inventory.read_view',side_effect=InstallRecoveryRefused('journal pending')), \
+             patch.object(sys,'argv',['claim_snapshot_central.py',str(self.central_state),'42']), \
+             contextlib.redirect_stderr(error),self.assertRaises(SystemExit) as raised:
+            runpy.run_path(central.__file__,run_name='__main__')
+        self.assertEqual(raised.exception.code,1)
+        self.assertIn('authoritative state unavailable: journal pending',error.getvalue())
+
+    def test_symlink_and_member_moving_during_read_refuse(self):
+        from types import SimpleNamespace
+        for mode in ('symlink','moved'):
+            with self.subTest(mode=mode):
+                target=self.central_state/'evidence-42.md';target.unlink(missing_ok=True)
+                target.write_bytes(b'evidence')
+                (self.central_state/'evidence-42.md.identity.json').write_bytes(b'{}')
+                if mode=='symlink':
+                    target.unlink();target.symlink_to(self.root/'elsewhere')
+                    with self.assertRaisesRegex(ValueError,'symlink state'):central.snapshot(self.central_state,'42')
+                else:
+                    original=Path.lstat;calls=[0]
+                    def moved(path):
+                        result=original(path)
+                        if path==target:
+                            calls[0]+=1
+                            if calls[0]==3:return SimpleNamespace(st_mode=result.st_mode,st_size=result.st_size,st_ino=result.st_ino+1,st_mtime_ns=result.st_mtime_ns,st_ctime_ns=result.st_ctime_ns)
+                        return result
+                    with patch.object(Path,'lstat',moved),self.assertRaisesRegex(ValueError,'state moved during read'):
+                        central.snapshot(self.central_state,'42')
+
     def test_central_reader_includes_scope_lifecycle_and_matching_nested_grants(self):
         grant='owner-grants/scope-42-'+'d'*64+'.json'
         values={'evidence-42.md':b'evidence','owner-scope-42':b'{"scope":1}',

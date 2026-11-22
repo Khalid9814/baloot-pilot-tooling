@@ -214,7 +214,7 @@ class AuthoritativeRefresh(PrepFixture):
     # manufacture a local account that the actual central source lacks.
     initial_accounting = False
 
-    def refresh(self, *, fail=False, newer=False, stale=False, receipt='real'):
+    def refresh(self, *, fail=False, newer=False, stale=False, receipt='real', stale_receipt=False):
         source = read_prep(PREP)
         if 'refresh_claim_state() {' not in source:
             self.fail('missing checked consistent authoritative refresh')
@@ -237,17 +237,33 @@ class AuthoritativeRefresh(PrepFixture):
         return self.shell(function('refresh_claim_state') + '\nrefresh_claim_state 42', extra='''
 BALOOT_HOST=sknana; CLAIM_GENERATION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 KW_S=$CASE/central-root/baloot-state; KW_SSH=transport
-transport() { TRANSPORT; }
+transport() { TRANSPORT; if [ "$SEED_RECEIPT" = yes ]; then python3 - "$S" <<'PYSEED'
+import glob,json,sys
+from pathlib import Path
+r=Path(sys.argv[1]);snap=json.load(open(glob.glob(str(r/'.claim-snapshot-42.*'))[0]));base=json.load(open(glob.glob(str(r/'.claim-baseline-42.*'))[0]))
+json.dump(dict(pr='42',generation='a'*32,central_revision=snap['sha256'],baseline_revision=base['revision'],installed_revision='b'*64),open(r/'.claim-refresh-receipt-42.json','w'))
+PYSEED
+fi; }
 claim_fence() { if [ "$STALE" = yes ]; then echo 'claim no longer held' >&2; return 1; fi; }
 python3() {
   if [[ "${1:-}" == */claim_snapshot.py && "${2:-}" == install-if-current && "$RECEIPT_MODE" != real ]]; then
-    if [ "$RECEIPT_MODE" = wrong ]; then printf '{"pr":"42","generation":"00000000000000000000000000000000"}\n' > "$S/.claim-refresh-receipt-42.json"; fi
+    if [ "$RECEIPT_MODE" != missing ]; then command python3 - "$3" "$6" "$7" "$S/.claim-refresh-receipt-42.json" "$RECEIPT_MODE" <<'PYRECEIPT'
+import json,sys
+snapshot=json.load(open(sys.argv[1]));baseline=json.load(open(sys.argv[2]));mode=sys.argv[5]
+row=dict(pr='42',generation=sys.argv[3],central_revision=snapshot['sha256'],baseline_revision=baseline['revision'],installed_revision='a'*64)
+if mode=='wrong':row['generation']='0'*32
+elif mode=='central':row['central_revision']='0'*64
+elif mode=='baseline':row['baseline_revision']='0'*64
+elif mode=='hex':row['installed_revision']='z'*64
+json.dump(row,open(sys.argv[4],'w'))
+PYRECEIPT
+    fi
     return 0
   fi
   command python3 "$@"
 }
 '''.replace('TRANSPORT', 'return 1' if fail else 'bash -c "$1"') +
-             f'\nSTALE={"yes" if stale else "no"}; RECEIPT_MODE={receipt}')
+             f'\nSTALE={"yes" if stale else "no"}; RECEIPT_MODE={receipt}; SEED_RECEIPT={"yes" if stale_receipt else "no"}')
 
     def test_F038_transport_failure_preserves_local_state_and_blocks_writer(self):
         proc = self.refresh(fail=True)
@@ -277,22 +293,34 @@ python3() {
         self.assertEqual((self.root / 'state/evidence-42.md').read_text(), 'old local\n')
         self.assertFalse((self.root / 'state/.claim-refresh-receipt-42.json').exists())
 
+    def test_F038_stale_correct_generation_receipt_is_removed_before_no_write(self):
+        proc=self.refresh(receipt='missing',stale_receipt=True)
+        self.assertNotEqual(proc.returncode,0)
+        self.assertIn('claim refresh receipt missing',proc.stderr)
+
     def test_F038_success_requires_matching_durable_receipt(self):
         for mode, message in (('missing','claim refresh receipt missing'),
-                              ('wrong','claim refresh receipt generation mismatch')):
+                              ('wrong','claim refresh receipt generation mismatch'),
+                              ('central','claim refresh receipt mismatch'),
+                              ('baseline','claim refresh receipt mismatch'),
+                              ('hex','claim refresh receipt mismatch')):
             with self.subTest(mode=mode):
                 proc = self.refresh(receipt=mode)
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertIn(message, proc.stderr)
+                self.assertFalse(list((self.root/'state').glob('.claim-baseline-42.*')))
 
     def test_F038_malformed_direct_pr_refuses_without_state_mutation(self):
         from sup.tests.support.prep_source import read_prep
         self.assertIn('refresh_claim_state() {', read_prep(PREP))
         before={p.name:p.read_bytes() for p in (self.root/'state').iterdir() if p.is_file()}
-        proc=self.shell(function('refresh_claim_state')+'\nrefresh_claim_state invalid',extra='BALOOT_HOST=sknana')
+        proc=self.shell(function('refresh_claim_state')+'\nrefresh_claim_state invalid',extra='''BALOOT_HOST=sknana; transport(){ touch "$CASE/transport-called"; return 0; }
+python3(){ if [[ "${1:-}" == */claim_snapshot.py && "${2:-}" == baseline ]]; then echo '{}'; return 0; fi; command python3 "$@"; }''')
         self.assertNotEqual(proc.returncode,0)
         after={p.name:p.read_bytes() for p in (self.root/'state').iterdir() if p.is_file()}
         self.assertEqual(before,after)
+        self.assertFalse((self.root/'transport-called').exists())
+        self.assertFalse(list((self.root/'state').glob('.claim-snapshot-*')))
 
 
 class Publication(PrepFixture):

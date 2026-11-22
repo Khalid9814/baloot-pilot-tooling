@@ -1,4 +1,5 @@
 """Typed central reader for the claim refresh transport."""
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -41,7 +42,7 @@ def _scan(root, pr):
         if name in ('fix-round-limit', f'owner-continue-{pr}', f'github-ci-only-{pr}'):
             raw = view.decisions.get(name)
             rows[name] = None if raw is None else dict(
-                data=__import__('base64').b64encode(raw).decode(),
+                data=base64.b64encode(raw).decode(),
                 sha256=hashlib.sha256(raw).hexdigest(), mtime_ns=0)
             continue
         path = root / name
@@ -59,7 +60,7 @@ def _scan(root, pr):
         if (before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
                 after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
             raise ValueError('state moved during read')
-        rows[name] = dict(data=__import__('base64').b64encode(raw).decode(),
+        rows[name] = dict(data=base64.b64encode(raw).decode(),
                           sha256=hashlib.sha256(raw).hexdigest(), mtime_ns=after.st_mtime_ns)
     evidence = rows.get(f'evidence-{pr}.md')
     if evidence is None or not evidence['data']:
@@ -82,8 +83,9 @@ def snapshot(root, pr):
 
 
 if __name__ == '__main__':
+    from pr_lifecycle import InstallRecoveryRefused
     try:
         print(json.dumps(snapshot(sys.argv[1], sys.argv[2]), sort_keys=True))
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, InstallRecoveryRefused) as error:
         print(f'authoritative state unavailable: {error}', file=sys.stderr)
         sys.exit(1)

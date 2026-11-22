@@ -100,7 +100,7 @@ except FileNotFoundError:
 except (OSError,ValueError,TypeError) as error:
     print(error,file=sys.stderr);raise SystemExit(1)
 PYRECEIPT
-  then rm -f "$snapshot"; return 1; fi
+  then rm -f "$snapshot" "$baseline"; return 1; fi
   rc=$?; rm -f "$snapshot" "$baseline"; return "$rc"
 }
 # Lesson 209: archive and verify admission on khalidWorks before implementation; preserve append-only records.

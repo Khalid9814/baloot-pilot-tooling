@@ -37,6 +37,23 @@ EXACT_REWRITES = {
 def digest(raw):return hashlib.sha256(raw).hexdigest()
 
 
+def verify_nested_revision_binding(root, record, declaration):
+    member=declaration['member']
+    if (record['source_sha256']!=member['historical_sha256'] or
+            record['destination_sha256']!=member['current_sha256']):
+        raise ValueError('declared revision hash mismatch')
+    history_path=record['history_path']
+    history_sha256=record['history_sha256']
+    if not isinstance(history_path,str) or not isinstance(history_sha256,str):
+        raise ValueError('declared revision history missing or changed')
+    history=root/history_path
+    if history.is_symlink() or not history.is_file() or history.stat().st_size>262144:
+        raise ValueError('declared revision history missing or changed')
+    if (history_sha256!=member['historical_sha256'] or
+            digest(history.read_bytes())!=history_sha256):
+        raise ValueError('declared revision history missing or changed')
+
+
 def verify_rollout_member(root, boundary, before):
     """Only the exact product repo/PR forwarding delta, never a generic reseal."""
     if (not isinstance(boundary,dict) or set(boundary)!={'schema','reason','member'} or
@@ -255,14 +272,26 @@ def verify_current_wiring(root, certificate):
                 raise ValueError('invalid declared revision record')
             # Existing exact rewrite and helper checks remain the byte authority.
             payload=declaration
-            if policy=='rollout':verify_rollout_member(root,payload,before)
-            elif policy=='sources':verify_review_batch_sources(root,payload,before)
-            elif policy=='ledger':verify_review_batch_ledger(root,payload,before)
-            elif policy=='helper':
-                path=root/name
-                if source!=destination or record['history_path'] is not None or record['history_sha256'] is not None or path.is_symlink() or not path.is_file() or digest(path.read_bytes())!=destination:
-                    raise ValueError('declared revision hash mismatch')
-                before['files'][name]=destination
+            if (policy in ('rollout','sources','ledger') and isinstance(payload.get('member'),dict) and
+                    payload['member'].get('path')!=name):
+                raise ValueError('unknown declared revision member')
+            try:
+                if policy=='rollout':verify_rollout_member(root,payload,before)
+                elif policy=='sources':verify_review_batch_sources(root,payload,before)
+                elif policy=='ledger':verify_review_batch_ledger(root,payload,before)
+                elif policy=='helper':
+                    path=root/name
+                    if source!=destination or record['history_path'] is not None or record['history_sha256'] is not None or path.is_symlink() or not path.is_file() or digest(path.read_bytes())!=destination:
+                        raise ValueError('declared revision hash mismatch')
+                    before['files'][name]=destination
+            except ValueError as exc:
+                if str(exc) in ('enforcement rollout history differs from original closure',
+                                 'review batch sources history differs from original closure',
+                                 'review batch ledger history differs from source revision'):
+                    raise ValueError('declared revision hash mismatch') from exc
+                raise
+            if policy in ('rollout','sources','ledger'):
+                verify_nested_revision_binding(root,record,payload)
         if policy in ('external','review'):
             before['files'][name]=destination
         current[name]=destination; prior[ident]=(name,destination); seen.add(ident)

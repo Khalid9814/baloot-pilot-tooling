@@ -52,7 +52,7 @@ class EnforcementWiring(unittest.TestCase):
     def test_fabricated_history_still_has_to_match_original_closure(self):
         path=self.root/ROLLOUT_HISTORY;path.write_bytes(path.read_bytes()+b'\n# fabricated\n')
         row=self.row();row['enforcement_rollout']['member']['historical_sha256']=sha(path.read_bytes());self.save_row(row)
-        with self.assertRaisesRegex(ValueError,'declared revision hash mismatch|history differs from original closure'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):verify(self.root)
 
     def test_missing_or_symlinked_history_is_rejected(self):
         path=self.root/ROLLOUT_HISTORY;raw=path.read_bytes();path.unlink()
@@ -64,12 +64,14 @@ class EnforcementWiring(unittest.TestCase):
         raw=self.sidecar.read_bytes()
         for change in ('path','extra','schema'):
             with self.subTest(change=change):
+                self.sidecar.write_bytes(raw)
                 row=self.row();boundary=row['enforcement_rollout']
                 if change=='path':boundary['member']['path']='threads.sh'
                 elif change=='extra':boundary['history_path']='outside'
                 else:boundary['schema']='unrecognized'
                 self.save_row(row)
-                with self.assertRaisesRegex(ValueError,'unknown declared revision member|enforcement rollout (schema|member)'):verify(self.root)
+                expected='^unknown declared revision member$' if change=='path' else '^invalid baloot enforcement rollout schema$'
+                with self.assertRaisesRegex(ValueError,expected):verify(self.root)
         self.sidecar.write_bytes(raw)
 
     def test_current_symlink_is_not_authority_even_when_bytes_match(self):

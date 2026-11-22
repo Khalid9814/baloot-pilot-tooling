@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import unittest
-from sup.checks.baloot_wiring_revision import verify_current_wiring
+from sup.checks.baloot_wiring_revision import verify_current_wiring, verify_nested_revision_binding
 from sup.tests.test_baloot_current_wiring import CurrentBalootWiring
 
 sha=lambda raw:hashlib.sha256(raw).hexdigest()
@@ -39,6 +39,48 @@ class DeclaredRevisions(CurrentBalootWiring):
                 with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):
                     verify_current_wiring(self.root,json.loads((self.root/'sup/baloot/extraction.json').read_bytes()))
                 self.sidecar.write_bytes((Path(__file__).resolve().parents[2]/'sup/baloot/current-wiring.json').read_bytes())
+
+    def test_nested_revision_destinations_are_bound_to_generic_records(self):
+        original=self.sidecar.read_bytes()
+        try:
+            for policy in ('rollout','sources','ledger'):
+                with self.subTest(policy=policy):
+                    rows=self.records();record=next(r for r in rows if r['policy']==policy)
+                    record['destination_sha256']='0'*64;self.save_records(rows)
+                    with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):
+                        verify_nested_revision_binding(self.root,record,record['declaration'])
+                    with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):
+                        verify_current_wiring(self.root,json.loads((self.root/'sup/baloot/extraction.json').read_bytes()))
+                    self.sidecar.write_bytes(original)
+        finally:self.sidecar.write_bytes(original)
+
+    def test_rollout_sources_and_ledger_missing_generic_history_is_named(self):
+        original=self.sidecar.read_bytes()
+        try:
+            for policy in ('rollout','sources','ledger'):
+                with self.subTest(policy=policy):
+                    rows=self.records();record=next(r for r in rows if r['policy']==policy)
+                    record['history_sha256']=None;self.save_records(rows)
+                    with self.assertRaisesRegex(ValueError,'^declared revision history missing or changed$'):
+                        verify_nested_revision_binding(self.root,record,record['declaration'])
+                    with self.assertRaisesRegex(ValueError,'^declared revision history missing or changed$'):
+                        verify_current_wiring(self.root,json.loads((self.root/'sup/baloot/extraction.json').read_bytes()))
+                    self.sidecar.write_bytes(original)
+        finally:self.sidecar.write_bytes(original)
+
+    def test_rollout_sources_and_ledger_changed_generic_history_is_named(self):
+        original=self.sidecar.read_bytes()
+        try:
+            for policy in ('rollout','sources','ledger'):
+                with self.subTest(policy=policy):
+                    rows=self.records();record=next(r for r in rows if r['policy']==policy)
+                    record['history_sha256']='0'*64;self.save_records(rows)
+                    with self.assertRaisesRegex(ValueError,'^declared revision history missing or changed$'):
+                        verify_nested_revision_binding(self.root,record,record['declaration'])
+                    with self.assertRaisesRegex(ValueError,'^declared revision history missing or changed$'):
+                        verify_current_wiring(self.root,json.loads((self.root/'sup/baloot/extraction.json').read_bytes()))
+                    self.sidecar.write_bytes(original)
+        finally:self.sidecar.write_bytes(original)
 
     def test_missing_and_changed_history_have_named_refusal(self):
         rows=self.records();record=next(r for r in rows if r['policy']=='review')

@@ -109,7 +109,7 @@ class CurrentBalootWiring(unittest.TestCase):
         closure=self.root/'sup/baloot/closure.json';row=json.loads(closure.read_bytes())
         row['files'][name]=hashlib.sha256(path.read_bytes()).hexdigest()
         closure.write_text(json.dumps(row,indent=2)+'\n');self.repin_current()
-        with self.assertRaisesRegex(ValueError,'declared revision hash mismatch|beyond the external gate revision'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):verify(self.root)
 
     def test_updated_source_wiring_is_not_part_of_the_gate_hash_revision(self):
         path=self.root/'sup/baloot/closure.json';row=json.loads(path.read_bytes())

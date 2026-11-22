@@ -89,7 +89,11 @@ class BalootReviewProjection(unittest.TestCase):
                 elif kind=='traversal':members['../threads.sh']=members.pop('threads.sh')
                 else:row['review_boundary']['history_path']='elsewhere'
                 self.save(row)
-                with self.assertRaisesRegex(ValueError,'review boundary schema|invalid declared revision record|unknown declared revision member|baloot closure changed beyond the external gate revision'):verify(self.root)
+                expected={'missing':'^baloot closure changed beyond the external gate revision$',
+                          'extra':'^unknown declared revision member$',
+                          'traversal':'^unknown declared revision member$',
+                          'unknownfield':'^invalid declared revision record$'}[kind]
+                with self.assertRaisesRegex(ValueError,expected):verify(self.root)
         self.sidecar.write_bytes(original)
 
     def test_repinning_history_cannot_replace_the_original_closure_anchor(self):
@@ -99,17 +103,17 @@ class BalootReviewProjection(unittest.TestCase):
         history.write_bytes(history.read_bytes()+b'\n# fabricated history\n')
         row['review_boundary']['members'][name]['historical_sha256']=sha(history.read_bytes())
         self.save(row)
-        with self.assertRaisesRegex(ValueError,'declared revision hash mismatch|history differs from original closure'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):verify(self.root)
 
     def test_symlink_or_missing_historical_stage_is_rejected(self):
         history=self.root/'sup/baloot/history/before-review-boundary-repair.sh.txt'
         raw=history.read_bytes()
         history.unlink()
-        with self.assertRaisesRegex(ValueError,'declared revision history missing or changed|invalid baloot review boundary history'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'^declared revision history missing or changed$'):verify(self.root)
         target=self.root/'other'
         target.write_bytes(raw)
         history.symlink_to(target)
-        with self.assertRaisesRegex(ValueError,'declared revision history missing or changed|invalid baloot review boundary history'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'^declared revision history missing or changed$'):verify(self.root)
 
     def test_current_whole_closure_is_verified_before_projection(self):
         path=self.root/'sup/baloot/review-runtime.sh'
@@ -120,7 +124,7 @@ class BalootReviewProjection(unittest.TestCase):
         row=self.row()
         row['review_boundary']['members']['sup/baloot/repair.sh']['current_sha256']='0'*64
         self.save(row)
-        with self.assertRaisesRegex(ValueError,'declared revision hash mismatch|beyond the external gate revision'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):verify(self.root)
 
     def test_original_mutation_history_remains_mandatory_after_projection(self):
         path=self.root/'sup/baloot/mutation-revision.json'

@@ -73,7 +73,7 @@ def _capture(state,pr):
             files[name]=_read(path,LEASE_FILE_MAX)
         except FileNotFoundError: files[name]=None
         except LeaseRefused: raise
-        except OSError as exc: raise LeaseRefused('lease input unreadable') from exc
+        except (OSError,ValueError) as exc: raise LeaseRefused('lease input unreadable') from exc
     amendment=f'packet-amendment-{pr}.json'
     if amendment in files:
         try:
@@ -103,7 +103,7 @@ def _capture(state,pr):
         if '.handled-' in marker.name: continue
         if marker.is_symlink() or not marker.is_file(): _refuse('lease input invalid')
         try: raw=_read(marker,4096)
-        except OSError as exc: raise LeaseRefused('lease input unreadable') from exc
+        except (OSError,ValueError) as exc: raise LeaseRefused('lease input unreadable') from exc
         try: fields=raw.decode('utf-8').split()
         except UnicodeDecodeError: continue
         if not fields or fields[-1] != 'pr='+pr: continue
@@ -124,7 +124,7 @@ def _capture(state,pr):
                 if not stat.S_ISREG(st.st_mode): _refuse('lease input invalid')
                 if st.st_size>LEASE_FILE_MAX: _refuse('lease recovery file too large')
                 try: data=_read(path,LEASE_FILE_MAX)
-                except OSError as exc: raise LeaseRefused('lease input unreadable') from exc
+                except (OSError,ValueError) as exc: raise LeaseRefused('lease input unreadable') from exc
                 total+=len(data)
                 if total>LEASE_TREE_MAX: _refuse('lease recovery tree too large')
                 tree.append((rel,'file',mode,data))

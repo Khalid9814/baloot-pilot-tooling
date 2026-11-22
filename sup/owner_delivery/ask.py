@@ -106,7 +106,7 @@ def finish(q,delivery,key,question,stdout,returncode,error=None):
         ask.update(status='sent',receipt=receipt);delivery['woken']=True;return 'sent'
     if isinstance(error,subprocess.TimeoutExpired):ask['status']=UNCERTAIN;return UNCERTAIN
     if isinstance(error,OSError) and state=='missing':
-        ask['attempts']-=1;ask['status']='failed';return 'failed'
+        ask['status']=FAILED if ask['attempts']>=3 else 'failed';return ask['status']
     if state=='uncertain' or returncode==0:
         ask['status']=UNCERTAIN;ask['detail']=MISMATCH;return UNCERTAIN
     if state=='missing' and returncode not in (None,0):

@@ -51,6 +51,10 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
 
     def test_opt_in_merge_ask_uses_exact_cli_and_bridge_receipt(self):
         self.publish()
+        marker=self.state/'ask.marker'
+        with self.q.transaction():
+            data=self.q.load();data['active']['delivery']['marker']=str(marker);self.q.save(data)
+        (self.state/'enforcement-question-alert.json').write_text('stale alert')
         def child(command,**kwargs):
             self.assertEqual(command,['bash',str(self.ask_script),
                 f'MERGE-APPROVAL pr=#7 head={"a"*40}','تدمج #7 head=aaaaaaaaaaaa؟'])
@@ -65,6 +69,7 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
         self.assertNotIn('completion',delivery)
         self.assertEqual(delivery['ask']['status'],'sent')
         self.assertEqual(delivery['ask']['receipt']['message_id'],91)
+        self.assertTrue(marker.exists())
         self.assertFalse((self.root/'outbox').exists())
         self.assertFalse((self.state/'enforcement-question-alert.json').exists())
 
@@ -99,9 +104,13 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
 
     def test_missing_marker_keeps_legacy_wake(self):
         self.publish(enabled=False)
+        marker=self.state/'legacy.marker'
+        with self.q.transaction():
+            data=self.q.load();data['active']['delivery']['marker']=str(marker);self.q.save(data)
         with patch('owner_requests.subprocess.run',side_effect=self.completed_wake) as wake:
             self.assertEqual(self.watchdog(),0)
         wake.assert_called_once()
+        self.assertTrue(marker.exists())
         self.assertEqual(self.q.load()['active']['delivery']['channel'],'wake')
 
     def test_preexisting_wake_attempt_stays_on_wake_after_opt_in(self):
@@ -125,6 +134,7 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
         run.assert_called_once()
         delivery=self.q.load()['active']['delivery']
         self.assertEqual(delivery['ask']['status'],'owner-ask delivery uncertain; reconciliation required')
+        self.assertFalse(delivery['woken'])
         self.assertIn('owner-ask delivery uncertain; reconciliation required',
                       (self.state/'enforcement-question-alert.json').read_text())
 
@@ -140,7 +150,17 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
         delivery=self.q.load()['active']['delivery']
         self.assertEqual(delivery['ask']['attempts'],3)
         self.assertEqual(delivery['ask']['status'],'owner-ask delivery failed')
+        self.assertFalse(delivery['woken'])
         self.assertEqual((delivery['attempts'],delivery['next_retry']),(0,0))
+
+    def test_unlaunchable_child_counts_toward_three_attempt_limit(self):
+        self.publish()
+        with patch('owner_requests.subprocess.run',side_effect=OSError('no bash')) as run:
+            for _ in range(3):self.assertEqual(self.watchdog(),1)
+        self.assertEqual(run.call_count,3)
+        ask=self.q.load()['active']['delivery']['ask']
+        self.assertEqual((ask['attempts'],ask['status']),(3,'owner-ask delivery failed'))
+        self.assertIn('owner-ask delivery failed',(self.state/'enforcement-question-alert.json').read_text())
 
     def test_marker_flip_cannot_change_pinned_ask_channel(self):
         self.publish()
@@ -171,6 +191,43 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
             self.assertEqual(self.watchdog(),1)
             self.assertEqual(self.watchdog(),1)
         run.assert_called_once()
+        self.assertEqual(run.call_args.kwargs['timeout'],30)
+        self.assertFalse(self.q.load()['active']['delivery']['woken'])
+
+    def test_each_bridge_receipt_field_is_independently_required(self):
+        for bad in ('stdout-qid','stdout-mid','zero-mid','bool-mid','key','question','hash','status'):
+            with self.subTest(field=bad):
+                case=OwnerAsk('test_opt_in_merge_ask_uses_exact_cli_and_bridge_receipt');case.setUp()
+                try:
+                    case.publish()
+                    def child(command,**kwargs):
+                        result=case.delivered(command,**kwargs)
+                        path=case.state/'owner-telegram-state.json';state=json.loads(path.read_text())
+                        qid=hashlib.sha256(command[2].encode()).hexdigest();row=state['questions'][qid]
+                        if bad=='stdout-qid':result.stdout=json.dumps(dict(question_id='0'*64,message_id=91)).encode()
+                        elif bad=='stdout-mid':result.stdout=json.dumps(dict(question_id=qid,message_id=92)).encode()
+                        else:row[{'zero-mid':'message_id','bool-mid':'message_id','key':'key','question':'question',
+                            'hash':'question_sha256','status':'status'}[bad]]={'zero-mid':0,'bool-mid':True,
+                            'key':'wrong','question':'wrong','hash':'0'*64,'status':'failed'}[bad]
+                        if bad in ('zero-mid','bool-mid'):
+                            result.stdout=json.dumps(dict(question_id=qid,message_id=row['message_id'])).encode()
+                        path.write_text(json.dumps(state));return result
+                    with patch('owner_requests.subprocess.run',side_effect=child) as run:self.assertEqual(case.watchdog(),1)
+                    run.assert_called_once()
+                    ask=case.q.load()['active']['delivery']['ask']
+                    self.assertEqual((ask['status'],ask['detail']),
+                        ('owner-ask delivery uncertain; reconciliation required','owner-ask receipt missing or mismatched'))
+                finally:case.doCleanups()
+
+    def test_legacy_migration_preserves_sent_ask_and_skips_wake(self):
+        self.publish()
+        with self.q.transaction():
+            data=self.q.load();d=data['active']['delivery'];d.update(woken=True,channel='ask',
+                ask=dict(channel='ask',attempts=1,status='sent',receipt=dict(question_id='a'*64,message_id=1,
+                question_sha256='b'*64)));self.q.save(data)
+        with patch('owner_requests.subprocess.run') as run:self.assertEqual(self.watchdog(),0)
+        run.assert_not_called();d=self.q.load()['active']['delivery']
+        self.assertTrue(d['woken']);self.assertEqual(d['ask']['status'],'sent');self.assertNotIn('completion',d)
 
     def test_bridge_mismatch_is_fail_closed_with_named_refusal(self):
         self.publish()
@@ -243,8 +300,8 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
             self.assertEqual(self.watchdog(),0)
         run.assert_called_once()
 
-    def test_symlinked_and_oversized_bridge_state_are_uncertain(self):
-        for mode in ('symlink','oversized','malformed','nondict','missing-questions'):
+    def test_symlinked_oversized_and_nonregular_bridge_state_are_uncertain(self):
+        for mode in ('symlink','oversized','directory','malformed','nondict','missing-questions'):
             with self.subTest(mode=mode):
                 case=OwnerAsk('test_opt_in_merge_ask_uses_exact_cli_and_bridge_receipt');case.setUp()
                 try:
@@ -252,6 +309,7 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
                     if mode=='symlink':
                         target=case.state/'target.json';target.write_text('{}');path.symlink_to(target)
                     elif mode=='oversized':path.write_text(' '*1_048_577)
+                    elif mode=='directory':path.mkdir()
                     elif mode=='malformed':path.write_text('{')
                     elif mode=='missing-questions':path.write_text('{}')
                     else:path.write_text('null')
@@ -261,6 +319,39 @@ class OwnerAsk(delivery_fixtures.OwnerDeliveryBoundary):
                     self.assertEqual(case.q.load()['active']['delivery']['ask']['status'],
                         'owner-ask delivery uncertain; reconciliation required')
                 finally:case.doCleanups()
+
+    def test_valid_json_bridge_object_over_one_mib_is_uncertain(self):
+        self.publish();d=self.q.load()['active']['delivery']
+        from owner_delivery.ask import canonical
+        key,question=canonical(self.q.load()['active']);qid=hashlib.sha256(key.encode()).hexdigest()
+        payload=json.dumps({'questions':{qid:dict(id=qid,key=key,question=question,
+            question_sha256=hashlib.sha256(question.encode()).hexdigest(),status='sent',message_id=91)},
+            'padding':'x'*1_048_600}).encode()
+        path=self.state/'owner-telegram-state.json';path.write_text('placeholder')
+        class Stream:
+            def __init__(self,fd):self.fd=fd
+            def __enter__(self):return self
+            def __exit__(self,*args):__import__('os').close(self.fd)
+            def fileno(self):return self.fd
+            def read(self,_):return payload
+        import os
+        original_fdopen=os.fdopen
+        def fdopen(fd,mode='r',*args,**kwargs):
+            return Stream(fd) if mode=='rb' else original_fdopen(fd,mode,*args,**kwargs)
+        with patch('owner_delivery.ask.os.fdopen',side_effect=fdopen), \
+             patch('owner_requests.subprocess.run',return_value=SimpleNamespace(returncode=1,stdout=b'')):
+            self.assertEqual(self.watchdog(),1)
+        self.assertEqual(self.q.load()['active']['delivery']['ask']['status'],
+            'owner-ask delivery uncertain; reconciliation required')
+
+    def test_nonregular_bridge_state_is_rejected_before_reading(self):
+        self.publish();__import__('os').mkfifo(self.state/'owner-telegram-state.json')
+        with patch('owner_delivery.ask.stat.S_ISREG',return_value=False) as regular, \
+             patch('owner_requests.subprocess.run',return_value=SimpleNamespace(returncode=1,stdout=b'')):
+            self.assertEqual(self.watchdog(),1)
+        regular.assert_called_once()
+        ask=self.q.load()['active']['delivery']['ask']
+        self.assertEqual(ask['status'],'owner-ask delivery uncertain; reconciliation required')
 
     def test_replaced_reservation_drops_outcome_and_uses_refreshed_clock(self):
         self.publish();initial=self.q.now

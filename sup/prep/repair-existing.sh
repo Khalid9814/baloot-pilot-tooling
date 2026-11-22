@@ -340,11 +340,8 @@ SCOPE_ADDITIONS
   fi
   bodyupd=""
   if [ -s .autopilot/pr-body-update.md ] && [ -s .autopilot/pr-body-current.md ] && ! cmp -s .autopilot/pr-body-update.md .autopilot/pr-body-current.md; then
-    if lease_publish gh pr edit "$fixpr" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null 2>&1; then
-      bodyupd=1; log "PR #$fixpr: PR description updated by the fix round (body-only findings)"
-    else
-      log "PR #$fixpr: PR description update FAILED (gh pr edit)"
-    fi
+    bodyupd=1
+    log "PR #$fixpr: PR description update staged by the fix round (body-only findings)"
   fi
   if [ -n "$(git diff --name-only --diff-filter=U)" ] || [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git merge --abort 2>/dev/null; fi
   commit_repair "fix: address merge-slot findings for #$fixpr (autopilot)" || exit 0
@@ -419,7 +416,12 @@ Authored-by-agent: Codex") || { task_incident owner-squash-object-rejected "$sqh
     fi
   fi
   [ "$gate" = 0 ] || { gate_failed "$fixpr"; exit 0; }
-  pe=$(gpush -q ${sq:+--force-with-lease="$br:$sqhead"} origin "HEAD:$br" 2>&1) || {
+  pe=$(gpush -q ${sq:+--force-with-lease="$br:$sqhead"} origin "HEAD:$br" 2>&1); pushrc=$?
+  if [ "$pushrc" = 64 ]; then
+    log "PR #$fixpr: staged body publish failed after successful push"
+    pushrc=0 # The candidate was published; retain the pending body and continue normal preparation.
+  fi
+  if [ "$pushrc" != 0 ]; then
     log "push failed for #$fixpr: $(printf '%s' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tr '\n' ' ' | head -c 400)"
     # Lesson 50 (#1672: round 4 fixed the finding but the push died in a network outage; the lost round still counted and the PR
     # escalated): a round whose push failed for a NETWORK reason (after gpush's retries) is not counted toward escalation.
@@ -435,13 +437,17 @@ Authored-by-agent: Codex") || { task_incident owner-squash-object-rejected "$sqh
         log "WARN: claimed PR #$fixpr received a push from another writer; gating the merged tree before retrying"
         prep_gate_and_fix; gate=$?
         [ "$gate" = 0 ] || { gate_failed "$fixpr"; exit 0; }
-        if pe2=$(gpush -q origin "HEAD:$br" 2>&1); then
+        pe2=$(gpush -q origin "HEAD:$br" 2>&1); pushrc2=$?
+        if [ "$pushrc2" = 64 ] || [ "$pushrc2" = 0 ]; then
+          if [ "$pushrc2" = 64 ]; then
+          log "PR #$fixpr: staged body publish failed after successful push"
+          fi
           [ -n "${LA_NEW:-}" ] && la_publish "$fixpr" "$LA_RB" "fix round $((cnt + 1)) of PR #$fixpr (appended entries archived before this round's first commit)"  # lesson 209
           : # Transport failure cannot roll back an already executed writer.
           [ "$gate" = 0 ] || { gate_failed "$fixpr"; exit 0; }
           log "PR #$fixpr fixed (push retried after the branch moved); pre-reviewing"; mark_prepared "$fixpr"; exit 0
         fi
-        pe="$pe2"
+        if [ "$pushrc2" != 64 ]; then pe="$pe2"; fi
       else
         git merge --abort 2>/dev/null
       fi
@@ -453,7 +459,8 @@ Authored-by-agent: Codex") || { task_incident owner-squash-object-rejected "$sqh
         echo "Run the same check locally, fix the errors below at the root (types, imports, the code that changed), and push again. Never use --no-verify, never skip or weaken the hook or any check."; echo
         printf '%s\n' "$pe" | sed 's/\x1b\[[0-9;]*m//g' | tail -80; } > "$S/repair-notes-$fixpr.md"
     fi
-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0; }
+    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
+  fi
   [ -n "${LA_NEW:-}" ] && la_publish "$fixpr" "$LA_RB" "fix round $((cnt + 1)) of PR #$fixpr (appended entries archived before this round's first commit)"  # lesson 209
   if [ -n "$sq" ]; then
     observed=$(git ls-remote origin "refs/heads/$br") || exit 1

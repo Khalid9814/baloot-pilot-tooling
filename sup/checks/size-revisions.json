@@ -13,7 +13,7 @@
       "id": "issue-392-cmdlink-isolated-preflight",
       "target": "sknana-tools/cmdlink.sh",
       "from_sha256": "86be3aa7a636bcea80d1c8a03e4c58353e5d0c32c5c7e4109a197bf3cd29e5da",
-      "to_sha256": "a6ffe662934a8ed71c8db3ea0042ffe37c9fd4cb63f6a2d6f04a75ce25cb7cae",
+      "to_sha256": "2631b9e5ec32cc680051dcfe2b43c9b588354f89ae290edd8505ea6eb9ffc02f",
       "reason": "Run candidate tooling preflight in isolation and refuse empty closures.",
       "parent_row": "issue-389-cmdlink-bundle-preflight"
     }

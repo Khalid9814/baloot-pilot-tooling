@@ -85,9 +85,7 @@ def _capture(state,pr):
         if raw is not None:
             try: text=raw.decode('utf-8')
             except UnicodeDecodeError: _refuse('lease input invalid')
-            if name.startswith('required-') and any(
-                    not line or '\t' not in line or not all(line.split('\t',1)) for line in text.splitlines()):
-                _refuse('lease input invalid')
+            if name.startswith('required-') and any(not line or '\t' not in line or not all(line.split('\t',1)) for line in text.splitlines()): _refuse('lease input invalid')
             if name.startswith('owner-scope-'):
                 try: record=json.loads(text)
                 except (ValueError,RecursionError): _refuse('lease input invalid')
@@ -155,14 +153,10 @@ def _holder(state,pr,holder):
             identity=json.loads(_read(directory/'identity.json',4096))
         except (json.JSONDecodeError,ValueError,OSError,UnicodeDecodeError,RecursionError,TypeError) as exc:
             raise LeaseRefused('claim process identity is unavailable') from exc
-        if (not isinstance(identity,dict) or type(identity.get('pid')) is not int or
-                not isinstance(identity.get('boot'),str) or not identity['boot'] or
-                type(identity.get('created')) not in (int,float) or not math.isfinite(identity['created']) or
-                identity['created']<=0):
-            _refuse('claim process identity is unavailable')
-        if (holder['host'] not in ('khalidWorks','sknana') or type(holder['pid']) is not int or
-                holder['pid']<=0 or not isinstance(gen,str) or not re.fullmatch('[0-9a-f]{32}',gen)):
-            _refuse('wrong holder')
+        if (not isinstance(identity,dict) or type(identity.get('pid')) is not int or not isinstance(identity.get('boot'),str) or
+                not identity['boot'] or type(identity.get('created')) not in (int,float) or not math.isfinite(identity['created']) or identity['created']<=0): _refuse('claim process identity is unavailable')
+        if (holder['host'] not in ('khalidWorks','sknana') or type(holder['pid']) is not int or holder['pid']<=0 or
+                not isinstance(gen,str) or not re.fullmatch('[0-9a-f]{32}',gen)): _refuse('wrong holder')
         try:
             ident=lease_identity(state,pr,dict(host=holder['host'],pid=holder['pid'],generation=gen))
         except (ValueError,OSError) as exc:
@@ -296,8 +290,7 @@ def member(state,name,pr):
     allowed={f'evidence-{pr}.md',f'evidence-{pr}.md.identity.json',f'pending-squash-{pr}.json',
              f'pending-squash-{pr}.bundle',f'guidance-{pr}.md',f'repair-notes-{pr}.md',f'owner-continue-{pr}',
              f'fixcount-{pr}',f'pr-lifecycle-{pr}.json',f'counter-projections/{pr}.json',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}'}
-    if name not in allowed and not re.fullmatch(r'guidance-used-'+re.escape(pr)+r'-[^/]+\.md',name):
-        raise ValueError('invalid snapshot state path')
+    if name not in allowed and not re.fullmatch(r'guidance-used-'+re.escape(pr)+r'-[^/]+\.md',name): raise ValueError('invalid snapshot state path')
     from state_generation import checked_member
     path=checked_member(state,state/name,'claim snapshot destination')
     if path.is_symlink() or (path.exists() and not stat.S_ISREG(path.stat().st_mode)):
@@ -314,8 +307,7 @@ def capture(path):
 
 def decode(row):
     raw=base64.b64decode(row['data'],validate=True)
-    if digest(raw)!=row['sha256'] or type(row['mtime_ns']) is not int:
-        raise ValueError('state checksum/mtime mismatch')
+    if digest(raw)!=row['sha256'] or type(row['mtime_ns']) is not int: raise ValueError('state checksum/mtime mismatch')
     return raw
 
 

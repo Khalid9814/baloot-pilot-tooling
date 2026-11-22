@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 import claim_snapshot as leases
 from pr_lifecycle import claim_mutex
-from tests.support.claim_snapshot_fixture import ClaimSnapshotFixture
+from sup.tests.support.claim_snapshot_fixture import ClaimSnapshotFixture
 class ClaimSnapshotRevision(ClaimSnapshotFixture, unittest.TestCase):
     def test_public_acquire_validate_wrappers_use_bounded_mutex(self):
         with mock.patch.object(leases,'claim_mutex',wraps=claim_mutex) as mutex:
@@ -23,66 +23,55 @@ class ClaimSnapshotRevision(ClaimSnapshotFixture, unittest.TestCase):
                 if field=='token':token=value
                 else:holder[field]=value
                 with self.assertRaisesRegex(ValueError,'^wrong holder$'):self.validate(holder,token)
+                if field!='token':
+                    with self.assertRaisesRegex(ValueError,'^wrong holder$'):self.locked(leases.acquire_locked,holder)
                 self.assertEqual(path.read_bytes(),before)
-    def test_expiry_strict_boundary_and_reacquire_counter(self):
+    def test_time_boundaries_and_active_lease(self):
         row=self.acquire();self.now=row['expires_at_ns']-1
         self.assertEqual(self.validate(self.holder,row['token'])['revision'],row['revision'])
         self.now=row['expires_at_ns']
         with self.assertRaisesRegex(ValueError,'^lease expired$'):self.validate(self.holder,row['token'])
-    def test_validate_clock_rollback_refuses(self):
         row=self.acquire();self.validate(self.holder,row['token']);self.now-=1
-        with self.assertRaisesRegex(ValueError,'^lease clock rolled back$'):
-            self.validate(self.holder,row['token'])
-    def test_counter_increases_after_expiry(self):
-        row=self.acquire();self.now=row['expires_at_ns']
-        fresh=self.acquire();self.assertGreater(fresh['revision'],row['revision'])
-    def test_digest_required(self):
-        row=self.acquire();path=self.state/'required-12.txt';path.write_bytes(b'file.py\ttext\n')
-        with self.assertRaisesRegex(ValueError,'^lease digest mismatch$'):self.validate(self.holder,row['token'])
-    def test_digest_owner_scope(self):
-        row=self.acquire();path=self.state/'owner-scope-12';path.write_bytes(b'{"operation":"scope"}')
-        with self.assertRaisesRegex(ValueError,'^lease digest mismatch$'):self.validate(self.holder,row['token'])
-    def test_digest_amendment(self):
-        row=self.acquire();(self.state/'packet-amendment-12.json').write_text('{"version":1}')
-        self.publish_inventory()
-        with self.assertRaisesRegex(ValueError,'^lease digest mismatch$'):self.validate(self.holder,row['token'])
+        with self.assertRaisesRegex(ValueError,'^lease clock rolled back$'):self.validate(self.holder,row['token'])
+        self.now=row['expires_at_ns']
+        row=self.acquire()
+        with self.assertRaisesRegex(ValueError,'^lease already held$'):self.acquire()
+        self.now=row['expires_at_ns'];fresh=self.acquire();self.assertGreater(fresh['revision'],row['revision'])
+    def test_digest_inputs(self):
+        for name,raw in (('required-12.txt',b'file.py\ttext\n'),
+                         ('owner-scope-12',b'{"operation":"scope"}'),
+                         ('packet-amendment-12.json',b'{"version":1}')):
+            with self.subTest(name=name):
+                (self.state/f'.claim-lease-{self.pr}.json').unlink(missing_ok=True)
+                row=self.acquire();(self.state/name).write_bytes(raw)
+                if name.startswith('packet-amendment-'):self.publish_inventory()
+                with self.assertRaisesRegex(ValueError,'^lease digest mismatch$'):
+                    self.validate(self.holder,row['token'])
     def test_deeply_nested_json_refuses_at_each_input_site(self):
         nested='['*20000+']'*20000
-        (self.state/'packet-amendment-12.json').write_text(nested)
-        self.publish_inventory()
-        with self.subTest(site='packet-amendment'),self.assertRaisesRegex(ValueError,'^lease input invalid$'):
-            self.acquire()
-        (self.state/'packet-amendment-12.json').unlink()
-        self.publish_inventory()
+        (self.state/'packet-amendment-12.json').write_text(nested);self.publish_inventory()
+        with self.subTest(site='packet-amendment'),self.assertRaisesRegex(ValueError,'^lease input invalid$'):self.acquire()
+        (self.state/'packet-amendment-12.json').unlink();self.publish_inventory()
         (self.claim/'identity.json').write_text(nested)
-        with self.subTest(site='identity.json'),self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):
-            self.acquire()
-        (self.claim/'identity.json').write_text(json.dumps(dict(pid=42,boot='boot-x',created=100.5,observed=100.5)))
-        (self.state/f'.claim-lease-{self.pr}.json').write_text(nested)
-        with self.subTest(site='claim lease'),self.assertRaisesRegex(ValueError,'^lease corrupt$'):
-            self.acquire()
-    def test_deep_inventory_json_refuses_through_capture(self):
-        (self.state/'decision-inventory.json').write_text('['*20000+']'*20000)
-        with self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):
-            self.locked(leases._capture)
+        with self.subTest(site='identity.json'),self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):self.acquire()
+        (self.claim/'identity.json').write_text(json.dumps(dict(pid=42,boot='boot-x',created=100.5,observed=100.5)));(self.state/f'.claim-lease-{self.pr}.json').write_text(nested)
+        with self.subTest(site='claim lease'),self.assertRaisesRegex(ValueError,'^lease corrupt$'):self.acquire()
+        (self.state/'decision-inventory.json').write_text(nested)
+        with self.subTest(site='decision inventory'),self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):self.locked(leases._capture)
     def test_unbound_incident_marker_is_skipped(self):
         row=self.acquire();marker=self.state/'ESCALATE-task-task-incident-unbound'
         marker.write_text('incident pr=\n');(self.state/'task-incident-unbound').mkdir()
         self.assertEqual(self.validate(self.holder,row['token'])['revision'],row['revision'])
-    def test_digest_incident(self):
+    def test_incident_and_recovery_digest_changes(self):
         row=self.acquire();marker=self.state/'ESCALATE-task-task-incident-x';root=self.state/'task-incident-x'
         root.mkdir();(root/'history.bundle').write_bytes(b'one');marker.write_text('incident pr=12\n')
         with self.assertRaisesRegex(ValueError,'^lease digest mismatch$'):self.validate(self.holder,row['token'])
-    def test_digest_recovery_tree(self):
-        marker=self.state/'ESCALATE-task-task-incident-x';root=self.state/'task-incident-x'
-        root.mkdir();(root/'history.bundle').write_bytes(b'one');marker.write_text('incident pr=12\n')
+        (self.state/f'.claim-lease-{self.pr}.json').unlink()
         row=self.acquire();(root/'history.bundle').write_bytes(b'two')
         with self.assertRaisesRegex(ValueError,'^lease digest mismatch$'):self.validate(self.holder,row['token'])
     def test_incident_exact_pr_match_avoids_1_12_collision(self):
-        self.pr='1';self.holder['claim_generation']=self.generation
-        one=self.state/'claimlock-1';one.mkdir()
-        for name,raw in [('holder',b'khalidWorks 42\n'),('generation',(self.generation+'\n').encode()),
-                         ('identity.json',json.dumps(dict(pid=42,boot='boot-x',created=100.5)).encode())]:(one/name).write_bytes(raw)
+        self.pr='1';self.holder['claim_generation']=self.generation;one=self.state/'claimlock-1';one.mkdir()
+        for name,raw in [('holder',b'khalidWorks 42\n'),('generation',(self.generation+'\n').encode()),('identity.json',json.dumps(dict(pid=42,boot='boot-x',created=100.5)).encode())]:(one/name).write_bytes(raw)
         row=self.acquire();m=self.state/'ESCALATE-task-task-incident-collision';m.write_text('incident pr=12\n')
         (self.state/'task-incident-collision').mkdir()
         self.assertEqual(self.validate(self.holder,row['token'])['revision'],row['revision'])
@@ -119,21 +108,21 @@ class ClaimSnapshotRevision(ClaimSnapshotFixture, unittest.TestCase):
             return original_walk(*args,**kwargs)
         with mock.patch.object(leases.os,'walk',failed_walk),self.assertRaisesRegex(ValueError,'^lease input unreadable$'):
             self.validate(self.holder,row['token'])
-    def test_inventory_failure_fails_closed(self):
-        with mock.patch('decision_inventory.read_view',side_effect=OSError('inventory unavailable')):
-            with self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):self.acquire()
-    def test_inventory_manifest_missing_fails_closed(self):
-        (self.state/'decision-inventory.json').unlink()
-        with self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):self.acquire()
-    def test_inventory_disk_mismatch_fails_closed(self):
-        (self.state/'fix-round-limit').write_text('7\n')
-        with self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):self.acquire()
-    def test_generation_supersedes(self):
-        row=self.acquire();self.generation='c'*32;(self.claim/'generation').write_text(self.generation+'\n')
-        with self.assertRaisesRegex(ValueError,'^lease superseded$'):self.validate(self.holder,row['token'])
+    def test_inventory_failures_fail_closed(self):
+        cases=(('reader',lambda:mock.patch('decision_inventory.read_view',side_effect=OSError('inventory unavailable'))),
+               ('missing',lambda:(self.state/'decision-inventory.json').unlink()),
+               ('mismatch',lambda:(self.state/'fix-round-limit').write_text('7\n')))
+        for name,prepare in cases:
+            with self.subTest(case=name):
+                if name=='reader':
+                    with prepare(),self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):self.acquire()
+                else:
+                    prepare()
+                    with self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):self.acquire()
     def test_new_generation_acquire_supersedes_old_lease_immediately(self):
         old_holder=dict(self.holder);old=self.acquire();self.generation='b'*32
         (self.claim/'generation').write_text(self.generation+'\n')
+        with self.assertRaisesRegex(ValueError,'^lease superseded$'):self.validate(self.holder,old['token'])
         (self.claim/'holder').write_text('khalidWorks 43\n')
         (self.claim/'identity.json').write_text(json.dumps(dict(pid=43,boot='boot-x',created=101.5,observed=101.5)))
         new_holder=dict(host='khalidWorks',pid=43,boot_id='boot-x',start_time=101.5,claim_generation=self.generation)
@@ -145,10 +134,6 @@ class ClaimSnapshotRevision(ClaimSnapshotFixture, unittest.TestCase):
         self.assertEqual(stored,dict(holder=old_holder,token_sha256=hashlib.sha256(old['token'].encode()).hexdigest()))
         with self.assertRaisesRegex(ValueError,'^lease superseded$'):
             self.validate(old_holder,old['token'])
-    def test_active_acquire_refuses_and_expiry_allows_new_lease(self):
-        row=self.acquire()
-        with self.assertRaisesRegex(ValueError,'^lease already held$'):self.acquire()
-        self.now=row['expires_at_ns'];fresh=self.acquire();self.assertGreater(fresh['revision'],row['revision'])
     def test_identity_failure_mappings(self):
         row=self.acquire()
         with mock.patch('repair_lifecycle.records.lease_identity',side_effect=ValueError('claim generation read')):
@@ -165,20 +150,13 @@ class ClaimSnapshotRevision(ClaimSnapshotFixture, unittest.TestCase):
             return bounded_read(path,*args,**kwargs)
         with mock.patch('repair_lifecycle.records.read',failed_identity_read):
             with self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):self.validate(self.holder,row['token'])
-    def test_identity_fifo_and_oversized_refuse(self):
-        row=self.acquire()
-        identity=self.claim/'identity.json'
-        valid=json.dumps(dict(pid=42,boot='boot-x',created=100.5)).encode()
+        identity=self.claim/'identity.json';valid=json.dumps(dict(pid=42,boot='boot-x',created=100.5)).encode()
         identity.write_bytes(valid+b' '*(4097-len(valid)))
-        with self.subTest(input='oversized'),self.assertRaisesRegex(
-                ValueError,'^claim process identity is unavailable$'):
-            self.validate(self.holder,row['token'])
+        with self.subTest(input='oversized'),self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):self.validate(self.holder,row['token'])
         identity.unlink()
         os.mkfifo(identity)
         try:
-            with self.subTest(input='FIFO'),self.assertRaisesRegex(
-                    ValueError,'^claim process identity is unavailable$'):
-                self.validate(self.holder,row['token'])
+            with self.subTest(input='FIFO'),self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):self.validate(self.holder,row['token'])
         finally:
             identity.unlink(missing_ok=True)
     def test_claimlock_metadata_fifo_and_oversized_refuse_at_each_site(self):
@@ -218,7 +196,7 @@ class ClaimSnapshotRevision(ClaimSnapshotFixture, unittest.TestCase):
         with mock.patch.object(Path,'read_bytes',observe):
             self.validate(self.holder,row['token'])
         self.assertEqual(seen,[])
-    def test_replace_failure_preserves_old_lease_and_corrupt_files_remain(self):
+    def test_replace_and_symlink_failures_preserve_lease_files(self):
         row=self.acquire();path=self.state/f'.claim-lease-{self.pr}.json';before=path.read_bytes()
         with mock.patch.object(leases.os,'replace',side_effect=OSError('injected')):
             with self.assertRaises(OSError):self.locked(leases.validate_locked,self.holder,row['token'])
@@ -228,8 +206,7 @@ class ClaimSnapshotRevision(ClaimSnapshotFixture, unittest.TestCase):
             path.write_bytes(raw)
             with self.assertRaisesRegex(ValueError,'^lease corrupt$'):self.acquire()
             self.assertEqual(path.read_bytes(),raw)
-    def test_symlink_lease_path_refuses_without_overwrite(self):
-        row=self.acquire();path=self.state/f'.claim-lease-{self.pr}.json';target=self.state/'target'
+        path.unlink();self.acquire();target=self.state/'target'
         target.write_bytes(path.read_bytes());path.unlink();path.symlink_to(target)
         with self.assertRaisesRegex(ValueError,'^lease corrupt$'):self.acquire()
         self.assertTrue(path.is_symlink())

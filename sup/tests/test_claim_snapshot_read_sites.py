@@ -8,18 +8,19 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'sup'))
 import claim_snapshot as leases
 from repair_lifecycle import records
-from tests.support.claim_snapshot_fixture import ClaimSnapshotFixture, GEN, HOLDER
+from sup.tests.support.claim_snapshot_fixture import ClaimSnapshotFixture, GEN, HOLDER
 CHILD = r'''import sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[1]+'/sup')
 import claim_snapshot as c
-s,p,site,path=Path(sys.argv[2]),'12',sys.argv[3],Path(sys.argv[4])
+s,p,site,path,token=Path(sys.argv[2]),'12',sys.argv[3],Path(sys.argv[4]),sys.argv[5]
 h=dict(host='khalidWorks',pid=42,boot_id='boot-x',start_time=100.5,claim_generation='a'*32)
+c._now_ns=lambda:1_000_000_000_000
 try:
  if site in ('state-member','incident-marker','incident-payload'): c._capture(s,p)
  elif site in ('claim-holder-generation','claim-holder','claim-identity'): c._holder(s,p,h)
  elif site=='lease-record': c._load_lease(s,p)
- elif site=='identity-match-generation': c.validate(s,p,h,'token')
+ elif site=='identity-match-generation': c.validate(s,p,h,token)
  elif site=='locked-generation': c.acquire(s,p,h)
  elif site=='snapshot-or-journal': c.recover(s,p,path)
  else: c.capture(path)
@@ -36,18 +37,19 @@ SITES = {
 class ClaimSnapshotReadSites(ClaimSnapshotFixture, unittest.TestCase):
     def child(self, site, path):
         return subprocess.run([sys.executable, '-B', '-c', CHILD, str(ROOT),
-            str(self.state), site, str(path)], capture_output=True, text=True, timeout=3).stdout.strip()
+            str(self.state), site, str(path), getattr(self,'token','')], capture_output=True, text=True, timeout=3).stdout.strip()
     def test_fifo_refusals_at_all_eleven_sites(self):
+        self.assertNotRegex(Path(leases.__file__).read_text(), r'\.read_(?:bytes|text)\s*\(')
         for site, (name, expected) in SITES.items():
             with self.subTest(site=site):
-                self.assertNotRegex(Path(leases.__file__).read_text(), r'\.read_(?:bytes|text)\s*\(')
                 path = self.state / name
                 (self.claim/'generation').write_text(GEN+'\n');(self.claim/'holder').write_text('khalidWorks 42\n');(self.claim/'identity.json').write_text(json.dumps(dict(pid=42,boot='boot-x',created=100.5,observed=100.5)))
                 (self.state/'.claim-lease-12.json').unlink(missing_ok=True)
                 if site in ('incident-marker','incident-payload'):
                     (self.state/'task-incident-x').mkdir(exist_ok=True);(self.state/'ESCALATE-task-task-incident-x').write_text('incident pr=12\n')
                 if site in ('identity-match-generation', 'locked-generation'):
-                    leases.acquire(self.state, '12', HOLDER)
+                    with mock.patch.object(leases,'_now_ns',return_value=1_000_000_000_000):
+                        self.token=leases.acquire(self.state, '12', HOLDER)['token']
                 path.unlink(missing_ok=True); os.mkfifo(path)
                 try: self.assertEqual(self.child(site, path), expected)
                 finally: path.unlink(missing_ok=True)
@@ -56,16 +58,14 @@ class ClaimSnapshotReadSites(ClaimSnapshotFixture, unittest.TestCase):
             with self.subTest(name=name):
                 path = self.state / name
                 if name in ('ESCALATE-task-task-incident-x','payload'):
-                    root=self.state/'task-incident-x';root.mkdir(exist_ok=True)
-                    (self.state/'ESCALATE-task-task-incident-x').write_text('incident pr=12\n')
+                    root=self.state/'task-incident-x';root.mkdir(exist_ok=True);(self.state/'ESCALATE-task-task-incident-x').write_text('incident pr=12\n')
                     if name=='payload':path=root/'history'
                 path.write_bytes(b'a\tb\n' if name=='required-12.txt' else b'x')
                 read = records.read
                 def bad(target, *a, **kw):
                     if Path(target) == path: raise ValueError('oversized')
                     return read(target, *a, **kw)
-                with mock.patch.object(records, 'read', bad), self.assertRaisesRegex(ValueError, '^lease input unreadable$'):
-                    leases._capture(self.state, '12')
+                with mock.patch.object(records, 'read', bad), self.assertRaisesRegex(ValueError, '^lease input unreadable$'):leases._capture(self.state, '12')
     def test_limit_boundaries_at_consuming_sites(self):
         req = self.state / 'required-12.txt'
         for size, error in ((8, None), (9, '^lease input unreadable$')):
@@ -75,8 +75,7 @@ class ClaimSnapshotReadSites(ClaimSnapshotFixture, unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, error): leases._capture(self.state, '12')
                 else: leases._capture(self.state, '12')
         req.unlink()
-        for name, raw, limit in (('holder', b'khalidWorks 42', 'CLAIM_HOLDER_MAX'),
-                                 ('generation', GEN.encode(), 'CLAIM_GENERATION_MAX')):
+        for name, raw, limit in (('holder', b'khalidWorks 42', 'CLAIM_HOLDER_MAX'),('generation', GEN.encode(), 'CLAIM_GENERATION_MAX')):
             path = self.claim / name
             with mock.patch.object(leases, limit, len(raw)):
                 path.write_bytes(raw); leases.acquire(self.state, '12', HOLDER)
@@ -84,20 +83,18 @@ class ClaimSnapshotReadSites(ClaimSnapshotFixture, unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, '^wrong holder$'): leases.acquire(self.state, '12', HOLDER)
             (self.state / '.claim-lease-12.json').unlink(missing_ok=True)
             path.write_bytes(raw + (b'\n' if name == 'holder' else b''))
-        identity = self.claim / 'identity.json'; valid = json.dumps(dict(pid=42, boot='boot-x', created=100.5)).encode()
+        identity = self.claim / 'identity.json';valid=json.dumps(dict(pid=42,boot='boot-x',created=100.5)).encode()
         identity.write_bytes(valid + b' ' * (4096-len(valid))); leases._holder(self.state, '12', HOLDER)
         identity.write_bytes(valid + b' ' * (4097-len(valid)))
         with self.assertRaisesRegex(ValueError, '^claim process identity is unavailable$'): leases._holder(self.state, '12', HOLDER)
         identity.write_text(json.dumps(dict(pid=42, boot='boot-x', created=100.5)))
-        root=self.state/'task-incident-x';root.mkdir();marker=self.state/'ESCALATE-task-task-incident-x'
-        marker.write_bytes(b'incident '+b' '*(4096-14)+b'pr=12'); leases._capture(self.state,'12')
+        root=self.state/'task-incident-x';root.mkdir();marker=self.state/'ESCALATE-task-task-incident-x';marker.write_bytes(b'incident '+b' '*(4096-14)+b'pr=12');leases._capture(self.state,'12')
         marker.write_bytes(marker.read_bytes()+b' ')
         with self.assertRaisesRegex(ValueError,'^lease input unreadable$'): leases._capture(self.state,'12')
-        marker.write_text('incident pr=12\n'); payload=root/'history'; payload.write_bytes(b'x'*8)
+        marker.write_text('incident pr=12\n');payload=root/'history';payload.write_bytes(b'x'*8)
         with mock.patch.object(leases,'LEASE_FILE_MAX',8): leases._capture(self.state,'12')
         payload.write_bytes(b'x'*9)
-        with mock.patch.object(leases,'LEASE_FILE_MAX',8), self.assertRaisesRegex(ValueError,'^lease recovery file too large$'):
-            leases._capture(self.state,'12')
+        with mock.patch.object(leases,'LEASE_FILE_MAX',8),self.assertRaisesRegex(ValueError,'^lease recovery file too large$'):leases._capture(self.state,'12')
         lstat=Path.lstat
         def stale(path):
             info=lstat(path); return type('S',(),{'st_mode':info.st_mode,'st_size':8})() if path==payload else info
@@ -122,11 +119,23 @@ class ClaimSnapshotReadSites(ClaimSnapshotFixture, unittest.TestCase):
             journal.write_bytes(body);leases.recover(self.state,'12',journal);journal.write_bytes(body+b' ')
             with self.assertRaisesRegex(ValueError,'claim recovery journal exceeds'): leases.recover(self.state,'12',journal)
         self.assertTrue(records.read(self.claim/'generation',128))
-    def test_acquire_rechecks_holder_fields(self):
-        for field, value in (('claim_generation','b'*32),('host','sknana'),('pid',43),('boot_id','other'),('start_time',101.0)):
-            with self.subTest(field=field):
-                holder=dict(HOLDER);holder[field]=value
-                with self.assertRaisesRegex(ValueError,'^wrong holder$'): leases.acquire(self.state,'12',holder)
+    def test_generation_limit_is_consumed_at_each_site(self):
+        from unittest.mock import call
+        from repair_lifecycle import records
+        row=self.acquire();path=self.claim/'generation';raw=GEN.encode();path.write_bytes(raw+b' ')
+        reads=records.read
+        def traced(target,limit,*a,**kw):return reads(target,limit,*a,**kw)
+        def without_holder(func):
+            with mock.patch.object(leases,'_holder'):return func()
+        identity=self.claim/'identity.json';identity.write_bytes(identity.read_bytes()+b' '*(4097-identity.stat().st_size))
+        sites=((path,len(raw),'CLAIM_GENERATION_MAX',lambda:leases._holder(self.state,'12',HOLDER)),
+               (identity,4096,None,lambda:leases._holder(self.state,'12',HOLDER)),
+               (path,len(raw),'CLAIM_GENERATION_MAX',lambda:without_holder(lambda:leases._identity_match(self.state,'12',leases._load_lease(self.state,'12'),HOLDER,row['token']))),
+               (path,len(raw),'CLAIM_GENERATION_MAX',lambda:without_holder(lambda:leases._locked(self.state,'12','acquire',HOLDER))))
+        for target,limit,constant,invoke in sites:
+            with self.subTest(path=target.name),mock.patch.object(leases,constant,len(raw)) if constant else mock.patch.object(leases,'CLAIM_GENERATION_MAX',leases.CLAIM_GENERATION_MAX),mock.patch.object(records,'read',side_effect=traced) as spy,mock.patch.object(records,'lease_identity',return_value={'identity':{'boot':'boot-x','created':100.5}}):
+                with self.assertRaises(ValueError):invoke()
+                self.assertIn(call(target,limit),spy.call_args_list)
     def test_capture_regular_file_limit_boundary(self):
         path=self.state/'capture-boundary'
         with mock.patch.object(leases,'MAX_SNAPSHOT_BYTES',8):

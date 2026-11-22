@@ -96,7 +96,8 @@ class DecisionInventoryViewTests(unittest.TestCase):
         writer_lock_acquired=threading.Event()
         writer_done=threading.Event()
         result=[]
-        original_read_bytes=Path.read_bytes
+        from repair_lifecycle import records
+        original_read=records.read
         original_flock=fcntl.flock
 
         def pause_during_member_read(path,*args,**kwargs):
@@ -104,7 +105,7 @@ class DecisionInventoryViewTests(unittest.TestCase):
                 manifest_captured.set()
                 if not continue_reader.wait(5):
                     raise AssertionError('reader member capture was not released')
-            return original_read_bytes(path,*args,**kwargs)
+            return original_read(path,*args,**kwargs)
 
         def track_writer_flock(fd,operation):
             is_writer=threading.current_thread().name=='inventory-writer'
@@ -123,7 +124,7 @@ class DecisionInventoryViewTests(unittest.TestCase):
             try:reconcile(self.state,new)
             finally:writer_done.set()
 
-        with patch.object(Path,'read_bytes',pause_during_member_read), patch.object(fcntl,'flock',track_writer_flock):
+        with patch.object(records,'read',pause_during_member_read), patch.object(fcntl,'flock',track_writer_flock):
             reader_thread=threading.Thread(target=reader,name='inventory-reader')
             reader_thread.start()
             writer_thread=None
@@ -168,12 +169,24 @@ class DecisionInventoryViewTests(unittest.TestCase):
         (self.state/'decision-inventory.json').write_text(json.dumps({'version':1,'files':{},'generation':'bad'}))
         with self.assertRaises(InventoryUnavailable):read_view(self.state)
 
+    def test_fifo_and_oversized_inputs_are_unavailable(self):
+        from unittest.mock import call;from repair_lifecycle import records
+        os.mkfifo(self.state/'decision-inventory.json')
+        with self.assertRaises(InventoryUnavailable):read_view(self.state)
+        (self.state/'decision-inventory.json').unlink()
+        with patch('decision_inventory.INVENTORY_BYTES',8),patch.object(records,'read',wraps=records.read) as spy:
+            (self.state/'decision-inventory.json').write_bytes(b'x'*9)
+            with self.assertRaises(InventoryUnavailable):read_view(self.state)
+            self.assertIn(call(self.state/'decision-inventory.json',8),spy.call_args_list)
+        self.publish({'fix-round-limit':b'5'})
+        (self.state/'fix-round-limit').write_bytes(b'x'*5)
+        with patch('decision_inventory.DECISION_BYTES',4),patch.object(records,'read',wraps=records.read) as spy:
+            with self.assertRaises(InventoryUnavailable):read_view(self.state)
+            self.assertIn(call(self.state/'fix-round-limit',4),spy.call_args_list)
+
     def test_MUTATION_INVENTORY_RECURSION(self):
-        nested='['*20000+']'*20000
-        (self.state/'decision-inventory.json').write_text(nested)
-        with self.subTest(site='decision-inventory.json'),self.assertRaisesRegex(
-                InventoryUnavailable,'^invalid decision inventory$'):
-            read_view(self.state)
+        nested='['*20000+']'*20000;(self.state/'decision-inventory.json').write_text(nested)
+        with self.subTest(site='decision-inventory.json'),self.assertRaisesRegex(InventoryUnavailable,'^invalid decision inventory$'):read_view(self.state)
 
     def test_unsupported_manifest_version_is_unavailable(self):
         record=self.publish({'fix-round-limit':b'5'})

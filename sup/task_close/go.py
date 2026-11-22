@@ -129,15 +129,13 @@ def accept(challenge, *, task_row, claim=None, profile_provider=None, actor=None
             _fail('Task GO claim differs from canonical claim')
         if canonical['generation'] != challenge.get('claim_generation'):
             _fail('Task GO accept claim generation differs')
-        claim = canonical
     elif challenge.get('claim_generation') is not None:
         _fail('Task GO accept claim generation differs')
     ref = task_row.get('source_profile_ref')
-    digest = actual_profile_digest
-    if digest is None:
+    if actual_profile_digest is None:
         profile = support.profile(task_row, profile_provider)
-        digest = profile.get('digest') if isinstance(profile, dict) else None
-    if not isinstance(ref, dict) or digest != ref.get('digest') or digest != challenge.get('source_profile_sha256'):
+        actual_profile_digest = profile.get('digest') if isinstance(profile, dict) else None
+    if not isinstance(ref, dict) or actual_profile_digest != ref.get('digest') or actual_profile_digest != challenge.get('source_profile_sha256'):
         _fail('Task GO profile differs from Task reference')
     actor = _input(actor)
     if not support.actor(actor): _fail('Task GO actor identity differs')

@@ -1,5 +1,5 @@
 """Bounded wire, session and record helpers for the Task GO facade."""
-import base64, hashlib, ipaddress, json, math, os, re, stat
+import base64, hashlib, ipaddress, json, math, os, re
 from pathlib import Path
 from . import records
 
@@ -24,10 +24,11 @@ def peer(environ=None):
 
 def issuer(path='/home/khalid/.ssh/id_ed25519.pub',expected_uid=1000):
     try:
-        file=Path(path); info=file.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_uid!=expected_uid or info.st_mode&0o022: raise ValueError
-        fields=file.read_text(encoding='ascii').strip().split(); key=base64.b64decode(fields[1],validate=True)
-        if len(fields)<2 or not fields[0].startswith('ssh-') or not key: raise ValueError
+        info=Path(path).lstat()
+        if info.st_uid!=expected_uid or info.st_mode&0o022: raise ValueError
+        fields=(records.read(path,4096) or b'').decode('ascii').strip().split()
+        key=base64.b64decode(fields[1],validate=True)
+        if not fields[0].startswith('ssh-') or not key: raise ValueError
         return hashlib.sha256(key).hexdigest()
     except (OSError,ValueError,IndexError): raise ValueError('Task GO authenticated peer unavailable')
 
@@ -125,8 +126,8 @@ def claim(state,pr,value):
         return None
     if not isinstance(value,dict) or type(pr) is not int or value.get('pr')!=pr: _fail('Task GO claim differs from canonical claim')
     path=records.member(state,f'claimlock-{pr}/generation')
-    try: generation=path.read_text(encoding='ascii').strip()
-    except (OSError,UnicodeError): _fail('Task GO claim is missing')
+    try: generation=(records.read(path,128) or b'').decode('ascii').strip()
+    except (OSError,ValueError): _fail('Task GO claim is missing')
     if not re.fullmatch('[0-9a-f]{32}',generation): _fail('Task GO claim is missing')
     if value.get('generation')!=generation: _fail('Task GO claim generation differs')
     return {'pr':pr,'generation':generation}

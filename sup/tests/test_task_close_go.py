@@ -4,11 +4,13 @@ import sys
 import tempfile
 import unittest
 import json
+import os
+import subprocess
 from unittest import mock
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
-from task_close import go, records, source_profile, source_profiles
+from task_close import go, go_support, records, source_profile, source_profiles
 
 
 class TaskCloseGoTests(unittest.TestCase):
@@ -118,6 +120,23 @@ class TaskCloseGoTests(unittest.TestCase):
     def test_MUTATION_GO_ABSENT_CLAIM(self):
         with self.assertRaisesRegex(ValueError,'Task GO claim is missing'):
             self.begin(claim=None,publication_id='2'*32)
+
+    def test_MUTATION_GO_CLAIM_UNBOUNDED_READ(self):
+        path=self.state/'claimlock-17'/'generation'
+        path.unlink()
+        os.mkfifo(path)
+        script=("import sys\nsys.path.insert(0, %r)\nfrom task_close import go_support\n"
+                "from pathlib import Path\ntry:\n go_support.claim(Path(sys.argv[1]),17,{'pr':17,'generation':'%s'})\n"
+                "except ValueError as error:\n print(error)\n" % (str(SUP), 'f'*32))
+        result=subprocess.run([sys.executable,'-c',script,str(self.state)],capture_output=True,text=True,timeout=2)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(result.stdout.strip(),'Task GO claim is missing')
+
+    def test_MUTATION_GO_CLAIM_SIZE_LIMIT(self):
+        generation=self.claim['generation'].encode()
+        (self.state/'claimlock-17'/'generation').write_bytes(generation+b' '*(129-len(generation)))
+        with self.assertRaisesRegex(ValueError,'Task GO claim is missing'):
+            self.begin(publication_id='2'*32)
 
 
     def test_MUTATION_GO_CHALLENGE_SCHEMA(self):

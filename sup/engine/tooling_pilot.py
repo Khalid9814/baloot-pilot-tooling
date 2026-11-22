@@ -3,6 +3,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from markdown_it import MarkdownIt
 
 MAX_PLAN_BYTES = 65536
 MAX_ITEMS = 50
@@ -14,28 +15,68 @@ MAX_NEEDS_FIX_TEXT_BYTES = 4000
 
 def allowed_paths(text):
     lines = text.splitlines()
-    strict = [i for i, line in enumerate(lines) if line == '## Allowed files']
-    if not strict:
-        raise ValueError('allowed-files section missing')
-    if len(strict) != 1:
-        raise ValueError('allowed-files section not parseable')
-
     def label(line):
         core = re.sub(r'[\s_-]+', ' ', line.strip().strip('>#*_: \t')).lower()
         return re.fullmatch(r'allowed files?', core) is not None
 
-    if any(label(line) for i, line in enumerate(lines) if i != strict[0]):
+    tokens = MarkdownIt('commonmark').parse(text)
+    headings = [token for token in tokens if token.type == 'heading_open'
+                and token.tag == 'h2' and token.map
+                and token.map[1] == token.map[0] + 1
+                and lines[token.map[0]] == '## Allowed files']
+    if not headings:
+        raise ValueError('allowed-files section missing')
+    if len(headings) != 1:
         raise ValueError('allowed-files section not parseable')
+    heading_line = headings[0].map[0]
+    if any(label(line) for i, line in enumerate(lines) if i != heading_line):
+        raise ValueError('allowed-files section not parseable')
+
+    heading_close = next(i for i, token in enumerate(tokens)
+                         if token.type == 'heading_close' and token.tag == 'h2'
+                         and i > tokens.index(headings[0]))
+    following = tokens[heading_close + 1:]
+    content = [token for token in following if token.map]
+    content = [token for token in content if token.map[0] > heading_line]
+    first_line = heading_line + 1
+    while first_line < len(lines) and not lines[first_line].strip():
+        first_line += 1
+    list_token = next((token for token in content if token.type == 'bullet_list_open'), None)
+    if list_token is None or list_token.map[0] != first_line:
+        raise ValueError('allowed-files section not parseable')
+
     allowed = []
-    for line in lines[strict[0] + 1:]:
-        if not line.strip():
-            continue
-        if not re.match(r'\s*[-*]\s', line):
-            break
-        match = re.fullmatch(r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', line)
-        if not match:
+    idx = tokens.index(list_token) + 1
+    while idx < len(tokens) and tokens[idx].type == 'list_item_open':
+        item = tokens[idx]
+        if item.level != 1:
             raise ValueError('allowed-files section not parseable')
-        allowed.append(match.group(1))
+        item_line = item.map[0]
+        line = lines[item_line]
+        if not re.match(r'\s*[-*]\s', line):
+            raise ValueError('allowed-files section not parseable')
+        inline = next((token for token in tokens[idx + 1:]
+                       if token.type == 'inline' and token.map
+                       and token.map[0] == item_line), None)
+        if inline is None:
+            raise ValueError('allowed-files section not parseable')
+        children = inline.children or []
+        codes = [child for child in children if child.type == 'code_inline']
+        if len(codes) != 1:
+            raise ValueError('allowed-files section not parseable')
+        code = codes[0]
+        before = ''.join(child.content for child in children[:children.index(code)])
+        if before or not code.content:
+            raise ValueError('allowed-files section not parseable')
+        match = re.fullmatch(r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', line)
+        if not match or match.group(1) != code.content:
+            raise ValueError('allowed-files section not parseable')
+        allowed.append(code.content)
+        idx += 1
+        while idx < len(tokens) and tokens[idx].type not in ('list_item_open', 'list_item_close', 'bullet_list_close'):
+            idx += 1
+        if idx < len(tokens) and tokens[idx].type == 'list_item_close':
+            idx += 1
     if not allowed:
         raise ValueError('allowed-files section not parseable')
     return allowed

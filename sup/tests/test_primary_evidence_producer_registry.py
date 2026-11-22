@@ -48,7 +48,8 @@ class ProducerRegistry(unittest.TestCase):
 
     def test_invalid_types_and_formats_fail_closed(self):
         mutations=(
-            ('content_sha256', 'A' * 64), ('pr', True), ('pr', 0),
+            ('content_sha256', 'A' * 64), ('content_sha256', 'a' * 63),
+            ('content_sha256', 'a' * 65), ('pr', True), ('pr', 0),
             ('head', 'b' * 39), ('attempt', ''), ('attempt', 'has space'),
             ('attempt', 'a' * 129), ('fencing_generation', 'C' * 32),
             ('fencing_generation', 'c' * 16), ('fencing_generation', 'c' * 33),

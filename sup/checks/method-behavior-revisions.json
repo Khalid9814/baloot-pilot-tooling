@@ -430,5 +430,23 @@
     "original_sha256": "3c14a2c0b244536de6bd2a9510d1caf351266b8a11a7bb98979b939c0237dfa7",
     "adapted_sha256": "74e824a1e7e6fc8a0ae544a5c572e54455c36e523b2304cc9a6cebbbd5406faa",
     "reason": "B15-07: stale worker snapshots preserve a newer correction recording intent while same-update recovery can finish it."
+  },
+  {
+    "entry": "sup/tests/test_landing.py",
+    "class_name": "Landing",
+    "module": "sup/tests/support/landing/reports.py",
+    "name": "test_every_declared_companion_missing_is_refused_before_imports",
+    "original_sha256": "531b25442d5eb4210adaa838a210cf7f0efa10fea568479c2c4bddf437b319a8",
+    "adapted_sha256": "371f0df88fdab97f6c0cbbc0de04d44dc3be6d3eebcc951b706e6453a2498a68",
+    "reason": "P0-43 fixture now calls the unsealed module-level bundle fixture helper; assertions are unchanged."
+  },
+  {
+    "entry": "sup/tests/test_landing.py",
+    "class_name": "Landing",
+    "module": "sup/tests/support/landing/reports.py",
+    "name": "test_candidate_import_cannot_write_outside_private_test_state",
+    "original_sha256": "faf48acc8167f8f834e9286d94811013922f66c0ec7ef5aead0033e65ff0b4e4",
+    "adapted_sha256": "88f817de0ff99899e98a7f797c93f971964014f18766c3a40e79cc50be0e0fd8",
+    "reason": "P0-43 fixture now calls the unsealed module-level bundle fixture helper; assertions are unchanged."
   }
 ]

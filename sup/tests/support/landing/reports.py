@@ -2,15 +2,6 @@
 
 
 class ReportsMethods:
-    def populate_bundle_fixture(self, root):
-        """Copy the sealed companion closure into a private landing fixture."""
-        source = self._test_api.SUP.parent / 'companion'
-        for member in self._test_api.land._landing_assembly.TOOLING_CLOSURE:
-            relative = member.removeprefix('codex-tasks/')
-            target = root / member
-            target.parent.mkdir(parents=True, exist_ok=True)
-            self._test_api.shutil.copy2(source / relative, target)
-
     def test_reused_evidence_cannot_authorize_missing_fresh_e2e_report(self):
         evidence=self.root/'evidence';(evidence/'private').mkdir(parents=True)
         path=evidence/'private/e2e-report.json';path.write_text(self._test_api.json.dumps(self._test_api.report(self.stage)))
@@ -122,7 +113,9 @@ class ReportsMethods:
         self._test_api.land.finish_bootstrap(self.deployment,live)  # restart is idempotent
 
     def test_every_declared_companion_missing_is_refused_before_imports(self):
-        self.populate_bundle_fixture(self.stage)
+        __import__('sup.tests.support.landing.bundle_fixture', fromlist=['populate_bundle_fixture']).populate_bundle_fixture(
+            self.stage, self._test_api.SUP.parent/'companion',
+            self._test_api.land._landing_assembly.TOOLING_CLOSURE, self._test_api.shutil.copy2)
         tools=self.stage/'codex-tasks/devtools'
         for name in self._test_api.land.REQUIRED:(tools/name).write_text('')
         for name in self._test_api.land.REQUIRED:
@@ -138,10 +131,14 @@ class ReportsMethods:
             path.write_text('')
 
     def test_candidate_import_cannot_write_outside_private_test_state(self):
-        self.populate_bundle_fixture(self.stage)
+        __import__('sup.tests.support.landing.bundle_fixture', fromlist=['populate_bundle_fixture']).populate_bundle_fixture(
+            self.stage, self._test_api.SUP.parent/'companion',
+            self._test_api.land._landing_assembly.TOOLING_CLOSURE, self._test_api.shutil.copy2)
         tools=self.stage/'codex-tasks/devtools'
         for name in self._test_api.land.REQUIRED:(tools/name).write_text('')
-        self.populate_bundle_fixture(self.stage)
+        __import__('sup.tests.support.landing.bundle_fixture', fromlist=['populate_bundle_fixture']).populate_bundle_fixture(
+            self.stage, self._test_api.SUP.parent/'companion',
+            self._test_api.land._landing_assembly.TOOLING_CLOSURE, self._test_api.shutil.copy2)
         (tools/'helper.py').write_text('# valid fixture companion\n')
         marker=self.stage/'baloot-autopilot3/UNLANDED-WRITE'
         (tools/'gate.py').write_text('import os\nfrom pathlib import Path\nif os.environ.get("PILOT_TREE"):\n Path('+repr(str(marker))+').write_text("unsafe import")\n')

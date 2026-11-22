@@ -15,17 +15,28 @@ from sup.checks.text_size_policy import validate_text_debt
 from sup.checks import size_guard
 from sup.checks.size_guard import check
 
+ORDINARY_POLICY_BASE = 'db9d7f55388726ab393d700dce9c74c8c5b668c6'
+ORDINARY_BASE_WITHOUT_REVISION = 'c297204c84b8b7049fb01a7ff1f2dd85d47f4175'
+HISTORICAL_CANDIDATE = '73bc3f61b3c0dc5a195e51d6b8a07d55c13e6ca2'
+EXPECTED_ORIGINAL_WORKER = 'd91e71b8fa61f811bd85e0284c0ca3073a158fa780c31750df271727dcaceb7d'
+
 
 class LandingSizeMigration(unittest.TestCase):
-    def policy_bearing_base(self, repository):
-        # Select the latest ancestor that changed the policy file. This keeps
-        # the provenance check valid in ordinary and shallow-free clones.
-        result = subprocess.run(
-            ['git', '-C', str(repository), 'rev-list', '-n', '1', 'HEAD', '--',
-             'sup/checks/size-debt.json'], check=True, capture_output=True, text=True)
-        base = result.stdout.strip()
-        self.assertTrue(base, 'size policy has no commit in tested HEAD history')
-        return base
+    def candidate_at(self, repository, revision):
+        """Extract a frozen candidate tree; its Git authority stays separate."""
+        from tempfile import TemporaryDirectory
+        import io
+        import tarfile
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        candidate = Path(temp.name) / 'candidate'
+        candidate.mkdir()
+        archive = subprocess.run(['git', '-C', str(repository), 'archive', revision],
+                                 check=True, capture_output=True).stdout
+        with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
+            bundle.extractall(candidate)
+        self.assertFalse((candidate/'.git').exists())
+        return candidate
 
     def assembled_tools(self, root):
         from tempfile import TemporaryDirectory
@@ -66,27 +77,62 @@ class LandingSizeMigration(unittest.TestCase):
     def test_worker_certificate_uses_pinned_origin_only_at_transition_base(self):
         root = Path(__file__).resolve().parents[2]
         repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
-        tools = self.assembled_tools(root)
+        candidate = self.candidate_at(repository, HISTORICAL_CANDIDATE)
+        tools = self.assembled_tools(candidate)
         original = size_guard.git
         calls = []
         def record_git(repo, *args):
             calls.append(args)
             return original(repo, *args)
         with patch('sup.checks.size_guard.git', side_effect=record_git):
-            errors, _ = check(root, LANDING_TRANSITION_BASE, migration=True,
+            errors, report = check(candidate, LANDING_TRANSITION_BASE, migration=True,
                               git_root=repository, tools_root=tools)
         self.assertEqual(errors, [])
         certificate_path = 'sup/cmdlink/extraction.json'
         pinned = '4610ffbe380e3b986b96721abce8f3f30c0216f9:'+certificate_path
         self.assertIn(('show', pinned), calls)
+        generated = next(row for row in report if row.get('generated'))
+        self.assertEqual(generated['sha256'], EXPECTED_ORIGINAL_WORKER)
 
-        other_base = self.policy_bearing_base(repository)
+        other_base = ORDINARY_POLICY_BASE
         calls.clear()
         with patch('sup.checks.size_guard.git', side_effect=record_git):
-            errors, _ = check(root, other_base, git_root=repository, tools_root=tools)
+            errors, report = check(candidate, other_base, git_root=repository, tools_root=tools)
         self.assertEqual(errors, [])
         self.assertIn(('show', other_base+':'+certificate_path), calls)
         self.assertNotIn(('show', pinned), calls)
+        generated = next(row for row in report if row.get('generated'))
+        self.assertEqual(generated['sha256'], EXPECTED_ORIGINAL_WORKER)
+
+    def test_MUTATION_TRANSITION_BASE_TRUSTS_ENV(self):
+        root = Path(__file__).resolve().parents[2]
+        repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))
+        candidate = self.candidate_at(repository, ORDINARY_POLICY_BASE)
+        tools = self.assembled_tools(candidate)
+        self.assertEqual(hashlib.sha256(
+            __import__('cmdlink.source', fromlist=['read_cmdlink']).read_cmdlink(
+                candidate/'sup/cmdlink-worker.sh').encode()).hexdigest(),
+            '39227473146cee254c8bd90bfdbf710f9eed08b08888b869bba5d72636d9db6c')
+        self.assertTrue((candidate/'sup/checks/size-revisions.json').is_file())
+
+        def inspect(base):
+            sealed = vendor_seal(candidate, repository, base, size_guard.git,
+                                 size_guard.candidate_bytes,
+                                 transition_base=LANDING_TRANSITION_BASE)
+            return size_inventory.check_tools(
+                candidate, tools, repository, base, size_guard.git,
+                size_guard.candidate_bytes, sealed, size_guard.count,
+                size_guard.BYTE_LIMIT, transition_base=LANDING_TRANSITION_BASE)
+
+        with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
+            with self.assertRaisesRegex(ValueError, 'generated cmdlink differs'):
+                inspect(LANDING_TRANSITION_BASE)
+        with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
+            self.assertEqual(inspect(ORDINARY_POLICY_BASE)['sha256'],
+                             '39227473146cee254c8bd90bfdbf710f9eed08b08888b869bba5d72636d9db6c')
+        with patch.dict(os.environ, {'TRUSTED_PR_BASE': ORDINARY_POLICY_BASE}):
+            with self.assertRaisesRegex(ValueError, 'generated cmdlink differs'):
+                inspect(ORDINARY_BASE_WITHOUT_REVISION)
 
     def test_worker_certificate_rejects_wrong_pinned_digest(self):
         root = Path(__file__).resolve().parents[2]
@@ -131,7 +177,7 @@ class LandingSizeMigration(unittest.TestCase):
             stage, source = fixture.stage, fixture.tree
             for base, expected, inherited in (
                 (LANDING_TRANSITION_BASE, '1', '0'),
-                (self.policy_bearing_base(repository), '0', '1'),
+                (ORDINARY_POLICY_BASE, '0', '1'),
             ):
                 evidence = fixture.root/('evidence-'+expected)
                 observed = []
@@ -173,7 +219,7 @@ class LandingSizeMigration(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'text debt not frozen against trusted base'):
             check(root, BOOTSTRAP_BASE, migration=True, git_root=repository)
         with self.assertRaisesRegex(ValueError, 'restricted'):
-            check(root, self.policy_bearing_base(repository), migration=True,
+            check(root, ORDINARY_POLICY_BASE, migration=True,
                   git_root=repository)
 
     def test_vendor_manifest_origin_is_exact_and_members_remain_sealed(self):
@@ -194,8 +240,7 @@ class LandingSizeMigration(unittest.TestCase):
                                          lambda _root, name: (root/name).read_bytes(),
                                          transition_base=LANDING_TRANSITION_BASE), {'vendor.sh': expected})
             with self.assertRaises(ValueError):
-                vendor_seal(root, root, self.policy_bearing_base(Path(os.environ.get(
-                    'PILOT_SIZE_GIT_ROOT', Path(__file__).resolve().parents[2]))), git,
+                vendor_seal(root, root, ORDINARY_POLICY_BASE, git,
                             lambda _root, name: (root/name).read_bytes(),
                             transition_base=LANDING_TRANSITION_BASE)
             member.write_bytes(b'changed\n')

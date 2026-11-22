@@ -18,8 +18,15 @@ def preflight(contents, entries):
         if entries.get(ASSEMBLY, {}).get('type') != 'file':
             raise ValueError('tooling dependency closure invalid type: ' + ASSEMBLY)
         spec = importlib.util.spec_from_file_location('ap3_candidate_assembly', path)
-        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
-        for name in module.TOOLING_CLOSURE:
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except (AttributeError, NameError) as error:
+            raise ValueError('tooling dependency closure declaration missing') from error
+        closure = getattr(module, 'TOOLING_CLOSURE', None)
+        if not isinstance(closure, tuple) or not closure:
+            raise ValueError('tooling dependency closure declaration missing')
+        for name in closure:
             if name not in contents:
                 raise ValueError('tooling dependency closure missing: ' + name)
             if entries[name]['type'] != 'file':

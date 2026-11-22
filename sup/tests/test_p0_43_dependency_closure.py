@@ -1,17 +1,8 @@
 """Bundle closure and pre-activation refusal coverage for cmdlink tooling."""
-import hashlib
-import ast
-import importlib
-import io
-import json
-import os
+import ast, hashlib, importlib, io, json, os
 from pathlib import Path
 from unittest.mock import patch
-import subprocess
-import sys
-import tarfile
-import tempfile
-import unittest
+import subprocess, sys, tarfile, tempfile, unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import code_generation
 
@@ -57,32 +48,39 @@ class DependencyClosure(unittest.TestCase):
     def install(self):
         return self.python('-c', self.code, 'install', str(self.local), str(self.archive))
 
-    def rewrite_archive(self, *, remove=None, replace=None):
+    def edit_archive(self, change):
         with tarfile.open(self.archive) as source:
             data = {item.name: source.extractfile(item).read() for item in source if item.isfile()}
         manifest = json.loads(data['manifest.json'])
-        if remove:
-            manifest.pop(remove); data.pop(remove)
-        if replace:
-            name, content = replace
-            data[name] = content
-            manifest[name]['sha256'] = hashlib.sha256(content).hexdigest()
+        change(data, manifest)
         data['manifest.json'] = json.dumps(manifest, sort_keys=True).encode()
         with tarfile.open(self.archive, 'w') as output:
             for name, content in data.items():
                 info = tarfile.TarInfo(name); info.size = len(content)
                 output.addfile(info, io.BytesIO(content))
 
+    def rewrite_archive(self, *, remove=None, replace=None):
+        def change(data, manifest):
+            if remove: manifest.pop(remove); data.pop(remove)
+            if replace:
+                name, content = replace; data[name] = content
+                manifest[name]['sha256'] = hashlib.sha256(content).hexdigest()
+        self.edit_archive(change)
+
     def set_archive_type(self, name, kind):
-        with tarfile.open(self.archive) as source:
-            data = {item.name: source.extractfile(item).read() for item in source if item.isfile()}
-        manifest = json.loads(data['manifest.json'])
-        manifest[name]['type'] = kind
-        data['manifest.json'] = json.dumps(manifest, sort_keys=True).encode()
-        with tarfile.open(self.archive, 'w') as output:
-            for member, content in data.items():
-                info = tarfile.TarInfo(member); info.size = len(content)
-                output.addfile(info, io.BytesIO(content))
+        self.edit_archive(lambda _data, manifest: manifest[name].update(type=kind))
+
+    def rewrite_manifest(self, mutate):
+        self.edit_archive(lambda _data, manifest: mutate(manifest))
+
+    def interpreter_wrapper(self, name, preflight):
+        wrapper = self.base/name
+        wrapper.write_text('#!'+sys.executable+'\nimport sys\nargs=sys.argv[1:]\n'
+            'if args[:2] == ["-B", "-c"]:\n'+preflight+
+            ' code, *tail=args[2:]\n sys.argv=["-c", *tail]\n'
+            ' exec(compile(code, "<candidate-preflight>", "exec"), {"__name__":"__main__"})\n')
+        wrapper.chmod(0o755)
+        return wrapper
 
     def test_shared_central_preflight_accepts_complete_candidate(self):
         self.assertEqual(TOOLING_CLOSURE, EXPECTED_CLOSURE)
@@ -102,25 +100,33 @@ class DependencyClosure(unittest.TestCase):
     def test_candidate_gate_must_not_be_imported_from_live_tree(self):
         live = self.base/'live'; live.mkdir()
         (live/'gate.py').write_text('LIVE_TREE_GATE = True\n')
-        wrapper = self.base/'python-with-live-module'
-        wrapper.write_text(
-            '#!'+sys.executable+'\n'
-            'import sys\n'
-            'args=sys.argv[1:]\n'
-            'if args[:2] == ["-B", "-c"]:\n'
-            ' code, *tail=args[2:]\n'
-            ' sys.path.insert(0, '+repr(str(live))+')\n'
-            ' import gate\n'
-            ' sys.argv=["-c", *tail]\n'
-            ' exec(compile(code, "<candidate-preflight>", "exec"), {"__name__":"__main__"})\n')
-        wrapper.chmod(0o755)
-        try:
-            # MUTATION_LIVE_TREE_IMPORT: a cached live module must fail origin check.
-            with patch.object(sys, 'executable', str(wrapper)):
-                with self.assertRaisesRegex(ValueError, 'tooling import/API contract failed'):
-                    check_companion_bundle(self.remote)
-        finally:
-            wrapper.unlink()
+        wrapper = self.interpreter_wrapper('python-with-live-module',
+            ' sys.path.insert(0, '+repr(str(live))+')\n import gate\n')
+        self.addCleanup(wrapper.unlink)
+        # MUTATION_LIVE_TREE_IMPORT: a cached live module must fail origin check.
+        with patch.object(sys, 'executable', str(wrapper)):
+            with self.assertRaisesRegex(ValueError, 'tooling import/API contract failed'):
+                check_companion_bundle(self.remote)
+
+    def test_overlapcheck_must_not_be_imported_from_live_tree(self):
+        live = self.base/'live-overlap'; live.mkdir()
+        (live/'overlapcheck.py').write_text('LIVE_OVERLAP = True\n')
+        wrapper = self.interpreter_wrapper('python-with-live-overlap',
+            ' sys.path.insert(0, '+repr(str(live))+')\n import overlapcheck\n')
+        self.addCleanup(wrapper.unlink)
+        # MUTATION_OVERLAPCHECK_LIVE_IMPORT: cached live overlapcheck must fail origin check.
+        with patch.object(sys, 'executable', str(wrapper)):
+            with self.assertRaisesRegex(ValueError, 'tooling import/API contract failed'):
+                check_companion_bundle(self.remote)
+
+    def test_external_dependency_unavailable_refuses_in_child(self):
+        wrapper = self.interpreter_wrapper('python-without-yaml',
+            ' if args[-1] in ("yaml", "jsonschema"): sys.exit(1)\n')
+        self.addCleanup(wrapper.unlink)
+        # MUTATION_EXTERNAL_DEPENDENCY: child interpreter cannot resolve yaml.
+        with patch.object(sys, 'executable', str(wrapper)):
+            with self.assertRaisesRegex(ValueError, '^tooling external dependency unavailable: yaml$'):
+                check_companion_bundle(self.remote)
 
     def test_check_companions_wires_shared_bundle_preflight(self):
         import os
@@ -169,6 +175,33 @@ class DependencyClosure(unittest.TestCase):
                     rejected = self.install()
                     self.assertNotEqual(rejected.returncode, 0)
                     self.assertIn(refusal, rejected.stderr)
+
+    def test_install_manifest_info_key_set_is_exact(self):
+        self.assertEqual(self.pack().returncode, 0)
+        name = 'baloot-autopilot3/sup/landing_parts/assembly.py'
+        self.rewrite_manifest(lambda manifest: manifest[name].update(extra='unexpected'))
+        rejected = self.install()
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('unsafe manifest member', rejected.stderr)
+
+    def test_install_rejects_mixed_source_commits(self):
+        self.assertEqual(self.pack().returncode, 0)
+        name = 'baloot-autopilot3/sup/landing_parts/assembly.py'
+        self.rewrite_manifest(lambda manifest: manifest[name].update(source_commit='f'*40))
+        rejected = self.install()
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('mixed source commits', rejected.stderr)
+
+    def test_candidate_assembly_without_closure_has_named_refusal(self):
+        self.assertEqual(self.pack().returncode, 0)
+        name = 'baloot-autopilot3/sup/landing_parts/assembly.py'
+        with tarfile.open(self.archive) as source:
+            assembly = source.extractfile(name).read().replace(
+                b'TOOLING_CLOSURE =', b'UNDECLARED_CLOSURE =', 1)
+        self.rewrite_archive(replace=(name, assembly))
+        rejected = self.install()
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('tooling dependency closure declaration missing', rejected.stderr)
 
     def test_pack_and_install_refuse_each_missing_dependency(self):
         for relative in EXPECTED_CLOSURE:

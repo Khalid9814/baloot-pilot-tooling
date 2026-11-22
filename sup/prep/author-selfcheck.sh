@@ -29,7 +29,8 @@ author_selfcheck_once() {
 }
 
 author_selfcheck() { # one repair opportunity per run, at every publication/review boundary
-  local pr=${1:-} t0=$SECONDS packet=.autopilot/task-packet.md body admission rc=1
+  local pr=${1:-} stage_only=0 t0=$SECONDS packet=.autopilot/task-packet.md body admission rc=1
+  [ "${2:-}" != --stage-only ] || stage_only=1
   mkdir -p .autopilot
   if [ -n "$pr" ]; then
     [ -s .autopilot/pr-body-current.md ] || gh pr view "$pr" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md
@@ -82,7 +83,11 @@ author_selfcheck() { # one repair opportunity per run, at every publication/revi
     fi
   fi
   if [ "$rc" = 0 ]; then
-    if [ -n "$pr" ] && [ "$body" = .autopilot/pr-body-update.md ]; then
+    if [ -n "$pr" ] && [ "$stage_only" = 1 ]; then
+      [ -s .autopilot/pr-body-update.md ] || cp "$body" .autopilot/pr-body-update.md || return 1
+      git rev-parse HEAD > .autopilot/pr-body-update-head.tmp || return 1
+      mv .autopilot/pr-body-update-head.tmp .autopilot/pr-body-update-head || return 1
+    elif [ -n "$pr" ] && [ "$body" = .autopilot/pr-body-update.md ]; then
       claim_fence "$pr" && lease_publish gh pr edit "$pr" -R "$R" --body-file "$body" > /dev/null || rc=1
     fi
   fi

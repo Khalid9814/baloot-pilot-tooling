@@ -88,10 +88,15 @@ ensure_draft() {
 }
 
 gpush() {
-  local draft_pr=${fixpr:-${adopt:-${newpr:-}}}
+  local draft_pr=${fixpr:-${adopt:-${newpr:-}}} _bp=${fixpr:-${adopt:-${newpr:-}}}
   claim_fence "${fixpr:-${adopt:-}}" || return 1
   [ -z "$draft_pr" ] || ensure_draft "$draft_pr" || return 1
-  author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1
+  author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" --stage-only || return 1
+  if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ]; then
+    [ -s .autopilot/pr-body-update-head ] && [ "$(cat .autopilot/pr-body-update-head)" = "$(git rev-parse HEAD)" ] || {
+      log "staged body head differs from current HEAD; no handoff"; return 1;
+    }
+  fi
   publication_gate || return 1
   local out rc i d
   # Lesson 129 (#1665: a gate-fix round pushed without the owner-approved line; lesson 128 only checked the fix.md path): EVERY push of a
@@ -112,6 +117,25 @@ gpush() {
     [ "$rc" = 0 ] && {
       [ -n "$out" ] && printf '%s\n' "$out"
       published_head_matches "${fixpr:-${adopt:-${newpr:-}}}" || return 1
+      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ]; then
+        local _staged_head _fresh_head _fresh_body
+        _staged_head=$(cat .autopilot/pr-body-update-head 2>/dev/null) || _staged_head=
+        [ -n "$_staged_head" ] && [ "$_staged_head" = "$(git rev-parse HEAD)" ] || {
+          log "staged body head differs from current HEAD; no handoff"; return 1;
+        }
+        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
+        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
+        if ! cmp -s .autopilot/pr-body-current.md .autopilot/pr-body-update.md; then
+          if ! { claim_fence "$_bp" && lease_publish gh pr edit "$_bp" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null; }; then
+            log "body publication failed; staged body retained"; return 1
+          fi
+        fi
+        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
+        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
+        GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md.tmp || return 1
+        mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 1
+        rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 1
+      fi
       if [ -n "${WRITER_RECOVERY:-}" ]; then
         writer_verification_release || return 1
         writer_verification_resolved published || return 1

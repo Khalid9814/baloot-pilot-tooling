@@ -17,23 +17,46 @@ GH=r'''import fcntl,json,os,subprocess,sys
 from pathlib import Path
 root=Path(os.environ['PUSH_FIXTURE_ROOT']);args=sys.argv[1:]
 state=root/'baloot-state';claim=state/'claimlock-7'
-head=subprocess.check_output([os.environ['PUSH_REAL_GIT'],'--git-dir',str(root/'remote.git'),
-                              'rev-parse','refs/heads/codex/task-7'],text=True).strip()
+remote_head=subprocess.check_output([os.environ['PUSH_REAL_GIT'],'--git-dir',str(root/'remote.git'),
+                                     'rev-parse','refs/heads/codex/task-7'],text=True).strip()
+provider=root/'provider-head'
+head=provider.read_text().strip() if provider.exists() else remote_head
+def event(value):
+ with (root/'events.jsonl').open('a') as stream:stream.write(json.dumps(value)+'\n')
+def call(row):
+ with (root/'gh-calls.jsonl').open('a') as stream:stream.write(json.dumps(row)+'\n')
+row=dict(args=args,provider_head=head,mutex_held=False)
 with (state/'.claimlock.mutex').open('a') as lock:
  try:
   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);held=False;fcntl.flock(lock,fcntl.LOCK_UN)
  except BlockingIOError:held=True
-row=dict(args=args,provider_head=head,mutex_held=held,
-         generation=(claim/'generation').read_text().strip(),
-         holder=(claim/'holder').read_text().strip(),
-         protocol=json.loads((claim/'repair-protocol.json').read_text()),
-         publisher=(state/'publication-7.json').exists())
-with (root/'gh-calls.jsonl').open('a') as stream:stream.write(json.dumps(row)+'\n')
+row['mutex_held']=held
+if (claim/'generation').exists():
+ row.update(generation=(claim/'generation').read_text().strip(),
+            holder=(claim/'holder').read_text().strip(),
+            protocol=json.loads((claim/'repair-protocol.json').read_text()),
+            publisher=(state/'publication-7.json').exists())
+call(row)
 if args==['api','repos/Khalid9814/baloot-platform/pulls/7']:
+ counter=root/'api-read-count';n=int(counter.read_text())+1 if counter.exists() else 1;counter.write_text(str(n))
  print(json.dumps(dict(number=7,state='open',head=dict(sha=head))))
+ if os.environ.get('PUSH_PROVIDER_AFTER_API_READ')==str(n):
+  (root/'provider-head').write_text(os.environ['PUSH_PROVIDER_AFTER_API_HEAD']+'\n')
 elif args[:3]==['pr','edit','7'] and args[3:5]==['-R','Khalid9814/baloot-platform']:
  if len(args)!=7 or args[5]!='--body-file':raise SystemExit('unexpected metadata request')
- (root/'published-body.md').write_bytes(Path(args[6]).read_bytes())
+ if os.environ.get('PUSH_PATCH_FAIL')=='1':raise SystemExit('fixture body patch failure')
+ event('PATCH');body=Path(args[6]).read_bytes();(root/'provider-body').write_bytes(body)
+ (root/'published-body.md').write_bytes(body)
+elif args[:2]==['pr','view'] and args[2:4]==['7','-R']:
+ field=args[6]
+ if field=='isDraft':print('true')
+ elif field=='headRefOid':
+  counter=root/'head-view-count';n=int(counter.read_text())+1 if counter.exists() else 1;counter.write_text(str(n))
+  print(head)
+  if os.environ.get('PUSH_RACE_AFTER_HEAD_READ')==str(n):
+   (root/'provider-head').write_text(os.environ['PUSH_RACE_HEAD']+'\n')
+ elif field=='body':sys.stdout.buffer.write((root/'provider-body').read_bytes())
+ else:raise SystemExit('unexpected PR view: '+repr(args))
 else:raise SystemExit('unexpected private gh request: '+repr(args))
 '''
 
@@ -41,8 +64,15 @@ GIT=r'''import json,os,sys
 from pathlib import Path
 args=sys.argv[1:]
 if args[:1]==['push']:
+ marker=Path(os.environ['PUSH_FIXTURE_ROOT'])/'work/repo/.autopilot/pr-body-update-head'
+ if marker.exists():
+  (Path(os.environ['PUSH_FIXTURE_ROOT'])/'marker-before-push').write_bytes(marker.read_bytes())
  with (Path(os.environ['PUSH_FIXTURE_ROOT'])/'push-calls.jsonl').open('a') as stream:
   stream.write(json.dumps(args)+'\n')
+ result=os.spawnv(os.P_WAIT,os.environ['PUSH_REAL_GIT'],[os.environ['PUSH_REAL_GIT'],*args])
+ if result==0:
+  with (Path(os.environ['PUSH_FIXTURE_ROOT'])/'events.jsonl').open('a') as stream:stream.write(json.dumps('push')+'\n')
+ sys.exit(result)
 os.execv(os.environ['PUSH_REAL_GIT'],[os.environ['PUSH_REAL_GIT'],*args])
 '''
 
@@ -74,6 +104,7 @@ class Fixture:
         self.git('push','-q','-u','origin',BRANCH)
         (self.repo/'file.txt').write_text('H2\n');self.git('commit','-qam','H2');self.h2=self.git('rev-parse','HEAD')
         (self.root/'body.md').write_text('Actual local H2 metadata\n')
+        (self.root/'provider-body').write_bytes(b'Provider baseline body\n')
         directory=self.root/'bin';directory.mkdir()
         for name,source in [('gh',GH),('git',GIT)]:
             path=directory/name;path.write_text('#!'+sys.executable+'\n'+source);path.chmod(0o755)
@@ -120,5 +151,81 @@ exit "$rc"
         path=self.root/(name+'-calls.jsonl')
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
+    def events(self):
+        path=self.root/'events.jsonl'
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
     def claim_bytes(self):
         return {p.name:p.read_bytes() for p in (self.state/'claimlock-7').iterdir() if p.is_file()}
+
+    def gpush(self, *, pending=b'Updated provider body\n', selfcheck='stub', extra_env=None,
+              provider_head=None, local_h4=False, empty_pr=False, marker_head=None):
+        """Run production gpush, real lease_publish and actual Git/claim harness."""
+        module=SUP/'prep/publication.sh'
+        shutil.copyfile(module,self.root/'sup/prep/publication.sh')
+        shutil.copyfile(SUP/'prep/author-selfcheck.sh',self.root/'sup/prep/author-selfcheck.sh')
+        (self.repo/'.autopilot').mkdir(exist_ok=True)
+        (self.repo/'.autopilot/task-packet.md').write_text('fixture packet\n')
+        if pending is not None:(self.repo/'.autopilot/pr-body-update.md').write_bytes(pending)
+        if provider_head:(self.root/'provider-head').write_text(provider_head+'\n')
+        if local_h4:
+            (self.repo/'file.txt').write_text('H4\n');self.git('commit','-qam','H4')
+            self.h4=self.git('rev-parse','HEAD');self.git('push','-q','origin',BRANCH)
+            (self.root/'provider-head').write_text(self.h4+'\n')
+        # Actual source function definitions are copied from the module used by
+        # prep.sh; only expensive gate/self-check work is controlled per case.
+        (self.repo/'.autopilot/pr-body-current.md').write_bytes((self.root/'provider-body').read_bytes())
+        marker=self.repo/'.autopilot/pr-body-update-head'
+        if pending is not None:marker.write_text((marker_head or self.git('rev-parse','HEAD'))+'\n')
+        setup='''
+set -uo pipefail
+D=$ROOT;S=$ROOT/baloot-state;W=$ROOT/work;R=Khalid9814/baloot-platform
+fixpr=7;adopt="";newpr="";_initial_disposition_pr=7;LOG=$ROOT/gpush.log
+source "$D/sup/prep/claims.sh"
+source "$D/sup/prep/publication.sh"
+claim_pr 7 || exit 94
+log(){ printf '%s\\n' "$*" >> "$LOG"; }
+publication_gate(){ return 0; }
+record_event(){ python - "$ROOT/events.jsonl" "$1" <<'PY'
+import json,sys
+with open(sys.argv[1],'a') as f:f.write(json.dumps(sys.argv[2])+'\\n')
+PY
+}
+published_head_matches_real=$(declare -f published_head_matches)
+eval "${published_head_matches_real/published_head_matches/published_head_matches_real}"
+published_head_matches(){ record_event published_head_matches; published_head_matches_real "$@"; }
+'''
+        if selfcheck=='stub':
+            check='''author_selfcheck(){
+ printf '%s\\n' "$*" > "$ROOT/selfcheck-args"
+ [ -n "${1:-}" ] || return 0
+ [ -e .autopilot/pr-body-update.md ] || return 0
+ git rev-parse HEAD > .autopilot/pr-body-update-head
+}'''
+        elif selfcheck=='stale':
+            check='''author_selfcheck(){ printf '%s\\n' "$*" > "$ROOT/selfcheck-args"; :; }'''
+        elif selfcheck=='actual-repair':
+            check='''
+source "$D/sup/prep/author-selfcheck.sh"
+author_selfcheck_real=$(declare -f author_selfcheck)
+eval "${author_selfcheck_real/author_selfcheck/author_selfcheck_real}"
+author_selfcheck(){ printf '%s\\n' "$*" > "$ROOT/selfcheck-args"; author_selfcheck_real "$@"; }
+REPAIR_ONCE=0
+author_selfcheck_once(){
+ REPAIR_ONCE=$((REPAIR_ONCE+1))
+ if [ "$REPAIR_ONCE" = 1 ]; then return 1; fi
+ return 0
+}
+codex_run(){ printf 'repair committed\\n' > repaired.txt; }
+'''
+        else:raise AssertionError('unknown self-check fixture')
+        finish='''
+ensure_draft(){ return 0; }
+'''+check+'''
+gpush origin HEAD
+'''
+        env=dict(self.env,ROOT=str(self.root),LOG=str(self.root/'gpush.log'))
+        if empty_pr: setup=setup.replace('fixpr=7;adopt="";newpr=""','fixpr="";adopt="";newpr=""')
+        if extra_env:env.update(extra_env)
+        return subprocess.run(['bash','-c',setup+finish],cwd=self.repo,env=env,
+                              capture_output=True,text=True,timeout=60)

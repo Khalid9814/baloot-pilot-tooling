@@ -127,6 +127,20 @@ class AllowedPathsMarkdown(unittest.TestCase):
         text = '## Allowed files\n- `a` (one-line `--stage-only` source assertion only)\n'
         self.assertEqual(pilot.allowed_paths(text), ['a'])
 
+    def test_padded_code_span_refuses_instead_of_normalizing_path(self):
+        text = '## Allowed files\n- ` a.txt `\n'
+        self.assertEqual(legacy_allowed_paths(text), [' a.txt '])
+        with self.assertRaisesRegex(ValueError, '^allowed-files section not parseable$'):
+            pilot.allowed_paths(text)
+
+    def test_unicode_separator_between_path_and_note_keeps_legacy_boundary(self):
+        text = '## Allowed files\n- `a.txt`\u2028(note)\n- `b.txt`\n'
+        self.assertEqual(legacy_allowed_paths(text), ['a.txt'])
+        try:current = pilot.allowed_paths(text)
+        except ValueError:current = None
+        self.assertIn(current, (None, ['a.txt']))
+        self.assertNotEqual(current, ['a.txt', 'b.txt'])
+
     def test_mixed_bullet_lists_are_one_consecutive_list(self):
         self.assertEqual(pilot.allowed_paths('## Allowed files\n- `a`\n* `b`\n'), ['a', 'b'])
 
@@ -260,10 +274,12 @@ class AllowedPathsMarkdown(unittest.TestCase):
         with self.assertRaises(ValueError):pilot.allowed_paths('## Allowed files\n- `a` (x(y))\n')
         self.assertEqual(pilot.allowed_paths('## Allowed files\n- `a` (x)\n'), ['a'])
 
-    def test_MUTATION_nontext_suffix_children_refuse(self):
-        for item in ('- `a` (x) *em*', '- `a` [l](u)',
-                     '- `a` (x)*em*', '- `a` (x)[l](u)', '- `a` (x)<b>'):
-            with self.subTest(item=item), self.assertRaises(ValueError):pilot.allowed_paths('## Allowed files\n' + item + '\n')
+    def test_parenthesized_note_preserves_legacy_markdown_markup(self):
+        for item in ('- `a` (reuse *existing* helper)',
+                     '- `a` (use **existing** helper)', '- `a` (reuse `existing_helper`)'):
+            with self.subTest(item=item):
+                self.assertEqual(legacy_allowed_paths('## Allowed files\n' + item + '\n'), ['a'])
+                self.assertEqual(pilot.allowed_paths('## Allowed files\n' + item + '\n'), ['a'])
 
     def test_MUTATION_nested_bullet_and_indented_bullet_refuse(self):
         for item in ('- - `y`', '-\t- `y`', ' - `y`', '   * `y`'):

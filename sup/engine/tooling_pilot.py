@@ -96,6 +96,9 @@ def allowed_paths(text):
         if not inline.map or inline.map[0] != item_line:
             raise ValueError('allowed-files section not parseable')
         line = source_lines[item_line]
+        legacy_lines = line.splitlines()
+        if legacy_lines != [line] or not re.match(r'\s*[-*]\s', legacy_lines[0]):
+            raise ValueError('allowed-files section not parseable')
         if not line.startswith(item.markup):
             raise ValueError('allowed-files section not parseable')
         children = inline.children or []
@@ -105,7 +108,7 @@ def allowed_paths(text):
         if code.markup != '`' or not code.content or '\n' in code.content:
             raise ValueError('allowed-files section not parseable')
         legacy_item = re.fullmatch(
-            r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', line)
+            r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', legacy_lines[0])
         if legacy_item is None or legacy_item.group(1) != code.content:
             raise ValueError('allowed-files section not parseable')
         allowed.append(legacy_item.group(1))

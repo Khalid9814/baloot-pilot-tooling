@@ -323,7 +323,7 @@ esac
     def test_competing_indented_heading_after_exact_heading_fails_closed(self):
         self.assert_not_parseable('## Allowed files\n- `a.txt`\n\n  ### Allowed files\n- `b.txt`\n')
 
-    def test_prose_between_lists_truncates_before_later_bullets(self):
+    def test_bullets_under_a_later_section_do_not_widen_the_list(self):
         body = '## Allowed files\n- `a.txt`\n\nNotes:\n- `b.txt`\n'
         result = self.run_change(body, 'extra')
         self.assertEqual(result.returncode, 1, result.stderr)

@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '292274ed26b0560553d54d6d20c6d5de4d118b352269265850d4e5966b62bfa6':
+++    if hashlib.sha256(manifest_raw).hexdigest() != 'baa1ecf4c1b8c3e604ecdcb84e9249e3f755edd6219fd10be94d3f89b6bade85':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -108,7 +108,21 @@
 +-    log "PR #$pr: regate without agent"
 +-    return 2
 +@@ -138 +143 @@
-@@ -243 +334,7 @@
+@@ -228 +319,12 @@
+-@@ -92 +92 @@
++@@ -32 +32,2 @@
++-  local pr=${1:-} t0=$SECONDS packet=.autopilot/task-packet.md body admission rc=1
+++  local pr=${1:-} stage_only=0 t0=$SECONDS packet=.autopilot/task-packet.md body admission rc=1
+++  [ "${2:-}" != --stage-only ] || stage_only=1
++@@ -85 +86,5 @@
++-    if [ -n "$pr" ] && [ "$body" = .autopilot/pr-body-update.md ]; then
+++    if [ -n "$pr" ] && [ "$stage_only" = 1 ]; then
+++      [ -s .autopilot/pr-body-update.md ] || cp "$body" .autopilot/pr-body-update.md || return 1
+++      git rev-parse HEAD > .autopilot/pr-body-update-head.tmp || return 1
+++      mv .autopilot/pr-body-update-head.tmp .autopilot/pr-body-update-head || return 1
+++    elif [ -n "$pr" ] && [ "$body" = .autopilot/pr-body-update.md ]; then
++@@ -92 +97 @@
+@@ -243 +345,7 @@
 -@@ -5 +5 @@
 +@@ -2 +2,4 @@
 +-  local op=$1; shift
@@ -117,7 +131,7 @@
 ++    context=$(printf '%s' "$TASK_LEASE_RECORD" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps(dict(task_code=r["task_code"],generation=r["generation"],host=r["host"],identity={k:r["identity"][k] for k in ("pid","boot","created")})))') || return 1
 ++  fi
 +@@ -5,2 +8,3 @@
-@@ -245 +342,13 @@
+@@ -245 +353,13 @@
 -+    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/task_custody.py' '$op' '$KW_S' $quoted"
 +-  else python3 "$D/sup/task_custody.py" "$op" "$S" "$@"; fi
 ++    local context_arg; printf -v context_arg '%q' "$context"
@@ -132,13 +146,38 @@
 ++  elif [ -n "${TASK_INCIDENT:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"terminal-held\",\"incident\":\"$TASK_INCIDENT\"}" >/dev/null || return 1
 ++  elif [ -n "${TASK_START_HEAD:-}${TASK_HAS_EFFECTS:-}" ]; then task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null || return 1
 ++  else task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null || return 1; fi
-@@ -278,0 +388,41 @@
-+@@ -160 +160,3 @@
+@@ -273 +393,20 @@
+-@@ -94 +94 @@
++@@ -35 +35 @@
++-  local pr=$1 v pid base review_head
+++  local pr=$1 v pid base review_head _review_pr=$1
++@@ -45 +45 @@
++-  author_selfcheck "$pr" || return 1
+++  author_selfcheck "$pr" --stage-only || return 1
++@@ -50 +50,11 @@
++-    gpush -q origin "HEAD:$checked_branch" || return 2
+++    _author_selfcheck_passed=1 _review_defer_body=1 gpush -q origin "HEAD:$checked_branch" || return 2
+++  fi
+++  if [ -e .autopilot/pr-body-update.md ]; then
+++    published_head_matches "$pr" || return 2
+++    if ! cmp -s .autopilot/pr-body-current.md .autopilot/pr-body-update.md; then
+++      claim_fence "$pr" && lease_publish gh pr edit "$pr" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null || return 2
+++    fi
+++    published_head_matches "$pr" || return 2
+++    GH_NOCACHE=1 gh pr view "$pr" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md.tmp || return 2
+++    mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 2
+++    rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 2
++@@ -94 +104 @@
+@@ -276 +415 @@
+-@@ -128 +128 @@
++@@ -128 +138 @@
+@@ -278,0 +418,41 @@
++@@ -160 +170,3 @@
 +-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
 ++    # A review BLOCK on the published head remains a needs-fix handoff. Local
 ++    # writer work that never reached that head must retain initial custody.
 ++    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null && published_head_matches "$pr"
-+@@ -162 +164 @@
++@@ -162 +174 @@
 +-    lease_publish gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:prepared > /dev/null
 ++    lease_publish gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:needs-fix --add-label autopilot:prepared > /dev/null || return 1
 +--- parent range -> sup/prep/writer-admission.sh
@@ -174,11 +213,50 @@
 ++    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
 +@@ -109,0 +124 @@
 ++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
-@@ -313 +463,25 @@
+@@ -302 +482,16 @@
+-@@ -105 +105 @@
++@@ -91,2 +91,2 @@
++-  local draft_pr=${fixpr:-${adopt:-${newpr:-}}}
++-  claim_fence "${fixpr:-${adopt:-}}" || return 1
+++  local draft_pr=${fixpr:-${adopt:-${newpr:-}}} _bp=${fixpr:-${adopt:-${newpr:-}}}
+++  claim_fence "${_review_pr:-${fixpr:-${adopt:-}}}" || return 1
++@@ -94 +94,8 @@
++-  author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1
+++  if [ "${_author_selfcheck_passed:-0}" != 1 ]; then
+++    author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" --stage-only || return 1
+++  fi
+++  if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ]; then
+++    [ -s .autopilot/pr-body-update-head ] && [ "$(cat .autopilot/pr-body-update-head)" = "$(git rev-parse HEAD)" ] || {
+++      log "staged body head differs from current HEAD; no handoff"; return 1;
+++    }
+++  fi
++@@ -105 +112 @@
+@@ -304,0 +500,20 @@
++@@ -114,0 +122,19 @@
+++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
+++        local _staged_head _fresh_head _fresh_body
+++        _staged_head=$(cat .autopilot/pr-body-update-head 2>/dev/null) || _staged_head=
+++        [ -n "$_staged_head" ] && [ "$_staged_head" = "$(git rev-parse HEAD)" ] || {
+++          log "staged body head differs from current HEAD; no handoff"; return 1;
+++        }
+++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
+++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
+++        if ! cmp -s .autopilot/pr-body-current.md .autopilot/pr-body-update.md; then
+++          if ! { claim_fence "$_bp" && lease_publish gh pr edit "$_bp" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null; }; then
+++            log "body publication failed; staged body retained"; return 64 # Dedicated post-push body failure status; git push already succeeded.
+++          fi
+++        fi
+++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
+++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
+++        GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md.tmp || return 1
+++        mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 1
+++        rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 1
+++      fi
+@@ -313 +528,25 @@
 -@@ -32 +32 @@
 +@@ -15 +15 @@
 +-  local pr=${fixpr:-${adopt:-}}
-++  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
+++  local pr=${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
 +@@ -20,2 +20,9 @@
 +-  local expected_head=""
 +-  if [ "$1" = git ] && [ "${2:-}" = push ] && [ -n "${br:-}" ]; then expected_head=$(git rev-parse "origin/$br") || return 1
@@ -199,29 +277,29 @@
 ++  fi
 +@@ -28 +38 @@
 +-  local pr=${1:-${fixpr:-${adopt:-}}}
-++  local pr=${1:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
+++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
 +@@ -32 +42 @@
-@@ -316 +490 @@
+@@ -316 +555 @@
 -@@ -40 +40 @@
 +@@ -40,2 +50,2 @@
-@@ -318,2 +492,4 @@
+@@ -318,2 +557,4 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 ++    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-v1 '$1' sknana '$$' '$boot' '$created'") || return 1
 ++  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim-repair-v1 "$1" khalidWorks $$) || return 1; fi
 +@@ -44 +54 @@
-@@ -322 +498 @@
+@@ -322 +563 @@
 -@@ -50 +50 @@
 +@@ -50 +60 @@
-@@ -325 +501,3 @@
+@@ -325 +566,3 @@
 -@@ -54 +54 @@
 +@@ -52,0 +63 @@
 ++sys.path.insert(0,str(root.parent/'sup'))
 +@@ -54,2 +65,2 @@
-@@ -326,0 +505 @@
+@@ -326,0 +570 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
-@@ -328 +507,6 @@
+@@ -328 +572,6 @@
 -@@ -77,3 +77,5 @@
 ++             f"fixcount-{pr}", f"pr-lifecycle-{pr}.json", f"github-ci-only-{pr}", "fix-round-limit",
 +@@ -75 +86,2 @@
@@ -229,10 +307,10 @@
 ++    from repair_projection import claim_source
 ++    return claim_source(root,pr,result)
 +@@ -77,3 +89,5 @@
-@@ -337 +521 @@
+@@ -337 +586 @@
 -@@ -87,45 +89 @@
 +@@ -87,2 +101,40 @@
-@@ -340 +524,41 @@
+@@ -340 +589,41 @@
 --from pathlib import Path
 ++  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 ++  rc=$?; rm -f "$snapshot"; return "$rc"
@@ -275,7 +353,7 @@
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
 +@@ -90,45 +142,93 @@
-@@ -383 +607,96 @@
+@@ -383 +672,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -309,25 +387,3 @@
 ++    REPAIR_ATTEMPT_PR=$pr; REPAIR_STEP=0
 ++  fi
 ++  [ "$REPAIR_ATTEMPT_PR" = "$pr" ] || return 1
-++  REPAIR_STEP=$((REPAIR_STEP + 1))
-++  row=$(repair_rpc round-step "$pr" "attempt=$REPAIR_ATTEMPT" "ordinal=$REPAIR_STEP" \
-++    "head=$head" "prompt_sha256=$prompt" "guidance_sha256=$REPAIR_GUIDANCE_SHA" "flow=${ISOLATION_FLOW:-prep-implementation}") || return 1
-++  launch=$(python3 -c 'import json,sys;print("yes" if json.load(sys.stdin)["round_receipt"]["launch"] is True else "no")' <<< "$row") || return 1
-++  [ "$launch" = yes ] # A replayed reservation is observation, never another launch.
-++}
-++repair_round_complete() { # Must run before releasing the exact original process lease.
-++  [ -n "${REPAIR_ATTEMPT:-}" ] || return 0
-++  local head status=interrupted
-++  head=$(git -C "${FIX_REPO:-$W/repo}" rev-parse HEAD) || return 1
-++  # Completion describes the writer effect, not success of subsequent gates or
-++  # the shell. A definite failed environment round still needs reviewed credit.
-++  [ "${REPAIR_WRITER_UNCERTAIN:-1}" != 0 ] || status=completed
-++  repair_rpc round-complete "$REPAIR_ATTEMPT_PR" "attempt=$REPAIR_ATTEMPT" "status=$status" "head=$head" > /dev/null || {
-++    log "PR #$REPAIR_ATTEMPT_PR: completion unresolved; central reservation remains charged"; return 1;
-++  }
-++}
-++
-++repair_credit_regated() {
-++  local pr=$1 head=$2 row run sha
-++  row=$(repair_rpc round-view "$pr") || return 1
-++  [ "$(python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["regate_required"]))' <<< "$row")" = 1 ] || return 0

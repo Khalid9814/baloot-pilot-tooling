@@ -34,18 +34,7 @@ def allowed_paths(text):
     if len(headings) != 1:
         raise ValueError('allowed-files section not parseable')
     heading_line = headings[0].map[0]
-    exact_heading_ordinal = sum(line == '## Allowed files' for line in source_lines[:heading_line])
-    exact_seen = 0
-    ambiguous = False
-    for line in lines:
-        if line == '## Allowed files':
-            if exact_seen == exact_heading_ordinal:
-                exact_seen += 1
-                continue
-            exact_seen += 1
-        if label(line):
-            ambiguous = True
-            break
+    ambiguous = sum(label(line) for line in lines) != 1
     if ambiguous:
         raise ValueError('allowed-files section not parseable')
 
@@ -56,8 +45,7 @@ def allowed_paths(text):
     while first_line < len(source_lines) and not source_lines[first_line].strip():
         first_line += 1
     first_list = heading_close + 1
-    if (first_list >= len(tokens) or tokens[first_list].type != 'bullet_list_open'
-            or not tokens[first_list].map or tokens[first_list].map[0] != first_line):
+    if first_list >= len(tokens) or tokens[first_list].type != 'bullet_list_open':
         raise ValueError('allowed-files section not parseable')
 
     # The legacy scanner treats every source line after the heading
@@ -105,7 +93,7 @@ def allowed_paths(text):
         if not children or children[0].type != 'code_inline':
             raise ValueError('allowed-files section not parseable')
         code = children[0]
-        if code.markup != '`' or not code.content or '\n' in code.content:
+        if not code.content or '\n' in code.content:
             raise ValueError('allowed-files section not parseable')
         legacy_item = re.fullmatch(
             r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', legacy_lines[0])

@@ -2,10 +2,12 @@
 import fcntl
 import json
 import os
+import stat
 import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from pr_lifecycle import InstallRecoveryRefused, recover_install_set
 
 MAX_REQUEST = 64 * 1024
 LOCK_TIMEOUT = 30.0
@@ -18,7 +20,6 @@ def _mutex(state, *, monotonic=None, sleep=None):
     path = Path(state) / '.claimlock.mutex'
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     try:
-        import stat
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError('claim mutex busy')
         deadline = monotonic() + LOCK_TIMEOUT
@@ -30,6 +31,10 @@ def _mutex(state, *, monotonic=None, sleep=None):
                 if monotonic() >= deadline:
                     raise ValueError('claim mutex busy')
                 sleep(0.05)
+        try:
+            recover_install_set(Path(state))
+        except (InstallRecoveryRefused, ValueError, OSError) as exc:
+            raise ValueError('state installation pending recovery') from exc
         yield
     finally:
         os.close(fd)
@@ -85,6 +90,7 @@ def dispatch(argv, module=None):
             'lease request invalid','client time refused','claim mutex busy','lease corrupt',
             'lease clock rolled back','lease expired','lease superseded','lease digest mismatch',
             'wrong holder','claim process identity is unavailable','decision inventory unavailable',
+            'state installation pending recovery',
             'lease input invalid','lease input unreadable','lease recovery file too large',
             'lease recovery tree too large','lease already held'} else 'lease input invalid'
     print(message, file=sys.stderr)

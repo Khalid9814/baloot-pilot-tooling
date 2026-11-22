@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import json
+import hashlib
 import os
 import subprocess
 import tempfile
@@ -60,7 +61,10 @@ class ClaimSnapshotCLI(unittest.TestCase):
         self.assertIsNone(record['holder']); self.assertIsNone(record['token_sha256'])
         self.assertIsNone(record['digest']); self.assertEqual(record['expires_at_ns'], 0)
         fresh = self.result(self.call('acquire', self.request()))
-        self.assertGreater(fresh['revision'], acquired['revision'])
+        self.result(self.call('release', self.request(fresh['token'])))
+        third = self.result(self.call('acquire', self.request()))
+        self.assertEqual(third['revision'], acquired['revision'] + 2)
+        self.assertGreater(third['revision'], fresh['revision'])
         self.assertNotEqual(fresh['token'], acquired['token'])
 
     def test_wrong_token_and_repeated_release_refuse_without_mutation(self):
@@ -74,6 +78,14 @@ class ClaimSnapshotCLI(unittest.TestCase):
         proc = self.call('release', self.request(acquired['token']))
         self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (1, b'', b'wrong holder\n'))
 
+    def test_wrong_token_renew_and_validate_refuse(self):
+        self.result(self.call('acquire', self.request()))
+        for operation in ('renew', 'validate'):
+            with self.subTest(operation=operation):
+                proc = self.call(operation, self.request('wrong'))
+                self.assertEqual((proc.returncode, proc.stdout, proc.stderr),
+                                 (1, b'', b'wrong holder\n'))
+
     def test_same_holder_acquire_refuses_without_mutation(self):
         acquired = self.result(self.call('acquire', self.request()))
         path = self.state / '.claim-lease-17.json'; before = path.read_bytes()
@@ -82,21 +94,83 @@ class ClaimSnapshotCLI(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
 
     def test_malformed_requests_have_one_refusal(self):
+        accepted = json.dumps(self.request(), separators=(',', ':')).encode()
+        over_cap = accepted + b' ' * (64 * 1024 + 1 - len(accepted))
         cases = [('malformed', b'{'), ('utf8', b'\xff'),
                  ('deep', ('[' * 20000 + ']' * 20000).encode()),
-                 ('over-cap', b' ' * (64 * 1024 + 1)), ('unknown', b'{}'),
+                 ('over-cap', over_cap),
                  ('missing-holder', b'{}'), ('extra-field', json.dumps(dict(holder=HOLDER, extra=1)).encode()),
                  ('missing-token', json.dumps(dict(holder=HOLDER)).encode())]
         for name, raw in cases:
             with self.subTest(case=name):
-                op = 'bogus' if name == 'unknown' else ('renew' if name == 'missing-token' else 'acquire')
-                if name == 'unknown':
-                    proc = subprocess.run([sys.executable, '-B', str(SCRIPT), op, str(self.state)],
-                                          input=raw, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                          env=self.env, timeout=10)
-                else:
-                    proc = self.call(op, raw=raw)
+                op = 'renew' if name == 'missing-token' else 'acquire'
+                proc = self.call(op, raw=raw)
                 self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (1, b'', b'lease request invalid\n'))
+
+    def test_malformed_arity_refuses_before_legacy_installer(self):
+        proc = subprocess.run([sys.executable, '-B', str(SCRIPT), 'unknown-operation', str(self.state)],
+                              input=b'{}', stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=self.env, timeout=10)
+        self.assertEqual((proc.returncode, proc.stdout, proc.stderr),
+                         (1, b'', b'lease request invalid\n'))
+
+    def test_recovery_refusal_precedes_lease_creation_and_valid_recovery_proceeds(self):
+        journal = self.state / '.state-install.json'
+        journal.write_text('{garbage')
+        proc = self.call('acquire', self.request())
+        self.assertEqual((proc.returncode, proc.stdout, proc.stderr),
+                         (1, b'', b'state installation pending recovery\n'))
+        self.assertFalse((self.state / '.claim-lease-17.json').exists())
+
+        # An empty prepared transaction is a valid recoverable journal.
+        directory = '.state-install-' + 'a' * 32
+        members = {}
+        binding = hashlib.sha256(json.dumps(dict(directory=directory, members=members),
+                                            sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        journal.write_text(json.dumps(dict(version=2, phase='prepared', directory=directory,
+                                           members=members, binding_sha256=binding)))
+        acquired = self.result(self.call('acquire', self.request()))
+        self.assertTrue(acquired['ok'])
+        self.assertFalse(journal.exists())
+
+    def test_cli_release_at_expiry_refuses(self):
+        acquired = self.result(self.call('acquire', self.request()))
+        path = self.state / '.claim-lease-17.json'
+        row = json.loads(path.read_text())
+        now = __import__('time').time_ns()
+        row['issued_at_ns'] = now - 10_000_000_000
+        row['expires_at_ns'] = now - 1
+        row['max_expires_at_ns'] = now + 1_000_000_000
+        row['last_server_time_ns'] = now - 2
+        path.write_text(json.dumps(row))
+        proc = self.call('release', self.request(acquired['token']))
+        self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (1, b'', b'lease expired\n'))
+
+    def test_cli_renew_expiry_and_digest_refusals(self):
+        expired = self.result(self.call('acquire', self.request()))
+        path = self.state / '.claim-lease-17.json'
+        row = json.loads(path.read_text())
+        now = __import__('time').time_ns()
+        row['issued_at_ns'] = now - 10_000_000_000
+        row['expires_at_ns'] = now - 1
+        row['max_expires_at_ns'] = now + 1_000_000_000
+        row['last_server_time_ns'] = now - 2
+        path.write_text(json.dumps(row))
+        proc = self.call('renew', self.request(expired['token']))
+        self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (1, b'', b'lease expired\n'))
+
+        path.unlink()
+        active = self.result(self.call('acquire', self.request()))
+        (self.state / 'required-17.txt').write_text('test\tconstraint\n')
+        proc = self.call('renew', self.request(active['token']))
+        self.assertEqual((proc.returncode, proc.stdout, proc.stderr),
+                         (1, b'', b'lease digest mismatch\n'))
+
+    def test_cli_release_does_not_require_unchanged_digest(self):
+        acquired = self.result(self.call('acquire', self.request()))
+        (self.state / 'required-17.txt').write_text('changed\tconstraint\n')
+        released = self.result(self.call('release', self.request(acquired['token'])) )
+        self.assertEqual(released, {'ok': True, 'revision': acquired['revision'], 'released': True})
 
     def test_client_time_refused(self):
         for obj, extra in ((self.request(), ('--now',)), ({**self.request(), 'time': 1}, ())):

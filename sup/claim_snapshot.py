@@ -274,8 +274,6 @@ def _locked(state,pr,operation,holder,token=None):
         return _result(row,token)
     if operation=='release':
         if now>=row['expires_at_ns']: _refuse('lease expired')
-        current=_capture(state,pr)
-        if row['digest']!=current: _refuse('lease digest mismatch')
         row.update(holder=None,token_sha256=None,digest=None,expires_at_ns=0,last_server_time_ns=now)
         _store(state,pr,row);return dict(ok=True,revision=row['revision'],released=True)
     _refuse('lease request invalid')

@@ -1,4 +1,3 @@
-"""Unwired, fail-closed Task effect GO protocol."""
 import hashlib
 import json
 import os

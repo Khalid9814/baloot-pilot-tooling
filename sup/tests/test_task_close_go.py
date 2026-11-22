@@ -144,6 +144,18 @@ class TaskCloseGoTests(unittest.TestCase):
                 request_token='d'*64,publication_id='a'*32,session_provider=lambda:self.session,
                 profile_provider=self.provider,claim=self.claim)
 
+    def test_MUTATION_GO_PUBLICATION_ID_DIFFERENT_TOKEN(self):
+        self.begin(publication_id='b'*32)
+        with self.assertRaisesRegex(ValueError,'Task GO begin replay conflicts with reservation'):
+            self.begin(publication_id='b'*32,kind='create',request_token='e'*64)
+
+    def test_MUTATION_GO_BEGIN_REPLAY_REQUIRES_STARTING_PHASE(self):
+        reservation,_=self.begin(publication_id='c'*32)
+        path=self.state/'task-publications'/self.generation/(reservation['publication_id']+'.json')
+        records.save(path,dict(reservation,phase='completed'))
+        with self.assertRaisesRegex(ValueError,'Task GO reservation phase is unknown'):
+            self.begin(publication_id='c'*32)
+
     def test_MUTATION_GO_LAZY_EXPIRY(self):
         with mock.patch.object(go,'_now',return_value=1000):
             old,_=self.begin(publication_id='c'*32)
@@ -176,6 +188,10 @@ class TaskCloseGoTests(unittest.TestCase):
                 go.begin(self.state,task_code=self.code,generation=self.generation,kind='projection',
                     request_token='d'*64,session_provider=lambda:self.session,profile_provider=self.provider,
                     claim=self.claim,mode='capture',paths=paths,publication_id='1'*32)
+
+    def test_MUTATION_GO_ABSOLUTE_PATH(self):
+        with self.assertRaisesRegex(ValueError,'Task GO projection differs'):
+            self.begin(kind='projection',mode='capture',paths=['/x'],publication_id='1'*32)
 
     def test_MUTATION_GO_NON_PROJECTION_MODE_PATHS(self):
         for mode,paths in (('capture',[]),(None,['file'])):
@@ -245,6 +261,45 @@ class TaskCloseGoTests(unittest.TestCase):
             key.chmod(0o622)
             with self.assertRaisesRegex(ValueError,'Task GO authenticated peer unavailable'):
                 go._issuer(key,expected_uid=__import__('os').getuid())
+
+    def test_MUTATION_GO_ISSUER_UID(self):
+        import base64, os
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); key=root/'id_ed25519.pub'
+            key.write_text('ssh-ed25519 '+base64.b64encode(b'fake-public-key').decode()+' test\n')
+            key.chmod(0o600)
+            with self.assertRaisesRegex(ValueError,'Task GO authenticated peer unavailable'):
+                go._issuer(key,expected_uid=os.getuid()+1)
+
+    def test_MUTATION_GO_ISSUER_REGULAR_FILE(self):
+        import base64, os
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); key=root/'id_ed25519.pub'
+            key.write_text('ssh-ed25519 '+base64.b64encode(b'fake-public-key').decode()+' test\n')
+            key.chmod(0o600)
+            link=root/'link.pub'; link.symlink_to(key)
+            info=mock.Mock(st_mode=__import__('stat').S_IFLNK|0o600,st_uid=os.getuid())
+            with mock.patch.object(Path,'lstat',return_value=info):
+                with self.assertRaisesRegex(ValueError,'Task GO authenticated peer unavailable'):
+                    go._issuer(link,expected_uid=os.getuid())
+
+    def test_MUTATION_GO_PEER_FIELD_COUNTS(self):
+        for fields in ('192.0.2.1 1234 192.0.2.2',
+                       '192.0.2.1 1234 192.0.2.2 22 extra'):
+            with self.subTest(fields=fields), self.assertRaisesRegex(
+                    ValueError,'Task GO authenticated peer unavailable'):
+                go._peer({'SSH_CONNECTION':fields})
+
+    def test_MUTATION_GO_SESSION_ACCOUNT(self):
+        with self.assertRaisesRegex(ValueError,'Task GO authenticated peer unavailable'):
+            go.support.session(lambda:dict(self.session,account='other'))
+
+    def test_MUTATION_GO_SESSION_SHAPE(self):
+        for session in (dict(self.session,peer=['192.0.2.1','1234','192.0.2.2']),
+                        dict(self.session,unexpected=True)):
+            with self.subTest(session=session), self.assertRaisesRegex(
+                    ValueError,'Task GO authenticated peer unavailable'):
+                go.support.session(lambda:session)
 
     def test_MUTATION_GO_REPLAY_PEER(self):
         self.begin(publication_id='7'*32)

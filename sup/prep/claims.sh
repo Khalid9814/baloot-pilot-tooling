@@ -7,6 +7,14 @@ lifecycle() { # Authoritative host; each operation takes the central claim mutex
     else python3 "$D/sup/owner_continuation.py" "$S" "$pr"; fi
     return
   fi
+  if [ "$op" = ask-scope ]; then
+    local encoded
+    encoded=$(printf '%s' "$sig" | base64 | tr -d '\n') || return 1
+    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+      printf '%s' "$encoded" | $KW_SSH "python3 '${KW_S%/baloot-state}/sup/prep/scope_delivery.py' '$KW_S' '$pr'"
+    else printf '%s' "$encoded" | python3 "$D/sup/prep/scope_delivery.py" "$S" "$pr"; fi
+    return
+  fi
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     $KW_SSH "python3 '${KW_S%/baloot-state}/sup/pr_lifecycle.py' '$KW_S' '$pr' '$op' '$sig' sknana '$$' '${CLAIM_GENERATION:-}'"
   else python3 "$D/sup/pr_lifecycle.py" "$S" "$pr" "$op" "$sig" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi

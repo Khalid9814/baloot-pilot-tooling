@@ -107,6 +107,7 @@ gh() { command gh "$@"; }
 ''' + (ROOT/'sup/prep/claims.sh').read_text().replace('lifecycle() {','fixture_central_lifecycle() {',1) + '\n' + shell_initialize(42) + r'''
 lifecycle() {
   if [ "$1" = ask-continue ]; then echo owner-request-deferred >> "$W/events"; return 0; fi
+  if [ "$1" = ask-scope ]; then echo scope-owner-request >> "$W/events"; return 0; fi
   fixture_central_lifecycle "$@"
 }
 fixture_writer() {
@@ -493,6 +494,10 @@ log stale-claim-refused
         events = self.run_shell('fix_escalate SCOPE_UPDATE_REQUIRED scope', escalate + '\nwake_sup() { :; }')
         self.assertTrue((self.w / 'state/nochange-sig-42').is_file())
         self.assertIn('NOCHANGE class=scope', events)
+
+    def test_scope_owner_request_fixture_stub_is_observable(self):
+        events = self.run_shell('lifecycle ask-scope 42 "scripts/a.py"')
+        self.assertIn('scope-owner-request', events)
 
     def test_selfcheck_repair_commit_rejection_prevents_handover(self):
         (self.auto / 'task-packet.md').write_text('EXPECTED_FILES: scripts/tool.mjs package.json\nSAFETY_CHECK: safe\n')

@@ -304,8 +304,9 @@ def bounded_read(path, label):
 def member(state,name,pr):
     allowed={f'evidence-{pr}.md',f'evidence-{pr}.md.identity.json',f'pending-squash-{pr}.json',
              f'pending-squash-{pr}.bundle',f'guidance-{pr}.md',f'repair-notes-{pr}.md',f'owner-continue-{pr}',
-             f'fixcount-{pr}',f'pr-lifecycle-{pr}.json',f'counter-projections/{pr}.json',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}'}
-    if name not in allowed and not re.fullmatch(r'guidance-used-'+re.escape(pr)+r'-[^/]+\.md',name): raise ValueError('invalid snapshot state path')
+             f'fixcount-{pr}',f'pr-lifecycle-{pr}.json',f'counter-projections/{pr}.json',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}',f'owner-scope-{pr}'}
+    grant=bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(pr)+r'-[0-9a-f]{64}\.json',name))
+    if name not in allowed and not grant and not re.fullmatch(r'guidance-used-'+re.escape(pr)+r'-[^/]+\.md',name): raise ValueError('invalid snapshot state path')
     from state_generation import checked_member
     path=checked_member(state,state/name,'claim snapshot destination')
     if path.is_symlink() or (path.exists() and not stat.S_ISREG(path.stat().st_mode)):
@@ -358,6 +359,13 @@ def sync_dir(state):
     finally:os.close(fd)
 
 
+def sync_member_dirs(state,names):
+    for directory in sorted({(Path(state)/name).parent for name in names if (Path(state)/name).parent.exists()},key=str):
+        fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+
+
 def recover(state,pr,journal):
     if journal.is_symlink():raise ValueError('symlink claim recovery journal')
     if not journal.exists():return
@@ -369,53 +377,149 @@ def recover(state,pr,journal):
         if value is not None:decode(value)
     # Never discard the original bytes until every rollback member is durable.
     for name,value in row['before'].items():write_record(member(state,name,pr),value)
-    sync_dir(state);journal.unlink();sync_dir(state)
+    sync_member_dirs(state,row['before']);sync_dir(state);journal.unlink();sync_dir(state)
 
 
 def install(snapshot,state,pr):
     state=Path(state);pr=str(pr)
     if not re.fullmatch('[1-9][0-9]*',pr):raise ValueError('invalid PR')
+    with claim_mutex(state):
+        recover(state,pr,state/f'.claim-install-{pr}.json')
+        _install_records_locked(snapshot,state,pr)
+
+
+def _install_records_locked(snapshot,state,pr):
+    state=Path(state);pr=str(pr)
+    if not re.fullmatch('[1-9][0-9]*',pr):raise ValueError('invalid PR')
+    journal=state/f'.claim-install-{pr}.json'
+    obj=json.loads(bounded_read(snapshot, 'snapshot'));records=obj['records']
+    if not isinstance(records, dict):raise ValueError('snapshot records must be an object')
+    if len(records)>MAX_SNAPSHOT_RECORDS:raise ValueError('claim snapshot exceeds MAX_SNAPSHOT_RECORDS')
+    if set(obj)!={'pr','records','sha256'} or obj['pr']!=pr or digest(json.dumps(records,sort_keys=True).encode())!=obj['sha256']:
+        raise ValueError('snapshot revision mismatch')
+    evidence=f'evidence-{pr}.md'
+    if not records.get(evidence) or not decode(records[evidence]).strip():raise ValueError('required evidence missing')
+    if evidence+'.identity.json' not in records:raise ValueError('missing evidence identity member')
+    # Validate the entire payload and capture the complete previous batch
+    # before mutating even the first destination.
+    before={};updates={}
+    for name,row in records.items():
+        path=member(state,name,pr);old=capture(path)
+        if row is None and name==f'ESCALATE-{pr}':continue
+        if row is not None:
+            raw=decode(row)
+        if name==f'repair-notes-{pr}.md':row=reconcile_notes(old,row)
+        before[name]=old;updates[name]=row
+    losing={name:dict(data=value['data'],sha256=value['sha256']) for name,value in before.items()
+            if value is not None and updates.get(name)!=value}
+    if losing:
+        names=sorted(losing)
+        identity=digest(json.dumps([(name,losing[name]['sha256']) for name in names],separators=(',',':')).encode())
+    from repair_projection import claim_preflight,claim_preserve,installed
+    projection=claim_preflight(state,updates,before)
+    journal_row=dict(version=1,pr=pr,before=before)
+    if len(json.dumps(journal_row,sort_keys=True).encode())>MAX_SNAPSHOT_BYTES:
+        raise ValueError('claim recovery journal exceeds MAX_SNAPSHOT_BYTES')
+    save(journal,journal_row,durable=True)
+    try:
+        claim_preserve(state,projection,before)
+        if losing:
+            from state_generation import preserve_versions
+            preserve_versions(state,'claim-refresh-'+identity,dict(local=losing),names,packed=True)
+        for name,row in updates.items():write_record(member(state,name,pr),row)
+        sync_member_dirs(state,updates)
+        sync_dir(state)
+        installed(state,projection,set())
+    except BaseException:
+        recover(state,pr,journal)
+        raise
+    journal.unlink();sync_dir(state)
+
+def _revision(records):
+    content={name:(None if row is None else {'data':row['data'],'sha256':row['sha256']})
+             for name,row in records.items()}
+    return digest(json.dumps(content,sort_keys=True,separators=(',',':')).encode())
+
+
+def capture_baseline(state,pr):
+    """Recover and capture all scoped destination bytes under one claim lock."""
+    state=Path(state);pr=str(pr)
+    if not re.fullmatch('[1-9][0-9]*',pr):raise ValueError('invalid PR')
+    with claim_mutex(state):
+        recover(state,pr,state/f'.claim-install-{pr}.json')
+        names={f'evidence-{pr}.md',f'evidence-{pr}.md.identity.json',f'pending-squash-{pr}.json',f'pending-squash-{pr}.bundle',f'guidance-{pr}.md',f'repair-notes-{pr}.md',f'owner-continue-{pr}',f'fixcount-{pr}',f'pr-lifecycle-{pr}.json',f'counter-projections/{pr}.json',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}',f'owner-scope-{pr}'}
+        names.update(p.name for p in state.glob(f'guidance-used-{pr}-*.md'))
+        grant_dir=state/'owner-grants'
+        if grant_dir.exists():
+            if grant_dir.is_symlink() or not grant_dir.is_dir():raise ValueError('nonregular snapshot destination')
+            names.update('owner-grants/'+p.name for p in grant_dir.iterdir() if re.fullmatch(r'(?:continue|scope)-'+re.escape(pr)+r'-[0-9a-f]{64}\.json',p.name))
+        values={}
+        for name in sorted(names):
+            path=member(state,name,pr);row=capture(path)
+            values[name]=None if row is None else {'data':row['data'],'sha256':row['sha256']}
+        return dict(version=1,pr=pr,members=values,revision=_revision(values))
+
+
+def apply_if_unchanged(snapshot,state,pr,baseline,generation):
+    """Install one typed central snapshot only if destination custody is current."""
+    state=Path(state);pr=str(pr)
+    if not re.fullmatch('[0-9a-f]{32}',str(generation)):raise ValueError('invalid claim generation')
+    try:expected=json.loads(Path(baseline).read_bytes())
+    except (OSError,ValueError,TypeError) as exc:raise ValueError('invalid claim baseline') from exc
+    if set(expected)!={'version','pr','members','revision'} or expected.get('version')!=1 or expected.get('pr')!=pr or expected.get('revision')!=_revision(expected.get('members',{})):
+        raise ValueError('invalid claim baseline')
     journal=state/f'.claim-install-{pr}.json'
     with claim_mutex(state):
         recover(state,pr,journal)
-        obj=json.loads(bounded_read(snapshot, 'snapshot'));records=obj['records']
-        if not isinstance(records, dict):raise ValueError('snapshot records must be an object')
-        if len(records)>MAX_SNAPSHOT_RECORDS:raise ValueError('claim snapshot exceeds MAX_SNAPSHOT_RECORDS')
-        if set(obj)!={'pr','records','sha256'} or obj['pr']!=pr or digest(json.dumps(records,sort_keys=True).encode())!=obj['sha256']:
-            raise ValueError('snapshot revision mismatch')
-        evidence=f'evidence-{pr}.md'
-        if not records.get(evidence) or not decode(records[evidence]).strip():raise ValueError('required evidence missing')
-        if evidence+'.identity.json' not in records:raise ValueError('missing evidence identity member')
-        # Validate the entire payload and capture the complete previous batch
-        # before mutating even the first destination.
-        before={};updates={}
-        for name,row in records.items():
-            path=member(state,name,pr);old=capture(path)
-            if row is None and name==f'ESCALATE-{pr}':continue
-            if row is not None:
-                raw=decode(row)
-                if name==evidence and old and old['mtime_ns']>row['mtime_ns'] and decode(old)!=raw:
-                    raise ValueError('newer local evidence not yet synchronized; reconcile first')
-            if name==f'repair-notes-{pr}.md':row=reconcile_notes(old,row)
-            before[name]=old;updates[name]=row
-        from repair_projection import claim_preflight,claim_preserve,installed
-        projection=claim_preflight(state,updates,before)
-        claim_preserve(state,projection,before)
-        journal_row=dict(version=1,pr=pr,before=before)
-        if len(json.dumps(journal_row,sort_keys=True).encode())>MAX_SNAPSHOT_BYTES:
-            raise ValueError('claim recovery journal exceeds MAX_SNAPSHOT_BYTES')
-        save(journal,journal_row,durable=True)
-        try:
-            for name,row in updates.items():write_record(member(state,name,pr),row)
-            sync_dir(state)
-            installed(state,projection,set())
-        except BaseException:
-            recover(state,pr,journal)
-            raise
-        journal.unlink();sync_dir(state)
+        current=capture_baseline_locked(state,pr)
+        if current!=expected:raise ValueError('claim state CAS baseline changed')
+        # Existing installer owns validation, custody and rollback under the same
+        # lock via the internal operation below.
+        _install_locked(snapshot,state,pr)
+        receipt=dict(version=1,pr=pr,generation=generation,central_revision=_snapshot_revision(snapshot,pr),baseline_revision=expected['revision'],installed_revision=_installed_revision(state,pr))
+        from pr_lifecycle import save
+        save(state/f'.claim-refresh-receipt-{pr}.json',receipt,durable=True)
+    return receipt
+
+
+def capture_baseline_locked(state,pr):
+    """Capture helper for callers that already own claim_mutex."""
+    names={f'evidence-{pr}.md',f'evidence-{pr}.md.identity.json',f'pending-squash-{pr}.json',f'pending-squash-{pr}.bundle',f'guidance-{pr}.md',f'repair-notes-{pr}.md',f'owner-continue-{pr}',f'fixcount-{pr}',f'pr-lifecycle-{pr}.json',f'counter-projections/{pr}.json',f'github-ci-only-{pr}','fix-round-limit',f'ESCALATE-{pr}',f'owner-scope-{pr}'}
+    names.update(p.name for p in Path(state).glob(f'guidance-used-{pr}-*.md'))
+    folder=Path(state)/'owner-grants'
+    if folder.exists():names.update('owner-grants/'+p.name for p in folder.iterdir() if re.fullmatch(r'(?:continue|scope)-'+re.escape(pr)+r'-[0-9a-f]{64}\.json',p.name))
+    members={}
+    for name in sorted(names):
+        row=capture(member(state,name,pr));members[name]=None if row is None else {'data':row['data'],'sha256':row['sha256']}
+    return dict(version=1,pr=pr,members=members,revision=_revision(members))
+
+
+def _snapshot_revision(snapshot,pr):
+    obj=json.loads(bounded_read(snapshot,'snapshot'));records=obj.get('records')
+    if obj.get('pr')!=pr or not isinstance(records,dict) or digest(json.dumps(records,sort_keys=True).encode())!=obj.get('sha256'):raise ValueError('snapshot revision mismatch')
+    return obj['sha256']
+
+
+def _installed_revision(state,pr):
+    baseline=capture_baseline_locked(state,pr)
+    return baseline['revision']
+
+
+def _install_locked(snapshot,state,pr):
+    _install_records_locked(snapshot,state,pr)
 
 
 if __name__=='__main__':
+    if len(sys.argv)>1 and sys.argv[1]=='baseline':
+        try:print(json.dumps(capture_baseline(sys.argv[2],sys.argv[3]),sort_keys=True))
+        except (OSError,ValueError,KeyError,TypeError,InstallRecoveryRefused) as error:
+            print('claim baseline unavailable: '+str(error),file=sys.stderr);sys.exit(1)
+        sys.exit(0)
+    if len(sys.argv)>1 and sys.argv[1]=='install-if-current':
+        try:apply_if_unchanged(sys.argv[2],sys.argv[3],sys.argv[4],sys.argv[5],sys.argv[6])
+        except (OSError,ValueError,KeyError,TypeError,InstallRecoveryRefused) as error:
+            print('authoritative snapshot not installed: '+str(error),file=sys.stderr);sys.exit(1)
+        sys.exit(0)
     commands={'acquire','renew','validate','release'}
     if len(sys.argv)>1 and sys.argv[1] in commands:
         from claim_lease_cli import dispatch

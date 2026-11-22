@@ -320,21 +320,17 @@ class CounterProjection(unittest.TestCase):
                 self.assertIn('fixcount-7', result['pull']['record_conflicts'])
                 self.assertNotIn('fixcount-7', result['pull']['files'])
 
-    def collector(self):
-        source = (Path(sg.__file__).parent / 'prep/claims.sh').read_text()
-        return source.split("<<'PYSNAPSHOT'\n", 1)[1].split('\nPYSNAPSHOT', 1)[0]
-
-    def test_actual_inline_collector_derives_counter_and_keeps_legacy_shape_without_account(self):
+    def test_central_reader_derives_counter_and_keeps_legacy_shape_without_account(self):
         (self.central / 'evidence-7.md').write_bytes(b'private external evidence input')
         (self.central / 'fixcount-7').write_bytes(b'1')
         env = dict(os.environ, PYTHONPATH=str(Path(sg.__file__).parent))
         def collect():
-            return subprocess.run([sys.executable,'-',str(self.central),'7'],input=self.collector(),
-                                  env=env,capture_output=True,text=True,timeout=10)
+            return subprocess.run([sys.executable,'-B',str(Path(sg.__file__).parent/'claim_snapshot_central.py'),
+                                   str(self.central),'7'],env=env,capture_output=True,text=True,timeout=10)
         legacy = collect(); self.assertEqual(legacy.returncode,0,legacy.stderr)
         value = json.loads(legacy.stdout)
         self.assertEqual(set(value), {'pr','records','sha256'})
-        self.assertNotIn('counter-projections/7.json', value['records'])
+        self.assertIsNone(value['records']['counter-projections/7.json'])
         adopted(self.central, baseline=1)
         (self.central / 'fixcount-7').write_bytes(b'99\n')
         actual = collect(); self.assertEqual(actual.returncode,0,actual.stderr)
@@ -418,6 +414,23 @@ class CounterProjection(unittest.TestCase):
         for payload,args in requests:
             with self.subTest(args=args),self.assertRaisesRegex(ValueError,'unreviewed remote sync payload operation'):
                 sync_dispatch.dispatch(shlex.join(['python3','-c',payload,*args]))
+
+    def test_claim_scope_and_nested_grants_remain_ordinary_authority(self):
+        import copy
+        import claim_snapshot
+        from repair_projection import claim_preflight, preflight
+        names=('owner-scope-42','owner-grants/continue-42-'+'a'*64+'.json',
+               'owner-grants/scope-42-'+'b'*64+'.json')
+        raw=b'{}'
+        values={name:dict(data=base64.b64encode(raw).decode(),sha256=hashlib.sha256(raw).hexdigest(),mtime_ns=0)
+                for name in names}
+        before={name:None for name in names}
+        for name in names:
+            claim_snapshot.member(self.worker,name,'42')
+            self.assertTrue(sg.authoritative(name,'42'))
+        checked=claim_preflight(self.worker,values,before)
+        preflight(self.worker,copy.deepcopy(checked),dict(files={},counter_receipts={}))
+        self.assertFalse(checked.get('counter_projections'))
 
     def test_standalone_legacy_copy_needs_no_accounting_package_and_keeps_unrelated_records(self):
         tools=self.root/'tools';tools.mkdir()

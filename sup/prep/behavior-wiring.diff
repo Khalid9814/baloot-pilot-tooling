@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '8c39fff8cfb7bd0db043f40d9040011f3a98abbd2824b890616c47959155f565':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '41838d479523d03c5efac05e3ad4d793f797094a9aec6e3768ec4740695d9429':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -304,31 +304,93 @@
 ++    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-v1 '$1' sknana '$$' '$boot' '$created'") || return 1
 ++  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim-repair-v1 "$1" khalidWorks $$) || return 1; fi
 +@@ -44 +62 @@
-@@ -322 +574 @@
+@@ -322 +574,7 @@
 -@@ -50 +50 @@
-+@@ -50 +68 @@
-@@ -325 +577,3 @@
++@@ -47 +65,3 @@
++-  local snapshot rc
+++  local snapshot baseline rc receipt
+++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
+++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
++@@ -49,2 +69,16 @@
++-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
+@@ -324,2 +582,19 @@
+-+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
-+@@ -52,0 +71 @@
-++sys.path.insert(0,str(root.parent/'sup'))
-+@@ -54,2 +73,2 @@
-@@ -326,0 +581 @@
-+-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
-@@ -328 +583,6 @@
+++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
+++  if ! python3 "$D/sup/claim_snapshot.py" baseline "$S" "$1" > "$baseline"; then
+++    rm -f "$snapshot" "$baseline"; return 1
+++  fi
+++  if ! $KW_SSH "python3 '${KW_S%/baloot-state}/sup/claim_snapshot_central.py' '$KW_S' '$1'" > "$snapshot"; then
+++    rm -f "$snapshot" "$baseline"; return 1
+++  fi
+++  if ! claim_fence "$1"; then
+++    rm -f "$snapshot" "$baseline"; echo 'claim no longer held' >&2; return 1
+++  fi
+++  if ! python3 "$D/sup/claim_snapshot.py" install-if-current "$snapshot" "$S" "$1" "$baseline" "$CLAIM_GENERATION"; then
+++    rm -f "$snapshot" "$baseline"; return 1
+++  fi
+++  receipt="$S/.claim-refresh-receipt-$1.json"
+++  if ! python3 - "$receipt" "$snapshot" "$baseline" "$1" "$CLAIM_GENERATION" <<'PYRECEIPT'
+++import json,sys
++@@ -52,24 +85,0 @@
++-root, pr = Path(sys.argv[1]), sys.argv[2]
++-def scan():
+@@ -327,2 +602,22 @@
+-+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
-++             f"fixcount-{pr}", f"pr-lifecycle-{pr}.json", f"github-ci-only-{pr}", "fix-round-limit",
-+@@ -75 +94,2 @@
++-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
++-             f"ESCALATE-{pr}"]
++-    names += sorted(p.name for p in root.glob(f"guidance-used-{pr}-*.md"))
++-    result = {}
++-    for name in names:
++-        path = root / name
++-        if path.is_symlink():
++-            raise ValueError("symlink state")
++-        try:
++-            before = path.stat()
++-        except FileNotFoundError:
++-            result[name] = None
++-            continue
++-        data = path.read_bytes()
++-        after = path.stat()
++-        if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
++-            raise ValueError("state moved during read")
++-        result[name] = dict(data=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest(), mtime_ns=after.st_mtime_ns)
++-    if not result[f"evidence-{pr}.md"] or not result[f"evidence-{pr}.md"]["data"]:
++-        raise ValueError("required authoritative evidence missing")
 +-    return result
-++    from repair_projection import claim_source
-++    return claim_source(root,pr,result)
-+@@ -77,3 +97,5 @@
-@@ -337 +597 @@
++@@ -77,9 +87,14 @@
+@@ -332,6 +627,21 @@
+-+    with (root/".claimlock.mutex").open("a") as lock:
+-+        fcntl.flock(lock,fcntl.LOCK_EX)
+-+        records = scan()
+-+        if records != scan():
+-+            raise ValueError("state revision changed during snapshot")
 -@@ -87,45 +89 @@
-+@@ -87,2 +109,40 @@
-@@ -340 +600,41 @@
++-    payload = json.dumps(records, sort_keys=True).encode()
++-    print(json.dumps(dict(pr=pr, sha256=hashlib.sha256(payload).hexdigest(), records=records)))
++-except (OSError, ValueError) as error:
++-    print(f"authoritative state unavailable: {error}", file=sys.stderr)
++-    sys.exit(1)
++-PYSNAPSHOT
+++    row=json.loads(Path(sys.argv[1]).read_bytes())
+++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
+++    baseline=json.loads(Path(sys.argv[3]).read_bytes())
+++    if row.get('pr')!=sys.argv[4] or row.get('generation')!=sys.argv[5]:
+++        raise ValueError('claim refresh receipt generation mismatch')
+++    if (row.get('central_revision')!=snapshot.get('sha256') or
+++            row.get('baseline_revision')!=baseline.get('revision') or
+++            not isinstance(row.get('installed_revision'),str)):
+++        raise ValueError('claim refresh receipt mismatch')
+++except FileNotFoundError:
+++    raise SystemExit('claim refresh receipt missing')
+++except (OSError,ValueError,TypeError) as error:
+++    print(error,file=sys.stderr);raise SystemExit(1)
+++PYRECEIPT
++@@ -87,2 +102,39 @@
+@@ -340 +650,40 @@
 --from pathlib import Path
-++  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
-++  rc=$?; rm -f "$snapshot"; return "$rc"
+++  rc=$?; rm -f "$snapshot" "$baseline"; return "$rc"
 ++}
 ++# Lesson 209: archive and verify admission on khalidWorks before implementation; preserve append-only records.
 ++
@@ -367,8 +429,8 @@
 ++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
-+@@ -90,45 +150,93 @@
-@@ -383 +683,96 @@
++@@ -90,45 +142,93 @@
+@@ -383 +732,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -446,5 +508,3 @@
 ++import hashlib,sys
 ++from pathlib import Path
 ++sys.path.insert(0,sys.argv[1])
-++from repair_lifecycle.records import read
-++raw=read(Path(sys.argv[2]),16*1024*1024,missing=None) if sys.argv[2] else None

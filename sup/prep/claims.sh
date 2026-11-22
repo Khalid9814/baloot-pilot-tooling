@@ -62,52 +62,44 @@ claim_pr() {
 release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 
 refresh_claim_state() { # Never start a remote writer from partial/failed state reads.
-  local snapshot rc
+  local snapshot baseline rc receipt
+  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
+  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
   snapshot=$(mktemp "$S/.claim-snapshot-$1.XXXXXX") || return 1
-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-import base64, fcntl, hashlib, json, sys
+  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
+  if ! python3 "$D/sup/claim_snapshot.py" baseline "$S" "$1" > "$baseline"; then
+    rm -f "$snapshot" "$baseline"; return 1
+  fi
+  if ! $KW_SSH "python3 '${KW_S%/baloot-state}/sup/claim_snapshot_central.py' '$KW_S' '$1'" > "$snapshot"; then
+    rm -f "$snapshot" "$baseline"; return 1
+  fi
+  if ! claim_fence "$1"; then
+    rm -f "$snapshot" "$baseline"; echo 'claim no longer held' >&2; return 1
+  fi
+  if ! python3 "$D/sup/claim_snapshot.py" install-if-current "$snapshot" "$S" "$1" "$baseline" "$CLAIM_GENERATION"; then
+    rm -f "$snapshot" "$baseline"; return 1
+  fi
+  receipt="$S/.claim-refresh-receipt-$1.json"
+  if ! python3 - "$receipt" "$snapshot" "$baseline" "$1" "$CLAIM_GENERATION" <<'PYRECEIPT'
+import json,sys
 from pathlib import Path
-root, pr = Path(sys.argv[1]), sys.argv[2]
-sys.path.insert(0,str(root.parent/'sup'))
-def scan():
-    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
-             f"fixcount-{pr}", f"pr-lifecycle-{pr}.json", f"github-ci-only-{pr}", "fix-round-limit",
-             f"ESCALATE-{pr}"]
-    names += sorted(p.name for p in root.glob(f"guidance-used-{pr}-*.md"))
-    result = {}
-    for name in names:
-        path = root / name
-        if path.is_symlink():
-            raise ValueError("symlink state")
-        try:
-            before = path.stat()
-        except FileNotFoundError:
-            result[name] = None
-            continue
-        data = path.read_bytes()
-        after = path.stat()
-        if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
-            raise ValueError("state moved during read")
-        result[name] = dict(data=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest(), mtime_ns=after.st_mtime_ns)
-    if not result[f"evidence-{pr}.md"] or not result[f"evidence-{pr}.md"]["data"]:
-        raise ValueError("required authoritative evidence missing")
-    from repair_projection import claim_source
-    return claim_source(root,pr,result)
 try:
-    with (root/".claimlock.mutex").open("a") as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
-        records = scan()
-        if records != scan():
-            raise ValueError("state revision changed during snapshot")
-    payload = json.dumps(records, sort_keys=True).encode()
-    print(json.dumps(dict(pr=pr, sha256=hashlib.sha256(payload).hexdigest(), records=records)))
-except (OSError, ValueError) as error:
-    print(f"authoritative state unavailable: {error}", file=sys.stderr)
-    sys.exit(1)
-PYSNAPSHOT
+    row=json.loads(Path(sys.argv[1]).read_bytes())
+    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
+    baseline=json.loads(Path(sys.argv[3]).read_bytes())
+    if row.get('pr')!=sys.argv[4] or row.get('generation')!=sys.argv[5]:
+        raise ValueError('claim refresh receipt generation mismatch')
+    if (row.get('central_revision')!=snapshot.get('sha256') or
+            row.get('baseline_revision')!=baseline.get('revision') or
+            not isinstance(row.get('installed_revision'),str)):
+        raise ValueError('claim refresh receipt mismatch')
+except FileNotFoundError:
+    raise SystemExit('claim refresh receipt missing')
+except (OSError,ValueError,TypeError) as error:
+    print(error,file=sys.stderr);raise SystemExit(1)
+PYRECEIPT
   then rm -f "$snapshot"; return 1; fi
-  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
-  rc=$?; rm -f "$snapshot"; return "$rc"
+  rc=$?; rm -f "$snapshot" "$baseline"; return "$rc"
 }
 # Lesson 209: archive and verify admission on khalidWorks before implementation; preserve append-only records.
 

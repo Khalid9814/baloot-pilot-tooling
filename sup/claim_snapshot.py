@@ -27,6 +27,15 @@ LEASE_TTL_NS = 120 * 1_000_000_000
 LEASE_MAX_NS = 900 * 1_000_000_000
 LEASE_FILE_MAX = 16 * 1024 * 1024
 LEASE_TREE_MAX = 64 * 1024 * 1024
+CLAIM_HOLDER_MAX = 512
+CLAIM_GENERATION_MAX = 128
+CLAIM_LEASE_MAX = 4 * 1024 * 1024
+
+
+def _read(path, limit, *, missing=False):
+    from repair_lifecycle.records import read
+    if (raw:=read(path, limit)) is None and not missing: raise FileNotFoundError(Path(path))
+    return raw
 
 
 class LeaseRefused(ValueError):
@@ -61,7 +70,7 @@ def _capture(state,pr):
         try:
             st=path.lstat()
             if not stat.S_ISREG(st.st_mode): _refuse('lease input invalid')
-            files[name]=path.read_bytes()
+            files[name]=_read(path,LEASE_FILE_MAX)
         except FileNotFoundError: files[name]=None
         except LeaseRefused: raise
         except OSError as exc: raise LeaseRefused('lease input unreadable') from exc
@@ -93,7 +102,7 @@ def _capture(state,pr):
     for marker in markers:
         if '.handled-' in marker.name: continue
         if marker.is_symlink() or not marker.is_file(): _refuse('lease input invalid')
-        try: raw=marker.read_bytes()
+        try: raw=_read(marker,4096)
         except OSError as exc: raise LeaseRefused('lease input unreadable') from exc
         try: fields=raw.decode('utf-8').split()
         except UnicodeDecodeError: continue
@@ -114,7 +123,7 @@ def _capture(state,pr):
                 if stat.S_ISDIR(st.st_mode): tree.append((rel,'dir',mode,b'')); continue
                 if not stat.S_ISREG(st.st_mode): _refuse('lease input invalid')
                 if st.st_size>LEASE_FILE_MAX: _refuse('lease recovery file too large')
-                try: data=path.read_bytes()
+                try: data=_read(path,LEASE_FILE_MAX)
                 except OSError as exc: raise LeaseRefused('lease input unreadable') from exc
                 total+=len(data)
                 if total>LEASE_TREE_MAX: _refuse('lease recovery tree too large')
@@ -136,16 +145,14 @@ def _holder(state,pr,holder):
     directory=Path(state)/f'claimlock-{pr}'
     try:
         if directory.is_symlink() or not directory.is_dir(): _refuse('wrong holder')
-        gen=(directory/'generation').read_text().strip()
+        gen=_read(directory/'generation',CLAIM_GENERATION_MAX).decode().strip()
         if gen!=holder['claim_generation']: _refuse('wrong holder')
-        if (directory/'holder').read_text().strip()!=f"{holder['host']} {holder['pid']}":
+        if _read(directory/'holder',CLAIM_HOLDER_MAX).decode().strip()!=f"{holder['host']} {holder['pid']}":
             _refuse('wrong holder')
         # Classify identity-file read/parse failures separately from claim-file failures.
-        identity_path=directory/'identity.json'
         try:
             # repair_lifecycle.records.read rejects links, special files and oversized records.
-            from repair_lifecycle.records import read
-            identity=json.loads(read(identity_path,4096))
+            identity=json.loads(_read(directory/'identity.json',4096))
         except (json.JSONDecodeError,ValueError,OSError,UnicodeDecodeError,RecursionError,TypeError) as exc:
             raise LeaseRefused('claim process identity is unavailable') from exc
         if (not isinstance(identity,dict) or type(identity.get('pid')) is not int or
@@ -178,7 +185,7 @@ def _load_lease(state,pr):
     except OSError as exc: raise LeaseRefused('lease corrupt') from exc
     if not stat.S_ISREG(info.st_mode): _refuse('lease corrupt')
     try:
-        row=json.loads(path.read_bytes())
+        row=json.loads(_read(path,CLAIM_LEASE_MAX))
         fields={'version','pr','revision','holder','token_sha256','digest','issued_at_ns','expires_at_ns','max_expires_at_ns','last_server_time_ns'}
         if (not isinstance(row,dict) or set(row) not in (fields,fields|{'superseded_lease'}) or type(row.get('version')) is not int or row['version']!=1 or
             row.get('pr')!=pr or type(row.get('revision')) is not int or row['revision']<1 or
@@ -227,7 +234,7 @@ def _identity_match(state,pr,row,holder,token):
         _refuse('wrong holder')
     directory=Path(state)/f'claimlock-{pr}'
     try:
-        generation=(directory/'generation').read_text().strip()
+        generation=_read(directory/'generation',CLAIM_GENERATION_MAX).decode().strip()
         if generation!=row['holder']['claim_generation']: _refuse('lease superseded')
     except LeaseRefused: raise
     except (ValueError,OSError) as exc: raise LeaseRefused('wrong holder') from exc
@@ -242,7 +249,7 @@ def _locked(state,pr,operation,holder,token=None):
         _refuse('wrong holder')
     if operation=='acquire':
         if row and row.get('holder') is not None and row.get('expires_at_ns',0)>now:
-            try: generation=(Path(state)/f'claimlock-{pr}'/'generation').read_text().strip()
+            try: generation=_read(Path(state)/f'claimlock-{pr}'/'generation',CLAIM_GENERATION_MAX).decode().strip()
             except (ValueError,OSError) as exc: raise LeaseRefused('wrong holder') from exc
             if generation!=row['holder']['claim_generation']:
                 superseded=dict(holder=row['holder'],token_sha256=row['token_sha256'])
@@ -281,11 +288,8 @@ def digest(raw):return hashlib.sha256(raw).hexdigest()
 
 
 def bounded_read(path, label):
-    with open(path, 'rb') as stream:
-        raw = stream.read(MAX_SNAPSHOT_BYTES + 1)
-    if len(raw) > MAX_SNAPSHOT_BYTES:
-        raise ValueError(f'claim {label} exceeds MAX_SNAPSHOT_BYTES')
-    return raw
+    try: return _read(path,MAX_SNAPSHOT_BYTES)
+    except ValueError as exc: raise ValueError(f'claim {label} exceeds MAX_SNAPSHOT_BYTES') from exc
 
 
 def member(state,name,pr):
@@ -303,7 +307,7 @@ def member(state,name,pr):
 
 def capture(path):
     try:
-        raw=path.read_bytes();stamp=path.stat().st_mtime_ns
+        raw,stamp=_read(path,MAX_SNAPSHOT_BYTES,missing=True),path.stat().st_mtime_ns
     except FileNotFoundError:return None
     return dict(data=base64.b64encode(raw).decode(),sha256=digest(raw),mtime_ns=stamp)
 

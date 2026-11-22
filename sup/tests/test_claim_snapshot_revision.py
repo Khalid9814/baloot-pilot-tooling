@@ -204,11 +204,11 @@ class ClaimSnapshotRevision(unittest.TestCase):
         row=self.acquire()
         with mock.patch('repair_lifecycle.records.lease_identity',side_effect=ValueError('claim generation read')):
             with self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):self.validate(self.holder,row['token'])
-        original=Path.read_text
-        def read_text(path,*args,**kwargs):
-            if path.name=='generation':raise OSError('generation read')
-            return original(path,*args,**kwargs)
-        with mock.patch.object(Path,'read_text',read_text):
+        from repair_lifecycle.records import read as record_read
+        def failed_generation_read(path,*args,**kwargs):
+            if Path(path).name=='generation':raise OSError('generation read')
+            return record_read(path,*args,**kwargs)
+        with mock.patch('repair_lifecycle.records.read',failed_generation_read):
             with self.assertRaisesRegex(ValueError,'^wrong holder$'):self.validate(self.holder,row['token'])
         from repair_lifecycle.records import read as bounded_read
         def failed_identity_read(path,*args,**kwargs):
@@ -233,6 +233,36 @@ class ClaimSnapshotRevision(unittest.TestCase):
                 self.validate(self.holder,row['token'])
         finally:
             identity.unlink(missing_ok=True)
+
+    def test_claimlock_metadata_fifo_and_oversized_refuse_at_each_site(self):
+        sites=('holder-generation','holder','identity-match-generation','locked-generation')
+        for site in sites:
+            for kind in ('fifo','oversized'):
+                with self.subTest(site=site,kind=kind):
+                    (self.claim/'generation').write_text(self.generation+'\n')
+                    (self.claim/'holder').write_text('khalidWorks 42\n')
+                    (self.claim/'identity.json').write_text(json.dumps(
+                        dict(pid=42,boot='boot-x',created=100.5,observed=100.5)))
+                    (self.state/f'.claim-lease-{self.pr}.json').unlink(missing_ok=True)
+                    path=self.claim/('generation' if site.endswith('generation') else 'holder')
+                    if kind=='fifo':path.unlink();os.mkfifo(path)
+                    else:path.write_bytes(b'x'*((128 if path.name=='generation' else 512)+1))
+                    try:
+                        if site.startswith('holder-'):
+                            call=lambda:leases._holder(self.state,self.pr,self.holder)
+                        else:
+                            path.unlink(missing_ok=True)
+                            (self.claim/'generation').write_text(self.generation+'\n')
+                            (self.claim/'holder').write_text('khalidWorks 42\n')
+                            row=self.acquire()
+                            path=self.claim/'generation'
+                            if kind=='fifo':path.unlink();os.mkfifo(path)
+                            else:path.write_bytes(b'x'*129)
+                            call=(lambda:self.acquire()) if site=='locked-generation' else (
+                                lambda:self.validate(self.holder,row['token']))
+                        with self.assertRaises(ValueError):call()
+                    finally:
+                        path.unlink(missing_ok=True)
 
     def test_MUTATION_IDENTITY_UNBOUNDED_READ(self):
         row=self.acquire();original=Path.read_bytes;seen=[]

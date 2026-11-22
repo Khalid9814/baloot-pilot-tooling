@@ -42,8 +42,7 @@ class NeedsFixRepair(unittest.TestCase):
         self.write_record()
         self.meta_file = self.tmp / 'repair-meta.json'
         self.sequence_file = self.tmp / 'pr-sequence.json'
-        self.meta = self.metadata()
-        self.sequence = [self.meta] * 4
+        self.meta = self.metadata(); self.sequence = [self.meta] * 4
         self.write_github()
         bins = Path(self.env['PATH'].split(':')[0])
         (bins / 'git').write_text(r'''#!/bin/bash
@@ -52,6 +51,7 @@ if [[ " $* " == *" clone "* ]]; then
   args=("$@"); dest="${args[${#args[@]}-1]}"; url="${args[${#args[@]}-2]}"
   exec "$REAL_GIT" clone -q "${url/https:\/\/github.com\/$TEST_REPO/$TEST_ORIGIN}" "$dest"
 fi
+if [[ "$1" == fetch && "$*" != *refs/pull/* ]]; then exit 0; elif [[ "$1" == show && "$*" == *:sup/cmdlink/extraction.json* ]]; then "$REAL_GIT" -C "$TEST_ENGINE" show "${@: -1}"; exit $?; fi
 if [[ " $* " == *" push "* ]]; then
   echo "push $(date +%s%N) $*" >> "$TEST_ORDER"
   [ "${TEST_PUSH_FAIL:-}" != yes ] || exit 1
@@ -97,7 +97,7 @@ esac
         base_python = bins / 'python3'
         base_python.rename(bins / 'python3-base')
         base_python.write_text('''#!/bin/bash
-case "$*" in *size_guard.py*) echo sizeguard >> "$TEST_PHASES"; echo "size-root=$6" >> "$TEST_PHASES"; echo "size $(date +%s%N)" >> "$TEST_ORDER"; [ "${TEST_SIZE_FAIL:-}" != yes ] || exit 1 ;; esac
+if [[ "$*" == *"size_guard.py --root"* ]]; then echo sizeguard >> "$TEST_PHASES"; echo "size-root=$6" >> "$TEST_PHASES"; echo "size $(date +%s%N)" >> "$TEST_ORDER"; [ "${TEST_SIZE_FAIL:-}" != yes ] || exit 1; fi
 exec "$(dirname "$0")/python3-base" "$@"
 ''')
         base_python.chmod(0o755)
@@ -134,7 +134,7 @@ exit 0
         self.events = self.tmp / 'external-events'
         self.prompts = self.tmp / 'prompts'
         self.session_file = self.tmp / 'writer-session'
-        self.env.update(TEST_REPO='example/repo', TEST_ORIGIN=str(self.origin),
+        self.env.update(TEST_REPO='example/repo', TEST_ORIGIN=str(self.origin), TEST_ENGINE=str(Path(__file__).resolve().parents[2]),
                         TEST_PR=str(self.pr), TEST_SHA=self.sha,
                         TEST_META_FILE=str(self.meta_file), TEST_SEQUENCE_FILE=str(self.sequence_file),
                         TEST_PR_VIEW_COUNT=str(self.tmp / 'view-count'),
@@ -230,7 +230,7 @@ exit 0
         self.git(['--git-dir', str(self.origin), 'update-ref', f'refs/pull/{self.pr}/head', wrong])
         result = self.run_repair()
         self.assertEqual(result.returncode, 2, result.stderr)
-        fetch = next(c for c in self.calls_made() if ' fetch ' in c)
+        fetch = next(c for c in self.calls_made() if ' fetch ' in c and 'refs/pull/' in c)
         self.assertIn(f'refs/pull/{self.pr}/head:refs/pilot/needs-fix/{self.pr}', fetch)
         self.assertNotIn('*', fetch)
         self.assertFalse(any(c.startswith('codex ') for c in self.calls_made()))

@@ -83,6 +83,26 @@ class SyncLanding(unittest.TestCase):
     git=fixture.Landing.git
     commit=fixture.Landing.commit
     install=fixture.Landing.install
+    def test_new_registry_package_reaches_landed_and_worker_generations(self):
+        import code_generation as code
+        source='sup/primary_evidence_parts/__init__.py'
+        contents=b'KIND_REQUIRED_BINDINGS = {}\n'
+        path=self.tree/source
+        path.parent.mkdir(parents=True)
+        path.write_bytes(contents)
+        self.commit()
+        tools=self.root/'empty-tools';tools.mkdir()
+        for directory in land.COMPANION_DIRS:
+            (tools/directory).mkdir()
+        assembled=self.root/'assembled'
+        land._copy_candidate(self.tree,tools,assembled)
+        landed=assembled/'baloot-autopilot3'/source
+        self.assertEqual(landed.read_bytes(),contents)
+        worker_root=self.root/'worker'
+        member='baloot-autopilot3/'+source
+        generation=code.materialize(worker_root,{member:contents},self.base)
+        self.assertEqual((generation/member).read_bytes(),contents)
+
     def test_sync_command_is_visible_only_after_activation_journal_is_lifted(self):
         queue=land.queue_sync
         def immediate_worker(path,identity):

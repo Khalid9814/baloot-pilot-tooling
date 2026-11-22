@@ -103,9 +103,8 @@ def _capture(state,pr):
         try: raw=_read(marker,4096)
         except (OSError,ValueError) as exc: raise LeaseRefused('lease input unreadable') from exc
         try: fields=raw.decode('utf-8').split()
-        except UnicodeDecodeError: continue
+        except UnicodeDecodeError: _refuse('lease input invalid')
         if not fields or fields[-1] != 'pr='+pr: continue
-        if not re.fullmatch(r'pr=[1-9][0-9]*',fields[-1]): _refuse('lease input invalid')
         root=state/marker.name[len('ESCALATE-task-'):]
         if root.is_symlink() or not root.is_dir(): _refuse('lease input invalid')
         tree=[]; total=0

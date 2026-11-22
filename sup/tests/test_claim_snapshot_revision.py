@@ -58,10 +58,14 @@ class ClaimSnapshotRevision(ClaimSnapshotFixture, unittest.TestCase):
         with self.subTest(site='claim lease'),self.assertRaisesRegex(ValueError,'^lease corrupt$'):self.acquire()
         (self.state/'decision-inventory.json').write_text(nested)
         with self.subTest(site='decision inventory'),self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):self.locked(leases._capture)
-    def test_unbound_incident_marker_is_skipped(self):
-        row=self.acquire();marker=self.state/'ESCALATE-task-task-incident-unbound'
-        marker.write_text('incident pr=\n');(self.state/'task-incident-unbound').mkdir()
-        self.assertEqual(self.validate(self.holder,row['token'])['revision'],row['revision'])
+    def test_incident_marker_filter_and_malformed_refusal(self):
+        for suffix,raw,error in (('unbound',b'incident pr=\n',None),('handled',b'incident pr=12\n',None),('unhandled',b'incident pr=12\n','lease digest mismatch'),('malformed',b'\xff','lease input invalid')):
+            with self.subTest(marker=suffix):
+                (self.state/f'.claim-lease-{self.pr}.json').unlink(missing_ok=True);row=self.acquire()
+                marker=self.state/(f'ESCALATE-task-task-incident-{suffix}'+('.handled-test' if suffix=='handled' else ''));marker.write_bytes(raw);root=self.state/marker.name[len('ESCALATE-task-'):];root.mkdir() if suffix in ('handled','unhandled') else None
+                if error:
+                    with self.assertRaisesRegex(ValueError,'^'+error+'$'):self.validate(self.holder,row['token'])
+                else:self.assertEqual(self.validate(self.holder,row['token'])['revision'],row['revision'])
     def test_incident_and_recovery_digest_changes(self):
         row=self.acquire();marker=self.state/'ESCALATE-task-task-incident-x';root=self.state/'task-incident-x'
         root.mkdir();(root/'history.bundle').write_bytes(b'one');marker.write_text('incident pr=12\n')

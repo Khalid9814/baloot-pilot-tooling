@@ -170,19 +170,17 @@ class DecisionInventoryViewTests(unittest.TestCase):
         with self.assertRaises(InventoryUnavailable):read_view(self.state)
 
     def test_fifo_and_oversized_inputs_are_unavailable(self):
-        from unittest.mock import call;from repair_lifecycle import records
-        os.mkfifo(self.state/'decision-inventory.json')
+        from unittest.mock import call;from repair_lifecycle import records;manifest=self.state/'decision-inventory.json';os.mkfifo(manifest)
         with self.assertRaises(InventoryUnavailable):read_view(self.state)
-        (self.state/'decision-inventory.json').unlink()
+        manifest.unlink()
         with patch('decision_inventory.INVENTORY_BYTES',8),patch.object(records,'read',wraps=records.read) as spy:
-            (self.state/'decision-inventory.json').write_bytes(b'x'*9)
+            manifest.write_bytes(b'x'*9)
             with self.assertRaises(InventoryUnavailable):read_view(self.state)
-            self.assertIn(call(self.state/'decision-inventory.json',8),spy.call_args_list)
-        self.publish({'fix-round-limit':b'5'})
-        (self.state/'fix-round-limit').write_bytes(b'x'*5)
+            self.assertIn(call(manifest,8),spy.call_args_list)
+        self.publish({'fix-round-limit':b'5'});decision=self.state/'fix-round-limit';decision.write_bytes(b'x'*5)
         with patch('decision_inventory.DECISION_BYTES',4),patch.object(records,'read',wraps=records.read) as spy:
             with self.assertRaises(InventoryUnavailable):read_view(self.state)
-            self.assertIn(call(self.state/'fix-round-limit',4),spy.call_args_list)
+            self.assertIn(call(decision,4),spy.call_args_list)
 
     def test_MUTATION_INVENTORY_RECURSION(self):
         nested='['*20000+']'*20000;(self.state/'decision-inventory.json').write_text(nested)

@@ -7,6 +7,7 @@ import io
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -52,6 +53,36 @@ class OwnerDeliveryBoundary(unittest.TestCase):
         self.assertEqual(seen,['callback-returned'])
         wake.assert_called_once()
         self.assertTrue(self.q.load()['active']['delivery']['woken'])
+
+    def test_watchdog_cannot_recover_reservation_during_publication(self):
+        entered=threading.Event();continue_publish=threading.Event();delivery_done=threading.Event()
+        failures=[];results=[]
+        def publish(_):
+            entered.set()
+            if not continue_publish.wait(5):raise TimeoutError('publication interleave timed out')
+            publish_question(self.root/'outbox','Question','interleave-7',['fixture-wake'],state=self.state)
+        def reserve():
+            try:self.q.reserve(self.r,'MERGE-APPROVAL',[self.r],publish=publish)
+            except BaseException as exc:failures.append(exc)
+        def watchdog():
+            try:results.append(_deliver(self.q,revalidate=False))
+            except BaseException as exc:failures.append(exc)
+            finally:delivery_done.set()
+        with patch('owner_requests.subprocess.run',side_effect=self.completed_wake):
+            publisher=threading.Thread(target=reserve);publisher.start()
+            self.assertTrue(entered.wait(2),'publisher did not reach the callback')
+            worker=threading.Thread(target=watchdog);worker.start()
+            try:
+                self.assertTrue(delivery_done.wait(2),'watchdog did not leave while publication held the lock')
+                self.assertEqual(results,[0],'watchdog should defer recovery when publication owns the merge lock')
+                self.assertIsNotNone(self.q.load()['active'],'recovery cleared a live reservation')
+            finally:
+                continue_publish.set()
+                publisher.join(5);worker.join(5)
+        self.assertFalse(publisher.is_alive());self.assertFalse(worker.is_alive())
+        self.assertEqual(failures,[])
+        self.assertIsNotNone(self.q.load()['active'])
+        self.assertIsInstance(self.q.load()['active'].get('delivery'),dict)
 
     def test_callback_without_durable_intent_does_not_deliver_or_clear_reservation(self):
         with patch('owner_requests.publish_question') as publication, patch('owner_requests.subprocess.run') as wake:
@@ -145,7 +176,7 @@ class OwnerDeliveryBoundary(unittest.TestCase):
     def test_forged_success_receipts_never_wake_or_complete(self):
         from owner_delivery.defer import defer_delivery
         from owner_requests import _deliver
-        for forged in ('message_sha256','attempt','symlink'):
+        for forged in ('message_sha256','attempt','well_formed_wrong_attempt','symlink'):
             with self.subTest(forged=forged),tempfile.TemporaryDirectory() as tmp:
                 root=Path(tmp);state=root/'state';q=Requests(state,time.time())
                 q._reserve(row(7,owner_merge=True),'MERGE-APPROVAL',[row(7,owner_merge=True)])
@@ -158,6 +189,7 @@ class OwnerDeliveryBoundary(unittest.TestCase):
                                  status='success',completed_at=q.now)
                     if forged=='message_sha256':payload['message_sha256']='0'*64
                     if forged=='attempt':payload['attempt']='bogus'
+                    if forged=='well_formed_wrong_attempt':payload['attempt']='f'*32
                     target.write_text(json.dumps(payload))
                     if forged=='symlink':receipt.symlink_to(target)
                     else:receipt.write_text(json.dumps(payload))
@@ -169,6 +201,47 @@ class OwnerDeliveryBoundary(unittest.TestCase):
                 self.assertNotIn('completion',active['delivery'])
                 self.assertEqual(active['delivery']['attempts'],1)
                 self.assertGreater(active['delivery']['next_retry'],q.now)
+
+    def test_terminal_deadline_and_malformed_receipts_alert_crit_at_attempt_three(self):
+        from owner_delivery.defer import defer_delivery
+        cases=('terminal_same_call','terminal_receipt','deadline','malformed')
+        for case in cases:
+            with self.subTest(case=case),tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);state=root/'state';q=Requests(state,time.time())
+                request=row(7,owner_merge=True);q._reserve(request,'MERGE-APPROVAL',[request])
+                with defer_delivery():publish_question(root/'outbox','Question','alert-'+case,['fixture-wake'],state=state)
+                attempt='a'*32;receipt=state/'owner-delivery-receipts'/(attempt+'.json')
+                receipt.parent.mkdir(parents=True,exist_ok=True)
+                with q.transaction():
+                    data=q.load();delivery=data['active']['delivery'];delivery['attempts']=2
+                    if case!='terminal_same_call':
+                        delivery['inflight']=dict(attempt=attempt,receipt=str(receipt),deadline=q.now-1)
+                    delivery['next_retry']=0;q.save(data)
+                if case=='terminal_receipt':
+                    receipt.write_text(json.dumps(dict(attempt=attempt,key=delivery['key'],
+                        message_sha256=hashlib.sha256(delivery['block'].encode()).hexdigest(),
+                        status='failure',completed_at=q.now)))
+                elif case=='malformed':receipt.write_text('{')
+                def terminal_failure(command,**kwargs):
+                    command_receipt=Path(command[command.index('--receipt')+1])
+                    command_attempt=command[command.index('--attempt')+1]
+                    command_receipt.parent.mkdir(parents=True,exist_ok=True)
+                    command_receipt.write_text(json.dumps(dict(attempt=command_attempt,key=command[1],
+                        message_sha256=hashlib.sha256(command[2].encode()).hexdigest(),
+                        status='failure',completed_at=q.now)))
+                effect=terminal_failure if case=='terminal_same_call' else None
+                with patch('owner_requests.subprocess.run',side_effect=effect) as wake:
+                    self.assertEqual(_deliver(q,revalidate=False),1)
+                if case=='terminal_same_call':wake.assert_called_once()
+                else:wake.assert_not_called()
+                alert=json.loads((state/'enforcement-question-alert.json').read_text())
+                self.assertEqual(alert['severity'],'CRIT')
+                self.assertIn('attempt 3:',alert['reason'])
+                expected={'terminal_same_call':'terminal notification failure',
+                    'terminal_receipt':'terminal notification failure',
+                    'deadline':'notification completion unknown after deadline',
+                    'malformed':'Expecting property name enclosed in double quotes'}[case]
+                self.assertIn(expected,alert['reason'])
 
     def test_retry_failure_restores_legacy_alert_crit_and_stderr(self):
         from owner_delivery.defer import defer_delivery

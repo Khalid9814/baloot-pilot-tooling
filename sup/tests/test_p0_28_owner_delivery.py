@@ -202,6 +202,36 @@ class OwnerDeliveryBoundary(unittest.TestCase):
                 self.assertEqual(active['delivery']['attempts'],1)
                 self.assertGreater(active['delivery']['next_retry'],q.now)
 
+    def test_stored_receipt_with_wrong_well_formed_attempt_stays_pending(self):
+        from owner_delivery.defer import defer_delivery
+        from owner_requests import _deliver
+        self.q._reserve(self.r,'MERGE-APPROVAL',[self.r])
+        with defer_delivery():
+            publish_question(self.root/'outbox','Question','stored-wrong-attempt-7',
+                             ['fixture-wake'],state=self.state)
+        attempt='a'*32;receipt=self.state/'owner-delivery-receipts'/(attempt+'.json')
+        receipt.parent.mkdir(parents=True,exist_ok=True)
+        with self.q.transaction():
+            data=self.q.load();delivery=data['active']['delivery']
+            delivery['inflight']=dict(attempt=attempt,receipt=str(receipt),deadline=self.q.now+30)
+            delivery['next_retry']=0;self.q.save(data)
+        receipt.write_text(json.dumps(dict(attempt='f'*32,key=delivery['key'],
+            message_sha256=hashlib.sha256(delivery['block'].encode()).hexdigest(),
+            status='success',completed_at=self.q.now)))
+
+        with patch('owner_requests.subprocess.run') as wake:
+            self.assertEqual(_deliver(self.q,revalidate=False),1)
+        wake.assert_not_called()
+        active=self.q.load()['active'];pending=active['delivery']
+        self.assertFalse(pending['woken'])
+        self.assertNotIn('completion',pending)
+        self.assertEqual(pending['inflight']['attempt'],attempt)
+        self.assertEqual(pending['attempts'],1)
+        alert=json.loads((self.state/'enforcement-question-alert.json').read_text())
+        self.assertEqual(alert['severity'],'WARN')
+        self.assertIn('owner question delivery pending',alert['reason'])
+        self.assertIn('invalid or mismatched terminal wake receipt',alert['reason'])
+
     def test_terminal_deadline_and_malformed_receipts_alert_crit_at_attempt_three(self):
         from owner_delivery.defer import defer_delivery
         cases=('terminal_same_call','terminal_receipt','deadline','malformed')

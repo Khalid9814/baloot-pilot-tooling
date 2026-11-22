@@ -142,10 +142,11 @@ def _holder(state,pr,holder):
             _refuse('wrong holder')
         # Classify identity-file read/parse failures separately from claim-file failures.
         identity_path=directory/'identity.json'
-        if identity_path.is_symlink(): _refuse('claim process identity is unavailable')
         try:
-            identity=json.loads(identity_path.read_bytes())
-        except (json.JSONDecodeError,ValueError,OSError,UnicodeDecodeError,RecursionError) as exc:
+            # repair_lifecycle.records.read rejects links, special files and oversized records.
+            from repair_lifecycle.records import read
+            identity=json.loads(read(identity_path,4096))
+        except (json.JSONDecodeError,ValueError,OSError,UnicodeDecodeError,RecursionError,TypeError) as exc:
             raise LeaseRefused('claim process identity is unavailable') from exc
         if (not isinstance(identity,dict) or type(identity.get('pid')) is not int or
                 not isinstance(identity.get('boot'),str) or not identity['boot'] or

@@ -98,6 +98,11 @@ class ClaimSnapshotRevision(unittest.TestCase):
         with self.subTest(site='claim lease'),self.assertRaisesRegex(ValueError,'^lease corrupt$'):
             self.acquire()
 
+    def test_deep_inventory_json_refuses_through_capture(self):
+        (self.state/'decision-inventory.json').write_text('['*20000+']'*20000)
+        with self.assertRaisesRegex(ValueError,'^decision inventory unavailable$'):
+            self.locked(leases._capture)
+
     def test_unbound_incident_marker_is_skipped(self):
         row=self.acquire();marker=self.state/'ESCALATE-task-task-incident-unbound'
         marker.write_text('incident pr=\n');(self.state/'task-incident-unbound').mkdir()
@@ -205,12 +210,38 @@ class ClaimSnapshotRevision(unittest.TestCase):
             return original(path,*args,**kwargs)
         with mock.patch.object(Path,'read_text',read_text):
             with self.assertRaisesRegex(ValueError,'^wrong holder$'):self.validate(self.holder,row['token'])
-        original=Path.read_bytes
-        def read_bytes(path):
+        from repair_lifecycle.records import read as bounded_read
+        def failed_identity_read(path,*args,**kwargs):
             if path.name=='identity.json':raise OSError('identity read')
-            return original(path)
-        with mock.patch.object(Path,'read_bytes',read_bytes):
+            return bounded_read(path,*args,**kwargs)
+        with mock.patch('repair_lifecycle.records.read',failed_identity_read):
             with self.assertRaisesRegex(ValueError,'^claim process identity is unavailable$'):self.validate(self.holder,row['token'])
+
+    def test_identity_fifo_and_oversized_refuse(self):
+        row=self.acquire()
+        identity=self.claim/'identity.json'
+        valid=json.dumps(dict(pid=42,boot='boot-x',created=100.5)).encode()
+        identity.write_bytes(valid+b' '*(4097-len(valid)))
+        with self.subTest(input='oversized'),self.assertRaisesRegex(
+                ValueError,'^claim process identity is unavailable$'):
+            self.validate(self.holder,row['token'])
+        identity.unlink()
+        os.mkfifo(identity)
+        try:
+            with self.subTest(input='FIFO'),self.assertRaisesRegex(
+                    ValueError,'^claim process identity is unavailable$'):
+                self.validate(self.holder,row['token'])
+        finally:
+            identity.unlink(missing_ok=True)
+
+    def test_MUTATION_IDENTITY_UNBOUNDED_READ(self):
+        row=self.acquire();original=Path.read_bytes;seen=[]
+        def observe(path,*args,**kwargs):
+            if path.name=='identity.json':seen.append(path)
+            return original(path,*args,**kwargs)
+        with mock.patch.object(Path,'read_bytes',observe):
+            self.validate(self.holder,row['token'])
+        self.assertEqual(seen,[])
 
     def test_replace_failure_preserves_old_lease_and_corrupt_files_remain(self):
         row=self.acquire();path=self.state/f'.claim-lease-{self.pr}.json';before=path.read_bytes()

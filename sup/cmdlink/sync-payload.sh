@@ -1,5 +1,5 @@
 AP3_SYNC_PY=$(cat <<'PY'
-import fcntl, hashlib, io, json, os, stat, sys, tarfile, tempfile, subprocess, importlib.util
+import ast, fcntl, hashlib, io, json, os, stat, sys, tarfile, tempfile, subprocess
 from pathlib import Path
 
 ASSEMBLY = 'baloot-autopilot3/sup/landing_parts/assembly.py'
@@ -19,15 +19,28 @@ def preflight(contents, entries):
             raise ValueError('tooling dependency closure missing: ' + ASSEMBLY)
         if entries.get(ASSEMBLY, {}).get('type') != 'file':
             raise ValueError('tooling dependency closure invalid type: ' + ASSEMBLY)
-        spec = importlib.util.spec_from_file_location('ap3_candidate_assembly', path)
-        module = importlib.util.module_from_spec(spec)
-        try:
-            spec.loader.exec_module(module)
-        except (AttributeError, NameError) as error:
-            raise ValueError('tooling dependency closure declaration missing') from error
-        closure = getattr(module, 'TOOLING_CLOSURE', None)
-        if not isinstance(closure, tuple) or not closure:
+        tree = ast.parse(contents[ASSEMBLY], filename=ASSEMBLY)
+        declarations = [target for statement in tree.body
+                        if isinstance(statement, (ast.Assign, ast.AnnAssign))
+                        for target in (statement.targets if isinstance(statement, ast.Assign) else [statement.target])
+                        if isinstance(target, ast.Name) and target.id == 'TOOLING_CLOSURE']
+        if not declarations:
             raise ValueError('tooling dependency closure declaration missing')
+        if len(declarations) != 1:
+            raise ValueError('tooling dependency closure declaration duplicated')
+        values = [statement.value for statement in tree.body
+                  if isinstance(statement, (ast.Assign, ast.AnnAssign))
+                  and any(isinstance(target, ast.Name) and target.id == 'TOOLING_CLOSURE'
+                          for target in (statement.targets if isinstance(statement, ast.Assign) else [statement.target]))]
+        value = values[0]
+        if not isinstance(value, ast.Tuple) or not all(
+                isinstance(item, ast.Constant) and type(item.value) is str for item in value.elts):
+            raise ValueError('tooling dependency closure declaration invalid')
+        closure = ast.literal_eval(value)
+        if not closure:
+            raise ValueError('tooling dependency closure declaration empty')
+        if len(closure) != len(set(closure)):
+            raise ValueError('tooling dependency closure declaration duplicated')
         for name in closure:
             if name not in contents:
                 raise ValueError('tooling dependency closure missing: ' + name)

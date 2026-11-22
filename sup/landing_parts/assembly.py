@@ -1,18 +1,23 @@
 """Landing assembly; explicit call-time context preserves public dependency seams."""
 
 
-TOOLING_CLOSURE = tuple('codex-tasks/' + name for name in '''
-devtools/common.py devtools/flutter_machine.py devtools/gate.py
-devtools/gate_dart_inputs.py devtools/gate_dart_refs.dart devtools/gate_failures.py
-devtools/gate_flutter_outputs.py devtools/gate_import_refs.cjs devtools/gate_run_manifest.py
-devtools/gate_slots.py devtools/gate_slot_run.py devtools/gate_speed.py
-devtools/gate_test_inputs.py devtools/gate_workflow_inputs.py devtools/gate_workflow_refs.cjs
-devtools/mainsync.py devtools/overlap-claim-paths.json devtools/overlap-released-paths.json
-devtools/overlap-retired-claims.json devtools/overlap-stacks.json
-devtools/overlap_claim_paths.py devtools/overlap_retirements.py devtools/overlapcheck.py
-devtools/post_packet.py devtools/resource_lifetime.py devtools/workflow_classification.py
-devtools/workflow_composites.py devtools/wt.py conductor/common.py conductor/tracker.py
-'''.split())
+TOOLING_CLOSURE = (
+    'codex-tasks/devtools/common.py', 'codex-tasks/devtools/flutter_machine.py',
+    'codex-tasks/devtools/gate.py', 'codex-tasks/devtools/gate_dart_inputs.py',
+    'codex-tasks/devtools/gate_dart_refs.dart', 'codex-tasks/devtools/gate_failures.py',
+    'codex-tasks/devtools/gate_flutter_outputs.py', 'codex-tasks/devtools/gate_import_refs.cjs',
+    'codex-tasks/devtools/gate_run_manifest.py', 'codex-tasks/devtools/gate_slots.py',
+    'codex-tasks/devtools/gate_slot_run.py', 'codex-tasks/devtools/gate_speed.py',
+    'codex-tasks/devtools/gate_test_inputs.py', 'codex-tasks/devtools/gate_workflow_inputs.py',
+    'codex-tasks/devtools/gate_workflow_refs.cjs', 'codex-tasks/devtools/mainsync.py',
+    'codex-tasks/devtools/overlap-claim-paths.json', 'codex-tasks/devtools/overlap-released-paths.json',
+    'codex-tasks/devtools/overlap-retired-claims.json', 'codex-tasks/devtools/overlap-stacks.json',
+    'codex-tasks/devtools/overlap_claim_paths.py', 'codex-tasks/devtools/overlap_retirements.py',
+    'codex-tasks/devtools/overlapcheck.py', 'codex-tasks/devtools/post_packet.py',
+    'codex-tasks/devtools/resource_lifetime.py', 'codex-tasks/devtools/workflow_classification.py',
+    'codex-tasks/devtools/workflow_composites.py', 'codex-tasks/devtools/wt.py',
+    'codex-tasks/conductor/common.py', 'codex-tasks/conductor/tracker.py',
+)
 
 
 class _CompanionBundle:
@@ -170,7 +175,25 @@ def check_runtime_entries(_module_context, /, pilot):
 
 
 def check_companions(_module_context, /, root, evidence):
-    globals()['check_companion_bundle'](root, isolation_inputs=_module_context['isolated_host_inputs']())
+    assembly=root/'baloot-autopilot3/sup/landing_parts/assembly.py'
+    if assembly.is_symlink() or not assembly.is_file():
+        raise ValueError('tooling dependency closure missing: baloot-autopilot3/sup/landing_parts/assembly.py')
+    ast_module=_module_context['ast']
+    tree=ast_module.parse(assembly.read_bytes(),filename=str(assembly))
+    statements=[node for node in tree.body if isinstance(node,(ast_module.Assign,ast_module.AnnAssign))
+                and any(isinstance(target,ast_module.Name) and target.id=='TOOLING_CLOSURE'
+                        for target in (node.targets if isinstance(node,ast_module.Assign) else [node.target]))]
+    if not statements:raise ValueError('tooling dependency closure declaration missing')
+    if len(statements)!=1:raise ValueError('tooling dependency closure declaration duplicated')
+    value=statements[0].value
+    if not isinstance(value,ast_module.Tuple) or not all(
+            isinstance(item,ast_module.Constant) and type(item.value) is str for item in value.elts):
+        raise ValueError('tooling dependency closure declaration invalid')
+    members=ast_module.literal_eval(value)
+    if not members:raise ValueError('tooling dependency closure declaration empty')
+    if len(members)!=len(set(members)):raise ValueError('tooling dependency closure declaration duplicated')
+    globals()['check_companion_bundle'](root,members=members,
+        isolation_inputs=_module_context['isolated_host_inputs']())
     tools = root/'codex-tasks/devtools'
     for name in _module_context['REQUIRED']:
         if not (tools/name).is_file():

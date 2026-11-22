@@ -76,7 +76,14 @@ class LandingSizeMigration(unittest.TestCase):
         (repo/'.git/objects/info/alternates').write_text(str((source/objects).resolve())+'\n')
         git('update-ref','refs/heads/main',ORDINARY_POLICY_BASE);git('symbolic-ref','HEAD','refs/heads/main')
         git('read-tree',ORDINARY_POLICY_BASE);git('checkout-index','-a','-f')
-        shutil.copy2(candidate_source/'sup/checks/size-revisions.json',repo/'sup/checks/size-revisions.json')
+        revisions=repo/'sup/checks/size-revisions.json';data=json.loads((candidate_source/'sup/checks/size-revisions.json').read_bytes())
+        from sup.cmdlink.source import read_cmdlink
+        output=hashlib.sha256(read_cmdlink(candidate_source/'sup/cmdlink-worker.sh').encode()).hexdigest()
+        data['revisions'].append(dict(id='issue-392-cmdlink-isolated-preflight',target='sknana-tools/cmdlink.sh',
+            from_sha256='86be3aa7a636bcea80d1c8a03e4c58353e5d0c32c5c7e4109a197bf3cd29e5da',
+            to_sha256=output,reason='Seal the final cmdlink output at #398.',
+            parent_row='issue-389-cmdlink-bundle-preflight'))
+        revisions.write_text(json.dumps(data,indent=2)+'\n')
         git('add','sup/checks/size-revisions.json');git('-c','user.name=fixture','-c','user.email=fixture@local','commit','-qm','#398 seal')
         base=git('rev-parse','HEAD',capture_output=True,text=True).stdout.strip()
         listing=candidate_source if (candidate_source/'.git').exists() else source

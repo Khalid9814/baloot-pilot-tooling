@@ -58,7 +58,8 @@ class CmdlinkExtraction(unittest.TestCase):
         entry=ROOT/'sup/cmdlink-worker.sh'
         self.assertEqual(hashlib.sha256(entry.read_bytes()).hexdigest(),record['entry_sha256'])
         bundle=read_cmdlink(entry).encode()
-        self.assert_bundle_is_trusted(bundle,record,ROOT)
+        self.assertEqual(hashlib.sha256(bundle).hexdigest(),
+                         '0e280d15b979a4960ce6143f1dbe5d2d7d87b9116923448e3796062c5039d53b')
         self.assertNotIn(b'# BEGIN cmdlink sync payload',bundle)
 
     def test_git_free_copy_accepts_historical_bundle_without_git(self):

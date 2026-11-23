@@ -76,6 +76,7 @@ def roots_from_runner(root):
 
 def graph(root, paths, overrides=None):
     overrides = overrides or {}
+    restored = set(overrides)
     roots = roots_from_runner(root)
     parsed, refs, edges = {}, {}, {}
     for path in paths:
@@ -113,15 +114,15 @@ def graph(root, paths, overrides=None):
                 names = [name] if name else []
                 for alias in node.names:
                     child = name+'.'+alias.name if name else alias.name
-                    child_path = module_path_from_roots(roots, child)
+                    child_path = module_path_from_roots(roots, child, restored)
                     if child_path:
                         targets.add(child_path)
             else:
                 continue
             for name in names:
-                target = module_path_from_roots(roots, name)
+                target = module_path_from_roots(roots, name, restored)
                 if target is None and '.' in name:
-                    target = module_path_from_roots(roots, name.rsplit('.', 1)[-1])
+                    target = module_path_from_roots(roots, name.rsplit('.', 1)[-1], restored)
                 if target is not None:
                     targets.add(target)
                 elif any(module_path_from_roots(roots, prefix) for prefix in name.split('.')[:-1]):
@@ -130,13 +131,14 @@ def graph(root, paths, overrides=None):
     return parsed, refs, edges
 
 
-def module_path_from_roots(roots, name):
+def module_path_from_roots(roots, name, restored=()):
     found = set()
     for base in roots:
         stem = base.joinpath(*name.split('.'))
         for candidate in (stem.with_suffix('.py'), stem/'__init__.py'):
-            if candidate.is_file():
-                found.add(candidate.resolve())
+            resolved = candidate.resolve()
+            if candidate.is_file() or resolved in restored:
+                found.add(resolved)
     if len(found) > 1:
         raise ValueError(f'ambiguous repository import: {name}')
     return next(iter(found), None)
@@ -185,8 +187,8 @@ def select_paths(root, changed, config, parsed, refs, reverse, manifests, manife
                 target = (root / norm).resolve()
             if target is not None:
                 related.add(target.resolve())
-                if target.exists() and target.name.startswith('test_'):
-                    selected.add(target.name)
+                if target.exists() and TEST.fullmatch(norm):
+                    selected.add(norm.removeprefix('sup/tests/'))
         tok = tokens(norm)
         related.update(path for path, literals in refs.items() if literals & tok)
         for manifest, strings_in_manifest in manifest_refs.items():

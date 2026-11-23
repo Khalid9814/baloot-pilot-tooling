@@ -242,7 +242,7 @@ class ScopeSelectionTests(ScopeFixture):
         self.write('sup/tests/test_manifest_reader.py',
                    'from sup.checks import manifest_reader\n')
         config = json.loads((self.root/'sup/ci/test-scope.json').read_text())
-        config['import_depth'] = 1
+        config['import_depth'] = 'transitive'
         (self.root/'sup/ci/test-scope.json').write_text(json.dumps(config))
         self.commit('manifest reader fixture')
         self.base = self.git('rev-parse', 'HEAD')
@@ -255,6 +255,19 @@ class ScopeSelectionTests(ScopeFixture):
         self.git('rm', 'sup/beta.py')
         self.commit('delete beta')
         self.assertTrue({'test_direct.py', 'test_transitive.py'} <= set(self.modules()['modules']))
+
+    def test_deleted_import_target_alone_selects_direct_and_transitive_importers(self):
+        self.git('rm', 'sup/beta.py')
+        self.commit('delete beta only')
+        self.assertTrue({'test_direct.py', 'test_transitive.py'} <= set(self.modules()['modules']))
+
+    def test_test_basename_outside_discovery_root_is_unmapped(self):
+        path = 'companion/devtools/tests/test_gate_imports_ast.py'
+        self.write(path, 'VALUE=1\n')
+        self.commit('add out-of-scope test basename')
+        result = self.modules()
+        self.assertIn(path, result['unmapped'])
+        self.assertTrue({'test_core.py', 'e2e/smoke.py'} <= set(result['modules']))
 
     def test_MUTATION_UNMAPPED_SILENT(self):
         self.write('opaque.bin', 'opaque\n')

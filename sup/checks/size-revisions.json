@@ -16,6 +16,22 @@
       "to_sha256": "73c495ba37a14c1495c3fa673ef7164f011f1b0a49a945c1855ae04fb992c0c2",
       "reason": "Run candidate tooling preflight in isolation and refuse empty closures.",
       "parent_row": "issue-389-cmdlink-bundle-preflight"
+    },
+    {
+      "id": "issue-392-cmdlink-trusted-network-filter",
+      "target": "sknana-tools/cmdlink.sh",
+      "from_sha256": "73c495ba37a14c1495c3fa673ef7164f011f1b0a49a945c1855ae04fb992c0c2",
+      "to_sha256": "4bf8f7ffe516692239836592d447917930d43f7333cbc9c4741f27b46b583bd2",
+      "reason": "Take the isolation network filter from the trusted generation and keep the nested isolation context.",
+      "parent_row": "issue-392-cmdlink-isolated-preflight"
+    },
+    {
+      "id": "issue-392-cmdlink-deployment-launcher",
+      "target": "sknana-tools/cmdlink.sh",
+      "from_sha256": "4bf8f7ffe516692239836592d447917930d43f7333cbc9c4741f27b46b583bd2",
+      "to_sha256": "0e44875ecbe68aca1733754648fb24a226cbe60983381f39a59dc901c01b64b6",
+      "reason": "Select the trusted launcher from the active deployment generation and stage the trusted network filter for nested isolation.",
+      "parent_row": "issue-392-cmdlink-trusted-network-filter"
     }
   ]
 }

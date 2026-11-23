@@ -145,3 +145,24 @@ def challenge(row):
         generation=row['generation'],packet_sha256=row['packet_sha256'],
         claim_generation=row['claim']['generation'] if row['claim'] else None,
         pr=row['pr'],kind=row['effect_kind'],worker_peer=row['peer'])
+
+
+def binding_differs(reservation, row, profile, claim):
+    """Compare every independently mutable canonical Task binding."""
+    return any((reservation.get('task_code') != row.get('task_code'),
+        reservation.get('generation') != row.get('generation'),
+        reservation.get('packet_sha256') != records.packet(row),
+        reservation.get('pr') != row.get('pr'),
+        reservation.get('holder') != records.context(row),
+        reservation.get('host') != row.get('host'),
+        reservation.get('source_profile_sha256') != profile.get('digest'),
+        reservation.get('claim') != claim))
+
+
+def receipt(message, reservation):
+    return dict(schema='task-effect-go-receipt/v1', publication_id=reservation['publication_id'],
+        task_code=reservation['task_code'], generation=reservation['generation'],
+        packet_sha256=reservation['packet_sha256'], pr=reservation['pr'],
+        source_profile_sha256=reservation['source_profile_sha256'], peer=reservation['peer'],
+        issuer_key_sha256=reservation['issuer_key_sha256'], account=reservation['account'],
+        actor=message['actor'], challenge=message['challenge'])

@@ -42,6 +42,57 @@ class PublicationLockDeadlines(unittest.TestCase):
         release.touch();out,err=first.communicate(timeout=10)
         self.assertEqual(first.returncode,0,err)
 
+    def test_second_publication_refuses_live_same_pr_custody(self):
+        self.seed_claim(7110)
+        release=self.root/'release-same-pr'
+        first=subprocess.Popen(
+            [sys.executable,'-B',str(LEASE),'--budget-seconds','15','--state',str(self.state),
+             '--pr','7110','--host','khalidWorks','--pid',str(os.getpid()),'--generation','fixture',
+             '--','/bin/sh','-c',f'while [ ! -e {release} ]; do sleep .02; done'],
+            env=self.env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        self.addCleanup(lambda: first.poll() is None and first.kill())
+        path=self.state/'publication-7110.json'
+        limit=time.monotonic()+8
+        while not path.exists() and time.monotonic()<limit:
+            time.sleep(.02)
+        self.assertTrue(path.exists(),'publication reservation did not appear')
+        before=path.read_bytes()
+        second=subprocess.run(
+            [sys.executable,'-B',str(LEASE),'--budget-seconds','5','--state',str(self.state),
+             '--pr','7110','--host','khalidWorks','--pid',str(os.getpid()),'--generation','fixture',
+             '--','true'],env=self.env,capture_output=True,text=True,timeout=8)
+        self.assertNotEqual(second.returncode,0)
+        self.assertIn('active publication custody',second.stderr)
+        self.assertEqual(path.read_bytes(),before)
+        release.touch()
+        out,err=first.communicate(timeout=10)
+        self.assertEqual(first.returncode,0,err)
+
+    def test_publication_fence_recovers_dead_custody_after_failure(self):
+        script='''
+import sys
+from publication_fence import mutate
+mutate(sys.argv[1], 7111, 'head', lambda: 'head',
+       lambda: (_ for _ in ()).throw(RuntimeError('publisher failed')))
+'''
+        env=dict(self.env,PYTHONPATH=str(ROOT/'sup'))
+        failed=subprocess.run(
+            [sys.executable,'-B','-c',script,str(self.state)],
+            env=env,capture_output=True,text=True,timeout=5)
+        self.assertNotEqual(failed.returncode,0)
+        path=self.state/'publication-7111.json'
+        self.assertTrue(path.exists())
+        retry_script='''
+import sys
+from publication_fence import mutate
+mutate(sys.argv[1], 7111, 'head', lambda: 'head', lambda: 0)
+'''
+        retried=subprocess.run(
+            [sys.executable,'-B','-c',retry_script,str(self.state)],
+            env=env,capture_output=True,text=True,timeout=5)
+        self.assertEqual(retried.returncode,0,retried.stderr)
+        self.assertFalse(path.exists())
+
     def test_same_pr_claim_refuses_with_live_publication_and_dead_claim_holder(self):
         lock=self.state/'claimlock-7103';lock.mkdir();(lock/'holder').write_text('khalidWorks 2147483647\n')
         (lock/'purpose').write_text('repair\n');(lock/'generation').write_text('generation\n')
@@ -57,13 +108,35 @@ class PublicationLockDeadlines(unittest.TestCase):
         result=subprocess.run([sys.executable,'-B','-c',"import sys; sys.path.insert(0,sys.argv[1]); import importlib.util; p=importlib.util.spec_from_file_location('lp',sys.argv[2]); m=importlib.util.module_from_spec(p); p.loader.exec_module(m); assert m.ssh_argv(sys.argv[3])==['ssh','-i','/fixture/key','-p','2222','-o','BatchMode=yes','-o','ConnectTimeout=10','khalid@192.168.100.100']",str(ROOT/'sup'),str(LEASE),PRODUCTION_SSH],env=self.env,capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,0,result.stderr)
         shimdir=self.root/'bin';shimdir.mkdir();shim=shimdir/'ssh';argvlog=self.root/'ssh-argv'
-        shim.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$SSH_ARGV_LOG"\nfor last do :; done\nexec sh -c "$last"\n');shim.chmod(0o755)
+        shim.write_text(
+            '#!/bin/sh\n'
+            'printf "%s\\n" "$@" > "$SSH_ARGV_LOG"\n'
+            'printf "%s\\n" "$PPID" > "$SSH_PPID_LOG"\n'
+            'for last do :; done\n'
+            'exec sh -c "$last"\n')
+        shim.chmod(0o755)
         self.seed_claim(7106)
-        env=dict(self.env,PATH=str(shimdir)+os.pathsep+os.environ['PATH'],SSH_ARGV_LOG=str(argvlog))
+        ppidlog=self.root/'ssh-ppid'
+        env=dict(self.env,PATH=str(shimdir)+os.pathsep+os.environ['PATH'],
+                 SSH_ARGV_LOG=str(argvlog),SSH_PPID_LOG=str(ppidlog))
         command=[sys.executable,'-c','import time; time.sleep(65)']
         result=subprocess.run([sys.executable,'-B',str(LEASE),'--budget-seconds','180','--state',str(self.state),'--pr','7106','--host','khalidWorks','--pid',str(os.getpid()),'--generation','fixture','--ssh',PRODUCTION_SSH,'--',*command],env=env,capture_output=True,text=True,timeout=190)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertNotIn('timeout',argvlog.read_text().splitlines()[0])
+        self.assertIn('--budget-seconds',argvlog.read_text())
+        self.assertTrue(int(ppidlog.read_text())>0)
+        self.seed_claim(7112)
+        pidfile=self.root/'remote-limited-publisher-pid'
+        limited=subprocess.run(
+            [sys.executable,'-B',str(LEASE),'--budget-seconds','3','--state',str(self.state),
+             '--pr','7112','--host','khalidWorks','--pid',str(os.getpid()),'--generation','fixture',
+             '--ssh',PRODUCTION_SSH,'--','/bin/sh','-c',f'echo $$ > {pidfile}; sleep 10'],
+            env=env,capture_output=True,text=True,timeout=8)
+        self.assertNotEqual(limited.returncode,0)
+        self.assertTrue((self.state/'publication-7112.json').exists())
+        self.assertTrue(pidfile.exists())
+        with self.assertRaises(psutil.NoSuchProcess):
+            psutil.Process(int(pidfile.read_text()))
 
     def test_connection_loss_stops_child_and_retains_custody(self):
         shimdir=self.root/'loss-bin';shimdir.mkdir();shim=shimdir/'ssh';fifo=self.root/'ssh-output'

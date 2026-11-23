@@ -49,13 +49,34 @@ def acquire_target(a,deadline,after=False,code=0):
         if after:target(a,after=True,code=code,timeout=max(.01,min(30,deadline-time.monotonic())))
         return lock
     except BaseException:lock.close();raise
+def remove_owned(path,saved):
+    try:
+        record=json.loads(path.read_text())
+    except FileNotFoundError:
+        raise ValueError('publication custody missing')
+    if record.get('identity')!=saved:
+        raise ValueError('publication custody changed')
+    path.unlink()
 def locked(a,deadline):
-    state=Path(a.state);lease=dict(host=a.host,pid=a.pid,generation=a.generation);path=state/f'publication-{a.pr}.json';child=None
+    state=Path(a.state)
+    lease=dict(host=a.host,pid=a.pid,generation=a.generation)
+    path=state/f'publication-{a.pr}.json'
+    child=None
+    saved=None
+    from pr_lifecycle import publication_retired
     lock=mutex(state,deadline)
     try:
-        apply_locked(state,a.pr,'check',lease=lease);target(a,timeout=max(.01,min(30,deadline-time.monotonic())))
-        if a.hold:saved=json.loads(a.publisher)
-        else:child=publisher(a.command);saved=identity(child.pid)
+        apply_locked(state,a.pr,'check',lease=lease)
+        target(a,timeout=max(.01,min(30,deadline-time.monotonic())))
+        if path.exists():
+            if not publication_retired(state,a.pr):
+                raise ValueError('active publication custody')
+            path.unlink()
+        if a.hold:
+            saved=json.loads(a.publisher)
+        else:
+            child=publisher(a.command)
+            saved=identity(child.pid)
         save(path,dict(host=a.host,generation=a.generation,identity=saved))
     finally:lock.close()
     try:
@@ -64,14 +85,14 @@ def locked(a,deadline):
             ready,_,_=select.select([sys.stdin],[],[],min(155,work_time(deadline)))
             if not ready or sys.stdin.readline().strip()!='PUBLICATION-DONE':return 1
             lock=acquire_target(a,deadline,after=True)
-            try:path.unlink(missing_ok=True)
+            try:remove_owned(path,saved)
             finally:lock.close()
             return 0
         child.stdin.write('PUBLICATION-GO\n');child.stdin.flush();child.stdin.close()
         try:
             code=child.wait(timeout=min(120,work_time(deadline)))
             lock=acquire_target(a,deadline,after=True,code=code)
-            try:path.unlink(missing_ok=True)
+            try:remove_owned(path,saved)
             finally:lock.close()
             return code
         except subprocess.TimeoutExpired:raise ValueError('publication deadline exceeded; custody retained')

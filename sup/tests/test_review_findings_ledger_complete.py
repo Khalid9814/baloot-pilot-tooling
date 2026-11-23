@@ -178,6 +178,81 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         changed_cloud = make_findings("run", HEAD, "cloud_review", "cloud:1", cloud(b"`new()`"))
         self.assertNotEqual(first_cloud[0]["content_sha256"], changed_cloud[0]["content_sha256"])
 
+    def test_each_source_path_binds_supported_markdown_content_and_reopens(self):
+        cases = (
+            ("inline children", "detail old", "detail new"),
+            ("fence", "```py\nold()\n```", "```py\nnew()\n```"),
+            ("code_block", "    old()", "    new()"),
+            ("html_block", "<div>old</div>", "<div>new</div>"),
+            ("html_inline", "<span>old</span>", "<span>new</span>"),
+            ("code_inline", "`old()`", "`new()`"),
+            ("heading", "## old", "## new"),
+            ("blockquote", "> old", "> new"),
+            ("table cell", "| old |\n| --- |", "| new |\n| --- |"),
+            ("softbreak", "first\nold", "first\nnew"),
+            ("hardbreak", "first  \nold", "first  \nnew"),
+        )
+        badge = "![P1 Badge](https://img.shields.io/badge/P1-high-red) Same prose"
+        list_body = lambda body: "   " + body.replace("\n", "\n   ")
+        for token_type, before, after in cases:
+            builders = {
+                "pre_review": lambda body: f"1. [P1] Same prose\n\n{list_body(body)}\n",
+                "cloud_review": lambda body: f"1. [P1] Same prose\n\n{list_body(body)}\n",
+                "codex_inline": lambda body: f"{badge}\n\n{body}\n",
+            }
+            for kind, build in builders.items():
+                with self.subTest(kind=kind, token_type=token_type):
+                    parser_context = (patch("sup.review_batch.ledger.MarkdownIt",
+                                            return_value=MarkdownIt("commonmark").enable("table"))
+                                      if token_type == "table cell" else nullcontext())
+                    with parser_context:
+                        first = make_findings("run", HEAD, kind, "source:1",
+                                              build(before).encode())
+                        changed = make_findings("run", HEAD, kind, "source:1",
+                                                build(after).encode())
+                    self.assertEqual(len(first), 1)
+                    self.assertNotEqual(first[0]["content_sha256"], changed[0]["content_sha256"])
+                    self.assertNotEqual(first[0]["finding_id"], changed[0]["finding_id"])
+                    events = append_disposition([], first[0]["finding_id"], "addressed", "fixed")
+                    self.assertEqual(unresolved_delta(changed, events), changed)
+
+        luna_fields = (
+            ("severity", "P1", "P2"),
+            ("location", "sup/a.py:4", "sup/b.py:5"),
+            ("defect", "same defect", "changed defect"),
+            ("reproduction", "same reproduction", "changed reproduction"),
+        )
+        for field, before, after in luna_fields:
+            record = {"severity": "P1", "location": "sup/a.py:4",
+                      "defect": "same defect", "reproduction": "same reproduction"}
+            first_record = dict(record, **{field: before})
+            changed_record = dict(record, **{field: after})
+            render = lambda row: " | ".join(row[key] for key in
+                                            ("severity", "location", "defect", "reproduction"))
+            with self.subTest(kind="luna", field=field):
+                first = make_findings("run", HEAD, "luna", "source:1", render(first_record))
+                changed = make_findings("run", HEAD, "luna", "source:1", render(changed_record))
+                self.assertNotEqual(first[0]["content_sha256"], changed[0]["content_sha256"])
+                self.assertNotEqual(first[0]["finding_id"], changed[0]["finding_id"])
+                events = append_disposition([], first[0]["finding_id"], "addressed", "fixed")
+                self.assertEqual(unresolved_delta(changed, events), changed)
+        luna_markdown = (
+            ("inline text", "plain old", "plain new"),
+            ("html_block", "<div>old</div>", "<div>new</div>"),
+            ("html_inline", "<span>old</span>", "<span>new</span>"),
+            ("code_inline", "`old()`", "`new()`"),
+            ("image", "![old](https://example.test/old)", "![new](https://example.test/new)"),
+        )
+        for token_type, before, after in luna_markdown:
+            render = lambda defect: f"P1 | sup/a.py:4 | {defect} | reproduce"
+            with self.subTest(kind="luna", token_type=token_type):
+                first = make_findings("run", HEAD, "luna", "source:1", render(before))
+                changed = make_findings("run", HEAD, "luna", "source:1", render(after))
+                self.assertNotEqual(first[0]["content_sha256"], changed[0]["content_sha256"])
+                self.assertNotEqual(first[0]["finding_id"], changed[0]["finding_id"])
+                events = append_disposition([], first[0]["finding_id"], "addressed", "fixed")
+                self.assertEqual(unresolved_delta(changed, events), changed)
+
     def test_cloud_target_side_changes_identity_and_reopens_disposition(self):
         head = (b'REVIEW-FINDINGS: [{"path":"sup/a.py","line":4,'
                 b'"reason":"Same issue"}]\n')

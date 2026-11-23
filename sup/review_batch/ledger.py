@@ -14,8 +14,11 @@ SCHEMA = "baloot-review-findings-detail/v1"
 KINDS = ("pre_review", "luna", "cloud_review", "codex_inline")
 DISPOSITIONS = ("addressed", "deferred", "contradicted")
 RECEIPT_STATES = ("complete", "pending", "malformed", "truncated", "unavailable")
-# CommonMark block tokens with payloads that do not appear in an inline token.
-_BLOCK_TEXT_TOKENS = {"fence", "code_block", "html_block"}
+# CommonMark tokens whose payload can carry finding text. Keep this list and
+# its rendering rule in _markdown_token_text for every Markdown source path.
+_MARKDOWN_TEXT_TOKENS = {"inline", "fence", "code_block", "html_block",
+                         "text", "code_inline", "html_inline", "image",
+                         "softbreak", "hardbreak"}
 RECEIPT_SCHEMA = {"type": "object", "required": ["source_kind", "source_id", "status", "raw_sha256", "finding_count"],
                   "properties": {"source_kind": {"enum": KINDS}, "source_id": {"type": "string", "minLength": 1},
                                  "status": {"enum": RECEIPT_STATES}, "raw_sha256": {"type": ["string", "null"]},
@@ -44,13 +47,13 @@ def parse_markdown(raw, include_nested=False):
     for token in tokens:
         if token.type == "list_item_open":
             items.append({"level": token.level, "target": []})
-        elif token.type == "inline" and items:
-            if include_nested or len(items) == 1:
-                items[0]["target"].append(" ".join(token.content.split()))
-        elif token.type in _BLOCK_TEXT_TOKENS and items:
-            # All nested block content is part of the enclosing finding's hash.
-            items[0]["target"].append(
-                _fence_text(token) if token.type == "fence" else token.content)
+        elif items and (payload := _markdown_token_text(token)) is not None:
+            if token.type == "inline":
+                if include_nested or len(items) == 1:
+                    items[0]["target"].append(" ".join(payload.split()))
+            else:
+                # All nested block content is part of the enclosing finding's hash.
+                items[0]["target"].append(payload)
         elif token.type == "list_item_close" and items:
             while items and items[-1]["level"] > token.level:
                 items.pop()
@@ -106,16 +109,17 @@ def _cloud_rows(raw):
                   if line.startswith("REVIEW-FINDINGS: "))
     rows = []
     for item in json.loads(record):
-        row = {"target": _cloud_target(item), "cloud_target": item.get("target", "file")}
+        description = _markdown_text(item["reason"])
+        row = {"target": _cloud_target(item, description), "cloud_target": item.get("target", "file")}
         if "base" in item:
             row["base"] = item["base"]
         rows.append(row)
     return rows
 
 
-def _cloud_target(item):
+def _cloud_target(item, description=None):
     location = item.get("path", item.get("target", "review"))
-    return f"{location}:{item['line']} {item['reason']}"
+    return f"{location}:{item['line']} {item['reason'] if description is None else description}"
 
 
 def _luna_rows(raw):
@@ -130,7 +134,8 @@ def _luna_rows(raw):
             raise ValueError("malformed Luna findings")
         severity, location, defect, reproduction = [part.strip() for part in line.split("|")]
         fields = {"severity": severity, "location": location,
-                  "defect": defect, "reproduction": reproduction}
+                  "defect": _markdown_text(defect),
+                  "reproduction": _markdown_text(reproduction)}
         rows.append({"target": location, "content": _canonical(fields).decode().strip(),
                      "luna_fields": fields})
     return rows
@@ -143,9 +148,10 @@ def _inline_rows(raw):
     current = []
     heading = False
     for token in parser.parse(raw.decode("utf-8")):
-        if token.type == "fence":
+        payload = _markdown_token_text(token)
+        if payload is not None and token.type != "inline":
             if current:
-                current.append(_fence_text(token))
+                current.append(payload)
             continue
         if token.type == "heading_open":
             heading = True
@@ -164,16 +170,12 @@ def _inline_rows(raw):
             for child in children:
                 if _is_badge(child):
                     current.append(child.content)
-                elif child.type in ("softbreak", "hardbreak"):
-                    current.append("\n")
-                elif child.type == "html_inline":
-                    continue
                 else:
-                    current.append(child.content)
+                    current.append(_markdown_token_text(child))
         else:
             if current:
                 current.append("\n\n")
-            current.append(_inline_text(children))
+            current.append("".join(_markdown_token_text(child) for child in children))
     if current:
         rows.append({"target": "".join(current)})
     if len(rows) != count:
@@ -181,22 +183,21 @@ def _inline_rows(raw):
     return rows
 
 
-def _fence_text(token):
-    return f"```{token.info}\n{token.content}```"
+def _markdown_token_text(token):
+    """Return the text payload for any Markdown token that can carry content."""
+    if token.type not in _MARKDOWN_TEXT_TOKENS:
+        return None
+    if token.type == "fence":
+        return f"```{token.info}\n{token.content}```"
+    if token.type in ("softbreak", "hardbreak"):
+        return "\n"
+    return token.content
 
 
-def _inline_text(children):
-    parts = []
-    for child in children:
-        if child.type == "html_inline":
-            continue
-        if child.type in ("softbreak", "hardbreak"):
-            parts.append("\n")
-        elif child.type == "image":
-            parts.append(child.content)
-        else:
-            parts.append(child.content)
-    return "".join(parts)
+def _markdown_text(text):
+    """Extract Markdown payload through the shared token rendering rule."""
+    return "\n".join(payload for token in MarkdownIt().parse(text)
+                      if (payload := _markdown_token_text(token)) is not None)
 
 
 def _is_badge(token):

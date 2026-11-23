@@ -134,12 +134,12 @@
     {
       "name": "check_companions",
       "module": "sup/landing_parts/assembly.py",
-      "original_sha256": "584215026a33852ae01bf7da33dc1dc1b1116bc9851975aeb50bb0340624b5e8",
+      "original_sha256": "1f9788aabfeb932dfe8aa318c1228bedd48f3a758f33847bc4a36919e5f1b8ae",
       "header": "def check_companions(root, evidence=None):\n",
-      "body_sha256": "f1447061553b99a7bbf7c0bedd7f7e79fbc811bdf05abb735448d916e341543f",
+      "body_sha256": "d2028153fb662d02f1038604ed1a37a8082b9e33e0e7d43d14d7732b8936530c",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "27956334eff7f781a2ffa32431eedd51cde6b82cf1dcbd7377cbbd2719bd0f87",
-      "behavior_reason": "Preserve the established missing-devtools-companion refusal before checking the declared tooling closure, so the new closure check does not supersede the existing landing diagnostic."
+      "behavior_body_sha256": "4a62bb8363177f8afb29744ddfe8ae85a249591e07fc1342f3f0eaf56beb817f",
+      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment. The candidate tooling closure must match the trusted assembly declaration and remain inside the candidate root."
     },
     {
       "name": "expected_policy",

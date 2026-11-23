@@ -14,3 +14,11 @@ def populate_landing_bundle(root, sup, source, members, copy2):
     assembly.parent.mkdir(parents=True, exist_ok=True)
     copy2(sup / 'landing_parts/assembly.py', assembly)
     populate_bundle_fixture(root, source, members, copy2)
+
+
+def populate_complete_landing_bundle(root, sup, source, required, members, copy2):
+    for name in required:
+        path = root / 'codex-tasks/devtools' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('')
+    populate_landing_bundle(root, sup, source, members, copy2)

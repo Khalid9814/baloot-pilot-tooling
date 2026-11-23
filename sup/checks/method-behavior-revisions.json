@@ -437,7 +437,7 @@
     "module": "sup/tests/support/landing/reports.py",
     "name": "test_every_declared_companion_missing_is_refused_before_imports",
     "original_sha256": "531b25442d5eb4210adaa838a210cf7f0efa10fea568479c2c4bddf437b319a8",
-    "adapted_sha256": "875cea54ee5d4d4977061c2decea01131ee74dadb291dbe8cf4d10bdd2ddcf75",
+    "adapted_sha256": "2e968f35fe0ef6e50090af56c636e80970044c610a2de5b9f7a6b9262ff76a67",
     "reason": "P0-43 stages the declared bundle in the synthetic candidate while retaining the original missing-companion refusal assertion."
   },
   {
@@ -446,8 +446,8 @@
     "module": "sup/tests/support/landing/reports.py",
     "name": "test_candidate_import_cannot_write_outside_private_test_state",
     "original_sha256": "faf48acc8167f8f834e9286d94811013922f66c0ec7ef5aead0033e65ff0b4e4",
-    "adapted_sha256": "f4ae71854466b13db987a8e520b9cb83ee9165a5a16f30b05002980e933dcf76",
-    "reason": "P0-43: make the sandbox write probe unconditional and remove the redundant initial fixture copy; assertions are retained."
+    "adapted_sha256": "1181a64894a0f723044924f88a4d8d46b568e817b09ccd7704b620294b55c90e",
+    "reason": "Issue #392: stage the declared candidate bundle and isolated launcher inputs before asserting unsafe import writes are blocked."
   },
   {
     "entry": "sup/tests/test_landing.py",
@@ -455,16 +455,7 @@
     "module": "sup/tests/support/landing/reports.py",
     "name": "test_installed_launcher_refuses_pointer_change_after_stable_import",
     "original_sha256": "355cd560d95cb1347ae56455ef3b535ea2b97429b3b3f8303f98732365fe51b0",
-    "adapted_sha256": "563c73ea25b71a8b8786615ae94f7f69afc5801413a781c91a166ecf7ed3a7cd",
-    "reason": "Issue #392: stage the landing-parts assembly before fixture activation so the pre-activation companion check can read it; assertions unchanged."
-  },
-  {
-    "entry": "sup/tests/test_landing.py",
-    "class_name": "Landing",
-    "module": "sup/tests/support/landing/services.py",
-    "name": "test_packaging_script_never_creates_candidate_bytecode",
-    "original_sha256": "9ff588e5a62b1769870e25baf09d3d3dd4eb0e2e73dcb7fb114faf3f5886e3ea",
-    "adapted_sha256": "9ff588e5a62b1769870e25baf09d3d3dd4eb0e2e73dcb7fb114faf3f5886e3ea",
-    "reason": "Issue #392: stage the landing-parts assembly before fixture activation so the pre-activation companion check can read it; assertions unchanged."
+    "adapted_sha256": "6cd2477d6b27c9611eaf1874c3d784c18595fbafc26263f319051e4916062e41",
+    "reason": "Issue #392: stage the complete candidate companion bundle before activation so the pre-activation check can run; assertions unchanged."
   }
 ]

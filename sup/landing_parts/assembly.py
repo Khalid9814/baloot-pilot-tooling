@@ -270,6 +270,26 @@ def check_companions(_module_context, /, root, evidence):
         raise ValueError('tooling dependency closure declaration empty')
     if len(members) != len(set(members)):
         raise ValueError('tooling dependency closure declaration duplicated')
+    candidate_root = root.resolve()
+    for name in members:
+        relative = _module_context['Path'](name)
+        if relative.is_absolute() or '..' in relative.parts:
+            raise ValueError('tooling dependency closure invalid path: ' + name)
+        path = root / relative
+        current = root
+        for part in relative.parts:
+            current = current / part
+            if current.is_symlink():
+                raise ValueError('tooling dependency closure invalid type: ' + name)
+        try:
+            path.resolve().relative_to(candidate_root)
+        except ValueError as error:
+            raise ValueError('tooling dependency closure invalid path: ' + name) from error
+        if not path.is_file():
+            raise ValueError('tooling dependency closure missing: ' + name)
+    trusted_members = _module_context['_landing_assembly'].TOOLING_CLOSURE
+    if members != trusted_members:
+        raise ValueError('tooling dependency closure declaration differs from trusted closure')
     trusted_launcher=_module_context['Path'](_module_context['__file__']).resolve().with_name('test-isolated.sh')
     globals()['check_companion_bundle'](
         root,
@@ -283,10 +303,12 @@ def check_companions(_module_context, /, root, evidence):
     local = {p.stem for d in _module_context['COMPANION_DIRS'] for p in (root/'codex-tasks'/d).rglob('*.py')}
     for path in tools.rglob('*.py'):
         try:tree = _module_context['ast'].parse(path.read_bytes(), filename=str(path))
-        except (SyntaxError, RecursionError) as error:
+        except SyntaxError as error:
             raise ValueError(
-                f'candidate companion syntax invalid: {path.name}'
+                f'candidate companion syntax error: {path.name}:{error.lineno}: {error.msg}'
             ) from error
+        except RecursionError as error:
+            raise ValueError(f'candidate companion syntax error: {path.name}:1: too many nested statements') from error
         for node in _module_context['ast'].walk(tree):
             modules = [n.name for n in node.names] if isinstance(node,_module_context['ast'].Import) else [node.module] if isinstance(node,_module_context['ast'].ImportFrom) and not node.level else []
             for module in filter(None,modules):

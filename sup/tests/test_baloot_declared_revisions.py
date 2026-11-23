@@ -43,8 +43,9 @@ class DeclaredRevisions(CurrentBalootWiring):
     def test_nested_revision_destinations_are_bound_to_generic_records(self):
         original=self.sidecar.read_bytes()
         try:
-            for policy in ('rollout','sources','ledger'):
+            for policy in ('rollout','sources','ledger','review_batch_ledger_complete'):
                 with self.subTest(policy=policy):
+                    self.with_ledger_complete()
                     rows=self.records();record=next(r for r in rows if r['policy']==policy)
                     record['destination_sha256']='0'*64;self.save_records(rows)
                     with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):
@@ -57,8 +58,9 @@ class DeclaredRevisions(CurrentBalootWiring):
     def test_rollout_sources_and_ledger_missing_generic_history_is_named(self):
         original=self.sidecar.read_bytes()
         try:
-            for policy in ('rollout','sources','ledger'):
+            for policy in ('rollout','sources','ledger','review_batch_ledger_complete'):
                 with self.subTest(policy=policy):
+                    self.with_ledger_complete()
                     rows=self.records();record=next(r for r in rows if r['policy']==policy)
                     record['history_sha256']=None;self.save_records(rows)
                     with self.assertRaisesRegex(ValueError,'^declared revision history missing or changed$'):

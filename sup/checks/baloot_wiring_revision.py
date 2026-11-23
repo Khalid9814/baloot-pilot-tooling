@@ -17,7 +17,8 @@ FIELDS = {'schema', 'reason', 'base_certificate_sha256', 'historical_entry_sha25
 REVISION_MEMBERS = {'gate-summary.sh', *REVIEW_MEMBERS, 'mergegate.sh',
                     'sup/review-batch.sh', 'sup/review_batch/sources.py',
                     'sup/review_batch/findings.py'}
-REVISION_POLICIES = {'external', 'review', 'rollout', 'sources', 'ledger', 'helper'}
+REVISION_POLICIES = {'external', 'review', 'rollout', 'sources', 'ledger', 'helper',
+                     'review_batch_ledger_complete'}
 EXACT_REWRITES = {
     'mergegate.sh': ((b'python3 - "$D/sup" "$S" <<\'PYMODE\'',
                       b'python3 - "$D/sup" "$S" "$W/repo" "$pr" <<\'PYMODE\''),
@@ -83,7 +84,7 @@ def verify_rollout_member(root, boundary, before):
     before['files']['mergegate.sh']=member['current_sha256']
 
 
-def verify_review_batch_sources(root, boundary, before):
+def verify_review_batch_sources(root, boundary, before, is_tip=True):
     """Allow only the exact source-retention callsites and their helper."""
     if (not isinstance(boundary,dict) or set(boundary)!={'schema','reason','member','helper'} or
             boundary['schema']!='baloot-review-batch-sources/v1' or
@@ -111,7 +112,7 @@ def verify_review_batch_sources(root, boundary, before):
         if expected.count(old)!=1:raise ValueError('review batch sources historical callsite is not unique')
         expected=expected.replace(old,new,1)
     source=root/'sup/review-batch.sh'
-    if source.is_symlink() or not source.is_file() or source.read_bytes()!=expected:
+    if is_tip and (source.is_symlink() or not source.is_file() or source.read_bytes()!=expected):
         raise ValueError('review-batch.sh changed beyond exact review source retention')
     if digest(expected)!=member['current_sha256']:
         raise ValueError('review batch sources current digest differs')
@@ -125,7 +126,7 @@ def verify_review_batch_sources(root, boundary, before):
     before['files'][helper['path']]=helper['sha256']
 
 
-def verify_review_batch_ledger(root, boundary, before):
+def verify_review_batch_ledger(root, boundary, before, is_tip=True):
     """Declare the exact ledger helper and unchanged post-source script baseline."""
     if (not isinstance(boundary,dict) or set(boundary)!={'schema','reason','member','helper'} or
             boundary['schema']!='baloot-review-batch-ledger/v1' or
@@ -149,15 +150,55 @@ def verify_review_batch_ledger(root, boundary, before):
             member['historical_sha256']!=before['files']['sup/review-batch.sh']):
         raise ValueError('review batch ledger history differs from source revision')
     source=root/'sup/review-batch.sh'
-    if source.is_symlink() or not source.is_file() or source.read_bytes()!=historical or member['current_sha256']!=digest(historical):
+    if (member['current_sha256']!=digest(historical) or
+            (is_tip and (source.is_symlink() or not source.is_file() or source.read_bytes()!=historical))):
         raise ValueError('review-batch.sh changed beyond exact review batch ledger delta')
     helper_path=root/helper['path']
     if (helper_path.parent.is_symlink() or helper_path.is_symlink() or not helper_path.is_file() or
-            helper_path in (root/p for p in before['files'])):
+            helper['path'] in before['files']):
         raise ValueError('invalid review batch ledger helper')
     if digest(helper_path.read_bytes())!=helper['sha256']:
         raise ValueError('invalid review batch ledger helper')
+    before['files']['sup/review-batch.sh']=member['current_sha256']
     before['files'][helper['path']]=helper['sha256']
+
+
+def verify_review_batch_ledger_complete(root, boundary, before, is_tip=True):
+    if (not isinstance(boundary,dict) or set(boundary)!={'schema','reason','member','helpers'} or
+            boundary['schema']!='baloot-review-batch-ledger-complete/v1' or
+            not isinstance(boundary['reason'],str) or not boundary['reason'].strip()):
+        raise ValueError('invalid review batch ledger complete history')
+    member=boundary['member']
+    if (not isinstance(member,dict) or set(member)!={'path','historical_sha256','current_sha256'} or
+            member['path']!='sup/review-batch.sh' or
+            any(not isinstance(member[k],str) or not re.fullmatch('[0-9a-f]{64}',member[k])
+                for k in ('historical_sha256','current_sha256'))):
+        raise ValueError('invalid review batch ledger complete history')
+    history=root/'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
+    if history.is_symlink() or not history.is_file() or history.stat().st_size>262144:
+        raise ValueError('invalid review batch ledger complete history')
+    historical=history.read_bytes()
+    if digest(historical)!=member['historical_sha256'] or member['historical_sha256']!=before['files']['sup/review-batch.sh']:
+        raise ValueError('invalid review batch ledger complete history')
+    source=root/'sup/review-batch.sh'
+    if is_tip and (source.is_symlink() or not source.is_file() or digest(source.read_bytes())!=member['current_sha256']):
+        raise ValueError('review-batch.sh changed beyond declared review batch ledger transition')
+    if not isinstance(boundary['helpers'],list):
+        raise ValueError('invalid review batch ledger complete helper')
+    seen=set()
+    for helper in boundary['helpers']:
+        if (not isinstance(helper,dict) or set(helper)!={'path','sha256'} or
+                helper.get('path') not in ('sup/review_batch/findings.py','sup/review_batch/ledger.py') or
+                not isinstance(helper.get('sha256'),str) or
+                not re.fullmatch('[0-9a-f]{64}',helper['sha256']) or helper['path'] in seen):
+            raise ValueError('invalid review batch ledger complete helper')
+        path=helper['path']; file=root/path
+        if (path=='sup/review_batch/ledger.py' and path in before['files']) or file.is_symlink() or not file.is_file():
+            raise ValueError('invalid review batch ledger complete helper')
+        if is_tip and digest(file.read_bytes())!=helper['sha256']:
+            raise ValueError('invalid review batch ledger complete helper')
+        before['files'][path]=helper['sha256'];seen.add(path)
+    before['files']['sup/review-batch.sh']=member['current_sha256']
 
 
 def verify_current_wiring(root, certificate):
@@ -201,6 +242,15 @@ def verify_current_wiring(root, certificate):
     records=row['revisions']
     if not isinstance(records,list) or not records:
         raise ValueError('invalid declared revision records')
+    tips={}
+    for item in records:
+        tips[item.get('member')]=item.get('id')
+        declaration=item.get('declaration',{})
+        if isinstance(declaration,dict):
+            helpers=declaration.get('helpers',[])
+            if isinstance(helpers,list):
+                for helper in helpers:
+                    if isinstance(helper,dict):tips[helper.get('path')]=item.get('id')
     seen=set(); current={}; prior={}
     for record in records:
         if not isinstance(record,dict) or set(record)!={'id','policy','member','source_sha256','destination_sha256','reason','parent','history_path','history_sha256','declaration'}:
@@ -214,7 +264,8 @@ def verify_current_wiring(root, certificate):
         allowed={'external':{'gate-summary.sh'},'review':set(REVIEW_MEMBERS),
                  'rollout':{'mergegate.sh'},'sources':{'sup/review-batch.sh'},
                  'ledger':{'sup/review-batch.sh'},
-                 'helper':{'sup/review_batch/sources.py','sup/review_batch/findings.py'}}
+                 'helper':{'sup/review_batch/sources.py','sup/review_batch/findings.py'},
+                 'review_batch_ledger_complete':{'sup/review-batch.sh'}}
         if name not in allowed[policy]:
             raise ValueError('unknown declared revision member')
         if not isinstance(record['reason'],str) or not record['reason'].strip():
@@ -242,7 +293,9 @@ def verify_current_wiring(root, certificate):
                             if policy=='review' else
                             ROLLOUT_HISTORY if policy=='rollout' else
                             SOURCES_HISTORY if policy=='sources' else
-                            LEDGER_HISTORY if policy=='ledger' else None)
+                            LEDGER_HISTORY if policy=='ledger' else
+                            'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
+                            if policy=='review_batch_ledger_complete' else None)
         if history_path!=expected_history:
             raise ValueError('invalid declared revision history reference')
         if policy=='external':
@@ -268,7 +321,7 @@ def verify_current_wiring(root, certificate):
                     raise ValueError('review projection is not an extracted stage')
                 projection[name]=raw_history
         else:
-            if policy not in ('rollout','sources','ledger','helper'):
+            if policy not in ('rollout','sources','ledger','helper','review_batch_ledger_complete'):
                 raise ValueError('invalid declared revision record')
             # Existing exact rewrite and helper checks remain the byte authority.
             payload=declaration
@@ -277,11 +330,15 @@ def verify_current_wiring(root, certificate):
                 raise ValueError('unknown declared revision member')
             try:
                 if policy=='rollout':verify_rollout_member(root,payload,before)
-                elif policy=='sources':verify_review_batch_sources(root,payload,before)
-                elif policy=='ledger':verify_review_batch_ledger(root,payload,before)
+                elif policy=='sources':verify_review_batch_sources(root,payload,before,tips.get(name)==ident)
+                elif policy=='ledger':verify_review_batch_ledger(root,payload,before,tips.get(name)==ident)
+                elif policy=='review_batch_ledger_complete':
+                    verify_review_batch_ledger_complete(root,payload,before,tips.get(name)==ident)
                 elif policy=='helper':
                     path=root/name
-                    if source!=destination or record['history_path'] is not None or record['history_sha256'] is not None or path.is_symlink() or not path.is_file() or digest(path.read_bytes())!=destination:
+                    if (source!=destination or record['history_path'] is not None or
+                            record['history_sha256'] is not None or path.is_symlink() or not path.is_file() or
+                            (tips.get(name)==ident and digest(path.read_bytes())!=destination)):
                         raise ValueError('declared revision hash mismatch')
                     before['files'][name]=destination
             except ValueError as exc:
@@ -290,7 +347,7 @@ def verify_current_wiring(root, certificate):
                                  'review batch ledger history differs from source revision'):
                     raise ValueError('declared revision hash mismatch') from exc
                 raise
-            if policy in ('rollout','sources','ledger'):
+            if policy in ('rollout','sources','ledger','review_batch_ledger_complete'):
                 verify_nested_revision_binding(root,record,payload)
         if policy in ('external','review'):
             before['files'][name]=destination

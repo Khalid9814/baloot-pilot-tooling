@@ -20,6 +20,7 @@ def legacy_row(path):
             boundary['members'][name]={'historical_sha256':r['source_sha256'],'current_sha256':r['destination_sha256']}
         elif p in ('rollout','sources','ledger'):
             old[{'rollout':'enforcement_rollout','sources':'review_batch_sources','ledger':'review_batch_ledger'}[p]]=d
+        elif p=='review_batch_ledger_complete':old['review_batch_ledger_complete']=d
         elif p=='helper':
             parent='review_batch_sources' if name.endswith('sources.py') else 'review_batch_ledger'
             key='review_batch_sources' if parent=='review_batch_sources' else 'review_batch_ledger'
@@ -28,7 +29,7 @@ def legacy_row(path):
     return old
 
 def generic_row(row):
-    out={k:v for k,v in row.items() if k not in ('external_revision','review_boundary','enforcement_rollout','review_batch_sources','review_batch_ledger')}
+    out={k:v for k,v in row.items() if k not in ('external_revision','review_boundary','enforcement_rollout','review_batch_sources','review_batch_ledger','review_batch_ledger_complete')}
     records=[]
     def add(i,policy,name,src,dst,reason,parent=None,hpath=None,hsha=None,declaration=None):
         records.append({'id':i,'policy':policy,'member':name,'source_sha256':src,'destination_sha256':dst,'reason':reason,'parent':parent,'history_path':hpath,'history_sha256':hsha,'declaration':declaration or {}})
@@ -48,6 +49,9 @@ def generic_row(row):
     if x:
         m=x['member'];add('ledger','ledger',m['path'],m['historical_sha256'],m['current_sha256'],x['reason'],parent='sources',hpath='sup/baloot/history/before-review-batch-ledger-review-batch.sh.txt',hsha=m['historical_sha256'],declaration=x)
         h=x['helper'];add('ledger-helper','helper',h['path'],h['sha256'],h['sha256'],x['reason'])
+    x=row.get('review_batch_ledger_complete')
+    if x:
+        m=x['member'];add('ledger-complete','review_batch_ledger_complete',m['path'],m['historical_sha256'],m['current_sha256'],x['reason'],parent='ledger',hpath='sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt',hsha=m['historical_sha256'],declaration=x)
     out['revisions']=records;return out
 
 
@@ -65,6 +69,21 @@ class CurrentBalootWiring(unittest.TestCase):
     def row(self):return legacy_row(self.sidecar)
 
     def save_row(self,row):self.sidecar.write_text(json.dumps(generic_row(row),indent=2)+'\n')
+
+    def with_ledger_complete(self):
+        row=self.row(); source=self.root/'sup/review-batch.sh'
+        source_bytes=source.read_bytes()
+        history=self.root/'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
+        history.write_bytes(source_bytes)
+        ledger=self.root/'sup/review_batch/ledger.py';ledger.write_bytes(b'def ledger(): return None\n')
+        row['review_batch_ledger_complete']={'schema':'baloot-review-batch-ledger-complete/v1',
+            'reason':'declare dormant ledger completion transition',
+            'member':{'path':'sup/review-batch.sh','historical_sha256':hashlib.sha256(source_bytes).hexdigest(),
+                      'current_sha256':hashlib.sha256(source_bytes).hexdigest()},
+            'helpers':[{'path':'sup/review_batch/findings.py','sha256':hashlib.sha256((self.root/'sup/review_batch/findings.py').read_bytes()).hexdigest()},
+                       {'path':'sup/review_batch/ledger.py','sha256':hashlib.sha256(ledger.read_bytes()).hexdigest()}]}
+        self.save_row(row)
+        return row
 
     def repin_current(self):
         """An updated claimed hash is insufficient to authorize a larger delta."""

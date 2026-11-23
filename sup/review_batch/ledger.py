@@ -58,10 +58,12 @@ def parse_markdown(raw):
     return rows
 
 
-def finding_id(run_id, reviewed_head_sha, source_kind, source_id, target, content):
+def finding_id(run_id, reviewed_head_sha, source_kind, source_id, target, content, scope=None):
     identity = {"run_id": run_id, "reviewed_head_sha": reviewed_head_sha,
                 "source_kind": source_kind, "source_id": source_id,
                 "target": target, "content_sha256": _sha(content if isinstance(content, bytes) else content.encode())}
+    if scope is not None:
+        identity["scope"] = scope
     return _sha(_canonical(identity))
 
 
@@ -90,7 +92,13 @@ def _cloud_rows(raw):
     validate_source_findings(raw, "cloud_review")
     record = next(line.removeprefix("REVIEW-FINDINGS: ") for line in text.splitlines()
                   if line.startswith("REVIEW-FINDINGS: "))
-    return [{"target": _cloud_target(item)} for item in json.loads(record)]
+    rows = []
+    for item in json.loads(record):
+        row = {"target": _cloud_target(item), "cloud_target": item.get("target", "file")}
+        if "base" in item:
+            row["base"] = item["base"]
+        rows.append(row)
+    return rows
 
 
 def _cloud_target(item):
@@ -172,12 +180,27 @@ def _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows):
     seen = set()
     for item in rows:
         target = item["target"]
-        identity = finding_id(run_id, reviewed_head_sha, source_kind, source_id, target, target)
+        scope = None
+        content = target
+        if "cloud_target" in item:
+            scope = {"target": item["cloud_target"]}
+            if "base" in item:
+                scope["base"] = item["base"]
+            content = _canonical({"content": target, **scope})
+        identity = finding_id(run_id, reviewed_head_sha, source_kind, source_id,
+                              target, content, scope)
         if identity in seen:
             raise ValueError("duplicate finding identity")
         seen.add(identity)
-        findings.append({"finding_id": identity, "target": target, "source_kind": source_kind,
-                         "source_id": source_id, "content_sha256": _sha(target.encode())})
+        row = {"finding_id": identity, "target": target, "source_kind": source_kind,
+               "source_id": source_id,
+               "content_sha256": _sha(content if isinstance(content, bytes) else content.encode())}
+        if scope is not None:
+            row["description"] = target
+            row["target"] = scope["target"]
+            if "base" in scope:
+                row["base"] = scope["base"]
+        findings.append(row)
     return findings
 
 

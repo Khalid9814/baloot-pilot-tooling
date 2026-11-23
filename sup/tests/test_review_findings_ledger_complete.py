@@ -53,10 +53,12 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         inline = b'![P1 Badge](https://img.shields.io/badge/P1-high-red)\n## P2: another issue'
         findings = make_findings("run", HEAD, "cloud_review", "review-comment:1", cloud)
         findings.extend(make_findings("run", HEAD, "codex_inline", "inline-comment:2", inline))
-        targets = ["sup/example.py:12 Concrete failure", "P1 Badge", "P2: another issue"]
-        self.assertEqual([row["target"] for row in findings], targets)
+        targets = ["P1 Badge", "P2: another issue"]
+        self.assertEqual([row["target"] for row in findings[1:]], targets)
+        self.assertEqual(findings[0]["description"], "sup/example.py:12 Concrete failure")
+        self.assertEqual(findings[0]["target"], "file")
         expected_ids = [
-            "c989ca23b58e6f61431250f96c1d33fa24d59913918ffc6a2d3016c8ade98695",
+            "2c7d047f49de6aa3c9b374608aeadcaba68040569d17e80d41e4a988d0895a50",
             "92d639d2f9d2f033ad8a5073dc8bb0fa5f0186c8027db118ec56b92682dac27d",
             "239970b691a0e1589636912681b3ac06d9e03aa800d301c213f59b9fbe83befa",
         ]
@@ -112,6 +114,35 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         first_cloud = make_findings("run", HEAD, "cloud_review", "cloud:1", cloud(b"`old()`"))
         changed_cloud = make_findings("run", HEAD, "cloud_review", "cloud:1", cloud(b"`new()`"))
         self.assertNotEqual(first_cloud[0]["content_sha256"], changed_cloud[0]["content_sha256"])
+
+    def test_cloud_target_side_changes_identity_and_reopens_disposition(self):
+        head = (b'REVIEW-FINDINGS: [{"path":"sup/a.py","line":4,'
+                b'"reason":"Same issue"}]\n')
+        base = (b'REVIEW-FINDINGS: [{"path":"sup/a.py","line":4,'
+                b'"target":"base-file","base":"' + HEAD.encode() +
+                b'","reason":"Same issue"}]\n')
+        head_rows = make_findings("run", HEAD, "cloud_review", "review-comment:1", head)
+        base_rows = make_findings("run", HEAD, "cloud_review", "review-comment:1", base)
+        self.assertEqual(head_rows[0]["target"], "file")
+        self.assertEqual(base_rows[0]["target"], "base-file")
+        self.assertEqual(base_rows[0]["base"], HEAD)
+        self.assertNotEqual(head_rows[0]["finding_id"], base_rows[0]["finding_id"])
+        self.assertNotEqual(head_rows[0]["content_sha256"], base_rows[0]["content_sha256"])
+        changed_base = base.replace(HEAD.encode(), b"b" * 40)
+        changed_base_rows = make_findings(
+            "run", HEAD, "cloud_review", "review-comment:1", changed_base)
+        self.assertNotEqual(base_rows[0]["finding_id"], changed_base_rows[0]["finding_id"])
+        self.assertNotEqual(base_rows[0]["content_sha256"], changed_base_rows[0]["content_sha256"])
+        events = append_disposition([], head_rows[0]["finding_id"], "addressed", "fixed")
+        self.assertEqual(unresolved_delta(base_rows, events), base_rows)
+
+    def test_cloud_head_and_base_findings_do_not_collapse(self):
+        raw = (b'REVIEW-FINDINGS: [{"path":"sup/a.py","line":4,'
+               b'"reason":"Same issue"},{"path":"sup/a.py","line":4,'
+               b'"target":"base-file","base":"' + HEAD.encode() +
+               b'","reason":"Same issue"}]\n')
+        rows = make_findings("run", HEAD, "cloud_review", "review-comment:1", raw)
+        self.assertEqual(len({row["finding_id"] for row in rows}), 2)
 
     def test_inline_finding_retains_continuation_paragraph_in_row(self):
         rows = make_findings(

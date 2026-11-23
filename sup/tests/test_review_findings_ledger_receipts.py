@@ -103,3 +103,26 @@ class ReviewFindingsLedgerReceiptTests(unittest.TestCase):
                               prefix + b"![P2 Badge](https://img.shields.io/badge/P2-high-red) Edited\n")
         self.assertEqual(before[0]["content_sha256"], after[0]["content_sha256"])
         self.assertNotEqual(before[1]["content_sha256"], after[1]["content_sha256"])
+
+    def test_inline_reference_identity_stays_with_its_finding(self):
+        badge = b"![P1 Badge](https://img.shields.io/badge/P1-high-red) "
+        second = b"![P2 Badge](https://img.shields.io/badge/P2-high-red) "
+        raw = badge + b"A [x][a] `[ghost][ghost]`\n" + second + b"B [multi\nline]\n\n"
+        raw += (
+            b"[a]: https://a.test\n[unused]: https://a.test \"old\"\n"
+            b"[ghost]: https://ghost.test\n[multi line]: https://multi.test\n"
+        )
+        before = make_findings("run", HEAD, "codex_inline", "inline:refs", raw)
+        altered = raw.replace(b'"old"', b'"new"').replace(b"ghost.test", b"changed.test")
+        unused = make_findings("run", HEAD, "codex_inline", "inline:refs", altered)
+        self.assertEqual([row["finding_id"] for row in before], [row["finding_id"] for row in unused])
+        crlf = make_findings("run", HEAD, "codex_inline", "inline:refs", raw.replace(b"\n", b"\r\n"))
+        self.assertEqual([row["finding_id"] for row in before], [row["finding_id"] for row in crlf])
+        changed_a = make_findings("run", HEAD, "codex_inline", "inline:refs",
+            raw.replace(b"https://a.test", b"https://changed.test"))
+        self.assertNotEqual(before[0]["finding_id"], changed_a[0]["finding_id"])
+        self.assertEqual(before[1]["finding_id"], changed_a[1]["finding_id"])
+        changed_multi = make_findings("run", HEAD, "codex_inline", "inline:refs",
+                                      raw.replace(b"multi.test", b"changed.multi.test"))
+        self.assertEqual(before[0]["finding_id"], changed_multi[0]["finding_id"])
+        self.assertNotEqual(before[1]["finding_id"], changed_multi[1]["finding_id"])

@@ -8,7 +8,6 @@ import tempfile
 
 from jsonschema import Draft7Validator
 from markdown_it import MarkdownIt
-from markdown_it.common.utils import normalizeReference
 from .findings import parse_findings as validate_source_findings
 
 SCHEMA = "baloot-review-findings-detail/v1"
@@ -20,8 +19,7 @@ RECEIPT_STATES = ("complete", "pending", "malformed", "truncated", "unavailable"
 _MARKDOWN_TEXT_TOKENS = {"inline", "fence", "code_block", "html_block",
                          "text", "code_inline", "html_inline", "image",
                          "softbreak", "hardbreak"}
-_INLINE_LEGACY_FINDING = re.compile(
-    r"^\s*(?:#{1,6}\s*)?(?:P[0-3]\b|Finding\s+\d+\b|\d+[.)]\s+\[(?:P[0-3])\])", re.I)
+_INLINE_LEGACY_FINDING = re.compile(r"^\s*(?:#{1,6}\s*)?(?:P[0-3]\b|Finding\s+\d+\b|\d+[.)]\s+\[(?:P[0-3])\])", re.I)
 _INLINE_BADGE = re.compile(
     r"!\[P[0-3](?:\s+Badge)?\]\([^\n)]*img\.shields\.io/badge/P[0-3]-[^\n)]*\)", re.I)
 RECEIPT_SCHEMA = {"type": "object", "required": ["source_kind", "source_id", "status", "raw_sha256",
@@ -45,22 +43,30 @@ def _sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def _identity_source(raw, env=None, source_lines=()):
+def _normalize_newlines(raw):
     data = raw if isinstance(raw, bytes) else raw.encode("utf-8")
+    return data.replace(b"\r\n", b"\n")
+
+
+def _identity_source(raw, env=None, source_lines=()):
+    data = _normalize_newlines(raw)
     if env:
         references = env.get("references", {})
-        labels = {normalizeReference(match.group(2) or match.group(1))
-                  for match in re.finditer(r"(?<!\\)!?\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?!\s*\()", data.decode())}
+        tokens = MarkdownIt("commonmark", {"store_labels": True}).parse(data.decode("utf-8"), env)
+        labels = {child.meta["label"] for token in tokens if token.type == "inline" for child in token.children or ()
+                  if child.type in ("link_open", "image") and "label" in child.meta}
         definitions = ["".join(source_lines[references[label]["map"][0]:references[label]["map"][1]]).encode()
                        for label in sorted(labels & references.keys())]
         if definitions:
-            return _canonical({"span": data.hex(), "references": [part.hex() for part in definitions]})
-    return data.replace(b"\r\n", b"\n").rstrip(b"\n").decode("utf-8")
+            return _canonical({
+                "span": data.hex(),
+                "references": [_normalize_newlines(part).hex() for part in definitions],
+            })
+    return data.rstrip(b"\n").decode("utf-8")
 
 
 def _finding_projection(row):
-    return {key: value for key, value in row.items()
-            if key not in ("finding_id", "source_kind", "source_id")}
+    return {key: value for key, value in row.items() if key not in ("finding_id", "source_kind", "source_id")}
 
 
 def _projection_digest(rows):
@@ -73,13 +79,12 @@ def _validate_index_finding(row, run_id, reviewed_head_sha):
         raise ValueError("review findings content mismatch")
     scoped = row["source_kind"] == "cloud_review" and "description" in row
     target = row["description"] if scoped else row["target"]
-    scope = ({"target": row["target"], **({"base": row["base"]} if "base" in row else {})}
-             if scoped else None)
+    scope = ({"target": row["target"], **({"base": row["base"]} if "base" in row else {})} if scoped else None)
     digest = row["content_sha256"]
     if not isinstance(target, str) or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("review findings content mismatch")
-    expected_id = finding_id(run_id, reviewed_head_sha, row["source_kind"],
-                             row["source_id"], target, digest, scope, True)
+    expected_id = finding_id(
+        run_id, reviewed_head_sha, row["source_kind"], row["source_id"], target, digest, scope, True)
     if row["finding_id"] != expected_id:
         raise ValueError("review findings identity mismatch")
 
@@ -197,20 +202,20 @@ def _luna_rows(raw):
 
 def _inline_rows(raw):
     count = validate_source_findings(raw, "codex_inline")
-    parser = MarkdownIt()
-    source_lines = raw.decode("utf-8").splitlines()
+    text = raw.decode("utf-8")
+    source_lines = text.splitlines(keepends=True)
     rows = []
     current = []
     env = {}
-    for token in parser.parse(raw.decode("utf-8"), env):
+    for token in MarkdownIt().parse(text, env):
         payload = _markdown_token_text(token)
         token_lines = token.map or []
         boundary_count = (sum(inline_finding_boundaries(source_lines[index])
                               for index in range(token_lines[0], min(token_lines[1], len(source_lines))))
                           if token.type in _MARKDOWN_TEXT_TOKENS and token_lines else 0)
-        if boundary_count > 1 and token.type != "inline":
-            raise ValueError("inline findings structure mismatch")
         if boundary_count and token.type != "inline":
+            if boundary_count > 1:
+                raise ValueError("inline findings structure mismatch")
             if current:
                 rows.append({"target": "".join(current)})
             current = []
@@ -263,7 +268,10 @@ def _inline_rows(raw):
         rows.append({"target": "".join(current)})
     if len(rows) != count:
         raise ValueError("inline findings structure mismatch")
-    source_lines = raw.decode("utf-8").splitlines(keepends=True)
+    definition_lines = {line for reference in env.get("references", {}).values() for line in range(*reference["map"])}
+    content_end = next((i for i in range(len(source_lines), 0, -1)
+                        if source_lines[i - 1].strip() and i - 1 not in definition_lines), 0)
+    last_end = sum(len(line.encode()) for line in source_lines[:content_end])
     starts, offset = [], 0
     for line in source_lines:
         badges = list(_INLINE_BADGE.finditer(line))
@@ -272,7 +280,7 @@ def _inline_rows(raw):
             starts.append(offset)
         offset += len(line.encode())
     for index, row in enumerate(rows):
-        end = starts[index + 1] if index + 1 < len(starts) else len(raw)
+        end = starts[index + 1] if index + 1 < len(starts) else last_end
         row["content"] = _identity_source(raw[starts[index]:end], env, source_lines)
     return rows
 
@@ -323,8 +331,7 @@ def _markdown_inline_text(children):
 
 def _markdown_text(text):
     """Extract Markdown payload through the shared token rendering rule."""
-    return "\n".join(_markdown_token_text(token) for token in MarkdownIt().parse(text)
-                      if token.type in _MARKDOWN_TEXT_TOKENS)
+    return "\n".join(_markdown_token_text(tok) for tok in MarkdownIt().parse(text) if tok.type in _MARKDOWN_TEXT_TOKENS)
 
 
 def _is_badge(token):
@@ -341,8 +348,7 @@ def _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows):
         scope = ({"target": item["cloud_target"], **({"base": item["base"]} if "base" in item else {})}
                  if "cloud_target" in item else None)
         content = _canonical({"content": item["content"], **scope}) if scope is not None else item["content"]
-        identity = finding_id(run_id, reviewed_head_sha, source_kind, source_id,
-                              target, content, scope)
+        identity = finding_id(run_id, reviewed_head_sha, source_kind, source_id, target, content, scope)
         if identity in seen:
             raise ValueError("duplicate finding identity")
         seen.add(identity)
@@ -363,10 +369,6 @@ def source_receipt(source_kind, source_id, status, raw=None, finding_count=0):
     if status == "complete" and not isinstance(raw, bytes):
         status = "malformed"
     elif status == "complete":
-        if not raw.decode("utf-8").strip():
-            label = {"pre_review": "pre-review", "luna": "Luna",
-                     "cloud_review": "cloud", "codex_inline": "inline"}.get(source_kind, "review")
-            raise ValueError(f"empty {label} findings")
         parsed = make_findings("receipt-validation", "0" * 40, source_kind, source_id, raw)
         if len(parsed) != finding_count:
             raise ValueError("review findings receipt count mismatch")
@@ -407,25 +409,25 @@ def build_index(run_id, reviewed_head_sha, findings, receipts, page_size=50, pag
         if key in receipt_counts:
             raise ValueError("review findings count mismatch")
         receipt_counts[key] = receipt["finding_count"]
-    finding_counts, findings_by_source = {}, {}
+    findings_by_source = {}
     for finding in findings:
         _validate_index_finding(finding, run_id, reviewed_head_sha)
         key = (finding["source_kind"], finding["source_id"])
-        finding_counts[key] = finding_counts.get(key, 0) + 1
         findings_by_source.setdefault(key, []).append(finding)
-    if finding_counts != {key: count for key, count in receipt_counts.items() if count}:
+    if {key: len(rows) for key, rows in findings_by_source.items()} != {
+            key: count for key, count in receipt_counts.items() if count}:
         raise ValueError("review findings count mismatch")
     for receipt in receipts:
         key = (receipt["source_kind"], receipt["source_id"])
         if _projection_digest(findings_by_source.get(key, [])) != receipt["findings_sha256"]:
             raise ValueError("review findings content mismatch")
-    refs = [_sha(_canonical(page)) for page in [findings[i:i + page_size] for i in range(0, len(findings), page_size)]]
+    page_findings = [findings[i:i + page_size] for i in range(0, len(findings), page_size)]
+    refs = [_sha(_canonical(page)) for page in page_findings]
     if pages is not None and list(pages) != refs:
         raise ValueError("review findings source pending")
     count = len(refs)
     page_rows = []
-    for number, start in enumerate(range(0, len(findings), page_size), 1):
-        rows = findings[start:start + page_size]
+    for number, rows in enumerate(page_findings, 1):
         page_rows.append({"page": number, "page_count": count, "count": len(rows),
                           "total_findings": len(findings), "source_sha256": _sha(_canonical(receipts)),
                           "reference": refs[number - 1], "findings": rows})

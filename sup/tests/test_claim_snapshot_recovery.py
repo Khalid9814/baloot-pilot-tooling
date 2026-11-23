@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -105,10 +106,12 @@ class ClaimSnapshot(unittest.TestCase):
             claim.install(self.snapshot,self.state,7)
         self.assertEqual((self.state/name).read_bytes(),local)
 
-    def test_newer_local_evidence_and_symlinks_are_preserved(self):
+    def test_future_mtime_does_not_override_content_baseline_and_symlinks_refuse(self):
         for n in self.records:self.records[n]['mtime_ns']=0
         self.save_snapshot()
-        with self.assertRaisesRegex(ValueError,'newer local'):claim.install(self.snapshot,self.state,7)
+        os.utime(self.state/'evidence-7.md',ns=(4_000_000_000_000_000_000,4_000_000_000_000_000_000))
+        claim.install(self.snapshot,self.state,7)
+        self.assertEqual((self.state/'evidence-7.md').read_bytes(),claim.decode(self.records['evidence-7.md']))
         p=self.state/self.names[1];p.unlink();p.symlink_to(self.snapshot)
         with self.assertRaises(ValueError):claim.install(self.snapshot,self.state,7)
         self.assertTrue(p.is_symlink())

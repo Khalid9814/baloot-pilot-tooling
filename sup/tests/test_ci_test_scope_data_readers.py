@@ -79,6 +79,18 @@ class ScopeDataReaderTests(ScopeFixture):
         self.commit('reader change')
         self.assertIn('test_pathreader.py', self.modules()['modules'])
 
+    def test_MUTATION_PREP_READER_PREFIX_DROPPED(self):
+        self.write('sup/prep/prep_only.py', 'VALUE=1\n')
+        self.write('sup/checks/prep_only_reader.py',
+                   "SOURCE='reader-prefix:sup/prep/'\n")
+        self.write('sup/tests/test_prep_only_reader.py',
+                   'from sup.checks import prep_only_reader\n')
+        self.commit('prep reader fixture')
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('sup/prep/prep_only.py', 'VALUE=2\n')
+        self.commit('change prep-only reader target')
+        self.assertIn('test_prep_only_reader.py', self.modules()['modules'])
+
     def test_deleted_json_manifest_is_read_from_trusted_base(self):
         self.write('sup/data/old.json', '{"files": ["sup/alpha.py"]}\n')
         self.commit('manifest base')

@@ -52,6 +52,8 @@ class ScopeFixture(unittest.TestCase):
         self.write('sup/landing_parts/__init__.py', '')
         self.write('sup/landing_parts/x.py', 'VALUE=1\n')
         self.write('sup/tests/test_syspath.py', 'from landing_parts import x\n')
+        self.write('sup/tests/helper_x.py', 'VALUE=1\n')
+        self.write('sup/tests/test_bare_sibling.py', 'import helper_x\n')
         self.write('sup/checks/reader.py', "CERT='sup/landing_parts/extraction.json'\n")
         self.write(
             'sup/checks/pathreader.py',
@@ -119,9 +121,9 @@ class ScopeSelectionTests(ScopeFixture):
         self.assertEqual(config['high_risk'], [
             'AGENTS.md', 'CLAUDE.md', '.codex/**', '.github/**',
             'sup/checks/**', 'sup/prep/**', 'sup/landing_parts/**', 'sup/cmdlink/**',
-            '**/*extraction*.json', '*extraction*.json',
-            '**/*behavior-revisions*.json', '*behavior-revisions*.json',
-            'runtime-entry-inventory*', '**/runtime-entry-inventory*',
+            'sup/enforce-0b-manifest.json', 'sup/enforce-0c-manifest.json',
+            'sup/enforce-case-map.json', '*extraction*.json',
+            '*behavior-revisions*.json', '*runtime-entry-inventory*',
             'sup/ci/select_tests.py', 'sup/ci/test-scope.json',
         ])
         paths = {
@@ -133,6 +135,9 @@ class ScopeSelectionTests(ScopeFixture):
             'sup/cmdlink/source.py',
             'sup/landing_parts/extraction.json',
             'sup/tests/runtime-entry-inventory.json',
+            'sup/enforce-0b-manifest.json',
+            'sup/enforce-0c-manifest.json',
+            'sup/enforce-case-map.json',
             'sup/ci/select_tests.py',
             'sup/ci/test-scope.json',
         }
@@ -144,11 +149,20 @@ class ScopeSelectionTests(ScopeFixture):
                     for pattern in config['high_risk']),
                 path,
             )
-        no_current_path = {'CLAUDE.md', '.codex/**', 'runtime-entry-inventory*'}
+        no_current_path = {'CLAUDE.md', '.codex/**'}
         for pattern in set(config['high_risk']) - no_current_path:
             self.assertTrue(
                 any(fnmatch.fnmatchcase(path, pattern) for path in shipped),
                 pattern,
+            )
+        for path in ('root-extraction.json', 'sup/nested/extraction.json',
+                     'root-behavior-revisions.json', 'sup/nested/behavior-revisions.json',
+                     'runtime-entry-inventory.json',
+                     'sup/tests/runtime-entry-inventory.json'):
+            self.assertTrue(
+                any(fnmatch.fnmatchcase(path, pattern)
+                    for pattern in config['high_risk']),
+                path,
             )
 
     def test_direct_transitive_package_relative_and_sys_path_imports(self):
@@ -166,6 +180,11 @@ class ScopeSelectionTests(ScopeFixture):
         self.write('sup/landing_parts/x.py', 'VALUE=2\n')
         self.commit('change landing part')
         self.assertIn('test_syspath.py', self.modules()['modules'])
+
+    def test_MUTATION_SYSPATH_TESTS_ROOT_DROPPED(self):
+        self.write('sup/tests/helper_x.py', 'VALUE=2\n')
+        self.commit('change bare sibling helper')
+        self.assertIn('test_bare_sibling.py', self.modules()['modules'])
 
     def test_non_python_exact_path_and_basename_literals(self):
         for path, body in (('sup/data/config.json', '{}'), ('run.sh', ':\n'),
@@ -193,7 +212,7 @@ class ScopeSelectionTests(ScopeFixture):
              '--head', head, '--config', str(self.root/'sup/ci/test-scope.json')],
             capture_output=True, text=True, check=True).stdout)['modules'])
 
-    def test_MUTATION_INDIRECT_READER_DROPPED(self):
+    def test_high_risk_reader_expansion_covers_landing_and_cmdlink(self):
         self.write('sup/checks/indirect_only.py',
                    "SOURCE='reader-prefix:sup/landing_parts/other-part.py'\n")
         self.write('sup/tests/test_indirect_only.py', 'from sup.checks import indirect_only\n')
@@ -215,6 +234,21 @@ class ScopeSelectionTests(ScopeFixture):
         modules = set(self.modules()['modules'])
         self.assertTrue({'test_size_migration_landing.py', 'test_cmdlink_extraction.py',
                          'test_size_revision.py'} <= modules)
+
+    def test_MUTATION_INDIRECT_READER_DROPPED(self):
+        self.write('sup/data/reader-manifest.json', '{"version": 1}\n')
+        self.write('sup/checks/manifest_reader.py',
+                   "MANIFEST='reader-path:sup/data/reader-manifest.json:active'\n")
+        self.write('sup/tests/test_manifest_reader.py',
+                   'from sup.checks import manifest_reader\n')
+        config = json.loads((self.root/'sup/ci/test-scope.json').read_text())
+        config['import_depth'] = 1
+        (self.root/'sup/ci/test-scope.json').write_text(json.dumps(config))
+        self.commit('manifest reader fixture')
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('sup/data/reader-manifest.json', '{"version": 2}\n')
+        self.commit('change manifest consumed by reader')
+        self.assertIn('test_manifest_reader.py', self.modules()['modules'])
 
     def test_deleted_python_uses_base_content_to_select_importers(self):
         self.write('sup/alpha.py', 'VALUE=2\n')
@@ -243,12 +277,22 @@ class ScopeSelectionTests(ScopeFixture):
             self.base = self.git('rev-parse', 'HEAD')
 
     def test_MUTATION_HIGH_RISK_NARROW(self):
-        for path in ('sup/landing_parts/x.py', 'sup/checks/reader.py'):
+        paths = ('sup/landing_parts/target.py', 'sup/checks/target.py',
+                 'sup/prep/target.py', 'sup/cmdlink/target.py')
+        self.write('sup/checks/high_risk_reader.py',
+                   "SOURCE='reader-prefix:sup/landing_parts/;sup/checks/;"
+                   "sup/prep/;sup/cmdlink/'\n")
+        self.write('sup/tests/test_high_risk_reader.py',
+                   'from sup.checks import high_risk_reader\n')
+        for path in paths:
+            self.write(path, 'VALUE=1\n')
+        self.commit('high-risk reader fixture')
+        self.base = self.git('rev-parse', 'HEAD')
+        for path in paths:
             self.write(path, 'VALUE=2\n')
             self.commit('change '+path)
             result = self.modules()
-            self.assertTrue({'test_reader.py', 'test_landing_extraction_revisions.py',
-                             'test_behavior_reason_required.py'} <= set(result['modules']))
+            self.assertIn('test_high_risk_reader.py', result['modules'])
             self.assertIn(path, result['high_risk'])
             self.base = self.git('rev-parse', 'HEAD')
 

@@ -7,23 +7,33 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import fcntl,json,os,subprocess,sys
+import fcntl,json,os,subprocess,sys,time
 from pathlib import Path
 
 def mutate(state,pr,head,current,action,result_head=None):
     state=Path(state)
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        if (state/f'claimlock-{pr}').exists():raise ValueError('another generation owns PR publication')
+        publication=state/f'publication-{pr}.json'
+        if (state/f'claimlock-{pr}').exists() or publication.exists():raise ValueError('another generation owns PR publication')
         if current()!=head:raise ValueError('publication target superseded')
-        result=action()
-        # External human writes are not under the pilot mutex; retain recovery evidence.
-        after=current()
-        expected_after=(result_head or head) if result in (0,None) else head
-        if after!=expected_after and not (result not in (0,None) and result_head and after==result_head):
-            from pr_lifecycle import save
-            save(state/f'stale-publication-{pr}-{head}.json',dict(pr=pr,head=head,reason='head moved during mutation; inspect and retire owned outputs'))
-            raise ValueError('head moved during publication')
+        # Publish durable same-PR custody before releasing the shared mutex.
+        from pr_lifecycle import save
+        saved=dict(host='khalidWorks',identity=dict(pid=os.getpid(),boot=open('/proc/sys/kernel/random/boot_id').read().strip(),created=__import__('psutil').Process().create_time(),observed=time.time()))
+        save(publication,saved)
+    try:result=action()
+    except BaseException:raise
+    else:
+        with (state/'.claimlock.mutex').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            # External human writes are not under the pilot mutex; retain recovery evidence.
+            if (state/f'claimlock-{pr}').exists():raise ValueError('another generation owns PR publication')
+            after=current()
+            expected_after=(result_head or head) if result in (0,None) else head
+            if after!=expected_after and not (result not in (0,None) and result_head and after==result_head):
+                save(state/f'stale-publication-{pr}-{head}.json',dict(pr=pr,head=head,reason='head moved during mutation; inspect and retire owned outputs'))
+                raise ValueError('head moved during publication')
+            publication.unlink(missing_ok=True)
         return result
 if __name__=='__main__':
     state,pr,head,*command=sys.argv[1:]

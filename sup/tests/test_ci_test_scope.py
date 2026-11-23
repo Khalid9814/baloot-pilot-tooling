@@ -1,4 +1,5 @@
 import json
+import fnmatch
 from pathlib import Path
 import subprocess
 import tempfile
@@ -28,7 +29,9 @@ class ScopeFixture(unittest.TestCase):
         ))
         self.write('sup/ci/run_unittests.py', runner)
         self.write('sup/ci/test-scope.json', json.dumps({'core': ['test_core.py', 'e2e/smoke.py'],
-            'high_risk': ['sup/checks/**', 'sup/prep/**', 'sup/landing_parts/**', 'sup/cmdlink/**'],
+            'high_risk': ['sup/checks/**', 'sup/prep/**', 'sup/landing_parts/**',
+                          'sup/cmdlink/**', 'runtime-entry-inventory*',
+                          '**/runtime-entry-inventory*'],
             'import_depth': 'transitive'}))
         self.write('sup/tests/test_core.py', 'import unittest\n')
         self.write('sup/tests/e2e/smoke.py', '# fixture\n')
@@ -104,6 +107,50 @@ class ScopeSelectionTests(ScopeFixture):
         config = json.loads((REPO / 'sup/ci/test-scope.json').read_text())
         self.assertEqual(config['import_depth'], 1)
 
+    def test_shipped_config_matches_issue_lists_and_every_risk_pattern(self):
+        config = json.loads((REPO / 'sup/ci/test-scope.json').read_text())
+        self.assertEqual(config['import_depth'], 1)
+        self.assertEqual(config['core'], [
+            'test_merge_slot_required_checks.py', 'test_main_known.py',
+            'test_health_invariants.py', 'test_checks_judge_attempts.py',
+            'test_size_migration_landing.py', 'test_baloot_enforcement_wiring.py',
+            'test_isolation_setup.py', 'test_pilot_git_metadata_bounds.py', 'e2e/smoke.py',
+        ])
+        self.assertEqual(config['high_risk'], [
+            'AGENTS.md', 'CLAUDE.md', '.codex/**', '.github/**',
+            'sup/checks/**', 'sup/prep/**', 'sup/landing_parts/**', 'sup/cmdlink/**',
+            '**/*extraction*.json', '*extraction*.json',
+            '**/*behavior-revisions*.json', '*behavior-revisions*.json',
+            'runtime-entry-inventory*', '**/runtime-entry-inventory*',
+            'sup/ci/select_tests.py', 'sup/ci/test-scope.json',
+        ])
+        paths = {
+            'AGENTS.md',
+            '.github/workflows/pilot-qualification.yml',
+            'sup/checks/size_guard.py',
+            'sup/prep/snapshot.py',
+            'sup/landing_parts/__init__.py',
+            'sup/cmdlink/source.py',
+            'sup/landing_parts/extraction.json',
+            'sup/tests/runtime-entry-inventory.json',
+            'sup/ci/select_tests.py',
+            'sup/ci/test-scope.json',
+        }
+        shipped = {path.relative_to(REPO).as_posix() for path in REPO.rglob('*') if path.is_file()}
+        self.assertTrue(paths <= shipped)
+        for path in paths:
+            self.assertTrue(
+                any(fnmatch.fnmatchcase(path, pattern)
+                    for pattern in config['high_risk']),
+                path,
+            )
+        no_current_path = {'CLAUDE.md', '.codex/**', 'runtime-entry-inventory*'}
+        for pattern in set(config['high_risk']) - no_current_path:
+            self.assertTrue(
+                any(fnmatch.fnmatchcase(path, pattern) for path in shipped),
+                pattern,
+            )
+
     def test_direct_transitive_package_relative_and_sys_path_imports(self):
         self.write('sup/beta.py', 'VALUE=2\n')
         self.commit('change beta')
@@ -147,7 +194,17 @@ class ScopeSelectionTests(ScopeFixture):
             capture_output=True, text=True, check=True).stdout)['modules'])
 
     def test_MUTATION_INDIRECT_READER_DROPPED(self):
+        self.write('sup/checks/indirect_only.py',
+                   "SOURCE='reader-prefix:sup/landing_parts/other-part.py'\n")
+        self.write('sup/tests/test_indirect_only.py', 'from sup.checks import indirect_only\n')
+        self.commit('indirect reader fixture')
+        self.base = self.git('rev-parse', 'HEAD')
         self.write('sup/landing_parts/assembly.py', 'VALUE=2\n')
+        self.commit('assembly change read only by indirect verifier')
+        modules = set(self.modules()['modules'])
+        self.assertIn('test_indirect_only.py', modules)
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('sup/landing_parts/assembly.py', 'VALUE=3\n')
         self.commit('change assembly')
         modules = set(self.modules()['modules'])
         self.assertTrue({'test_landing_extraction.py', 'test_landing_extraction_revisions.py',
@@ -173,6 +230,18 @@ class ScopeSelectionTests(ScopeFixture):
         self.assertTrue({'test_core.py', 'e2e/smoke.py'} <= set(result['modules']))
         self.assertNotIn('test_direct.py', result['modules'])
 
+    def test_unreferenced_supported_paths_are_reported_unmapped(self):
+        for path, body in (
+            ('unmapped/script.sh', '#!/bin/sh\n'),
+            ('unmapped/data.json', '{"unused": true}\n'),
+            ('unmapped/notes.md', '# unused\n'),
+        ):
+            self.write(path, body)
+            self.commit('add '+path)
+            result = self.modules()
+            self.assertIn(path, result['unmapped'], result)
+            self.base = self.git('rev-parse', 'HEAD')
+
     def test_MUTATION_HIGH_RISK_NARROW(self):
         for path in ('sup/landing_parts/x.py', 'sup/checks/reader.py'):
             self.write(path, 'VALUE=2\n')
@@ -182,6 +251,27 @@ class ScopeSelectionTests(ScopeFixture):
                              'test_behavior_reason_required.py'} <= set(result['modules']))
             self.assertIn(path, result['high_risk'])
             self.base = self.git('rev-parse', 'HEAD')
+
+    def test_high_risk_expansion_alone_selects_reader_test(self):
+        self.write('sup/checks/expansion_only.py',
+                   "SOURCE='reader-prefix:sup/checks/other-reader.py'\n")
+        self.write('sup/tests/test_expansion_only.py', 'from sup.checks import expansion_only\n')
+        self.commit('expansion-only reader fixture')
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('sup/checks/target.py', 'VALUE=2\n')
+        self.commit('change read only by high-risk expansion')
+        result = self.modules()
+        self.assertIn('test_expansion_only.py', result['modules'])
+        self.assertIn('sup/checks/target.py', result['high_risk'])
+
+    def test_real_runtime_inventory_path_is_labeled_high_risk(self):
+        path = 'sup/tests/runtime-entry-inventory.json'
+        self.write(path, '{"version": 1}\n')
+        self.commit('runtime inventory baseline')
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write(path, '{"version": 2}\n')
+        self.commit('change runtime inventory')
+        self.assertIn(path, self.modules()['high_risk'])
 
     def test_MUTATION_CORE_OMITTED(self):
         self.write('sup/alpha.py', 'VALUE=2\n')

@@ -74,6 +74,9 @@ if __name__ == '__main__':
         )
         if invalid_paths:
             raise SystemExit('selection contains a non-test module')
+        unittest_modules = [name for name in selection if name != 'e2e/smoke.py']
+        if not unittest_modules:
+            raise SystemExit('selection contains no unittest modules')
         suite = unittest.TestSuite()
         for name, path in zip(selection, paths):
             if name == 'e2e/smoke.py':

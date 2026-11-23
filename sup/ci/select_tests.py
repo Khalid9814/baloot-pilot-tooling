@@ -195,10 +195,13 @@ def select_paths(root, changed, config, parsed, refs, reverse, manifests, manife
                 mpath = manifest.relative_to(root).as_posix()
                 related.update(path for path, literals in refs.items()
                                if any(mpath in literal for literal in literals))
-        if norm.endswith('.py') and norm.startswith(('sup/landing_parts/', 'sup/checks/', 'sup/prep/', 'sup/cmdlink/')):
+        reader_tree = next((prefix for prefix in (
+            'sup/landing_parts/', 'sup/checks/', 'sup/prep/', 'sup/cmdlink/'
+        ) if norm.startswith(prefix)), None)
+        if norm.endswith('.py') and reader_tree:
             related.update(path for path, literals in refs.items()
                            if path.relative_to(root).as_posix().startswith('sup/checks/')
-                           and any(norm in literal for literal in literals))
+                           and any(reader_tree in literal for literal in literals))
         closure, todo = set(), [(item, 0) for item in related]
         while todo:
             item, distance = todo.pop()
@@ -213,7 +216,8 @@ def select_paths(root, changed, config, parsed, refs, reverse, manifests, manife
             todo.extend((source, distance+1) for source in reverse.get(item, set()) | string_edge_cache[item])
         selected.update(p.relative_to(root/'sup/tests').as_posix() for p in closure & tests)
         unknown_type = not norm.endswith(('.py', '.json', '.sh', '.md'))
-        if (norm.endswith('.py') and not related) or unknown_type or not test_path.exists():
+        source_or_data = norm.endswith(('.py', '.json', '.sh', '.md'))
+        if (source_or_data and not (closure & tests)) or unknown_type or not test_path.exists():
             unmapped.append(norm)
     available = {p.relative_to(root/'sup/tests').as_posix() for p in tests}
     missing = selected - available - {'e2e/smoke.py'}
@@ -261,15 +265,19 @@ def run(root, base, head, config_path):
     json_overrides = {}
     for name in changed:
         if name.endswith('.py') and not (root/name).is_file():
-            try: overrides[(root/name).resolve()] = git(root, 'show', f'{base}:{name}').decode()
+            try:
+                overrides[(root/name).resolve()] = git(root, 'show', f'{base}:{name}').decode()
             except subprocess.CalledProcessError:
                 pass
-            else: python_paths.append(root/name)
+            else:
+                python_paths.append(root/name)
         if name.endswith('.json') and not (root/name).is_file():
-            try: json_overrides[root/name] = json.loads(git(root, 'show', f'{base}:{name}'))
+            try:
+                json_overrides[root/name] = json.loads(git(root, 'show', f'{base}:{name}'))
             except (subprocess.CalledProcessError, ValueError):
                 pass
-            else: json_paths.append(root/name)
+            else:
+                json_paths.append(root/name)
     parsed, refs, edges = graph(root, python_paths, overrides)
     tests = {p for p in parsed if p.is_file() and TEST.fullmatch(p.relative_to(root).as_posix())}
     reverse = {}
@@ -283,7 +291,8 @@ def run(root, base, head, config_path):
             continue
         if path.is_symlink() or not path.resolve().is_relative_to(root):
             raise ValueError(f'unsafe JSON manifest: {path}')
-        try: value = json.loads(path.read_text())
+        try:
+            value = json.loads(path.read_text())
         except (OSError, ValueError):
             continue
         manifests[path.resolve()] = value

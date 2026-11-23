@@ -100,6 +100,12 @@ class ScopeErrorTests(ScopeFixture):
                                      capture_output=True, text=True)
             self.assertNotEqual(refused.returncode, 0)
             self.assertIn('mode-0600', refused.stderr)
+            selection.write_text(json.dumps({'modules': ['e2e/smoke.py']}))
+            selection.chmod(0o600)
+            empty = subprocess.run(['python3', '-B', str(runner), '--selection-file', str(selection)],
+                                   capture_output=True, text=True)
+            self.assertNotEqual(empty.returncode, 0)
+            self.assertIn('no unittest modules', empty.stderr)
 
     def test_wrappers_preserve_full_default_and_isolation_exposes_tree_read_only(self):
         selftest = (REPO/'sup/selftest.sh').read_text()

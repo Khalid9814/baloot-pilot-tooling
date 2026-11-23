@@ -14,6 +14,7 @@
     "**/*behavior-revisions*.json",
     "*behavior-revisions*.json",
     "runtime-entry-inventory*",
+    "**/runtime-entry-inventory*",
     "sup/ci/select_tests.py",
     "sup/ci/test-scope.json"
   ],

@@ -126,3 +126,33 @@ class ReviewFindingsLedgerReceiptTests(unittest.TestCase):
                                       raw.replace(b"multi.test", b"changed.multi.test"))
         self.assertEqual(before[0]["finding_id"], changed_multi[0]["finding_id"])
         self.assertNotEqual(before[1]["finding_id"], changed_multi[1]["finding_id"])
+
+        one = b"![P1 Badge](https://img.shields.io/badge/P1-high-red) First\n"
+        two = b"![P2 Badge](https://img.shields.io/badge/P2-high-red) Second\n"
+        three = b"![P3 Badge](https://img.shields.io/badge/P3-high-red) Third\n"
+
+        def ids(raw):
+            return [row["finding_id"] for row in make_findings(
+                "run", HEAD, "codex_inline", "inline:defs", raw)]
+
+        unused = one + b"\n[unused]: https://a.test \"old\"\n\n" + two + three
+        unused_changed = unused.replace(b'"old"', b'"new"')
+        self.assertEqual(ids(unused), ids(unused_changed))
+
+        used_between = one + two + b"\n[r]: https://a.test \"old\"\n\n" + \
+            b"![P3 Badge](https://img.shields.io/badge/P3-high-red) Third [x][r]\n"
+        used_changed = used_between.replace(b'"old"', b'"new"')
+        before, after = ids(used_between), ids(used_changed)
+        self.assertEqual(before[0], after[0])
+        self.assertEqual(before[1], after[1])
+        self.assertNotEqual(before[2], after[2])
+
+        duplicate = one + b"[x][r]\n" + two + three + \
+            b"\n[r]: https://first.test\n\n[r]: https://duplicate.test\n"
+        duplicate_changed = duplicate.replace(b"duplicate.test", b"changed.test")
+        self.assertEqual(ids(duplicate), ids(duplicate_changed))
+        duplicate_between = b"[r]: https://first.test\n\n" + one + two + \
+            b"\n[r]: https://duplicate.test\n\n" + \
+            b"![P3 Badge](https://img.shields.io/badge/P3-high-red) Third [x][r]\n"
+        self.assertEqual(ids(duplicate_between), ids(
+            duplicate_between.replace(b"duplicate.test", b"changed.test")))

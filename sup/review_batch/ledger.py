@@ -268,20 +268,20 @@ def _inline_rows(raw):
         rows.append({"target": "".join(current)})
     if len(rows) != count:
         raise ValueError("inline findings structure mismatch")
-    definition_lines = {line for reference in env.get("references", {}).values() for line in range(*reference["map"])}
-    content_end = next((i for i in range(len(source_lines), 0, -1)
-                        if source_lines[i - 1].strip() and i - 1 not in definition_lines), 0)
-    last_end = sum(len(line.encode()) for line in source_lines[:content_end])
+    definition_lines = {line for reference in (*env.get("references", {}).values(), *env.get("duplicate_refs", ()))
+                        for line in range(*reference["map"])}
+    identity_lines = [line for index, line in enumerate(source_lines) if index not in definition_lines]
+    identity_raw = "".join(identity_lines).encode()
     starts, offset = [], 0
-    for line in source_lines:
+    for line in identity_lines:
         badges = list(_INLINE_BADGE.finditer(line))
         starts.extend(offset + len(line[:match.start()].encode()) for match in badges)
         if not badges and inline_finding_boundaries(line):
             starts.append(offset)
         offset += len(line.encode())
     for index, row in enumerate(rows):
-        end = starts[index + 1] if index + 1 < len(starts) else last_end
-        row["content"] = _identity_source(raw[starts[index]:end], env, source_lines)
+        end = starts[index + 1] if index + 1 < len(starts) else len(identity_raw)
+        row["content"] = _identity_source(identity_raw[starts[index]:end], env, source_lines)
     return rows
 
 

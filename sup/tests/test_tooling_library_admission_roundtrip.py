@@ -71,6 +71,34 @@ class AdmissionRoundTrip(unittest.TestCase):
             repair.write_text(published, encoding='utf-8')
             repaired = self.helper.action('repair', repair, plan)
             self.assertTrue(all(row in repaired for row in canonical))
+            section = admission._render_admission_section(canonical)
+            cases = [
+                ('backtick fence', self.body + '```python\ncode\n'),
+                ('tilde fence', self.body + '~~~python\ncode\n'),
+                ('div block', self.body + '<div>\ncontent'),
+                ('comment block', self.body + '<!-- open\ncontent'),
+                ('equal section', self.body + section),
+                ('different section', self.body + admission._render_admission_section(
+                    ['Other | json | json.loads | docs | a.py'])),
+            ]
+            for name, original in cases:
+                with self.subTest(composition=name):
+                    body.write_text(original, encoding='utf-8')
+                    if name == 'different section':
+                        with self.assertRaisesRegex(ValueError, 'PR library admission missing'):
+                            self.helper.action('body', body, plan)
+                        with mock.patch.dict(os.environ, env), mock.patch.object(
+                                admission.subprocess, 'run'):
+                            with self.assertRaises(ValueError):
+                                self.helper.action('publish', body, plan)
+                        continue
+                    rendered = self.helper.action('body', body, plan)
+                    self.assertEqual(admission._admission_rows(rendered), canonical)
+                    with mock.patch.dict(os.environ, env), mock.patch.object(
+                            admission.subprocess, 'run', return_value=result):
+                        self.helper.action('publish', body, plan)
+                    published = body.with_name('pr-body.final.md').read_text(encoding='utf-8')
+                    self.assertEqual(admission._admission_rows(published), canonical)
 
 
 if __name__ == '__main__':

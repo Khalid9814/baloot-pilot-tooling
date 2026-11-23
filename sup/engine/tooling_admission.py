@@ -177,15 +177,10 @@ def admission_action(argv):
         body = source.read_text(encoding='utf-8')
         plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
         rows, has_exception = _parse_admission(plan['library_admission'])
-        if _has_admission_section(body) and _admission_rows(body) != rows:
-            raise ValueError('PR library admission missing')
-        section = _render_admission_section(rows, has_exception)
-        _validate_admission_section_size(
-            rows, has_exception, 'PR library admission missing')
-        if _admission_rows(section) != rows:
-            raise ValueError('PR library admission missing')
+        final_text = _compose_admission_body(
+            body, rows, has_exception, 'PR library admission missing')
         final_body = source.with_name('pr-body.final.md')
-        final_body.write_text(body + section, encoding='utf-8')
+        final_body.write_text(final_text, encoding='utf-8')
         args = [
             'gh', 'pr', 'create', '-R', os.environ['REPO'], '--draft', '--base', 'main',
             '--head', os.environ['BRANCH'], '--title',
@@ -218,15 +213,8 @@ def admission_action(argv):
         body = source.read_text(encoding='utf-8')
         plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
         rows, has_exception = _parse_admission(plan['library_admission'])
-        if _has_admission_section(body):
-            existing = _admission_rows(body)
-            if existing != rows:
-                raise ValueError('PR library admission missing')
-        section = _render_admission_section(rows, has_exception)
-        _validate_admission_section_size(rows, has_exception)
-        if _admission_rows(section) != rows:
-            raise ValueError('PR library admission missing')
-        print(body + section)
+        print(_compose_admission_body(
+            body, rows, has_exception, 'PR library admission missing'))
     elif action == 'label':
         if has_exception:
             label = 'pilot:library-exception'
@@ -264,15 +252,20 @@ def admission_action(argv):
     return 0
 
 
+def _admission_headings(tokens):
+    return [index for index, token in enumerate(tokens)
+            if token.type == 'heading_open' and token.tag == 'h2'
+            and token.level == 0
+            and index + 2 < len(tokens)
+            and tokens[index + 1].type == 'inline'
+            and ''.join(child.content for child in (tokens[index + 1].children or [])
+                        if child.type in ('text', 'code_inline')) == 'LIBRARY_ADMISSION'
+            and tokens[index + 2].type == 'heading_close']
+
+
 def _admission_rows(body):
     tokens = MarkdownIt('commonmark').parse(body)
-    headings = [index for index, token in enumerate(tokens)
-                if token.type == 'heading_open' and token.tag == 'h2'
-                and token.level == 0
-                and index + 2 < len(tokens)
-                and tokens[index + 1].type == 'inline'
-                and tokens[index + 1].content == 'LIBRARY_ADMISSION'
-                and tokens[index + 2].type == 'heading_close']
+    headings = _admission_headings(tokens)
     if len(headings) != 1:
         return []
     start = headings[0] + 3
@@ -290,14 +283,50 @@ def _admission_rows(body):
 
 def _has_admission_section(body):
     tokens = MarkdownIt('commonmark').parse(body)
-    return any(
-        token.type == 'heading_open' and token.tag == 'h2' and token.level == 0
-        and index + 2 < len(tokens)
-        and tokens[index + 1].type == 'inline'
-        and tokens[index + 1].content == 'LIBRARY_ADMISSION'
-        and tokens[index + 2].type == 'heading_close'
-        for index, token in enumerate(tokens)
-    )
+    return bool(_admission_headings(tokens))
+
+
+def _separate_admission_section(body, section):
+    parser = MarkdownIt('commonmark')
+    tokens = parser.parse(body)
+    trailing = next((token for token in reversed(tokens)
+                     if token.type not in ('paragraph_close', 'heading_close', 'blank_line')),
+                    None)
+    normalized = re.sub(r'\r\n?|\n', '\n', body)
+    lines = normalized.split('\n')
+    if trailing is not None and trailing.type == 'fence' and trailing.map:
+        last_line = lines[trailing.map[1] - 1]
+        closing = re.match(r' {0,3}(`+|~+)[ \t]*$', last_line)
+        if (closing is None or closing.group(1)[0] != trailing.markup[0]
+                or len(closing.group(1)) < len(trailing.markup)):
+            body = body.rstrip('\r\n') + '\n' + trailing.markup + '\n'
+    elif trailing is not None and trailing.type == 'html_block':
+        content = trailing.content
+        if content.lstrip().startswith('<!--') and '-->' not in content:
+            body = body.rstrip('\r\n') + '\n-->\n\n'
+        else:
+            body = body.rstrip('\r\n') + '\n\n'
+    separator = '' if body.endswith(('\n', '\r')) else '\n'
+    final = body + separator + section
+    if _admission_rows(final) == []:
+        raise ValueError('PR library admission missing')
+    return final
+
+
+def _compose_admission_body(body, rows, has_exception=False,
+                            error='plan library admission malformed'):
+    _validate_admission_section_size(rows, has_exception, error)
+    if _has_admission_section(body):
+        final = body
+    else:
+        section = _render_admission_section(rows, has_exception)
+        if _admission_rows(section) != rows:
+            raise ValueError(error)
+        final = _separate_admission_section(body, section)
+    tokens = MarkdownIt('commonmark').parse(final)
+    if len(_admission_headings(tokens)) != 1 or _admission_rows(final) != rows:
+        raise ValueError(error)
+    return final
 
 
 def _render_admission_section(rows, has_exception=False):

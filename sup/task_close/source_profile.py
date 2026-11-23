@@ -32,11 +32,7 @@ setup snapshot startup wake-supervisor workload-admission writer-admission
 writer-verification'''.split(),
     'sup/cloud_review': '''candidates claims collect-results dispatch followups
 publication'''.split(),
-    'sup/task_close': '''__init__ accounting admission capability claims completion
-custody engine identity locks notifications projections publishers records
-source_profile source_profiles producer_binding run_custody canonical_run publication_drain publication_abort
-local_projections local_projection_receipts worker_projections
-worker_projection_working worker_transport worker_transport_recovery'''.split(),
+    'sup/task_close': '''__init__ go go_support identity records source_profile source_profiles close'''.split(),
     'sup/landing_parts': '''__init__ activation assembly bootstrap context custody
 inventory qualification references'''.split(),
 }

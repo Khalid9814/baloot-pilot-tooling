@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -115,6 +116,62 @@ class ClaimSnapshot(unittest.TestCase):
         p=self.state/self.names[1];p.unlink();p.symlink_to(self.snapshot)
         with self.assertRaises(ValueError):claim.install(self.snapshot,self.state,7)
         self.assertTrue(p.is_symlink())
+
+    def test_interrupted_install_recovers_from_retained_intent(self):
+        expected=dict(self.old)
+        script='''
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import claim_snapshot as claim
+original = os.replace
+members = set(sys.argv[4:])
+def replace(src, dst):
+    result = original(src, dst)
+    if Path(dst).name in members:
+        os._exit(86)
+    return result
+os.replace = replace
+claim.install(sys.argv[2], sys.argv[3], 7)
+'''
+        child=subprocess.run([sys.executable,'-B','-c',script,str(Path(__file__).resolve().parents[1]),
+                              str(self.snapshot),str(self.state),*self.names],check=False)
+        self.assertEqual(child.returncode,86)
+        recovered=subprocess.run([sys.executable,'-B',str(Path(claim.__file__).resolve()),
+                                  'recover',str(self.state),'7'],capture_output=True,text=True,check=False)
+        self.assertEqual(recovered.returncode,0,recovered.stderr)
+        for name,raw in expected.items():self.assertEqual((self.state/name).read_bytes(),raw)
+        self.assertFalse((self.state/'.claim-install-7.json').exists())
+
+    def test_recover_cli_holds_claim_mutex(self):
+        contexts=[]
+        class Lock:
+            def __enter__(self):contexts.append('entered')
+            def __exit__(self,*_):contexts.append('exited')
+        original=claim.recover
+        def recover(*args):
+            self.assertEqual(contexts,['entered'])
+            return original(*args)
+        with patch.object(claim,'claim_mutex',return_value=Lock()) as mutex:
+            with patch.object(claim,'recover',side_effect=recover):claim.recover_cli(self.state,'7')
+        mutex.assert_called_once_with(self.state)
+        self.assertEqual(contexts,['entered','exited'])
+
+    def test_recover_cli_refuses_invalid_journal(self):
+        journal=self.state/'.claim-install-7.json'
+        journal.write_text(json.dumps(dict(version=1,pr='8',before={self.names[0]:None})))
+        before={name:(self.state/name).read_bytes() for name in self.names}
+        result=subprocess.run([sys.executable,'-B',str(Path(claim.__file__).resolve()),
+                               'recover',str(self.state),'7'],capture_output=True,text=True,check=False)
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(result.stderr.strip(),
+                         'authoritative snapshot not installed: invalid claim recovery journal')
+        self.assertTrue(journal.exists())
+        for name,raw in before.items():self.assertEqual((self.state/name).read_bytes(),raw)
+
+    def test_recover_cli_rejects_invalid_pr(self):
+        with self.assertRaisesRegex(ValueError,'invalid PR'):
+            claim.recover_cli(self.state,'0')
 
 
 if __name__=='__main__':unittest.main()

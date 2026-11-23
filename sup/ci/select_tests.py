@@ -2,6 +2,7 @@
 """Select related unittest modules from a trusted Git comparison."""
 import argparse
 import ast
+from collections import deque
 import fnmatch
 import importlib.util
 import json
@@ -114,17 +115,16 @@ def graph(root, paths, overrides=None):
                 names = [name] if name else []
                 for alias in node.names:
                     child = name+'.'+alias.name if name else alias.name
-                    child_path = module_path_from_roots(roots, child, restored)
-                    if child_path:
-                        targets.add(child_path)
+                    targets.update(module_import_paths_from_roots(roots, child, restored))
             else:
                 continue
             for name in names:
-                target = module_path_from_roots(roots, name, restored)
-                if target is None and '.' in name:
-                    target = module_path_from_roots(roots, name.rsplit('.', 1)[-1], restored)
-                if target is not None:
-                    targets.add(target)
+                resolved = module_import_paths_from_roots(roots, name, restored)
+                if not resolved and '.' in name:
+                    fallback = name.rsplit('.', 1)[-1]
+                    resolved = module_import_paths_from_roots(roots, fallback, restored)
+                if resolved:
+                    targets.update(resolved)
                 elif any(module_path_from_roots(roots, prefix) for prefix in name.split('.')[:-1]):
                     raise ValueError(f'absent repository import target: {name}')
         edges[path] = targets
@@ -142,6 +142,41 @@ def module_path_from_roots(roots, name, restored=()):
     if len(found) > 1:
         raise ValueError(f'ambiguous repository import: {name}')
     return next(iter(found), None)
+
+
+def module_import_paths_from_roots(roots, name, restored=()):
+    target = module_path_from_roots(roots, name, restored)
+    if target is None:
+        return set()
+    paths = {target}
+    parts = name.split('.')
+    for base in roots:
+        if target.is_relative_to(base.resolve()):
+            relative = target.relative_to(base.resolve())
+            # A module file has one path component per dotted name. Package
+            # initializers execute for every ancestor component.
+            package_parts = parts[:-1] if relative.name != '__init__.py' else parts
+            for index in range(1, len(package_parts)+1):
+                initializer = base.joinpath(*package_parts[:index], '__init__.py').resolve()
+                if initializer.is_file() or initializer in restored:
+                    paths.add(initializer)
+            break
+    return paths
+
+
+def reverse_closure(seeds, reverse, string_edges, depth):
+    distances = {item: 0 for item in seeds}
+    pending = deque(sorted(distances))
+    while pending:
+        item = pending.popleft()
+        distance = distances[item]
+        if depth != 'transitive' and distance >= depth:
+            continue
+        for source in sorted(reverse.get(item, set()) | string_edges(item)):
+            if source not in distances:
+                distances[source] = distance + 1
+                pending.append(source)
+    return set(distances)
 
 
 def changed_paths(root, base, head):
@@ -204,18 +239,13 @@ def select_paths(root, changed, config, parsed, refs, reverse, manifests, manife
             related.update(path for path, literals in refs.items()
                            if path.relative_to(root).as_posix().startswith('sup/checks/')
                            and any(reader_tree in literal for literal in literals))
-        closure, todo = set(), [(item, 0) for item in related]
-        while todo:
-            item, distance = todo.pop()
-            depth = config['import_depth']
-            if item in closure or (depth != 'transitive' and distance > depth):
-                continue
-            closure.add(item)
+        def string_edges(item):
             if item not in string_edge_cache:
                 path = item.relative_to(root).as_posix() if item.is_relative_to(root) else ''
                 string_edge_cache[item] = {source for source, literals in refs.items()
                                            if path and any(path in literal for literal in literals)}
-            todo.extend((source, distance+1) for source in reverse.get(item, set()) | string_edge_cache[item])
+            return string_edge_cache[item]
+        closure = reverse_closure(related, reverse, string_edges, config['import_depth'])
         selected.update(p.relative_to(root/'sup/tests').as_posix() for p in closure & tests)
         unknown_type = not norm.endswith(('.py', '.json', '.sh', '.md'))
         source_or_data = norm.endswith(('.py', '.json', '.sh', '.md'))

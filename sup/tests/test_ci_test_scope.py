@@ -1,13 +1,18 @@
 import json
 import fnmatch
+import importlib.util
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 REPO = Path(__file__).resolve().parents[2]
 SELECTOR = REPO/'sup/ci/select_tests.py'
+SPEC = importlib.util.spec_from_file_location('scope_selector', SELECTOR)
+SCOPE_SELECTOR = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(SCOPE_SELECTOR)
 
 
 class ScopeFixture(unittest.TestCase):
@@ -176,6 +181,57 @@ class ScopeSelectionTests(ScopeFixture):
         self.commit('change relative helper')
         self.assertIn('test_relative.py', self.modules()['modules'])
 
+    def test_dotted_imports_select_changed_ancestor_package_initializer(self):
+        for filename, statement in (
+            ('test_dotted_import.py', 'import sup.repair_lifecycle.worker\n'),
+            ('test_from_package_import.py', 'from sup.repair_lifecycle import worker\n'),
+        ):
+            with self.subTest(statement=statement):
+                self.write('sup/repair_lifecycle/__init__.py', 'VERSION=1\n')
+                self.write('sup/repair_lifecycle/worker.py', 'VALUE=1\n')
+                self.write('sup/tests/'+filename, statement)
+                self.commit('package import fixture')
+                self.base = self.git('rev-parse', 'HEAD')
+                self.write('sup/repair_lifecycle/__init__.py', 'VERSION=2\n')
+                self.commit('change package initializer')
+                self.assertIn(filename, self.modules()['modules'])
+                self.base = self.git('rev-parse', 'HEAD')
+
+    def test_indirect_reader_seed_uses_shortest_distance_at_depth_one(self):
+        config = json.loads((self.root/'sup/ci/test-scope.json').read_text())
+        config['import_depth'] = 1
+        (self.root/'sup/ci/test-scope.json').write_text(json.dumps(config))
+        self.write('sup/landing_parts/assembly.py', 'VALUE=1\n')
+        self.write('sup/checks/assembly_reader.py',
+                   "import sup.landing_parts.assembly\n"
+                   "SOURCE='sup/landing_parts/assembly.py'\n")
+        self.write('sup/tests/test_assembly_reader.py',
+                   'from sup.checks import assembly_reader\n')
+        self.commit('depth-one reader fixture')
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('sup/landing_parts/assembly.py', 'VALUE=2\n')
+        self.commit('change assembly')
+        self.assertIn('test_assembly_reader.py', self.modules()['modules'])
+
+    def test_reverse_closure_is_seed_order_independent_at_depth_one(self):
+        target, reader, importer = 'assembly.py', 'reader.py', 'test_reader.py'
+        reverse = {target: {reader}, reader: {importer}}
+        no_string_edges = lambda _item: set()
+        seeds = [reader, target]
+        expected = {target, reader, importer}
+        self.assertEqual(SCOPE_SELECTOR.reverse_closure(
+            seeds, reverse, no_string_edges, 1), expected)
+        self.assertEqual(SCOPE_SELECTOR.reverse_closure(
+            list(reversed(seeds)), reverse, no_string_edges, 1), expected)
+
+    def test_real_landing_assembly_depth_one_selects_extraction_test(self):
+        head = self.git('-C', str(REPO), 'rev-parse', 'HEAD')
+        base = self.git('-C', str(REPO), 'merge-base', 'HEAD', 'origin/main')
+        with patch.object(SCOPE_SELECTOR, 'changed_paths',
+                          return_value=['sup/landing_parts/assembly.py']):
+            result = SCOPE_SELECTOR.run(REPO, base, head, REPO/'sup/ci/test-scope.json')
+        self.assertIn('test_landing_extraction.py', result['modules'])
+
     def test_MUTATION_SYSPATH_ROOT_DROPPED(self):
         self.write('sup/landing_parts/x.py', 'VALUE=2\n')
         self.commit('change landing part')
@@ -242,7 +298,7 @@ class ScopeSelectionTests(ScopeFixture):
         self.write('sup/tests/test_manifest_reader.py',
                    'from sup.checks import manifest_reader\n')
         config = json.loads((self.root/'sup/ci/test-scope.json').read_text())
-        config['import_depth'] = 'transitive'
+        config['import_depth'] = 1
         (self.root/'sup/ci/test-scope.json').write_text(json.dumps(config))
         self.commit('manifest reader fixture')
         self.base = self.git('rev-parse', 'HEAD')

@@ -13,6 +13,9 @@ from pathlib import Path
 import psutil
 from pr_lifecycle import apply_locked, save
 
+CENTRAL_LOOKUP_TIMEOUT = 30
+GRANT_STARTUP_OVERHEAD = 15
+
 
 def identity(pid):
     return dict(
@@ -101,7 +104,12 @@ def acquire_target(a, deadline, after=False, code=0):
     lock = mutex(Path(a.state), deadline)
     try:
         if after:
-            target(a, after=True, code=code, timeout=max(0.01, min(30, deadline - time.monotonic())))
+            target(
+                a,
+                after=True,
+                code=code,
+                timeout=max(0.01, min(CENTRAL_LOOKUP_TIMEOUT, deadline - time.monotonic())),
+            )
         return lock
     except BaseException:
         lock.close()
@@ -141,7 +149,7 @@ def locked_custody(a, deadline):
     lock = mutex(state, deadline)
     try:
         apply_locked(state, a.pr, "check", lease=lease)
-        target(a, timeout=max(0.01, min(30, deadline - time.monotonic())))
+        target(a, timeout=max(0.01, min(CENTRAL_LOOKUP_TIMEOUT, deadline - time.monotonic())))
         if path.exists():
             if not publication_retired(state, a.pr):
                 raise ValueError("active publication custody")
@@ -238,7 +246,8 @@ def remote(a, deadline):
             [*ssh, shlex.join(argv)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, start_new_session=True
         )
         remaining = max(0, deadline - time.monotonic())
-        ready, _, _ = select.select([server.stdout], [], [], min(15, remaining))
+        admission_wait = min(remaining, CENTRAL_LOOKUP_TIMEOUT + GRANT_STARTUP_OVERHEAD)
+        ready, _, _ = select.select([server.stdout], [], [], admission_wait)
         if not ready or server.stdout.readline().strip() != "LEASE-GRANTED":
             raise ValueError("central lease publication not granted")
         child.stdin.write("PUBLICATION-GO\n")

@@ -13,6 +13,13 @@ from pathlib import Path
 
 
 def mutate(state, pr, head, current, action, result_head=None):
+    from pr_lifecycle import pr_lifecycle_lock
+
+    with pr_lifecycle_lock(state, pr):
+        return _mutate_locked(state, pr, head, current, action, result_head)
+
+
+def _mutate_locked(state, pr, head, current, action, result_head=None):
     state = Path(state)
     with (state / ".claimlock.mutex").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

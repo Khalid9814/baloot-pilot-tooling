@@ -202,19 +202,19 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         inline = b'![P1 Badge](https://img.shields.io/badge/P1-high-red)\n## P2: another issue'
         findings = make_findings("run", HEAD, "cloud_review", "review-comment:1", cloud)
         findings.extend(make_findings("run", HEAD, "codex_inline", "inline-comment:2", inline))
-        targets = ["P1 Badge", "P2: another issue"]
+        targets = ["P1 Badge (https://img.shields.io/badge/P1-high-red)", "P2: another issue"]
         self.assertEqual([row["target"] for row in findings[1:]], targets)
         self.assertEqual(findings[0]["description"], "sup/example.py:12 Concrete failure")
         self.assertEqual(findings[0]["target"], "file")
         expected_ids = [
             "2c7d047f49de6aa3c9b374608aeadcaba68040569d17e80d41e4a988d0895a50",
-            "92d639d2f9d2f033ad8a5073dc8bb0fa5f0186c8027db118ec56b92682dac27d",
+            "e17bcbdfd84a2b1d8cafb59121c767b08c1f6d8effa9b50e6f99cbf5dcadf50f",
             "239970b691a0e1589636912681b3ac06d9e03aa800d301c213f59b9fbe83befa",
         ]
         self.assertEqual([row["finding_id"] for row in findings], expected_ids)
         receipts = complete_receipts()
-        receipts[2].update(source_id="review-comment:1", finding_count=1)
-        receipts[3].update(source_id="inline-comment:2", finding_count=2)
+        receipts[2] = source_receipt("cloud_review", "review-comment:1", "complete", cloud, 1)
+        receipts[3] = source_receipt("codex_inline", "inline-comment:2", "complete", inline, 2)
         index = build_index("run", HEAD, findings, receipts)
         self.assertEqual(index["total_findings"], 3)
 
@@ -404,7 +404,7 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
             b"![P2 Badge](https://img.shields.io/badge/P2-yellow) Title and explanation\n"
             b"\nContinuation paragraph with additional evidence.\n")
         self.assertEqual(rows[0]["target"],
-                         "P2 Badge Title and explanation\n\n"
+                         "P2 Badge (https://img.shields.io/badge/P2-yellow) Title and explanation\n\n"
                          "Continuation paragraph with additional evidence.")
 
     def test_inline_commonmark_corpus_token_types_always_render_as_strings(self):
@@ -436,13 +436,15 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         badge = make_findings(
             "run", HEAD, "codex_inline", "inline:bold-badge",
             b"**![P2 Badge](https://img.shields.io/badge/P2-yellow) Finding title**")
-        self.assertEqual(badge[0]["target"], "P2 Badge Finding title")
+        self.assertEqual(badge[0]["target"],
+                         "P2 Badge (https://img.shields.io/badge/P2-yellow) Finding title")
         linked = make_findings(
             "run", HEAD, "codex_inline", "inline:link",
             b"![P1 Badge](https://img.shields.io/badge/P1-high-red) Read "
             b"[the review guide](https://example.test/review) now")
         self.assertEqual(linked[0]["target"],
-                         "P1 Badge Read the review guide (https://example.test/review) now")
+                         "P1 Badge (https://img.shields.io/badge/P1-high-red) Read the review "
+                         "guide (https://example.test/review) now")
 
     def test_inline_indented_legacy_finding_rejects_missing_inline_token(self):
         with self.assertRaisesRegex(ValueError, "^inline findings structure mismatch$"):
@@ -484,8 +486,7 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
                          for index in range(137)).encode()
         findings = make_findings("run", HEAD, "luna", "review:1", raw)
         receipts = complete_receipts()
-        receipts[1]["source_id"] = "review:1"
-        receipts[1]["finding_count"] = len(findings)
+        receipts[1] = source_receipt("luna", "review:1", "complete", raw, len(findings))
         index = build_index("run", HEAD, findings, receipts, page_size=17)
         self.assertEqual(index["total_findings"], 137)
         self.assertEqual(index["page_count"], 9)
@@ -540,6 +541,18 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         receipts[1].update(source_id="review:1", finding_count=0)
         with self.assertRaisesRegex(ValueError, "^review findings count mismatch$"):
             build_index("run", HEAD, findings, receipts)
+
+    def test_index_rows_must_match_receipt_source_content(self):
+        raw = b"1. [P1] sup/a.py:4 concrete defect\n"
+        findings = make_findings("run", HEAD, "pre_review", "source:pre_review", raw)
+        receipts = [source_receipt("pre_review", "source:pre_review", "complete", raw, 1),
+                    *complete_receipts()[1:]]
+        forged = dict(findings[0], target="sup/b.py:8 different defect")
+        forged["content_sha256"] = ledger._sha(forged["target"].encode())
+        forged["finding_id"] = finding_id(
+            "run", HEAD, "pre_review", "source:pre_review", forged["target"], forged["target"])
+        with self.assertRaisesRegex(ValueError, "review findings content mismatch"):
+            build_index("run", HEAD, [forged], receipts)
 
     def test_publish_is_create_once_and_rejects_different_collision(self):
         ledger = build_index("run", HEAD, [], complete_receipts())

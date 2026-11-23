@@ -23,10 +23,12 @@ _INLINE_LEGACY_FINDING = re.compile(
     r"^\s*(?:#{1,6}\s*)?(?:P[0-3]\b|Finding\s+\d+\b|\d+[.)]\s+\[(?:P[0-3])\])", re.I)
 _INLINE_BADGE = re.compile(
     r"!\[P[0-3](?:\s+Badge)?\]\([^\n)]*img\.shields\.io/badge/P[0-3]-[^\n)]*\)", re.I)
-RECEIPT_SCHEMA = {"type": "object", "required": ["source_kind", "source_id", "status", "raw_sha256", "finding_count"],
+RECEIPT_SCHEMA = {"type": "object", "required": ["source_kind", "source_id", "status", "raw_sha256",
+                                                  "finding_count", "findings_sha256"],
                   "properties": {"source_kind": {"enum": KINDS}, "source_id": {"type": "string", "minLength": 1},
                                  "status": {"enum": RECEIPT_STATES}, "raw_sha256": {"type": ["string", "null"]},
-                                 "finding_count": {"type": "integer", "minimum": 0}},
+                                 "finding_count": {"type": "integer", "minimum": 0},
+                                 "findings_sha256": {"type": ["string", "null"]}},
                   "additionalProperties": False}
 EVENT_SCHEMA = {"type": "object", "required": ["finding_id", "disposition", "delta"],
                 "properties": {"finding_id": {"type": "string", "minLength": 1},
@@ -40,6 +42,42 @@ def _canonical(value):
 
 def _sha(raw):
     return hashlib.sha256(raw).hexdigest()
+
+
+def _finding_projection(row):
+    return {key: value for key, value in row.items()
+            if key not in ("finding_id", "source_kind", "source_id")}
+
+
+def _projection_digest(rows):
+    projections = [_finding_projection(row) for row in rows]
+    return _sha(_canonical(sorted(projections, key=_canonical)))
+
+
+def _validate_index_finding(row, run_id, reviewed_head_sha):
+    if not isinstance(row, dict) or not {"finding_id", "target", "source_kind", "source_id",
+                                         "content_sha256"} <= row.keys():
+        raise ValueError("review findings content mismatch")
+    target = row["target"]
+    scope = None
+    if row["source_kind"] == "cloud_review" and "description" in row:
+        target = row["description"]
+        scope = {"target": row["target"]}
+        if "base" in row:
+            scope["base"] = row["base"]
+        content = _canonical({"content": target, **scope})
+    elif row["source_kind"] == "luna":
+        fields = {key: row[key] for key in ("severity", "location", "defect", "reproduction")}
+        target = row["location"]
+        content = _canonical(fields).decode().strip().encode()
+    else:
+        content = target.encode() if isinstance(target, str) else b""
+    if not isinstance(target, str) or _sha(content) != row["content_sha256"]:
+        raise ValueError("review findings content mismatch")
+    expected_id = finding_id(run_id, reviewed_head_sha, row["source_kind"], row["source_id"],
+                             target, content, scope)
+    if row["finding_id"] != expected_id:
+        raise ValueError("review findings identity mismatch")
 
 
 def parse_markdown(raw, include_nested=False):
@@ -195,7 +233,7 @@ def _inline_rows(raw):
                         if suffix:
                             current.append(suffix)
                         rows.append({"target": "".join(current)})
-                    current = [child.content]
+                    current = [_markdown_token_text(child)]
                     segment = []
                     seen_badge = True
                 elif seen_badge and current:
@@ -227,13 +265,17 @@ def inline_finding_boundaries(line):
 
 
 def _markdown_token_text(token):
-    """Return a string for every token, retaining destinations and image alt text."""
+    """Return a string for every token, retaining link and image destinations."""
     if token.type == "fence":
         return f"```{token.info}\n{token.content}```"
     if token.type in ("softbreak", "hardbreak"):
         return "\n"
     if token.type == "link_open":
         return (token.attrs or {}).get("href", "")
+    if token.type == "image":
+        alt = token.content or ""
+        source = (token.attrs or {}).get("src", "")
+        return alt if not source else f"{alt} ({source})"
     if token.type in _MARKDOWN_TEXT_TOKENS:
         return token.content or ""
     return ""
@@ -308,6 +350,7 @@ def _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows):
 def source_receipt(source_kind, source_id, status, raw=None, finding_count=0):
     """Create a validated source receipt, allowing complete status only for complete bytes."""
     digest = _sha(raw) if isinstance(raw, bytes) else None
+    findings_digest = None
     if status == "complete" and not isinstance(raw, bytes):
         status = "malformed"
     elif status == "complete":
@@ -315,12 +358,13 @@ def source_receipt(source_kind, source_id, status, raw=None, finding_count=0):
             label = {"pre_review": "pre-review", "luna": "Luna",
                      "cloud_review": "cloud", "codex_inline": "inline"}.get(source_kind, "review")
             raise ValueError(f"empty {label} findings")
-        if source_kind == "luna":
-            parsed = make_findings("receipt-validation", "0" * 40, source_kind, source_id, raw)
-            if len(parsed) != finding_count:
-                raise ValueError("review findings receipt count mismatch")
+        parsed = make_findings("receipt-validation", "0" * 40, source_kind, source_id, raw)
+        if len(parsed) != finding_count:
+            raise ValueError("review findings receipt count mismatch")
+        findings_digest = _projection_digest(parsed)
     receipt = {"source_kind": source_kind, "source_id": source_id, "status": status,
-               "raw_sha256": digest, "finding_count": finding_count}
+               "raw_sha256": digest, "finding_count": finding_count,
+               "findings_sha256": findings_digest}
     Draft7Validator(RECEIPT_SCHEMA).validate(receipt)
     return receipt
 
@@ -356,10 +400,19 @@ def build_index(run_id, reviewed_head_sha, findings, receipts, page_size=50, pag
         receipt_counts[key] = receipt["finding_count"]
     finding_counts = {}
     for finding in findings:
+        _validate_index_finding(finding, run_id, reviewed_head_sha)
         key = (finding["source_kind"], finding["source_id"])
         finding_counts[key] = finding_counts.get(key, 0) + 1
+    findings_by_source = {}
+    for finding in findings:
+        key = (finding["source_kind"], finding["source_id"])
+        findings_by_source.setdefault(key, []).append(finding)
     if finding_counts != {key: count for key, count in receipt_counts.items() if count}:
         raise ValueError("review findings count mismatch")
+    for receipt in receipts:
+        key = (receipt["source_kind"], receipt["source_id"])
+        if _projection_digest(findings_by_source.get(key, [])) != receipt["findings_sha256"]:
+            raise ValueError("review findings content mismatch")
     refs = [_sha(_canonical(page)) for page in [findings[i:i + page_size] for i in range(0, len(findings), page_size)]]
     if pages is not None and list(pages) != refs:
         raise ValueError("review findings source pending")

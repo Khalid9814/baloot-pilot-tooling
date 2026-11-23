@@ -36,7 +36,9 @@ EXACT_REWRITES = {
         (b'printf \'%s\\n\' "${luna:-(not run for this diff, or no output)}" | head -c 6000',
          b'printf \'%s\\n\' "${luna:-(not run for this diff, or no output)}" | rb_source "$pr" "$h" luna 6000 || return 1'))}
 
+
 def digest(raw):return hashlib.sha256(raw).hexdigest()
+
 
 def verify_nested_revision_binding(root, record, declaration):
     member=declaration['member']
@@ -53,11 +55,15 @@ def verify_nested_revision_binding(root, record, declaration):
     if (history_sha256!=member['historical_sha256'] or
             digest(history.read_bytes())!=history_sha256):
         raise ValueError('declared revision history missing or changed')
+
+
 def helper_tip_is_companion(records, tip, path, sha256):
     helper=next((item for item in records if item.get('id')==tip),None)
     return (helper is not None and helper.get('policy')=='helper' and
             helper.get('member')==path and helper.get('source_sha256')==sha256 and
             helper.get('destination_sha256')==sha256)
+
+
 def verify_rollout_member(root, boundary, before):
     """Only the exact product repo/PR forwarding delta, never a generic reseal."""
     if (not isinstance(boundary,dict) or set(boundary)!={'schema','reason','member'} or
@@ -370,7 +376,8 @@ def verify_current_wiring(root, certificate):
                                                         helper_tips,history_path)
                 elif policy=='helper':
                     path=root/name
-                    if declaration:raise ValueError('invalid declared revision record')
+                    if declaration:
+                        raise ValueError('invalid declared revision record')
                     if (record['history_path'] is not None or record['history_sha256'] is not None or
                             path.is_symlink() or not path.is_file() or
                             (tips.get(name)==ident and digest(path.read_bytes())!=destination)):
@@ -388,7 +395,8 @@ def verify_current_wiring(root, certificate):
             before['files'][name]=destination
         advanced={name:destination}
         if policy in ('sources','ledger'):
-            helper=declaration['helper'];advanced[helper['path']]=helper['sha256']
+            helper=declaration['helper']
+            advanced[helper['path']]=helper['sha256']
         elif policy=='review_batch_ledger_complete':
             advanced.update({helper['path']:helper['sha256'] for helper in declaration['helpers']})
         current.update(advanced)

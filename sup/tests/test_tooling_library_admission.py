@@ -71,6 +71,10 @@ class LibraryAdmission(unittest.TestCase):
         )
         return slot, result
 
+    def assert_no_writer_or_publish(self, calls):
+        self.assertFalse(any('workspace-write' in line for line in calls))
+        self.assertFalse(any(line.startswith(('git push ', 'gh pr create ')) for line in calls))
+
     def test_valid_stdlib_packages_exception_and_none(self):
         package_rows = [
             f'Render | {name}@{version} | API | docs, {version}, checked date | a.py'
@@ -99,9 +103,7 @@ class LibraryAdmission(unittest.TestCase):
         self.assertIn('plan library admission missing', slot.log.read_text())
         calls = slot.calls_made()
         self.assertEqual(sum(line.startswith('codex ') for line in calls), 1)
-        self.assertFalse(any('workspace-write' in line for line in calls))
-        self.assertFalse(any(line.startswith('git push ') for line in calls))
-        self.assertFalse(any(line.startswith('gh pr create ') for line in calls))
+        self.assert_no_writer_or_publish(calls)
 
     def test_malformed_admission_rows_refuse(self):
         malformed = [
@@ -150,9 +152,7 @@ class LibraryAdmission(unittest.TestCase):
             comments[-1],
         )
         self.assertIn('unknown-pkg@9.0 | Need | missing from admitted lock', comments[-1])
-        self.assertFalse(any('workspace-write' in line for line in calls))
-        self.assertFalse(any(line.startswith('git push ') for line in calls))
-        self.assertFalse(any(line.startswith('gh pr create ') for line in calls))
+        self.assert_no_writer_or_publish(calls)
 
     def test_dependency_request_comment_is_bounded_in_utf8(self):
         row = f'Need | {"🤖" * 115}@1 | api | docs | a.py'
@@ -347,29 +347,21 @@ class LibraryAdmission(unittest.TestCase):
         self.assertNotIn('@x', result)
         self.assertNotIn('github.com', result)
 
-    def test_pr_body_changed_entry_refuses_before_create(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / 'plan.json'
-            body = Path(temp) / 'body.md'
-            body.write_text(
-                '## LIBRARY_ADMISSION\n```text\nother row\n```\n',
-                encoding='utf-8',
-            )
-            self.write_json(path, self.plan([self.standard]))
-            with self.assertRaisesRegex(
-                    ValueError, '^PR library admission missing$'):
-                pilot.admission_action([
-                    'tooling_pilot.py', 'admission', 'body', str(body), str(path)
-                ])
-
-    def test_pr_body_missing_entry_refuses_before_create(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / 'plan.json'
-            body = Path(temp) / 'body.md'
-            body.write_text('Summary', encoding='utf-8')
-            self.write_json(path, self.plan([self.standard]))
-            with mock.patch.object(pilot._admission, '_render_admission_section', return_value=''):
-                with self.assertRaisesRegex(
+    def test_pr_body_changed_or_missing_entry_refuses_before_create(self):
+        cases = (
+            ('changed', '## LIBRARY_ADMISSION\n```text\nother row\n```\n', False),
+            ('missing', 'Summary', True),
+        )
+        for name, body_text, omit_section in cases:
+            with self.subTest(body=name), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / 'plan.json'
+                body = Path(temp) / 'body.md'
+                body.write_text(body_text, encoding='utf-8')
+                self.write_json(path, self.plan([self.standard]))
+                patch = mock.patch.object(
+                    pilot._admission, '_render_admission_section', return_value=''
+                ) if omit_section else contextlib.nullcontext()
+                with patch, self.assertRaisesRegex(
                         ValueError, '^PR library admission missing$'):
                     pilot.admission_action([
                         'tooling_pilot.py', 'admission', 'body', str(body), str(path)
@@ -590,9 +582,7 @@ class LibraryAdmission(unittest.TestCase):
                     result.stderr + slot.log.read_text(),
                 )
                 self.assertEqual(sum(line.startswith('codex ') for line in calls), 1)
-                self.assertFalse(any('workspace-write' in line for line in calls))
-                self.assertFalse(any(line.startswith('git push ') for line in calls))
-                self.assertFalse(any(line.startswith('gh pr create ') for line in calls))
+                self.assert_no_writer_or_publish(calls)
 
 
 if __name__ == '__main__':

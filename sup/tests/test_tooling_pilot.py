@@ -35,8 +35,13 @@ class ToolingPilot(unittest.TestCase):
         gh.write_text('''#!/bin/bash
 echo "gh $*" >> "$TEST_CALLS"
 case "$*" in
-  "label create"*) exit "${TEST_LABEL_CREATE_RC:-0}" ;;
-  "label list"*) printf "%s" "${TEST_LABEL_SEARCH_OUTPUT:-}"; exit "${TEST_LABEL_SEARCH_RC:-0}" ;;
+  "label create"*)
+    exit "${TEST_LABEL_CREATE_RC:-0}"
+    ;;
+  "label list"*)
+    printf "%s" "${TEST_LABEL_SEARCH_OUTPUT:-}"
+    exit "${TEST_LABEL_SEARCH_RC:-0}"
+    ;;
   "pr create"*)
     while [ "$#" -gt 0 ]; do
       if [ "$1" = --body-file ]; then shift; cat "$1" >> "$TEST_CALLS"; fi

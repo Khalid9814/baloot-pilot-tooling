@@ -83,24 +83,30 @@ case "$1 $2" in
       printf '[{"number":%s,"headRefOid":"%s","labels":[{"name":"pilot:needs-fix"}]}]' "$TEST_PR" "$TEST_SHA"
     else printf '[]'; fi ;;
   "pr view")
-    if [[ "$*" == *"--json body"* ]]; then body_view=body; n=1
+    if [[ "$*" == *"--json body"* ]]; then
+      body_view=body
+      n=1
     else
       body_view=identity
-      n=$(cat "$TEST_PR_VIEW_COUNT" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$TEST_PR_VIEW_COUNT"
+      n=$(cat "$TEST_PR_VIEW_COUNT" 2>/dev/null || echo 0)
+      n=$((n+1))
+      echo "$n" > "$TEST_PR_VIEW_COUNT"
     fi
     "$REAL_PYTHON" - "$TEST_SEQUENCE_FILE" "$n" "$TEST_SESSION_FILE" "$TEST_PR_VIEW_STATES" \
       "$body_view" <<'PY'
 import json, pathlib, subprocess, sys
 seq=json.loads(pathlib.Path(sys.argv[1]).read_text()); i=int(sys.argv[2])-1
 row=seq[min(i,len(seq)-1)]
-if len(sys.argv)>3 and sys.argv[5] == 'identity':
+if len(sys.argv) > 3 and sys.argv[5] == 'identity':
     sid=pathlib.Path(sys.argv[3]); value='missing'
     if sid.exists() and int(sys.argv[2]) >= 4:
         try: value=subprocess.check_output([sys.argv[4],'-o','stat=','-s',sid.read_text().strip()],text=True).strip() or 'dead'
         except Exception: value='dead'
     with open(pathlib.Path(sys.argv[1]).with_name('view-states'), 'a') as f: f.write(value+'\n')
-if len(sys.argv)>5 and sys.argv[5] == 'body': print(row.get('body', ''))
-else: print(json.dumps(row))
+if len(sys.argv) > 5 and sys.argv[5] == 'body':
+    print(row.get('body', ''))
+else:
+    print(json.dumps(row))
 PY
     ;;
   "pr edit"*) echo "label $(date +%s%N) $*" >> "$TEST_ORDER" ;;

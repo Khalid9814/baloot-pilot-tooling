@@ -19,6 +19,10 @@ RECEIPT_STATES = ("complete", "pending", "malformed", "truncated", "unavailable"
 _MARKDOWN_TEXT_TOKENS = {"inline", "fence", "code_block", "html_block",
                          "text", "code_inline", "html_inline", "image",
                          "softbreak", "hardbreak"}
+_INLINE_LEGACY_FINDING = re.compile(
+    r"^\s*(?:#{1,6}\s*)?(?:P[0-3]\b|Finding\s+\d+\b|\d+[.)]\s+\[(?:P[0-3])\])", re.I)
+_INLINE_BADGE = re.compile(
+    r"!\[P[0-3](?:\s+Badge)?\]\([^\n)]*img\.shields\.io/badge/P[0-3]-[^\n)]*\)", re.I)
 RECEIPT_SCHEMA = {"type": "object", "required": ["source_kind", "source_id", "status", "raw_sha256", "finding_count"],
                   "properties": {"source_kind": {"enum": KINDS}, "source_id": {"type": "string", "minLength": 1},
                                  "status": {"enum": RECEIPT_STATES}, "raw_sha256": {"type": ["string", "null"]},
@@ -149,45 +153,77 @@ def _luna_rows(raw):
 def _inline_rows(raw):
     count = validate_source_findings(raw, "codex_inline")
     parser = MarkdownIt()
+    source_lines = raw.decode("utf-8").splitlines()
     rows = []
     current = []
-    heading = False
     for token in parser.parse(raw.decode("utf-8")):
         payload = _markdown_token_text(token)
+        token_lines = token.map or []
+        boundary_count = (sum(inline_finding_boundaries(source_lines[index])
+                              for index in range(token_lines[0], min(token_lines[1], len(source_lines))))
+                          if token.type in _MARKDOWN_TEXT_TOKENS and token_lines else 0)
+        if boundary_count > 1 and token.type != "inline":
+            raise ValueError("inline findings structure mismatch")
+        if boundary_count and token.type != "inline":
+            if current:
+                rows.append({"target": "".join(current)})
+            current = []
         if token.type in _MARKDOWN_TEXT_TOKENS and token.type != "inline":
             if current:
                 current.append(payload)
             continue
-        if token.type == "heading_open":
-            heading = True
-            continue
         if token.type != "inline":
             continue
         children = token.children or ()
-        has_badge = any(_is_badge(child) for child in children)
-        is_priority_heading = heading and bool(
-            re.match(r"^(?:P[0-3]\b|Finding\s+\d+\b|\d+[.)])", token.content, re.I))
-        heading = False
-        if current and (has_badge or is_priority_heading):
-            rows.append({"target": "".join(current)})
-            current = []
-        if has_badge:
-            remaining = []
+        badge_count = sum(_is_badge(child) for child in children)
+        if badge_count:
+            if not current and not boundary_count:
+                # A syntactically parsed image that does not satisfy the
+                # source validator's badge grammar is supporting prose only.
+                continue
+            first_badge = next(i for i, child in enumerate(children) if _is_badge(child))
+            if current:
+                prefix = _markdown_inline_text(children[:first_badge])
+                if prefix:
+                    current.append(prefix)
+            segment = []
+            seen_badge = False
             for child in children:
                 if _is_badge(child):
-                    current.append(child.content)
-                else:
-                    remaining.append(child)
-            current.append(_markdown_inline_text(remaining))
-        else:
+                    if current:
+                        suffix = _markdown_inline_text(segment)
+                        if suffix:
+                            current.append(suffix)
+                        rows.append({"target": "".join(current)})
+                    current = [child.content]
+                    segment = []
+                    seen_badge = True
+                elif seen_badge and current:
+                    segment.append(child)
+            suffix = _markdown_inline_text(segment)
+            if suffix and current:
+                current.append(suffix)
+            continue
+        if boundary_count:
             if current:
-                current.append("\n\n")
-            current.append(_markdown_inline_text(children))
+                rows.append({"target": "".join(current)})
+            current = []
+        elif not current:
+            continue
+        if current:
+            current.append("\n\n")
+        current.append(_markdown_inline_text(children))
     if current:
         rows.append({"target": "".join(current)})
     if len(rows) != count:
         raise ValueError("inline findings structure mismatch")
     return rows
+
+
+def inline_finding_boundaries(line):
+    """Mirror the frozen source validator's inline count for one raw line."""
+    badges = len(_INLINE_BADGE.findall(line))
+    return badges or int(bool(_INLINE_LEGACY_FINDING.match(line)))
 
 
 def _markdown_token_text(token):

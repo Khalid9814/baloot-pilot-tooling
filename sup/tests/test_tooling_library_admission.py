@@ -76,9 +76,12 @@ class LibraryAdmission(unittest.TestCase):
             f'Render | {name}@{version} | API | docs, {version}, checked date | a.py'
             for name, version in pilot.admitted_libraries().items()
         ]
-        rows_to_check = [
-            [self.standard],
+        rows_to_check = [[self.standard],
+            *([f'Render | {name} | API | docs | a.py'] for name in (
+                'urllib.parse', 'concurrent.futures', 'os.path',
+                'xml.etree.ElementTree', 'email.mime.text', 'markdown_it', 'jsonschema')),
             *([row] for row in package_rows),
+            ['Render | markdown-it-py@3.0.0 | API | docs | a.py'],
             [self.exception],
             ['none | no generic logic is added'],
         ]
@@ -107,6 +110,7 @@ class LibraryAdmission(unittest.TestCase):
             ['Plan | json || doc | file'],
             ['none | reason', self.standard],
             ['none | first', 'none | second'],
+            *(['none | ' + spaces] for spaces in ('', '  ')),
             ['x\ny | z | api | docs | file'],
             ['x\x01y | z | api | docs | file'],
             ['x\x85y | z | api | docs | file'],
@@ -118,7 +122,8 @@ class LibraryAdmission(unittest.TestCase):
                 pilot.normalize(self.plan(rows), self.allowed)
 
     def test_unknown_or_wrong_version_library_refuses(self):
-        providers = ('made-up@1.0', 'jsonschema@4.10.2', 'jsonschema')
+        providers = ('made-up@1.0', 'jsonschema@4.10.2', 'notadmitted',
+                     'notastdlib.mod', 'Markdown_it', 'markdown it', 'markdown_it .parse')
         for provider in providers:
             row = f'Need | {provider} | api | docs | a.py'
             with self.subTest(provider=provider):
@@ -165,12 +170,6 @@ class LibraryAdmission(unittest.TestCase):
         self.assertEqual(lines[0], 'plan library not admitted')
         self.assertTrue(lines[1].startswith('DEPENDENCY_REQUEST: '))
         self.assertLessEqual(len('\n'.join(lines).encode('utf-8')), 500)
-
-    def test_none_requires_specific_reason(self):
-        for row in ('none | ', 'none |   '):
-            with self.subTest(row=row), self.assertRaisesRegex(
-                    ValueError, '^plan library admission malformed$'):
-                pilot.normalize(self.plan([row]), self.allowed)
 
     def test_admission_entry_bounds_and_preservation(self):
         prefix = 'Need | json | '
@@ -526,7 +525,7 @@ class LibraryAdmission(unittest.TestCase):
         schema = self.action('schema')
         self.assertIn('"library_admission"', schema)
         self.assertNotIn('"LIBRARY_ADMISSION"', schema)
-        self.assertIn('Exception row: exception | <need>', schema)
+        self.assertIn('Dotted module paths are accepted for stdlib and admitted imports', schema)
         self.assertIn('Sole no-generic-logic row: none | <specific reason', schema)
         examples = [line.removeprefix('  Example: ') for line in schema.splitlines()
                     if line.startswith('  Example: ')]

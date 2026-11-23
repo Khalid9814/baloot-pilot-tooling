@@ -11,9 +11,10 @@ MAX_ITEMS = 50
 MAX_ADMISSION_SECTION = 10000
 ADMISSION_KEY = 'library_admission'
 LIBRARY_ROW_FIELDS = (
-    'need', 'stdlib module or distribution@version', 'exact API',
+    'need', 'stdlib or admitted module path / distribution@version', 'exact API',
     'documentation receipt: source, version, date', 'calling file',
 )
+LIBRARY_PROVIDER_GUIDANCE = 'Dotted module paths are accepted for stdlib and admitted imports.'
 EXCEPTION_ROW_FIELDS = (
     'exception', 'need', 'why each candidate library does not cover it',
     'cited spec', 'edge-case + bypass tests',
@@ -37,6 +38,28 @@ BOOTSTRAP_LIBRARIES = {
     'pyrsistent': '0.20.0',
     'mdurl': '0.1.2',
 }
+ADMITTED_IMPORT_ALIASES = {'PyYAML': 'yaml', 'markdown-it-py': 'markdown_it'}
+
+
+def _provider_admitted(provider):
+    if '@' in provider:
+        if provider.count('@') != 1:
+            return False
+        distribution, version = provider.split('@', 1)
+        return bool(version) and admitted_libraries().get(distribution) == version
+    parts = provider.split('.')
+    if not parts or any(not part.isidentifier() for part in parts):
+        return False
+    top_level = parts[0]
+    if top_level in sys.stdlib_module_names:
+        return True
+    libraries = admitted_libraries()
+    imports = {}
+    for distribution in libraries:
+        names = (distribution, ADMITTED_IMPORT_ALIASES.get(distribution))
+        for name in names:
+            imports[name] = distribution
+    return imports.get(top_level) in libraries
 
 
 def _neutralize(value, limit):
@@ -78,13 +101,7 @@ def _parse_admission(rows):
             has_exception = True
         elif len(fields) == len(LIBRARY_ROW_FIELDS) and all(fields):
             provider = fields[1]
-            if provider in sys.stdlib_module_names:
-                pass
-            elif '@' in provider:
-                name, version = provider.split('@', 1)
-                if admitted_libraries().get(name) != version:
-                    raise _unadmitted(provider, fields[0])
-            else:
+            if not _provider_admitted(provider):
                 raise _unadmitted(provider, fields[0])
         else:
             raise ValueError('plan library admission malformed')
@@ -355,6 +372,7 @@ def planner_schema():
         f'JSON key "{ADMISSION_KEY}" as a nonempty '
         'array of strings. Each row must use one format below, with fields in order:\n'
         f'- Library row: {library_format}\n'
+        f'  Provider: {LIBRARY_PROVIDER_GUIDANCE}\n'
         f'  Example: {LIBRARY_ROW_EXAMPLE}\n'
         f'- Exception row: {exception_format}\n'
         f'  Example: {EXCEPTION_ROW_EXAMPLE}\n'

@@ -19,8 +19,8 @@ class AdmissionRoundTrip(unittest.TestCase):
         prefix = 'Maximum | json | '
         suffix = ' | docs | a.py'
         self.rows = [
-            'URLs | json | https://github.com/org/repo | docs | a.py',
-            'Mentions | json | @owner | docs | a.py',
+            'URLs | urllib.parse | https://github.com/org/repo | docs | a.py',
+            'Mentions | markdown_it | @owner | docs | a.py',
             'Numbers | json | issue #123 and gh-456 | docs | a.py',
             prefix + 'x' * (300 - len(prefix) - len(suffix)) + suffix,
         ]

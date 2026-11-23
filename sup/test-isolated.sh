@@ -118,6 +118,12 @@ GENERATION_META="$(dirname "$A")/generation.json"
 if [ -f "$GENERATION_META" ]; then
   GENERATION_ARGS=(--ro-bind "$GENERATION_META" "$GENERATION_META")
 fi
+SELECTION_ARGS=()
+if [ -n "${PILOT_TEST_SELECTION_FILE:-}" ]; then
+  [ "$PILOT_TEST_SELECTION_FILE" = "$A/.pilot-test-selection.json" ] || die "unexpected selection file path"
+  [ -f "$PILOT_TEST_SELECTION_FILE" ] || die "selection file is missing"
+  SELECTION_ARGS=(--setenv PILOT_TEST_SELECTION_FILE "$PILOT_TEST_SELECTION_FILE")
+fi
 bwrap --die-with-parent --unshare-user --unshare-pid --ro-bind / / --tmpfs /tmp --ro-bind "$A" "$A" --ro-bind "$TOOLS" "$TOOLS" \
   "${GENERATION_ARGS[@]}" \
   --ro-bind "$HOST_HOME" "$HOST_HOME" \
@@ -140,4 +146,5 @@ bwrap --die-with-parent --unshare-user --unshare-pid --ro-bind / / --tmpfs /tmp 
   --setenv PILOT_TEST_ROOT "$T" --setenv PILOT_TREE "$A" --setenv BALOOT_STATE "$T/state" \
   --setenv PILOT_TEST_TOOLS_ROOT "$TOOLS" --setenv CODEX_TASKS_DEVTOOLS "$TOOLS/devtools" \
   --setenv PILOT_READONLY_ROOT "$A" \
+  "${SELECTION_ARGS[@]}" \
   -- bash -c 'if touch "$PILOT_READONLY_ROOT/.test-outside-write-probe" 2>/dev/null; then echo "test write boundary failed" >&2; exit 125; fi; exec "$@"' _ "$@"

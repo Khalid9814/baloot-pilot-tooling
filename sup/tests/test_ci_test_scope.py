@@ -17,15 +17,32 @@ class ScopeFixture(unittest.TestCase):
         self.git('config', 'user.name', 'Scope fixture')
         self.git('config', 'user.email', 'scope@example.invalid')
         self.write('sup/ci/select_tests.py', SELECTOR.read_text())
-        self.write('sup/ci/run_unittests.py', "IMPORT_ROOTS = ['', 'sup', 'sup/tests']\n")
-        self.write('sup/ci/test-scope.json', json.dumps({'core': ['test_core.py', 'e2e/smoke.py']}))
+        runner = '\n'.join((
+            'import sys',
+            'ROOT = None',
+            "IMPORT_ROOTS = ['', 'sup', 'sup/tests']",
+            'sys.path.insert(0, str(ROOT))',
+            "sys.path.insert(0, str(ROOT / 'sup'))",
+            "sys.path.insert(0, str(ROOT / 'sup/tests'))",
+            '',
+        ))
+        self.write('sup/ci/run_unittests.py', runner)
+        self.write('sup/ci/test-scope.json', json.dumps({'core': ['test_core.py', 'e2e/smoke.py'],
+            'high_risk': ['sup/checks/**', 'sup/prep/**', 'sup/landing_parts/**', 'sup/cmdlink/**'],
+            'import_depth': 'transitive'}))
         self.write('sup/tests/test_core.py', 'import unittest\n')
         self.write('sup/tests/e2e/smoke.py', '# fixture\n')
         self.write('sup/tests/test_direct.py', 'import sup.alpha\n')
         self.write('sup/tests/test_transitive.py', 'from sup import alpha\n')
         self.write('sup/alpha.py', 'import sup.beta\n')
         self.write('sup/beta.py', 'VALUE = 1\n')
-        self.write('sup/tests/test_literals.py', "A='sup/data/config.json'; B='run.sh'; C='docs/readme.md'\n")
+        literals = '\n'.join((
+            "A = 'sup/data/config.json'",
+            "B = 'run.sh'",
+            "C = 'docs/readme.md'",
+            '',
+        ))
+        self.write('sup/tests/test_literals.py', literals)
         self.write('sup/tests/test_relative.py', 'from .support import helper\n')
         self.write('sup/tests/support/__init__.py', '')
         self.write('sup/tests/support/helper.py', 'VALUE=1\n')
@@ -33,6 +50,11 @@ class ScopeFixture(unittest.TestCase):
         self.write('sup/landing_parts/x.py', 'VALUE=1\n')
         self.write('sup/tests/test_syspath.py', 'from landing_parts import x\n')
         self.write('sup/checks/reader.py', "CERT='sup/landing_parts/extraction.json'\n")
+        self.write(
+            'sup/checks/pathreader.py',
+            "PATHS = ('x:sup/cmdlink/source.py', 'x:sup/prep/source.py', "
+            "'x:sup/checks/source.py')\n",
+        )
         self.write('sup/checks/size_inventory.py', 'CERT="certificate_origin+\':sup/cmdlink/extraction.json"\n')
         self.write('sup/landing_parts/extraction.json', '{"items": ["assembly.py"]}\n')
         self.write('sup/cmdlink/extraction.json', '{"items": ["source.py"]}\n')
@@ -43,6 +65,7 @@ class ScopeFixture(unittest.TestCase):
         self.write('sup/tests/test_behavior_reason_required.py', 'from sup.checks import reader\n')
         self.write('sup/tests/test_cmdlink_extraction.py', 'from sup.checks import size_inventory\n')
         self.write('sup/tests/test_size_revision.py', 'from sup.checks import size_inventory\n')
+        self.write('sup/tests/test_pathreader.py', 'from sup.checks import pathreader\n')
         self.base = self.commit('base')
 
     def tearDown(self):
@@ -77,6 +100,10 @@ class ScopeFixture(unittest.TestCase):
 
 
 class ScopeSelectionTests(ScopeFixture):
+    def test_shipped_default_import_depth_is_one(self):
+        config = json.loads((REPO / 'sup/ci/test-scope.json').read_text())
+        self.assertEqual(config['import_depth'], 1)
+
     def test_direct_transitive_package_relative_and_sys_path_imports(self):
         self.write('sup/beta.py', 'VALUE=2\n')
         self.commit('change beta')

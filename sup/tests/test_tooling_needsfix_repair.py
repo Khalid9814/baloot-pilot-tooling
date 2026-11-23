@@ -224,8 +224,28 @@ exit 0
         edits = [c for c in self.calls_made() if 'pr edit' in c]
         self.assertEqual(len(edits), 1); self.assertIn('--remove-label pilot:needs-fix', edits[0])
         self.assertTrue(edits[0].endswith('--remove-label pilot:needs-fix'))
+        self.assertNotIn('--add-label pilot:library-exception', edits[0])
         self.assertNotIn('issue edit', ' '.join(self.calls_made()))
         self.assertFalse(any('pr create' in c for c in self.calls_made()))
+
+    def test_repair_shell_applies_exception_label(self):
+        exception = (
+            'exception | generic need | admitted candidates do not cover this need | '
+            'issue 432 | empty input and bypass cases'
+        )
+        self.pr_body = (
+            '## Summary\nRepair the requested change.\n\n'
+            '## LIBRARY_ADMISSION\n```text\n' + exception + '\n```\n'
+        )
+        self.meta = self.metadata()
+        self.sequence = [self.meta] * 4
+        self.write_github()
+        result = self.run_repair(TEST_ADMISSION=exception)
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+        edits = [call for call in self.calls_made() if call.startswith('gh pr edit ')]
+        self.assertEqual(len(edits), 1, edits)
+        self.assertIn('--remove-label pilot:needs-fix', edits[0])
+        self.assertIn('--add-label pilot:library-exception', edits[0])
     def test_writer_kills_session_before_post_writer_head_recheck(self):
         result = self.run_repair()
         self.assertEqual(result.returncode, 0, result.stderr)

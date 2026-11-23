@@ -52,7 +52,7 @@ class LibraryAdmission(unittest.TestCase):
             pilot.admission_action(['tooling_pilot.py', 'admission', *map(str, args)])
         return output.getvalue()
 
-    def run_slot(self, value):
+    def run_slot(self, value, **extra):
         slot = test_tooling_pilot.ToolingPilot()
         slot.setUp()
         self.addCleanup(slot.doCleanups)
@@ -60,6 +60,8 @@ class LibraryAdmission(unittest.TestCase):
             TEST_ISSUE='7',
             TEST_ISSUE_BODY='## Allowed files\n- `a.txt`\n',
             TEST_PLAN=json.dumps(value),
+            TEST_ACTION='allowed',
+            **extra,
         )
         return slot, result
 
@@ -446,6 +448,22 @@ class LibraryAdmission(unittest.TestCase):
                 label = self.action('label', path, 'owner/repo')
         self.assertEqual(label, '')
         run.assert_not_called()
+
+    def test_new_pr_shell_publishes_exception_label(self):
+        value = self.plan([self.exception])
+        value['files'] = ['a.txt']
+        slot, result = self.run_slot(value)
+        self.assertEqual(result.returncode, 0, result.stderr + slot.log.read_text())
+        publish = next(call for call in slot.calls_made() if call.startswith('gh pr create '))
+        self.assertIn('--label pilot:library-exception', publish)
+
+    def test_new_pr_shell_omits_label_for_non_exception(self):
+        value = self.plan([self.standard])
+        value['files'] = ['a.txt']
+        slot, result = self.run_slot(value)
+        self.assertEqual(result.returncode, 0, result.stderr + slot.log.read_text())
+        publish = next(call for call in slot.calls_made() if call.startswith('gh pr create '))
+        self.assertNotIn('--label', publish)
 
 
 if __name__ == '__main__':

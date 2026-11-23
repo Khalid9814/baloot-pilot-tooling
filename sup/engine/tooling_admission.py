@@ -230,7 +230,7 @@ def admission_action(argv):
             if created.returncode:
                 viewed = subprocess.run(
                     ['gh', 'label', 'list', '-R', repository, '--search', label,
-                     '--json', 'name', '--jq', '.[].name'],
+                     '--json', 'name', '--jq', '.[].name', '--limit', '1000'],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
                     text=True,

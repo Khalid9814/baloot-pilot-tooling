@@ -426,7 +426,7 @@ class LibraryAdmission(unittest.TestCase):
                 'if args == ["label", "create", label, "-R", "owner/repo", "--color", "5319e7"]:\n'
                 '    raise SystemExit(1)\n'
                 'expected = ["label", "list", "-R", "owner/repo", "--search", label,\n'
-                '            "--json", "name", "--jq", ".[].name"]\n'
+                '            "--json", "name", "--jq", ".[].name", "--limit", "1000"]\n'
                 'if args != expected:\n'
                 '    print("unsupported gh command", file=sys.stderr)\n'
                 '    raise SystemExit(2)\n'
@@ -437,6 +437,47 @@ class LibraryAdmission(unittest.TestCase):
             with mock.patch.dict(os.environ, {'PATH': str(bin_dir) + os.pathsep + os.environ['PATH']}):
                 label = self.action('label', path, 'owner/repo')
         self.assertEqual(label.strip(), 'pilot:library-exception')
+
+    def test_unavailable_exception_label_refuses_near_match_and_failed_search(self):
+        for case, search_output, search_rc in (
+                ('near match', 'pilot:library-exception-old\n', 0),
+                ('search failure', 'pilot:library-exception\n', 1)):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as temp:
+                bin_dir = Path(temp) / 'bin'
+                bin_dir.mkdir()
+                calls = Path(temp) / 'calls'
+                gh = bin_dir / 'gh'
+                gh.write_text(
+                    '#!/usr/bin/env python3\n'
+                    'import os, sys\n'
+                    'args = sys.argv[1:]\n'
+                    'with open(os.environ["GH_CALLS"], "a", encoding="utf-8") as f:\n'
+                    '    f.write(" ".join(args) + "\\n")\n'
+                    'if args[:3] == ["label", "create", "pilot:library-exception"]:\n'
+                    '    raise SystemExit(1)\n'
+                    'if args[:3] == ["label", "list", "-R"]:\n'
+                    f'    print({search_output!r}, end="")\n'
+                    f'    raise SystemExit({search_rc})\n'
+                    'raise SystemExit(2)\n',
+                    encoding='utf-8')
+                gh.chmod(0o755)
+                path = Path(temp) / 'plan.json'
+                self.write_json(path, self.plan([self.exception]))
+                output = io.StringIO()
+                with mock.patch.dict(os.environ, {
+                        'PATH': str(bin_dir) + os.pathsep + os.environ['PATH'],
+                        'GH_CALLS': str(calls)}), \
+                        contextlib.redirect_stdout(output), \
+                        self.assertRaisesRegex(
+                            ValueError, '^library exception label unavailable$'):
+                    self.action('label', path, 'owner/repo')
+                self.assertEqual(output.getvalue(), '')
+                commands = calls.read_text(encoding='utf-8').splitlines()
+                self.assertEqual(len(commands), 2)
+                self.assertTrue(commands[0].startswith('label create '))
+                self.assertTrue(commands[1].startswith('label list '))
+                self.assertIn('--limit 1000', commands[1])
+                self.assertFalse(any(command.startswith('pr create ') for command in commands))
 
     def test_planner_schema_examples_match_validator(self):
         schema = self.action('schema')
@@ -486,6 +527,30 @@ class LibraryAdmission(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + slot.log.read_text())
         publish = next(call for call in slot.calls_made() if call.startswith('gh pr create '))
         self.assertNotIn('--label', publish)
+
+    def test_unavailable_exception_label_stops_before_writer(self):
+        for case, search_output, search_rc in (
+                ('near match', 'pilot:library-exception-old\n', '0'),
+                ('search failure', 'pilot:library-exception\n', '1')):
+            with self.subTest(case=case):
+                value = self.plan([self.exception])
+                value['files'] = ['a.txt']
+                slot, result = self.run_slot(
+                    value,
+                    TEST_LABEL_CREATE_RC='1',
+                    TEST_LABEL_SEARCH_OUTPUT=search_output,
+                    TEST_LABEL_SEARCH_RC=search_rc,
+                )
+                calls = slot.calls_made()
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(
+                    'library exception label unavailable',
+                    result.stderr + slot.log.read_text(),
+                )
+                self.assertEqual(sum(line.startswith('codex ') for line in calls), 1)
+                self.assertFalse(any('workspace-write' in line for line in calls))
+                self.assertFalse(any(line.startswith('git push ') for line in calls))
+                self.assertFalse(any(line.startswith('gh pr create ') for line in calls))
 
 
 if __name__ == '__main__':

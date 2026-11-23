@@ -43,6 +43,12 @@ class LibraryAdmission(unittest.TestCase):
             'library_admission': rows if rows is not None else [self.standard],
         }
 
+    def boundary_rows(self):
+        prefix = 'Need | json | '
+        suffix = ' | docs | a.py'
+        row = prefix + ('x' * (294 - len(prefix) - len(suffix))) + suffix
+        return [row] * 34
+
     def write_json(self, path, value):
         path.write_text(json.dumps(value), encoding='utf-8')
 
@@ -204,6 +210,43 @@ class LibraryAdmission(unittest.TestCase):
         with self.assertRaisesRegex(
                 ValueError, '^plan library admission malformed$'):
             pilot.normalize(self.plan(rows), self.allowed)
+
+    def test_rendered_admission_boundary_refuses_before_writer(self):
+        rows = self.boundary_rows()
+        self.assertEqual(set(map(len, rows)), {294})
+        value = self.plan(rows)
+        value['files'] = ['a.txt']
+        slot, result = self.run_slot(value)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('plan refused:', slot.log.read_text())
+        calls = slot.calls_made()
+        self.assertNotIn('workspace-write', '\n'.join(calls))
+        self.assertFalse(any(line.startswith(('git push ', 'gh pr create ')) for line in calls))
+
+    def test_largest_plan_accepted_admission_publishes(self):
+        rows = self.boundary_rows()
+        prefix = 'Need | json | '
+        suffix = ' | docs | a.py'
+        filler_size = 294 - len(prefix) - len(suffix)
+        while len(pilot._admission._render_admission_section(rows)) > 10000:
+            filler_size -= 1
+            rows[0] = prefix + ('x' * filler_size) + suffix
+        section = pilot._admission._render_admission_section(rows)
+        self.assertEqual(len(section), 10000)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            body = Path(temp) / 'pr-body.md'
+            body.write_text('Summary\n', encoding='utf-8')
+            self.write_json(path, self.plan(rows))
+            completed = subprocess.CompletedProcess([], 0, stdout='https://example/pr/1\n')
+            with mock.patch.dict(os.environ, {
+                    'REPO': 'owner/repo', 'BRANCH': 'pilot/issue-1',
+                    'TITLE': 'Example', 'ISSUE': '1'}):
+                with mock.patch.object(
+                        pilot._admission.subprocess, 'run', return_value=completed) as run:
+                    self.action('publish', body, path)
+            final_body = body.with_name('pr-body.final.md').read_text(encoding='utf-8')
+            self.assertTrue(final_body.endswith(section))
 
     def test_admission_inventory_bootstrap_and_json_authoritative(self):
         self.assertEqual(pilot.admitted_libraries()['jsonschema'], '4.10.3')

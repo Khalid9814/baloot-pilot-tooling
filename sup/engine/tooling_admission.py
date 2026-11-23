@@ -8,6 +8,7 @@ from pathlib import Path
 from markdown_it import MarkdownIt
 
 MAX_ITEMS = 50
+MAX_ADMISSION_SECTION = 10000
 ADMISSION_KEY = 'library_admission'
 LIBRARY_ROW_FIELDS = (
     'need', 'stdlib module or distribution@version', 'exact API',
@@ -84,8 +85,10 @@ def _parse_admission(rows):
         else:
             raise ValueError('plan library admission malformed')
         result.append(clean)
-    if sum(map(len, result)) > 10000:
-        raise ValueError('plan library admission malformed')
+    try:
+        _validate_admission_section_size(result, has_exception)
+    except ValueError as error:
+        raise ValueError('plan library admission malformed') from error
     return result, has_exception
 
 
@@ -166,10 +169,10 @@ def admission_action(argv):
         rows, has_exception = _parse_admission(plan['library_admission'])
         if '## LIBRARY_ADMISSION' in body and _admission_rows(body) != rows:
             raise ValueError('PR library admission missing')
-        section = _render_admission_section(rows)
-        if has_exception:
-            section += '\nLIBRARY_ADMISSION_REVIEW: REQUIRED\n'
-        if len(section) > 10000 or _admission_rows(section) != rows:
+        section = _render_admission_section(rows, has_exception)
+        _validate_admission_section_size(
+            rows, has_exception, 'PR library admission missing')
+        if _admission_rows(section) != rows:
             raise ValueError('PR library admission missing')
         final_body = source.with_name('pr-body.final.md')
         final_body.write_text(body + section, encoding='utf-8')
@@ -209,11 +212,8 @@ def admission_action(argv):
             existing = _admission_rows(body)
             if existing != rows:
                 raise ValueError('PR library admission missing')
-        section = _render_admission_section(rows)
-        if has_exception:
-            section += '\nLIBRARY_ADMISSION_REVIEW: REQUIRED\n'
-        if len(section) > 10000:
-            raise ValueError('plan library admission malformed')
+        section = _render_admission_section(rows, has_exception)
+        _validate_admission_section_size(rows, has_exception)
         if _admission_rows(section) != rows:
             raise ValueError('PR library admission missing')
         print(body + section)
@@ -277,8 +277,19 @@ def _admission_rows(body):
         return []
 
 
-def _render_admission_section(rows):
-    return '\n## LIBRARY_ADMISSION\n```text\n' + '\n'.join(rows) + '\n```\n'
+def _render_admission_section(rows, has_exception=False):
+    section = '\n## LIBRARY_ADMISSION\n```text\n' + '\n'.join(rows) + '\n```\n'
+    if has_exception:
+        section += '\nLIBRARY_ADMISSION_REVIEW: REQUIRED\n'
+    return section
+
+
+def _validate_admission_section_size(
+        rows, has_exception=False, error='plan library admission malformed'):
+    size = len(_render_admission_section(rows, has_exception))
+    if size > MAX_ADMISSION_SECTION:
+        raise ValueError(error)
+    return size
 
 
 def planner_schema():

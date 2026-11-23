@@ -43,7 +43,8 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
                b"\n  ```text\n  - not a finding\n  ```\n"
                b"- Second target\n")
         self.assertEqual(parse_markdown(raw), [
-            {"target": "Finding targets [sup/a.py](https://example.test/a) and continues with detail"},
+            {"target": "Finding targets [sup/a.py](https://example.test/a) and continues with detail "
+                      "```text\n- not a finding\n```"},
             {"target": "Second target"},
         ])
 
@@ -77,6 +78,40 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         self.assertNotEqual(first[0]["finding_id"], changed[0]["finding_id"])
         events = append_disposition([], first[0]["finding_id"], "addressed", "fixed")
         self.assertEqual(unresolved_delta(changed, events), changed)
+
+    def test_fence_content_changes_markdown_identity_and_reopens_finding(self):
+        for kind in ("pre_review", "luna"):
+            first = make_findings("run", HEAD, kind, "review:1",
+                                  b"- Same prose\n\n  ```py\n  old()\n  ```\n")
+            changed = make_findings("run", HEAD, kind, "review:1",
+                                    b"- Same prose\n\n  ```py\n  new()\n  ```\n")
+            info_changed = make_findings("run", HEAD, kind, "review:1",
+                                         b"- Same prose\n\n  ```text\n  old()\n  ```\n")
+            with self.subTest(kind=kind):
+                self.assertNotEqual(first[0]["content_sha256"], changed[0]["content_sha256"])
+                self.assertNotEqual(first[0]["content_sha256"], info_changed[0]["content_sha256"])
+                events = append_disposition([], first[0]["finding_id"], "addressed", "fixed")
+                self.assertEqual(unresolved_delta(changed, events), changed)
+
+    def test_fence_in_list_item_stays_in_parent_finding(self):
+        rows = make_findings("run", HEAD, "pre_review", "review:1",
+                             b"- Parent prose\n\n  ```text\n  - Not a finding\n  ```\n")
+        self.assertEqual(len(rows), 1)
+        self.assertIn("text", rows[0]["target"])
+        self.assertIn("- Not a finding", rows[0]["target"])
+
+    def test_inline_and_cloud_code_content_changes_hashes(self):
+        badge = b"![P2 Badge](https://img.shields.io/badge/P2-yellow) Same prose"
+        first_inline = make_findings("run", HEAD, "codex_inline", "inline:1",
+                                     badge + b" `old()`\n\n```py\nold()\n```\n")
+        changed_inline = make_findings("run", HEAD, "codex_inline", "inline:1",
+                                        badge + b" `new()`\n\n```py\nnew()\n```\n")
+        self.assertNotEqual(first_inline[0]["content_sha256"], changed_inline[0]["content_sha256"])
+        cloud = lambda code: (b'REVIEW-FINDINGS: [{"path":"sup/a.py","line":1,'
+                              b'"reason":"Same prose ' + code + b'"}]\n')
+        first_cloud = make_findings("run", HEAD, "cloud_review", "cloud:1", cloud(b"`old()`"))
+        changed_cloud = make_findings("run", HEAD, "cloud_review", "cloud:1", cloud(b"`new()`"))
+        self.assertNotEqual(first_cloud[0]["content_sha256"], changed_cloud[0]["content_sha256"])
 
     def test_inline_finding_retains_continuation_paragraph_in_row(self):
         rows = make_findings(

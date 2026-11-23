@@ -44,6 +44,8 @@ def parse_markdown(raw):
             items.append({"level": token.level, "target": []})
         elif token.type == "inline" and items:
             items[-1]["target"].append(" ".join(token.content.split()))
+        elif token.type == "fence" and items:
+            items[0]["target"].append(_fence_text(token))
         elif token.type == "list_item_close" and items:
             while items and items[-1]["level"] > token.level:
                 items.pop()
@@ -103,6 +105,10 @@ def _inline_rows(raw):
     current = []
     heading = False
     for token in parser.parse(raw.decode("utf-8")):
+        if token.type == "fence":
+            if current:
+                current.append(_fence_text(token))
+            continue
         if token.type == "heading_open":
             heading = True
             continue
@@ -135,6 +141,10 @@ def _inline_rows(raw):
     if len(rows) != count:
         raise ValueError("inline findings structure mismatch")
     return rows
+
+
+def _fence_text(token):
+    return f"```{token.info}\n{token.content}```"
 
 
 def _inline_text(children):

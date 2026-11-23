@@ -1,0 +1,101 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from sup.review_batch.ledger import (
+    append_disposition,
+    build_index,
+    finding_id,
+    make_findings,
+    parse_markdown,
+    publish_ledger,
+    source_receipt,
+    unresolved_delta,
+)
+
+
+HEAD = "a" * 40
+KINDS = ("pre_review", "luna", "cloud_review", "codex_inline")
+
+
+def complete_receipts():
+    return [source_receipt(kind, "source:" + kind, "complete", b"", 0) for kind in KINDS]
+
+
+class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
+    def test_identity_binds_run_head_source_target_and_content(self):
+        base = ("run-1", HEAD, "luna", "review:1", "sup/a.py:4", "body")
+        expected = finding_id(*base)
+        for index in range(len(base)):
+            changed = list(base)
+            changed[index] = "b" * 40 if index == 1 else str(changed[index]) + "-changed"
+            self.assertNotEqual(expected, finding_id(*changed))
+        rows = make_findings("run-1", HEAD, "luna", "review:1", b"- sup/a.py:4 body\n")
+        self.assertEqual(rows[0]["finding_id"], finding_id(
+            "run-1", HEAD, "luna", "review:1", "sup/a.py:4 body", "sup/a.py:4 body"))
+        with self.assertRaisesRegex(ValueError, "duplicate finding identity"):
+            make_findings("r", HEAD, "luna", "s", b"- same\n- same\n")
+
+    def test_markdown_tokens_preserve_multiline_finding_targets(self):
+        raw = (b"- Finding targets [sup/a.py](https://example.test/a)\n"
+               b"  and continues with detail\n"
+               b"\n  ```text\n  - not a finding\n  ```\n"
+               b"- Second target\n")
+        self.assertEqual(parse_markdown(raw), [
+            {"target": "Finding targets [sup/a.py](https://example.test/a) and continues with detail"},
+            {"target": "Second target"},
+        ])
+
+    def test_large_source_is_fully_addressable_across_pages(self):
+        raw = "\n".join(f"- finding {index} target sup/file{index}.py" for index in range(137)).encode()
+        findings = make_findings("run", HEAD, "luna", "review:1", raw)
+        index = build_index("run", HEAD, findings, complete_receipts(), page_size=17)
+        self.assertEqual(index["total_findings"], 137)
+        self.assertEqual(index["page_count"], 9)
+        self.assertEqual(sum(page["count"] for page in index["pages"]), 137)
+        self.assertEqual(len({row["finding_id"] for page in index["pages"] for row in page["findings"]}), 137)
+        self.assertEqual([page["page"] for page in index["pages"]], list(range(1, 10)))
+        self.assertTrue(all(page["reference"] and page["source_sha256"] for page in index["pages"]))
+        with self.assertRaisesRegex(ValueError, "review findings source pending"):
+            build_index("run", HEAD, findings, complete_receipts(), page_size=17, pages=[])
+
+    def test_dispositions_append_and_next_delta_reopens_only_unresolved(self):
+        rows = make_findings("run", HEAD, "luna", "review:1", b"- one\n- two\n- three\n")
+        events = append_disposition([], rows[0]["finding_id"], "addressed", "fix-1")
+        prior = json.dumps(events, sort_keys=True)
+        events = append_disposition(events, rows[1]["finding_id"], "deferred", "later")
+        events = append_disposition(events, rows[2]["finding_id"], "contradicted", "evidence")
+        self.assertEqual(json.dumps(events[:1], sort_keys=True), prior)
+        self.assertEqual(unresolved_delta(rows, events), [])
+        self.assertEqual([row["finding_id"] for row in unresolved_delta(rows, [])],
+                         [row["finding_id"] for row in rows])
+
+    def test_each_incomplete_source_blocks_complete_index(self):
+        rows = make_findings("run", HEAD, "luna", "review:1", b"- target\n")
+        states = ("pending", "malformed", "truncated", "unavailable")
+        for state in states:
+            with self.subTest(state=state):
+                receipts = complete_receipts()
+                receipts[0] = source_receipt("pre_review", "source:pre_review", state, None, 0)
+                with self.assertRaisesRegex(ValueError, "review findings source pending"):
+                    build_index("run", HEAD, rows, receipts)
+        receipts = complete_receipts()[:-1]
+        with self.assertRaisesRegex(ValueError, "review findings source pending"):
+            build_index("run", HEAD, rows, receipts)
+        with self.assertRaisesRegex(ValueError, "review findings source pending"):
+            build_index("run", HEAD, rows, complete_receipts() + [
+                source_receipt("codex_inline", "inline:failed", "unavailable", None, 0)])
+
+    def test_publish_is_create_once_and_rejects_different_collision(self):
+        ledger = build_index("run", HEAD, [], complete_receipts())
+        with tempfile.TemporaryDirectory() as directory:
+            first = publish_ledger(directory, "ledger.json", ledger)
+            self.assertEqual(publish_ledger(directory, "ledger.json", ledger), first)
+            with self.assertRaisesRegex(ValueError, "ledger collision differs"):
+                publish_ledger(directory, "ledger.json", {**ledger, "run_id": "other"})
+            self.assertEqual(json.loads(first.read_text())["run_id"], "run")
+
+
+if __name__ == "__main__":
+    unittest.main()

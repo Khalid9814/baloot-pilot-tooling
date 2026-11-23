@@ -205,6 +205,59 @@ class CurrentBalootWiring(unittest.TestCase):
         result=verify_current_wiring(self.root,certificate)
         self.assertIsInstance(result,dict)
 
+    def _complete_revision_chain(self, share_history=False):
+        row=self.with_ledger_complete()
+        generic=generic_row(row)
+        parent=next(record for record in generic['revisions']
+                    if record['id']=='ledger-complete')
+        script=self.root/'sup/review-batch.sh'
+        original=script.read_bytes()
+        revision_b=original+b'\n# complete revision B\n'
+        revision_c=revision_b+b'\n# complete revision C\n'
+        sha_b=hashlib.sha256(revision_b).hexdigest()
+        sha_c=hashlib.sha256(revision_c).hexdigest()
+        history_b='sup/baloot/history/review-batch-ledger-complete-'+sha_b+'.txt'
+        history_path=self.root/history_b
+        history_path.parent.mkdir(parents=True,exist_ok=True)
+        history_path.write_bytes(revision_b)
+        parent['destination_sha256']=sha_b
+        parent['declaration']['member']['current_sha256']=sha_b
+        script.write_bytes(revision_c)
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
+        closure['files']['sup/review-batch.sh']=sha_c
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        boundary=json.loads(json.dumps(parent['declaration']))
+        boundary['member']['historical_sha256']=sha_b
+        boundary['member']['current_sha256']=sha_c
+        boundary['helpers']=[helper for helper in boundary['helpers']
+                             if helper['path']=='sup/review_batch/findings.py']
+        child_history=parent['history_path'] if share_history else history_b
+        generic['revisions'].append({
+            'id':'ledger-complete-child',
+            'policy':'review_batch_ledger_complete',
+            'member':'sup/review-batch.sh',
+            'source_sha256':sha_b,
+            'destination_sha256':sha_c,
+            'reason':'later complete child',
+            'parent':'ledger-complete',
+            'history_path':child_history,
+            'history_sha256':sha_b,
+            'declaration':boundary,
+        })
+        self._save_generic_and_repin(generic)
+        certificate=json.loads((self.root/'sup/baloot/extraction.json').read_bytes())
+        return certificate
+
+    def test_current_wiring_accepts_two_complete_script_revisions(self):
+        certificate=self._complete_revision_chain()
+        self.assertIsInstance(verify_current_wiring(self.root,certificate),dict)
+
+    def test_current_wiring_refuses_shared_complete_revision_history(self):
+        certificate=self._complete_revision_chain(share_history=True)
+        with self.assertRaisesRegex(ValueError,'^invalid review batch ledger complete history$'):
+            verify_current_wiring(self.root,certificate)
+
     def test_current_wiring_dispatch_skips_non_tip_helper_bytes(self):
         row=self.with_ledger_complete()
         generic=generic_row(row)

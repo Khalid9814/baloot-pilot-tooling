@@ -9,6 +9,7 @@ CLOSURE_HISTORY = 'sup/baloot/history/closure-before-pr83-split-claim.json'
 ROLLOUT_HISTORY = 'sup/baloot/history/before-enforcement-rollout-mergegate.sh.txt'
 SOURCES_HISTORY = 'sup/baloot/history/before-review-batch-sources-review-batch.sh.txt'
 LEDGER_HISTORY = 'sup/baloot/history/before-review-batch-ledger-review-batch.sh.txt'
+LEDGER_COMPLETE_HISTORY = 'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
 REVIEW_MEMBERS = ('sup/baloot/active-slot.sh', 'sup/baloot/repair.sh',
                   'sup/baloot/review-runtime.sh', 'threads.sh')
 FIELDS = {'schema', 'reason', 'base_certificate_sha256', 'historical_entry_sha256',
@@ -170,7 +171,8 @@ def verify_review_batch_ledger(root, boundary, before, is_tip=True, helper_is_ti
     before['files'][helper['path']]=helper['sha256']
 
 
-def verify_review_batch_ledger_complete(root, boundary, before, is_tip=True, helper_tips=None):
+def verify_review_batch_ledger_complete(root, boundary, before, is_tip=True, helper_tips=None,
+                                        history_path=LEDGER_COMPLETE_HISTORY):
     if (not isinstance(boundary,dict) or set(boundary)!={'schema','reason','member','helpers'} or
             boundary['schema']!='baloot-review-batch-ledger-complete/v1' or
             not isinstance(boundary['reason'],str) or not boundary['reason'].strip()):
@@ -181,7 +183,7 @@ def verify_review_batch_ledger_complete(root, boundary, before, is_tip=True, hel
             any(not isinstance(member[k],str) or not re.fullmatch('[0-9a-f]{64}',member[k])
                 for k in ('historical_sha256','current_sha256'))):
         raise ValueError('invalid review batch ledger complete history')
-    history=root/'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
+    history=root/history_path
     if history.is_symlink() or not history.is_file() or history.stat().st_size>262144:
         raise ValueError('invalid review batch ledger complete history')
     historical=history.read_bytes()
@@ -310,9 +312,15 @@ def verify_current_wiring(root, certificate):
                             ROLLOUT_HISTORY if policy=='rollout' else
                             SOURCES_HISTORY if policy=='sources' else
                             LEDGER_HISTORY if policy=='ledger' else
-                            'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
-                            if policy=='review_batch_ledger_complete' else None)
-        if history_path!=expected_history:
+                            LEDGER_COMPLETE_HISTORY if policy=='review_batch_ledger_complete' else None)
+        keyed_history=None
+        if (policy=='review_batch_ledger_complete' and
+                isinstance(record['history_sha256'],str) and
+                re.fullmatch('[0-9a-f]{64}',record['history_sha256'])):
+            keyed_history=('sup/baloot/history/review-batch-ledger-complete-'+
+                           record['history_sha256']+'.txt')
+        if (history_path!=expected_history and
+                not (keyed_history is not None and history_path==keyed_history)):
             raise ValueError('invalid declared revision history reference')
         if policy=='external':
             if name!='gate-summary.sh' or record['history_path'] is not None or record['history_sha256'] is not None or set(declaration):
@@ -364,7 +372,7 @@ def verify_current_wiring(root, certificate):
                     helper_tips={helper['path']:tips.get(helper['path'])==ident
                                  for helper in payload.get('helpers',[]) if isinstance(helper,dict)}
                     verify_review_batch_ledger_complete(root,payload,before,tips.get(name)==ident,
-                                                        helper_tips)
+                                                        helper_tips,history_path)
                 elif policy=='helper':
                     path=root/name
                     if (record['history_path'] is not None or record['history_sha256'] is not None or

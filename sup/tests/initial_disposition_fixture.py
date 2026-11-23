@@ -7,6 +7,7 @@ from sup.tests import test_repair12_u4 as parent
 from sup.tests.test_polish3_b1_prep import function
 
 GH = r'''import fcntl,json,os,sys
+import psutil
 from pathlib import Path
 root=Path(os.environ['CREATION_FIXTURE_ROOT']);args=sys.argv[1:]
 if os.environ.get('DISPOSITION_STAGE')!='1':
@@ -18,10 +19,35 @@ with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);mutex_locked=False
         fcntl.flock(lock,fcntl.LOCK_UN)
     except BlockingIOError:mutex_locked=True
-entry=dict(args=args,mutex_locked=mutex_locked,generation=(claim/'generation').read_text().strip(),
-           identity=json.loads((claim/'identity.json').read_text()),
-           protocol=json.loads((claim/'repair-protocol.json').read_text()),
-           publisher=(state/'publication-7.json').exists())
+with (state/'.pr-lifecycle-7.mutex').open('a') as lock:
+    try:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        lifecycle_locked=False
+        fcntl.flock(lock,fcntl.LOCK_UN)
+    except BlockingIOError:
+        lifecycle_locked=True
+publication=state/'publication-7.json'
+publication_exists=publication.exists()
+publication_identity_live=False
+if publication_exists:
+    saved=json.loads(publication.read_text()).get('identity')
+    try:
+        publication_identity_live=(
+            saved['boot']==Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+            and psutil.Process(saved['pid']).create_time()==saved['created']
+        )
+    except (KeyError,TypeError,ValueError,psutil.Error):
+        pass
+entry=dict(
+    args=args,
+    mutex_locked=mutex_locked,
+    generation=(claim/'generation').read_text().strip(),
+    identity=json.loads((claim/'identity.json').read_text()),
+    protocol=json.loads((claim/'repair-protocol.json').read_text()),
+    publication_exists=publication_exists,
+    lifecycle_locked=lifecycle_locked,
+    publication_identity_live=publication_identity_live,
+)
 with (root/'disposition-calls.jsonl').open('a') as stream:stream.write(json.dumps(entry)+'\n')
 row=json.loads((root/'provider-pr.json').read_text())
 if args==['api','repos/Khalid9814/baloot-platform/pulls/7']:print(json.dumps(row))

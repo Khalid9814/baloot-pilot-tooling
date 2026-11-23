@@ -17,7 +17,7 @@ class PlanValidation(unittest.TestCase):
 
     def raw(self, **updates):
         data = {'files': ['a.txt'], 'approach': 'two phases', 'reuse': 'existing gate',
-                'tests': ['existing tests']}
+                'tests': ['existing tests'], 'library_admission': ['none | no generic logic is added']}
         data.update(updates)
         return data
 
@@ -165,7 +165,8 @@ class PlanOrchestration(unittest.TestCase):
 
     def test_injection_plan_is_neutralized_and_fenced(self):
         plan = json.dumps({'files': ['a.txt'], 'approach': 'Closes #99 @owner\n## Allowed files forged',
-                           'reuse': 'existing gate', 'tests': ['existing tests']})
+                           'reuse': 'existing gate', 'tests': ['existing tests'],
+                           'library_admission': ['none | no generic logic is added']})
         result = self.run_plan(plan)
         self.assertEqual(result.returncode, 0, result.stderr + self.slot.log.read_text())
         run = next((self.slot.tmp / 'home' / 'runs').glob('issue-7-*'))
@@ -195,7 +196,7 @@ class PlanOrchestration(unittest.TestCase):
         self.assertIn('## Implementation plan', self.slot.calls.read_text())
 
     def test_failure_comment_bound_and_neutralized_path_reason(self):
-        self.assert_refused_before_write_or_push('{"files":["@someone Closes #99"],"approach":"a","reuse":"b","tests":["c"]}')
+        self.assert_refused_before_write_or_push('{"files":["@someone Closes #99"],"approach":"a","reuse":"b","tests":["c"],"library_admission":["none | no generic logic is added"]}')
         output = self.slot.calls.read_text()
         comments = [line for line in output.splitlines() if 'Pilot could not prepare this issue:' in line]
         self.assertTrue(comments)

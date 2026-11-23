@@ -5,7 +5,11 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
-from sup.checks.baloot_wiring_revision import ENTRY_HISTORY, CLOSURE_HISTORY
+from sup.checks.baloot_wiring_revision import (
+    ENTRY_HISTORY,
+    CLOSURE_HISTORY,
+    verify_current_wiring,
+)
 from sup.checks.verify_baloot_extraction import verify
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -163,6 +167,41 @@ class CurrentBalootWiring(unittest.TestCase):
         entry.write_bytes(entry.read_bytes().replace(old,digest.encode(),1))
         row['current_entry_sha256']=hashlib.sha256(entry.read_bytes()).hexdigest()
         self.sidecar.write_text(json.dumps(row,indent=2)+'\n')
+
+    def test_current_wiring_dispatch_skips_parent_script_checks_for_later_child(self):
+        row=self.with_ledger_complete()
+        script=self.root/'sup/review-batch.sh'
+        original=script.read_bytes()
+        child=original+b'\n# later child revision\n'
+        script.write_bytes(child)
+        child_sha=hashlib.sha256(child).hexdigest()
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
+        closure['files']['sup/review-batch.sh']=child_sha
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        generic=generic_row(row)
+        parent=next(record for record in generic['revisions']
+                    if record['id']=='ledger-complete')
+        boundary=json.loads(json.dumps(parent['declaration']))
+        boundary['member']['current_sha256']=child_sha
+        boundary['helpers']=[helper for helper in boundary['helpers']
+                             if helper['path']=='sup/review_batch/findings.py']
+        generic['revisions'].append({
+            'id':'ledger-complete-child',
+            'policy':'review_batch_ledger_complete',
+            'member':'sup/review-batch.sh',
+            'source_sha256':parent['destination_sha256'],
+            'destination_sha256':child_sha,
+            'reason':'later complete child',
+            'parent':'ledger-complete',
+            'history_path':'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt',
+            'history_sha256':parent['destination_sha256'],
+            'declaration':boundary,
+        })
+        self._save_generic_and_repin(generic)
+        certificate=json.loads((self.root/'sup/baloot/extraction.json').read_bytes())
+        result=verify_current_wiring(self.root,certificate)
+        self.assertIsInstance(result,dict)
 
     def test_absent_ledger_complete_record_preserves_legacy_reconstruction(self):
         self.assertNotIn('review_batch_ledger_complete',self.row())

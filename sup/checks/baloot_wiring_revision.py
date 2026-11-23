@@ -55,6 +55,13 @@ def verify_nested_revision_binding(root, record, declaration):
         raise ValueError('declared revision history missing or changed')
 
 
+def helper_tip_is_companion(records, tip, path, sha256):
+    helper=next((item for item in records if item.get('id')==tip),None)
+    return (helper is not None and helper.get('policy')=='helper' and
+            helper.get('member')==path and helper.get('source_sha256')==sha256 and
+            helper.get('destination_sha256')==sha256)
+
+
 def verify_rollout_member(root, boundary, before):
     """Only the exact product repo/PR forwarding delta, never a generic reseal."""
     if (not isinstance(boundary,dict) or set(boundary)!={'schema','reason','member'} or
@@ -253,11 +260,13 @@ def verify_current_wiring(root, certificate):
         declaration=item.get('declaration',{})
         if isinstance(declaration,dict):
             helper=declaration.get('helper')
-            if isinstance(helper,dict):tips[helper.get('path')]=item.get('id')
+            if isinstance(helper,dict):
+                tips[helper.get('path')]=item.get('id')
             helpers=declaration.get('helpers',[])
             if isinstance(helpers,list):
                 for helper in helpers:
-                    if isinstance(helper,dict):tips[helper.get('path')]=item.get('id')
+                    if isinstance(helper,dict):
+                        tips[helper.get('path')]=item.get('id')
     seen=set(); current={}; prior={}
     for record in records:
         if not isinstance(record,dict) or set(record)!={'id','policy','member','source_sha256','destination_sha256','reason','parent','history_path','history_sha256','declaration'}:
@@ -338,11 +347,19 @@ def verify_current_wiring(root, certificate):
             try:
                 if policy=='rollout':verify_rollout_member(root,payload,before)
                 elif policy=='sources':
+                    helper_path=payload['helper']['path']
+                    helper_tip=tips.get(helper_path)
+                    companion=helper_tip_is_companion(
+                        records,helper_tip,helper_path,payload['helper']['sha256'])
                     verify_review_batch_sources(root,payload,before,tips.get(name)==ident,
-                                                tips.get(payload['helper']['path'])==ident)
+                                                helper_tip==ident or companion)
                 elif policy=='ledger':
+                    helper_path=payload['helper']['path']
+                    helper_tip=tips.get(helper_path)
+                    companion=helper_tip_is_companion(
+                        records,helper_tip,helper_path,payload['helper']['sha256'])
                     verify_review_batch_ledger(root,payload,before,tips.get(name)==ident,
-                                               tips.get(payload['helper']['path'])==ident)
+                                               helper_tip==ident or companion)
                 elif policy=='review_batch_ledger_complete':
                     helper_tips={helper['path']:tips.get(helper['path'])==ident
                                  for helper in payload.get('helpers',[]) if isinstance(helper,dict)}

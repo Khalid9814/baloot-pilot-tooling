@@ -141,7 +141,7 @@ class ReviewBatchSources(original.CurrentBalootWiring):
         row=self.row()
         row['review_batch_sources']['helper']['sha256']='0'*64
         self.save_row(row)
-        with self.assertRaisesRegex(ValueError,'declared revision hash mismatch'):verify(self.root)
+        with self.assertRaisesRegex(ValueError,'invalid review batch sources helper'):verify(self.root)
 
     def test_unknown_fields_and_paths_are_rejected(self):
         self.declare()
@@ -187,7 +187,8 @@ class ReviewBatchSources(original.CurrentBalootWiring):
     def test_sources_parent_chain_allows_later_shell_revision(self):
         self.declare()
         boundary=self.row()['review_batch_sources']
-        source=self.root/'sup/review-batch.sh'; source.write_bytes(source.read_bytes()+b'child')
+        source=self.root/'sup/review-batch.sh'
+        source.write_bytes(source.read_bytes()+b'child')
         verify_review_batch_sources(self.root,boundary,json.loads((self.root/CLOSURE_HISTORY).read_bytes()),False)
         with self.assertRaisesRegex(ValueError,'changed beyond exact review source retention'):
             verify_review_batch_sources(self.root,boundary,json.loads((self.root/CLOSURE_HISTORY).read_bytes()),True)
@@ -247,7 +248,8 @@ class ReviewBatchLedger(original.CurrentBalootWiring):
         raw=(self.root/'sup/review-batch.sh').read_bytes()
         history=self.root/'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
         history.write_bytes(raw)
-        ledger=self.root/'sup/review_batch/ledger.py';ledger.write_bytes(b'ledger child\n')
+        ledger=self.root/'sup/review_batch/ledger.py'
+        ledger.write_bytes(b'ledger child\n')
         boundary={'schema':'baloot-review-batch-ledger-complete/v1','reason':'dormant test',
             'member':{'path':'sup/review-batch.sh','historical_sha256':sha(raw),'current_sha256':sha(raw)},
             'helpers':[row['review_batch_ledger']['helper'],
@@ -289,7 +291,8 @@ class ReviewBatchLedger(original.CurrentBalootWiring):
         raw=(self.root/'sup/review-batch.sh').read_bytes()
         history=self.root/'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
         history.write_bytes(raw)
-        ledger=self.root/'sup/review_batch/ledger.py';ledger.write_bytes(b'ledger child\n')
+        ledger=self.root/'sup/review_batch/ledger.py'
+        ledger.write_bytes(b'ledger child\n')
         boundary={'schema':'baloot-review-batch-ledger-complete/v1','reason':'dormant test',
             'member':{'path':'sup/review-batch.sh','historical_sha256':sha(raw),'current_sha256':sha(raw)},
             'helpers':[row['review_batch_ledger']['helper'],

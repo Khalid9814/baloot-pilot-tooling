@@ -66,6 +66,16 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         index = build_index("run", HEAD, findings, receipts)
         self.assertEqual(index["total_findings"], 3)
 
+    def test_inline_indented_legacy_finding_rejects_missing_inline_token(self):
+        with self.assertRaisesRegex(ValueError, "^inline findings structure mismatch$"):
+            make_findings("run", HEAD, "codex_inline", "inline-comment:1", b"    P1 foo")
+
+    def test_cloud_legacy_text_and_stray_bullet_mismatch_finding_count(self):
+        for raw in (b"P1 thing", b"APPROVED\n- note"):
+            with self.subTest(raw=raw), self.assertRaisesRegex(
+                    ValueError, "^cloud findings structure mismatch$"):
+                make_findings("run", HEAD, "cloud_review", "review-comment:1", raw)
+
     def test_nested_list_preserves_parent_finding_target(self):
         rows = parse_markdown(b"- Parent finding\n  - Supporting detail\n")
         self.assertIn({"target": "Parent finding"}, rows)

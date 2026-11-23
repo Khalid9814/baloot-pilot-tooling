@@ -82,7 +82,7 @@ def _cloud_rows(raw):
     if "REVIEW-FINDINGS" not in text:
         count = validate_source_findings(raw, "cloud_review")
         rows = parse_markdown(raw)
-        if count and len(rows) != count:
+        if len(rows) != count:
             raise ValueError("cloud findings structure mismatch")
         return rows
     validate_source_findings(raw, "cloud_review")
@@ -105,7 +105,9 @@ def _inline_rows(raw):
         if not line_count:
             continue
         tokens = parser.parse(line)
-        inline = next(token for token in tokens if token.type == "inline")
+        inline = next((token for token in tokens if token.type == "inline"), None)
+        if inline is None:
+            raise ValueError("inline findings structure mismatch")
         badges = [child.content for child in inline.children or () if _is_badge(child)]
         if badges:
             rows.extend({"target": badge} for badge in badges)

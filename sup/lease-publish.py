@@ -119,6 +119,18 @@ def remove_owned(path, saved):
 
 
 def locked(a, deadline):
+    from pr_lifecycle import pr_lifecycle_lock
+
+    try:
+        with pr_lifecycle_lock(Path(a.state), a.pr, deadline):
+            return locked_custody(a, deadline)
+    except ValueError as exc:
+        if str(exc) == "publication lifecycle lock busy":
+            raise ValueError("active publication custody") from exc
+        raise
+
+
+def locked_custody(a, deadline):
     state = Path(a.state)
     lease = dict(host=a.host, pid=a.pid, generation=a.generation)
     path = state / f"publication-{a.pr}.json"

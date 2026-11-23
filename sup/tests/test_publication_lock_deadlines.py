@@ -1,6 +1,6 @@
 """Subprocess regressions for publication custody and its shared deadline."""
 
-import json, os, subprocess, sys, tempfile, time, unittest
+import fcntl, json, os, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 import psutil
 
@@ -66,6 +66,110 @@ class PublicationLockDeadlines(unittest.TestCase):
         return subprocess.run(
             [*args, *extra, "--", *command], env=self.env, capture_output=True, text=True, timeout=budget + 10
         )
+
+    def start_publisher(self, pr, ready, release):
+        self.seed_claim(pr)
+        return subprocess.Popen(
+            [sys.executable, "-B", str(LEASE), "--budget-seconds", "15", "--state", str(self.state),
+             "--pr", str(pr), "--host", "khalidWorks", "--pid", str(os.getpid()), "--generation", "fixture",
+             "--", "/bin/sh", "-c", f"touch {ready}; while [ ! -e {release} ]; do sleep .02; done"],
+            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+
+    def wait_for(self, path, message, timeout=5):
+        deadline = time.monotonic() + timeout
+        while not path.exists() and time.monotonic() < deadline:
+            time.sleep(.02)
+        self.assertTrue(path.exists(), message)
+
+    def start_stop(self, pr):
+        return subprocess.Popen(
+            [sys.executable, "-B", str(ROOT / "sup" / "pr_lifecycle.py"), str(self.state), str(pr), "stop"],
+            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+
+    def test_same_pr_stop_waits_until_publication_settles(self):
+        ready, release = self.root / "same-ready", self.root / "same-release"
+        publisher = self.start_publisher(7120, ready, release)
+        self.addCleanup(lambda: publisher.poll() is None and publisher.kill())
+        self.wait_for(self.state / "publication-7120.json", "publication reservation did not appear")
+        self.wait_for(ready, "publisher did not start after GO")
+        stopped = self.start_stop(7120)
+        try:
+            time.sleep(.1)
+            self.assertIsNone(stopped.poll(), "same-PR stop must wait for publication custody")
+            release.touch()
+            _, error = publisher.communicate(timeout=8)
+            _, stop_error = stopped.communicate(timeout=8)
+            self.assertEqual(publisher.returncode, 0, error)
+            self.assertEqual(stopped.returncode, 0, stop_error.decode())
+        finally:
+            release.touch()
+            if stopped.poll() is None:
+                stopped.communicate(timeout=8)
+
+    def test_different_pr_stop_proceeds_during_publication(self):
+        ready, release = self.root / "other-ready", self.root / "other-release"
+        publisher = self.start_publisher(7121, ready, release)
+        self.addCleanup(lambda: publisher.poll() is None and publisher.kill())
+        self.wait_for(ready, "publisher did not start after GO")
+        stopped = self.start_stop(7122)
+        try:
+            _, stop_error = stopped.communicate(timeout=3)
+            self.assertEqual(stopped.returncode, 0, stop_error.decode())
+            self.assertIsNone(publisher.poll(), "different-PR stop must not wait for active publication")
+        finally:
+            release.touch()
+            publisher.communicate(timeout=8)
+
+    def test_lock_order_has_no_deadlock_when_publisher_waits_for_global_mutex(self):
+        ready, release = self.root / "order-ready", self.root / "order-release"
+        global_lock = (self.state / ".claimlock.mutex").open("a")
+        fcntl.flock(global_lock, fcntl.LOCK_EX)
+        publisher = self.start_publisher(7123, ready, release)
+        stopped = None
+        try:
+            lock_path = self.state / ".pr-lifecycle-7123.mutex"
+            self.wait_for(lock_path, "publisher did not create its PR lifecycle lock")
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                probe = lock_path.open("a")
+                try:
+                    try:
+                        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        break
+                    else:
+                        fcntl.flock(probe, fcntl.LOCK_UN)
+                finally:
+                    probe.close()
+                time.sleep(.02)
+            else:
+                self.fail("publisher did not hold its PR lock before waiting for the global mutex")
+            stopped = self.start_stop(7123)
+            time.sleep(.1)
+            self.assertIsNone(stopped.poll(), "same-PR stop must queue behind publisher")
+            fcntl.flock(global_lock, fcntl.LOCK_UN)
+            global_lock.close()
+            global_lock = None
+            self.wait_for(ready, "publisher deadlocked instead of proceeding")
+            release.touch()
+            _, error = publisher.communicate(timeout=8)
+            _, stop_error = stopped.communicate(timeout=8)
+            self.assertEqual(publisher.returncode, 0, error)
+            self.assertEqual(stopped.returncode, 0, stop_error.decode())
+        finally:
+            release.touch()
+            try:
+                if global_lock is not None:
+                    fcntl.flock(global_lock, fcntl.LOCK_UN)
+                    global_lock.close()
+            except OSError:
+                pass
+            if publisher.poll() is None:
+                publisher.communicate(timeout=8)
+            if stopped is not None and stopped.poll() is None:
+                stopped.communicate(timeout=8)
 
     def test_second_pr_claims_while_first_pr_publishes(self):
         self.seed_claim(7101)
@@ -287,7 +391,7 @@ mutate(sys.argv[1], 7111, 'head', lambda: 'head', lambda: 0)
             SSH_ARGV_LOG=str(argvlog),
             SSH_PPID_LOG=str(ppidlog),
         )
-        command = [sys.executable, "-c", "import time; time.sleep(65)"]
+        command = [sys.executable, "-c", "import time\ntime.sleep(65)"]
         result = subprocess.run(
             [
                 sys.executable,

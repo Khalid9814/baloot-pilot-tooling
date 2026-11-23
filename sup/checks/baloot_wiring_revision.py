@@ -35,9 +35,7 @@ EXACT_REWRITES = {
         (b'printf \'%s\\n\' "${luna:-(not run for this diff, or no output)}" | head -c 6000',
          b'printf \'%s\\n\' "${luna:-(not run for this diff, or no output)}" | rb_source "$pr" "$h" luna 6000 || return 1'))}
 
-
 def digest(raw):return hashlib.sha256(raw).hexdigest()
-
 
 def verify_nested_revision_binding(root, record, declaration):
     member=declaration['member']
@@ -54,15 +52,11 @@ def verify_nested_revision_binding(root, record, declaration):
     if (history_sha256!=member['historical_sha256'] or
             digest(history.read_bytes())!=history_sha256):
         raise ValueError('declared revision history missing or changed')
-
-
 def helper_tip_is_companion(records, tip, path, sha256):
     helper=next((item for item in records if item.get('id')==tip),None)
     return (helper is not None and helper.get('policy')=='helper' and
             helper.get('member')==path and helper.get('source_sha256')==sha256 and
             helper.get('destination_sha256')==sha256)
-
-
 def verify_rollout_member(root, boundary, before):
     """Only the exact product repo/PR forwarding delta, never a generic reseal."""
     if (not isinstance(boundary,dict) or set(boundary)!={'schema','reason','member'} or
@@ -298,9 +292,9 @@ def verify_current_wiring(root, certificate):
         if parent is None:
             pinned=before['files'].get(name)
         else:
-            if parent not in prior or prior[parent][0]!=name:
+            if parent not in prior or name not in prior[parent]:
                 raise ValueError('invalid declared revision chain')
-            pinned=prior[parent][1]
+            pinned=prior[parent][name]
         if (pinned != source or (name in current and current[name] != source) or
                 (name not in before['files'] and parent is None and policy!='helper')):
             raise ValueError('declared revision hash mismatch')
@@ -390,6 +384,17 @@ def verify_current_wiring(root, certificate):
                 verify_nested_revision_binding(root,record,payload)
         if policy in ('external','review'):
             before['files'][name]=destination
-        current[name]=destination; prior[ident]=(name,destination); seen.add(ident)
+        advanced={name:destination}
+        helper=declaration.get('helper')
+        if isinstance(helper,dict) and isinstance(helper.get('path'),str):
+            advanced[helper['path']]=helper.get('sha256')
+        helpers=declaration.get('helpers')
+        if isinstance(helpers,list):
+            for helper in helpers:
+                if isinstance(helper,dict) and isinstance(helper.get('path'),str):
+                    advanced[helper['path']]=helper.get('sha256')
+        current.update(advanced)
+        prior[ident]=advanced
+        seen.add(ident)
     if after!=before:raise ValueError('baloot closure changed beyond the external gate revision')
     return projection

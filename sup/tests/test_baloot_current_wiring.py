@@ -297,6 +297,51 @@ class CurrentBalootWiring(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'^invalid review batch ledger complete helper$'):
             verify_current_wiring(self.root,certificate)
 
+    def _append_findings_helper_revision(self, stale=False):
+        row=self.with_ledger_complete()
+        generic=generic_row(row)
+        parent=next(record for record in generic['revisions']
+                    if record['id']=='ledger-complete')
+        findings=self.root/'sup/review_batch/findings.py'
+        old_sha=hashlib.sha256(findings.read_bytes()).hexdigest()
+        new_bytes=b'def findings(): return "replacement helper"\n'
+        findings.write_bytes(new_bytes)
+        new_sha=hashlib.sha256(new_bytes).hexdigest()
+        parent['declaration']['helpers']=[
+            helper for helper in parent['declaration']['helpers']
+            if helper['path']!='sup/review_batch/findings.py']
+        parent['declaration']['helpers'].append(
+            {'path':'sup/review_batch/findings.py','sha256':new_sha})
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
+        closure['files']['sup/review_batch/findings.py']=new_sha
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        source_sha=old_sha if stale else new_sha
+        generic['revisions'].append({
+            'id':'findings-helper-child',
+            'policy':'helper',
+            'member':'sup/review_batch/findings.py',
+            'source_sha256':source_sha,
+            'destination_sha256':new_sha,
+            'reason':'record the findings helper state',
+            'parent':'ledger-complete',
+            'history_path':None,
+            'history_sha256':None,
+            'declaration':{},
+        })
+        self._save_generic_and_repin(generic)
+        certificate=json.loads((self.root/'sup/baloot/extraction.json').read_bytes())
+        return certificate
+
+    def test_current_wiring_helper_follows_complete_revision_findings_digest(self):
+        certificate=self._append_findings_helper_revision()
+        self.assertIsInstance(verify_current_wiring(self.root,certificate),dict)
+
+    def test_current_wiring_helper_rejects_stale_complete_revision_findings_digest(self):
+        certificate=self._append_findings_helper_revision(stale=True)
+        with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):
+            verify_current_wiring(self.root,certificate)
+
     def test_absent_ledger_complete_record_preserves_legacy_reconstruction(self):
         self.assertNotIn('review_batch_ledger_complete',self.row())
         self.assertEqual(verify(self.root)['reconstruction'],'PASS')

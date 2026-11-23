@@ -35,8 +35,8 @@ def _sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def parse_markdown(raw):
-    """Extract finding list items using Markdown block tokens, retaining complete targets."""
+def parse_markdown(raw, include_nested=False):
+    """Extract top-level finding records with nested list content as support."""
     text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
     tokens = MarkdownIt().parse(text)
     rows = []
@@ -45,11 +45,10 @@ def parse_markdown(raw):
         if token.type == "list_item_open":
             items.append({"level": token.level, "target": []})
         elif token.type == "inline" and items:
-            items[-1]["target"].append(" ".join(token.content.split()))
+            if include_nested or len(items) == 1:
+                items[0]["target"].append(" ".join(token.content.split()))
         elif token.type in _BLOCK_TEXT_TOKENS and items:
-            # Keep the established outer-finding ownership for block payloads:
-            # nested list prose belongs to its own item, while code blocks
-            # remain supporting content of the enclosing finding.
+            # All nested block content is part of the enclosing finding's hash.
             items[0]["target"].append(
                 _fence_text(token) if token.type == "fence" else token.content)
         elif token.type == "list_item_close" and items:
@@ -58,6 +57,8 @@ def parse_markdown(raw):
             if not items or items[-1]["level"] != token.level:
                 continue
             item = items.pop()
+            if items:
+                continue
             value = " ".join(part for part in item["target"] if part)
             if value:
                 rows.append({"target": value})
@@ -86,7 +87,7 @@ def make_findings(run_id, reviewed_head_sha, source_kind, source_id, raw):
         rows = _luna_rows(data)
     else:
         count = validate_source_findings(data, source_kind)
-        rows = parse_markdown(data)
+        rows = parse_markdown(data, include_nested=True)
         if len(rows) != count:
             raise ValueError("pre-review findings structure mismatch")
     return _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows)
@@ -96,7 +97,7 @@ def _cloud_rows(raw):
     text = raw.decode("utf-8")
     if "REVIEW-FINDINGS" not in text:
         count = validate_source_findings(raw, "cloud_review")
-        rows = parse_markdown(raw)
+        rows = parse_markdown(raw, include_nested=True)
         if len(rows) != count:
             raise ValueError("cloud findings structure mismatch")
         return rows

@@ -230,6 +230,27 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         rows = parse_markdown(b"- Parent finding\n  - Supporting detail\n")
         self.assertIn({"target": "Parent finding"}, rows)
 
+    def test_pre_review_sublist_is_supporting_content_at_each_depth(self):
+        cases = (
+            ("depth 2 bullet", b"   - Supporting detail", b"   - Revised detail"),
+            ("depth 2 numbered", b"   1. Supporting detail", b"   1. Revised detail"),
+            ("depth 3 bullet", b"   - Level two\n      - Supporting detail",
+             b"   - Level two\n      - Revised detail"),
+            ("depth 3 numbered", b"   1. Level two\n      1. Supporting detail",
+             b"   1. Level two\n      1. Revised detail"),
+        )
+        for label, before_detail, after_detail in cases:
+            before = b"1. [P1] Parent defect\n" + before_detail + b"\n"
+            after = b"1. [P1] Parent defect\n" + after_detail + b"\n"
+            with self.subTest(depth=label):
+                first = make_findings("run", HEAD, "pre_review", "review:1", before)
+                changed = make_findings("run", HEAD, "pre_review", "review:1", after)
+                self.assertEqual(len(first), 1)
+                self.assertIn("Supporting detail", first[0]["target"])
+                self.assertEqual(len(changed), 1)
+                self.assertNotEqual(first[0]["content_sha256"],
+                                    changed[0]["content_sha256"])
+
     def test_large_source_is_fully_addressable_across_pages(self):
         raw = "\n".join(f"P1 | sup/file{index}.py:1 | defect {index} | reproduce {index}"
                          for index in range(137)).encode()

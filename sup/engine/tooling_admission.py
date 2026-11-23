@@ -54,7 +54,7 @@ def _neutralize(value, limit):
 
 
 def _parse_admission(rows):
-    """Validate rows; the trimmed exception discriminator is case-insensitive."""
+    """Return neutralized canonical rows and validate their stored form."""
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ITEMS:
         raise ValueError('plan library admission malformed')
     result = []
@@ -65,6 +65,10 @@ def _parse_admission(rows):
                 or '`' in row):
             raise ValueError('plan library admission malformed')
         clean = _neutralize(row, 300)
+        if (len(clean) > 300
+                or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in clean)
+                or '`' in clean):
+            raise ValueError('plan library admission malformed')
         fields = [part.strip() for part in clean.split('|')]
         kind = fields[0].casefold() if fields else ''
         if len(fields) == len(NONE_ROW_FIELDS) and kind == 'none' and fields[1]:
@@ -96,7 +100,13 @@ def validate_admission(rows):
     return _parse_admission(rows)[0]
 
 
+def canonical_admission(rows):
+    """Parse, neutralize, and validate the one form used by every stage."""
+    return validate_admission(rows)
+
+
 def validate_repair_body(body, rows):
+    rows = canonical_admission(rows)
     found = _admission_rows(body)
     if found != rows:
         raise ValueError('plan library admission malformed')
@@ -167,7 +177,7 @@ def admission_action(argv):
         body = source.read_text(encoding='utf-8')
         plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
         rows, has_exception = _parse_admission(plan['library_admission'])
-        if '## LIBRARY_ADMISSION' in body and _admission_rows(body) != rows:
+        if _has_admission_section(body) and _admission_rows(body) != rows:
             raise ValueError('PR library admission missing')
         section = _render_admission_section(rows, has_exception)
         _validate_admission_section_size(
@@ -208,7 +218,7 @@ def admission_action(argv):
         body = source.read_text(encoding='utf-8')
         plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
         rows, has_exception = _parse_admission(plan['library_admission'])
-        if '## LIBRARY_ADMISSION' in body:
+        if _has_admission_section(body):
             existing = _admission_rows(body)
             if existing != rows:
                 raise ValueError('PR library admission missing')
@@ -258,6 +268,7 @@ def _admission_rows(body):
     tokens = MarkdownIt('commonmark').parse(body)
     headings = [index for index, token in enumerate(tokens)
                 if token.type == 'heading_open' and token.tag == 'h2'
+                and token.level == 0
                 and index + 2 < len(tokens)
                 and tokens[index + 1].type == 'inline'
                 and tokens[index + 1].content == 'LIBRARY_ADMISSION'
@@ -275,6 +286,18 @@ def _admission_rows(body):
         return validate_admission(tokens[start].content.rstrip('\n').split('\n'))
     except ValueError:
         return []
+
+
+def _has_admission_section(body):
+    tokens = MarkdownIt('commonmark').parse(body)
+    return any(
+        token.type == 'heading_open' and token.tag == 'h2' and token.level == 0
+        and index + 2 < len(tokens)
+        and tokens[index + 1].type == 'inline'
+        and tokens[index + 1].content == 'LIBRARY_ADMISSION'
+        and tokens[index + 2].type == 'heading_close'
+        for index, token in enumerate(tokens)
+    )
 
 
 def _render_admission_section(rows, has_exception=False):

@@ -3,10 +3,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 
 from jsonschema import Draft7Validator
 from markdown_it import MarkdownIt
+from .findings import parse_findings as validate_source_findings
 
 SCHEMA = "baloot-review-findings-detail/v1"
 KINDS = ("pre_review", "luna", "cloud_review", "codex_inline")
@@ -62,21 +64,77 @@ def finding_id(run_id, reviewed_head_sha, source_kind, source_id, target, conten
 
 
 def make_findings(run_id, reviewed_head_sha, source_kind, source_id, raw):
-    """Parse complete Markdown source and return stable, unique finding rows."""
+    """Parse supported source formats and return stable, unique finding rows."""
     if source_kind not in KINDS or not source_id:
         raise ValueError("invalid finding source identity")
     data = raw if isinstance(raw, bytes) else raw.encode()
+    if source_kind == "cloud_review":
+        rows = _cloud_rows(data)
+    elif source_kind == "codex_inline":
+        rows = _inline_rows(data)
+    else:
+        rows = parse_markdown(data)
+    return _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows)
+
+
+def _cloud_rows(raw):
+    text = raw.decode("utf-8")
+    if "REVIEW-FINDINGS" not in text:
+        count = validate_source_findings(raw, "cloud_review")
+        rows = parse_markdown(raw)
+        if count and len(rows) != count:
+            raise ValueError("cloud findings structure mismatch")
+        return rows
+    validate_source_findings(raw, "cloud_review")
+    record = next(line.removeprefix("REVIEW-FINDINGS: ") for line in text.splitlines()
+                  if line.startswith("REVIEW-FINDINGS: "))
+    return [{"target": _cloud_target(item)} for item in json.loads(record)]
+
+
+def _cloud_target(item):
+    location = item.get("path", item.get("target", "review"))
+    return f"{location}:{item['line']} {item['reason']}"
+
+
+def _inline_rows(raw):
+    count = validate_source_findings(raw, "codex_inline")
     rows = []
+    parser = MarkdownIt()
+    for line in raw.decode("utf-8").splitlines():
+        line_count = validate_source_findings(line.encode(), "codex_inline")
+        if not line_count:
+            continue
+        tokens = parser.parse(line)
+        inline = next(token for token in tokens if token.type == "inline")
+        badges = [child.content for child in inline.children or () if _is_badge(child)]
+        if badges:
+            rows.extend({"target": badge} for badge in badges)
+        else:
+            target = " ".join(inline.content.split())
+            rows.extend({"target": target} for _ in range(line_count))
+    if len(rows) != count:
+        raise ValueError("inline findings structure mismatch")
+    return rows
+
+
+def _is_badge(token):
+    source = token.attrs.get("src", "") if token.type == "image" else ""
+    return bool(re.fullmatch(r"P[0-3](?: Badge)?", token.content, re.I) and
+                re.search(r"img\.shields\.io/badge/P[0-3]-", source, re.I))
+
+
+def _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows):
+    findings = []
     seen = set()
-    for item in parse_markdown(data):
+    for item in rows:
         target = item["target"]
         identity = finding_id(run_id, reviewed_head_sha, source_kind, source_id, target, target)
         if identity in seen:
             raise ValueError("duplicate finding identity")
         seen.add(identity)
-        rows.append({"finding_id": identity, "target": target, "source_kind": source_kind,
-                     "source_id": source_id, "content_sha256": _sha(target.encode())})
-    return rows
+        findings.append({"finding_id": identity, "target": target, "source_kind": source_kind,
+                         "source_id": source_id, "content_sha256": _sha(target.encode())})
+    return findings
 
 
 def source_receipt(source_kind, source_id, status, raw=None, finding_count=0):

@@ -47,6 +47,25 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
             {"target": "Second target"},
         ])
 
+    def test_cloud_and_inline_formats_create_reconcilable_findings(self):
+        cloud = b'REVIEW-FINDINGS: [{"path":"sup/example.py","line":12,"reason":"Concrete failure"}]\n'
+        inline = b'![P1 Badge](https://img.shields.io/badge/P1-high-red)\n## P2: another issue'
+        findings = make_findings("run", HEAD, "cloud_review", "review-comment:1", cloud)
+        findings.extend(make_findings("run", HEAD, "codex_inline", "inline-comment:2", inline))
+        targets = ["sup/example.py:12 Concrete failure", "P1 Badge", "P2: another issue"]
+        self.assertEqual([row["target"] for row in findings], targets)
+        expected_ids = [
+            "c989ca23b58e6f61431250f96c1d33fa24d59913918ffc6a2d3016c8ade98695",
+            "92d639d2f9d2f033ad8a5073dc8bb0fa5f0186c8027db118ec56b92682dac27d",
+            "239970b691a0e1589636912681b3ac06d9e03aa800d301c213f59b9fbe83befa",
+        ]
+        self.assertEqual([row["finding_id"] for row in findings], expected_ids)
+        receipts = complete_receipts()
+        receipts[2].update(source_id="review-comment:1", finding_count=1)
+        receipts[3].update(source_id="inline-comment:2", finding_count=2)
+        index = build_index("run", HEAD, findings, receipts)
+        self.assertEqual(index["total_findings"], 3)
+
     def test_nested_list_preserves_parent_finding_target(self):
         rows = parse_markdown(b"- Parent finding\n  - Supporting detail\n")
         self.assertIn({"target": "Parent finding"}, rows)

@@ -8,6 +8,7 @@ import tempfile
 
 from jsonschema import Draft7Validator
 from markdown_it import MarkdownIt
+from markdown_it.common.utils import normalizeReference
 from .findings import parse_findings as validate_source_findings
 
 SCHEMA = "baloot-review-findings-detail/v1"
@@ -44,8 +45,16 @@ def _sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def _identity_source(raw):
+def _identity_source(raw, env=None, source_lines=()):
     data = raw if isinstance(raw, bytes) else raw.encode("utf-8")
+    if env:
+        references = env.get("references", {})
+        labels = {normalizeReference(match.group(2) or match.group(1))
+                  for match in re.finditer(r"(?<!\\)!?\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?!\s*\()", data.decode())}
+        definitions = ["".join(source_lines[references[label]["map"][0]:references[label]["map"][1]]).encode()
+                       for label in sorted(labels & references.keys())]
+        if definitions:
+            return _canonical({"span": data.hex(), "references": [part.hex() for part in definitions]})
     return data.replace(b"\r\n", b"\n").rstrip(b"\n").decode("utf-8")
 
 
@@ -55,21 +64,17 @@ def _finding_projection(row):
 
 
 def _projection_digest(rows):
-    projections = [_finding_projection(row) for row in rows]
-    return _sha(_canonical(sorted(projections, key=_canonical)))
+    return _sha(_canonical(sorted((_finding_projection(row) for row in rows), key=_canonical)))
 
 
 def _validate_index_finding(row, run_id, reviewed_head_sha):
     if not isinstance(row, dict) or not {"finding_id", "target", "source_kind", "source_id",
                                          "content_sha256"} <= row.keys():
         raise ValueError("review findings content mismatch")
-    target = row["target"]
-    scope = None
-    if row["source_kind"] == "cloud_review" and "description" in row:
-        target = row["description"]
-        scope = {"target": row["target"]}
-        if "base" in row:
-            scope["base"] = row["base"]
+    scoped = row["source_kind"] == "cloud_review" and "description" in row
+    target = row["description"] if scoped else row["target"]
+    scope = ({"target": row["target"], **({"base": row["base"]} if "base" in row else {})}
+             if scoped else None)
     digest = row["content_sha256"]
     if not isinstance(target, str) or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("review findings content mismatch")
@@ -83,7 +88,8 @@ def parse_markdown(raw, include_nested=False, include_identity=False):
     """Extract top-level finding records with nested list content as support."""
     text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
     source_lines = text.splitlines(keepends=True) if include_identity else ()
-    tokens = MarkdownIt().parse(text)
+    env = {}
+    tokens = MarkdownIt().parse(text, env)
     rows = []
     items = []
     for token in tokens:
@@ -110,7 +116,7 @@ def parse_markdown(raw, include_nested=False, include_identity=False):
                 row = {"target": value}
                 if include_identity:
                     start, end = item["span"] or (0, len(source_lines))
-                    row["content"] = _identity_source("".join(source_lines[start:end]))
+                    row["content"] = _identity_source("".join(source_lines[start:end]), env, source_lines)
                 rows.append(row)
     return rows
 
@@ -140,21 +146,22 @@ def make_findings(run_id, reviewed_head_sha, source_kind, source_id, raw):
     elif source_kind == "luna":
         rows = _luna_rows(data)
     else:
-        count = validate_source_findings(data, source_kind)
-        rows = parse_markdown(data, include_nested=True, include_identity=True)
-        if len(rows) != count:
-            raise ValueError("pre-review findings structure mismatch")
+        rows = _validated_markdown_rows(data, source_kind, "pre-review findings structure mismatch")
     return _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows)
+
+
+def _validated_markdown_rows(raw, source_kind, error):
+    count = validate_source_findings(raw, source_kind)
+    rows = parse_markdown(raw, include_nested=True, include_identity=True)
+    if len(rows) != count:
+        raise ValueError(error)
+    return rows
 
 
 def _cloud_rows(raw):
     text = raw.decode("utf-8")
     if "REVIEW-FINDINGS" not in text:
-        count = validate_source_findings(raw, "cloud_review")
-        rows = parse_markdown(raw, include_nested=True, include_identity=True)
-        if len(rows) != count:
-            raise ValueError("cloud findings structure mismatch")
-        return rows
+        return _validated_markdown_rows(raw, "cloud_review", "cloud findings structure mismatch")
     validate_source_findings(raw, "cloud_review")
     record = next(line.removeprefix("REVIEW-FINDINGS: ") for line in text.splitlines()
                   if line.startswith("REVIEW-FINDINGS: "))
@@ -194,7 +201,8 @@ def _inline_rows(raw):
     source_lines = raw.decode("utf-8").splitlines()
     rows = []
     current = []
-    for token in parser.parse(raw.decode("utf-8")):
+    env = {}
+    for token in parser.parse(raw.decode("utf-8"), env):
         payload = _markdown_token_text(token)
         token_lines = token.map or []
         boundary_count = (sum(inline_finding_boundaries(source_lines[index])
@@ -255,12 +263,17 @@ def _inline_rows(raw):
         rows.append({"target": "".join(current)})
     if len(rows) != count:
         raise ValueError("inline findings structure mismatch")
-    source_lines = raw.splitlines(keepends=True)
-    starts = [index for index, line in enumerate(source_lines)
-              for _ in range(inline_finding_boundaries(line.decode("utf-8")))]
+    source_lines = raw.decode("utf-8").splitlines(keepends=True)
+    starts, offset = [], 0
+    for line in source_lines:
+        badges = list(_INLINE_BADGE.finditer(line))
+        starts.extend(offset + len(line[:match.start()].encode()) for match in badges)
+        if not badges and inline_finding_boundaries(line):
+            starts.append(offset)
+        offset += len(line.encode())
     for index, row in enumerate(rows):
-        end = starts[index + 1] if index + 1 < len(starts) and starts[index + 1] > starts[index] else len(source_lines)
-        row["content"] = _identity_source(b"".join(source_lines[starts[index]:end]))
+        end = starts[index + 1] if index + 1 < len(starts) else len(raw)
+        row["content"] = _identity_source(raw[starts[index]:end], env, source_lines)
     return rows
 
 
@@ -325,13 +338,9 @@ def _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows):
     seen = set()
     for item in rows:
         target = item["target"]
-        scope = None
-        content = item["content"]
-        if "cloud_target" in item:
-            scope = {"target": item["cloud_target"]}
-            if "base" in item:
-                scope["base"] = item["base"]
-            content = _canonical({"content": content, **scope})
+        scope = ({"target": item["cloud_target"], **({"base": item["base"]} if "base" in item else {})}
+                 if "cloud_target" in item else None)
+        content = _canonical({"content": item["content"], **scope}) if scope is not None else item["content"]
         identity = finding_id(run_id, reviewed_head_sha, source_kind, source_id,
                               target, content, scope)
         if identity in seen:
@@ -341,12 +350,8 @@ def _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows):
                "source_id": source_id,
                "content_sha256": _sha(content if isinstance(content, bytes) else content.encode())}
         if scope is not None:
-            row["description"] = target
-            row["target"] = scope["target"]
-            if "base" in scope:
-                row["base"] = scope["base"]
-        if "luna_fields" in item:
-            row.update(item["luna_fields"])
+            row.update({"description": target, **scope})
+        row.update(item.get("luna_fields", {}))
         findings.append(row)
     return findings
 
@@ -402,14 +407,11 @@ def build_index(run_id, reviewed_head_sha, findings, receipts, page_size=50, pag
         if key in receipt_counts:
             raise ValueError("review findings count mismatch")
         receipt_counts[key] = receipt["finding_count"]
-    finding_counts = {}
+    finding_counts, findings_by_source = {}, {}
     for finding in findings:
         _validate_index_finding(finding, run_id, reviewed_head_sha)
         key = (finding["source_kind"], finding["source_id"])
         finding_counts[key] = finding_counts.get(key, 0) + 1
-    findings_by_source = {}
-    for finding in findings:
-        key = (finding["source_kind"], finding["source_id"])
         findings_by_source.setdefault(key, []).append(finding)
     if finding_counts != {key: count for key, count in receipt_counts.items() if count}:
         raise ValueError("review findings count mismatch")

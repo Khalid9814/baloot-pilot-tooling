@@ -94,3 +94,12 @@ class ReviewFindingsLedgerReceiptTests(unittest.TestCase):
             b"![P1 Badge](https://img.shields.io/badge/P1-medium-red) Finding\n")
         self.assertNotEqual(old_badge[0]["target"], new_badge[0]["target"])
         self.assertNotEqual(old_badge[0]["finding_id"], new_badge[0]["finding_id"])
+
+    def test_same_line_badge_identity_stops_at_the_next_badge(self):
+        prefix = b"![P1 Badge](https://img.shields.io/badge/P1-high-red) First "
+        before = make_findings("run", HEAD, "codex_inline", "inline:1",
+                               prefix + b"![P2 Badge](https://img.shields.io/badge/P2-high-red) Second\n")
+        after = make_findings("run", HEAD, "codex_inline", "inline:1",
+                              prefix + b"![P2 Badge](https://img.shields.io/badge/P2-high-red) Edited\n")
+        self.assertEqual(before[0]["content_sha256"], after[0]["content_sha256"])
+        self.assertNotEqual(before[1]["content_sha256"], after[1]["content_sha256"])

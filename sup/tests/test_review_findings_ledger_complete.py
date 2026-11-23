@@ -244,6 +244,24 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
                 events = append_disposition([], first[0]["finding_id"], "addressed", "fixed")
                 self.assertEqual(unresolved_delta(changed, events), changed)
 
+    def test_reference_definition_titles_bind_markdown_identity(self):
+        cases = (
+            ("pre_review", b'1. [P1] Same prose see [x][r]\n\n[r]: https://a.test "old"\n',
+             b'1. [P1] Same prose see [x][r]\n\n[r]: https://a.test "new"\n'),
+            ("pre_review", b'1. [P1] Same prose see ![x][r]\n\n[r]: https://a.test "old"\n',
+             b'1. [P1] Same prose see ![x][r]\n\n[r]: https://a.test "new"\n'),
+            ("codex_inline", b'![P1 Badge](https://img.shields.io/badge/P1-high-red) Same ![x][r]\n'
+             b'![P2 Badge](https://img.shields.io/badge/P2-high-red) Other\n\n[r]: https://a.test "old"\n',
+             b'![P1 Badge](https://img.shields.io/badge/P1-high-red) Same ![x][r]\n'
+             b'![P2 Badge](https://img.shields.io/badge/P2-high-red) Other\n\n[r]: https://a.test "new"\n'),
+        )
+        for kind, before_raw, after_raw in cases:
+            before = make_findings("run", HEAD, kind, "review:1", before_raw)
+            after = make_findings("run", HEAD, kind, "review:1", after_raw)
+            with self.subTest(kind=kind):
+                self.assertNotEqual(before[0]["content_sha256"], after[0]["content_sha256"])
+                self.assertNotEqual(before[0]["finding_id"], after[0]["finding_id"])
+
     def test_markdown_text_token_types_bind_identity_and_reopen(self):
         cases = (
             ("paragraph inline children", b"  detail old\n", b"  detail new\n"),

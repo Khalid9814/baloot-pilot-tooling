@@ -31,11 +31,30 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
             changed = list(base)
             changed[index] = "b" * 40 if index == 1 else str(changed[index]) + "-changed"
             self.assertNotEqual(expected, finding_id(*changed))
-        rows = make_findings("run-1", HEAD, "luna", "review:1", b"- sup/a.py:4 body\n")
-        self.assertEqual(rows[0]["finding_id"], finding_id(
-            "run-1", HEAD, "luna", "review:1", "sup/a.py:4 body", "sup/a.py:4 body"))
+        sample = b"P1 | sup/a.py:4 | concrete defect | reproduce with fixture\n"
+        rows = make_findings("run-1", HEAD, "luna", "review:1", sample)
+        self.assertEqual(rows[0]["location"], "sup/a.py:4")
         with self.assertRaisesRegex(ValueError, "duplicate finding identity"):
-            make_findings("r", HEAD, "luna", "s", b"- same\n- same\n")
+            make_findings("r", HEAD, "luna", "s", sample + sample)
+
+    def test_luna_four_fields_each_bind_identity_and_content_hash(self):
+        base = "P1 | sup/a.py:4 | defect | reproduction"
+        first = make_findings("run", HEAD, "luna", "review:1", base)
+        for changed in (base.replace("P1", "P2"), base.replace("sup/a.py:4", "sup/b.py:5"),
+                        base.replace("defect", "other defect"),
+                        base.replace("reproduction", "other reproduction")):
+            rows = make_findings("run", HEAD, "luna", "review:1", changed)
+            self.assertNotEqual(rows[0]["finding_id"], first[0]["finding_id"])
+            self.assertNotEqual(rows[0]["content_sha256"], first[0]["content_sha256"])
+
+    def test_luna_grammar_rejects_partial_and_pipe_injection(self):
+        valid = b"P1 | sup/a.py:4 | concrete defect | reproduce\n"
+        for raw in (valid + b"Coverage unavailable\n",
+                    b"P1 | sup/a.py | defect | reproduce\n",
+                    b"P1 | sup/a.py:4 | defect | reproduce | extra\n",
+                    b"NO FINDINGS\n" + valid):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "malformed Luna"):
+                make_findings("run", HEAD, "luna", "review:1", raw)
 
     def test_markdown_tokens_preserve_multiline_finding_targets(self):
         raw = (b"- Finding targets [sup/a.py](https://example.test/a)\n"
@@ -47,6 +66,16 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
                       "```text\n- not a finding\n```"},
             {"target": "Second target"},
         ])
+
+    def test_pre_review_producer_markdown_and_unvalidated_bullet_refuse(self):
+        raw = (b"VERDICT: BLOCK\n"
+               b"1. [P1] sup/example.py:12 breaks the guard and reproduces with fixture\n"
+               b"ALL-FINDINGS-LISTED\n")
+        rows = make_findings("run", HEAD, "pre_review", "review:1", raw)
+        self.assertEqual(len(rows), 1)
+        self.assertIn("sup/example.py:12", rows[0]["target"])
+        with self.assertRaisesRegex(ValueError, "pre-review findings structure mismatch"):
+            make_findings("run", HEAD, "pre_review", "review:1", raw + b"- unclassified note\n")
 
     def test_cloud_and_inline_formats_create_reconcilable_findings(self):
         cloud = b'REVIEW-FINDINGS: [{"path":"sup/example.py","line":12,"reason":"Concrete failure"}]\n'
@@ -82,13 +111,13 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         self.assertEqual(unresolved_delta(changed, events), changed)
 
     def test_fence_content_changes_markdown_identity_and_reopens_finding(self):
-        for kind in ("pre_review", "luna"):
+        for kind in ("pre_review",):
             first = make_findings("run", HEAD, kind, "review:1",
-                                  b"- Same prose\n\n  ```py\n  old()\n  ```\n")
+                                  b"1. [P1] Same prose\n\n   ```py\n   old()\n   ```\n")
             changed = make_findings("run", HEAD, kind, "review:1",
-                                    b"- Same prose\n\n  ```py\n  new()\n  ```\n")
+                                    b"1. [P1] Same prose\n\n   ```py\n   new()\n   ```\n")
             info_changed = make_findings("run", HEAD, kind, "review:1",
-                                         b"- Same prose\n\n  ```text\n  old()\n  ```\n")
+                                         b"1. [P1] Same prose\n\n   ```text\n   old()\n   ```\n")
             with self.subTest(kind=kind):
                 self.assertNotEqual(first[0]["content_sha256"], changed[0]["content_sha256"])
                 self.assertNotEqual(first[0]["content_sha256"], info_changed[0]["content_sha256"])
@@ -97,7 +126,7 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
 
     def test_fence_in_list_item_stays_in_parent_finding(self):
         rows = make_findings("run", HEAD, "pre_review", "review:1",
-                             b"- Parent prose\n\n  ```text\n  - Not a finding\n  ```\n")
+                             b"1. [P1] Parent prose\n\n   ```text\n   - Not a finding\n   ```\n")
         self.assertEqual(len(rows), 1)
         self.assertIn("text", rows[0]["target"])
         self.assertIn("- Not a finding", rows[0]["target"])
@@ -168,7 +197,8 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         self.assertIn({"target": "Parent finding"}, rows)
 
     def test_large_source_is_fully_addressable_across_pages(self):
-        raw = "\n".join(f"- finding {index} target sup/file{index}.py" for index in range(137)).encode()
+        raw = "\n".join(f"P1 | sup/file{index}.py:1 | defect {index} | reproduce {index}"
+                         for index in range(137)).encode()
         findings = make_findings("run", HEAD, "luna", "review:1", raw)
         receipts = complete_receipts()
         receipts[1]["source_id"] = "review:1"
@@ -184,7 +214,10 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
             build_index("run", HEAD, findings, receipts, page_size=17, pages=[])
 
     def test_dispositions_append_and_next_delta_reopens_only_unresolved(self):
-        rows = make_findings("run", HEAD, "luna", "review:1", b"- one\n- two\n- three\n")
+        rows = make_findings("run", HEAD, "luna", "review:1",
+                             b"P1 | sup/a.py:1 | one | reproduce\n"
+                             b"P2 | sup/b.py:2 | two | reproduce\n"
+                             b"P0 | sup/c.py:3 | three | reproduce\n")
         events = append_disposition([], rows[0]["finding_id"], "addressed", "fix-1")
         prior = json.dumps(events, sort_keys=True)
         events = append_disposition(events, rows[1]["finding_id"], "deferred", "later")
@@ -195,7 +228,8 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
                          [row["finding_id"] for row in rows])
 
     def test_each_incomplete_source_blocks_complete_index(self):
-        rows = make_findings("run", HEAD, "luna", "review:1", b"- target\n")
+        rows = make_findings("run", HEAD, "luna", "review:1",
+                             b"P1 | sup/a.py:1 | target | reproduce\n")
         states = ("pending", "malformed", "truncated", "unavailable")
         for state in states:
             with self.subTest(state=state):
@@ -215,6 +249,14 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         receipts[0]["finding_count"] = 1
         with self.assertRaisesRegex(ValueError, "^review findings count mismatch$"):
             build_index("run", HEAD, [], receipts)
+
+    def test_luna_count_only_receipt_mismatch_refuses_complete_index(self):
+        findings = make_findings("run", HEAD, "luna", "review:1",
+                                 b"P1 | sup/a.py:1 | issue | reproduce\n")
+        receipts = complete_receipts()
+        receipts[1].update(source_id="review:1", finding_count=0)
+        with self.assertRaisesRegex(ValueError, "^review findings count mismatch$"):
+            build_index("run", HEAD, findings, receipts)
 
     def test_publish_is_create_once_and_rejects_different_collision(self):
         ledger = build_index("run", HEAD, [], complete_receipts())

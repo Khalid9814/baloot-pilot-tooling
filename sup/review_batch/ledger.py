@@ -76,8 +76,13 @@ def make_findings(run_id, reviewed_head_sha, source_kind, source_id, raw):
         rows = _cloud_rows(data)
     elif source_kind == "codex_inline":
         rows = _inline_rows(data)
+    elif source_kind == "luna":
+        rows = _luna_rows(data)
     else:
+        count = validate_source_findings(data, source_kind)
         rows = parse_markdown(data)
+        if len(rows) != count:
+            raise ValueError("pre-review findings structure mismatch")
     return _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows)
 
 
@@ -104,6 +109,24 @@ def _cloud_rows(raw):
 def _cloud_target(item):
     location = item.get("path", item.get("target", "review"))
     return f"{location}:{item['line']} {item['reason']}"
+
+
+def _luna_rows(raw):
+    """Parse Luna's producer-defined four-field pipe record after source validation."""
+    text = raw.decode("utf-8").strip()
+    if text in ("NO FINDINGS", "no issue"):
+        return []
+    pattern = re.compile(r"P[0-2] \| [^\s|]+:[1-9][0-9]* \| [^|\s][^|\n]* \| [^|\s][^|\n]*")
+    rows = []
+    for line in text.splitlines():
+        if not pattern.fullmatch(line):
+            raise ValueError("malformed Luna findings")
+        severity, location, defect, reproduction = [part.strip() for part in line.split("|")]
+        fields = {"severity": severity, "location": location,
+                  "defect": defect, "reproduction": reproduction}
+        rows.append({"target": location, "content": _canonical(fields).decode().strip(),
+                     "luna_fields": fields})
+    return rows
 
 
 def _inline_rows(raw):
@@ -182,6 +205,8 @@ def _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows):
         target = item["target"]
         scope = None
         content = target
+        if "content" in item:
+            content = item["content"]
         if "cloud_target" in item:
             scope = {"target": item["cloud_target"]}
             if "base" in item:
@@ -200,6 +225,8 @@ def _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows):
             row["target"] = scope["target"]
             if "base" in scope:
                 row["base"] = scope["base"]
+        if "luna_fields" in item:
+            row.update(item["luna_fields"])
         findings.append(row)
     return findings
 

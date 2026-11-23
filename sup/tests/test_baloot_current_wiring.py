@@ -29,7 +29,9 @@ def legacy_row(path):
     return old
 
 def generic_row(row):
-    out={k:v for k,v in row.items() if k not in ('external_revision','review_boundary','enforcement_rollout','review_batch_sources','review_batch_ledger','review_batch_ledger_complete')}
+    omitted=('external_revision','review_boundary','enforcement_rollout','review_batch_sources',
+             'review_batch_ledger','review_batch_ledger_complete')
+    out={key:value for key,value in row.items() if key not in omitted}
     records=[]
     def add(i,policy,name,src,dst,reason,parent=None,hpath=None,hsha=None,declaration=None):
         records.append({'id':i,'policy':policy,'member':name,'source_sha256':src,'destination_sha256':dst,'reason':reason,'parent':parent,'history_path':hpath,'history_sha256':hsha,'declaration':declaration or {}})
@@ -51,7 +53,11 @@ def generic_row(row):
         h=x['helper'];add('ledger-helper','helper',h['path'],h['sha256'],h['sha256'],x['reason'])
     x=row.get('review_batch_ledger_complete')
     if x:
-        m=x['member'];add('ledger-complete','review_batch_ledger_complete',m['path'],m['historical_sha256'],m['current_sha256'],x['reason'],parent='ledger',hpath='sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt',hsha=m['historical_sha256'],declaration=x)
+        member=x['member']
+        add('ledger-complete','review_batch_ledger_complete',member['path'],
+            member['historical_sha256'],member['current_sha256'],x['reason'],parent='ledger',
+            hpath='sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt',
+            hsha=member['historical_sha256'],declaration=x)
     out['revisions']=records;return out
 
 
@@ -71,19 +77,41 @@ class CurrentBalootWiring(unittest.TestCase):
     def save_row(self,row):self.sidecar.write_text(json.dumps(generic_row(row),indent=2)+'\n')
 
     def with_ledger_complete(self):
-        row=self.row(); source=self.root/'sup/review-batch.sh'
+        row=self.row()
+        source=self.root/'sup/review-batch.sh'
         source_bytes=source.read_bytes()
         history=self.root/'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
         history.write_bytes(source_bytes)
-        ledger=self.root/'sup/review_batch/ledger.py';ledger.write_bytes(b'def ledger(): return None\n')
+        findings=self.root/'sup/review_batch/findings.py'
+        findings.parent.mkdir(parents=True,exist_ok=True)
+        if not findings.exists():findings.write_bytes(b'def findings(): return None\n')
+        if 'review_batch_ledger' not in row:
+            ledger_history=self.root/'sup/baloot/history/before-review-batch-ledger-review-batch.sh.txt'
+            ledger_history.write_bytes(source_bytes)
+            row['review_batch_ledger']={'schema':'baloot-review-batch-ledger/v1',
+                'reason':'declare the parent ledger revision',
+                'member':{'path':'sup/review-batch.sh','historical_sha256':hashlib.sha256(source_bytes).hexdigest(),
+                          'current_sha256':hashlib.sha256(source_bytes).hexdigest()},
+                'helper':{'path':'sup/review_batch/findings.py',
+                          'sha256':hashlib.sha256(findings.read_bytes()).hexdigest()}}
+        ledger=self.root/'sup/review_batch/ledger.py'
+        ledger.write_bytes(b'def ledger(): return None\n')
         row['review_batch_ledger_complete']={'schema':'baloot-review-batch-ledger-complete/v1',
             'reason':'declare dormant ledger completion transition',
             'member':{'path':'sup/review-batch.sh','historical_sha256':hashlib.sha256(source_bytes).hexdigest(),
                       'current_sha256':hashlib.sha256(source_bytes).hexdigest()},
-            'helpers':[{'path':'sup/review_batch/findings.py','sha256':hashlib.sha256((self.root/'sup/review_batch/findings.py').read_bytes()).hexdigest()},
-                       {'path':'sup/review_batch/ledger.py','sha256':hashlib.sha256(ledger.read_bytes()).hexdigest()}]}
+            'helpers':[{'path':'sup/review_batch/findings.py',
+                        'sha256':hashlib.sha256(findings.read_bytes()).hexdigest()},
+                       {'path':'sup/review_batch/ledger.py',
+                        'sha256':hashlib.sha256(ledger.read_bytes()).hexdigest()}]}
         self.save_row(row)
-        return row
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
+        closure['files']['sup/review_batch/findings.py']=hashlib.sha256(findings.read_bytes()).hexdigest()
+        closure['files']['sup/review_batch/ledger.py']=hashlib.sha256(ledger.read_bytes()).hexdigest()
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        self.repin_current()
+        return self.row()
 
     def repin_current(self):
         """An updated claimed hash is insufficient to authorize a larger delta."""
@@ -103,6 +131,42 @@ class CurrentBalootWiring(unittest.TestCase):
         self.assertEqual(result['parent_blob'],certificate['parent_blob'])
         self.assertEqual(hashlib.sha256((self.root/ENTRY_HISTORY).read_bytes()).hexdigest(),certificate['entry_sha256'])
         self.assertEqual(hashlib.sha256((self.root/CLOSURE_HISTORY).read_bytes()).hexdigest(),certificate['closure_sha256'])
+
+    def test_ledger_complete_policy_is_allowed_and_history_bound(self):
+        row=self.with_ledger_complete()
+        self.assertEqual(verify(self.root)['reconstruction'],'PASS')
+        generic=generic_row(row)
+        record=next(item for item in generic['revisions'] if item['policy']=='review_batch_ledger_complete')
+        record['member']='mergegate.sh'
+        self._save_generic_and_repin(generic)
+        with self.assertRaisesRegex(ValueError,'^unknown declared revision member$'):
+            verify(self.root)
+        row=self.with_ledger_complete()
+        generic=generic_row(row)
+        record=next(item for item in generic['revisions'] if item['policy']=='review_batch_ledger_complete')
+        record['history_path']='sup/baloot/history/other.txt'
+        self._save_generic_and_repin(generic)
+        with self.assertRaisesRegex(ValueError,'^invalid declared revision history reference$'):
+            verify(self.root)
+
+    def test_save_row_round_trips_ledger_complete(self):
+        row=self.with_ledger_complete()
+        self.assertEqual(self.row()['review_batch_ledger_complete'],row['review_batch_ledger_complete'])
+        self.assertEqual(verify(self.root)['reconstruction'],'PASS')
+
+    def _save_generic_and_repin(self, row):
+        self.sidecar.write_text(json.dumps(row,indent=2)+'\n')
+        digest=hashlib.sha256((self.root/'sup/baloot/closure.json').read_bytes()).hexdigest()
+        row['current_closure_sha256']=digest
+        entry=self.root/'baloot.sh'
+        old=json.loads(self.sidecar.read_bytes())['current_closure_sha256'].encode()
+        entry.write_bytes(entry.read_bytes().replace(old,digest.encode(),1))
+        row['current_entry_sha256']=hashlib.sha256(entry.read_bytes()).hexdigest()
+        self.sidecar.write_text(json.dumps(row,indent=2)+'\n')
+
+    def test_absent_ledger_complete_record_preserves_legacy_reconstruction(self):
+        self.assertNotIn('review_batch_ledger_complete',self.row())
+        self.assertEqual(verify(self.root)['reconstruction'],'PASS')
 
     def test_original_certificate_bytes_cannot_be_resealed_by_current_entry_pins(self):
         path=self.root/'sup/baloot/extraction.json';path.write_bytes(path.read_bytes()+b'\n')

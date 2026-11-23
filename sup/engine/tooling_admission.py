@@ -8,6 +8,24 @@ from pathlib import Path
 from markdown_it import MarkdownIt
 
 MAX_ITEMS = 50
+ADMISSION_KEY = 'library_admission'
+LIBRARY_ROW_FIELDS = (
+    'need', 'stdlib module or distribution@version', 'exact API',
+    'documentation receipt: source, version, date', 'calling file',
+)
+EXCEPTION_ROW_FIELDS = (
+    'exception', 'need', 'why each candidate library does not cover it',
+    'cited spec', 'edge-case + bypass tests',
+)
+NONE_ROW_FIELDS = ('none', 'specific reason no generic logic is added')
+LIBRARY_ROW_EXAMPLE = (
+    'Plan | json | json.loads | Python 3.12.16 Library Reference, json, '
+    'checked 2026-11-23 | sup/engine/tooling_pilot.py'
+)
+EXCEPTION_ROW_EXAMPLE = (
+    'exception | parse this fixed format | candidate libraries lack the required '
+    'recovery behavior | SPEC-1 section 2 | malformed input and bypass tests'
+)
 BOOTSTRAP_LIBRARIES = {
     'PyYAML': '6.0.1',
     'jsonschema': '4.10.3',
@@ -48,12 +66,12 @@ def _parse_admission(rows):
         clean = _neutralize(row, 300)
         fields = [part.strip() for part in clean.split('|')]
         kind = fields[0].casefold() if fields else ''
-        if len(fields) == 2 and kind == 'none' and fields[1]:
+        if len(fields) == len(NONE_ROW_FIELDS) and kind == 'none' and fields[1]:
             if len(rows) != 1:
                 raise ValueError('plan library admission malformed')
-        elif len(fields) == 5 and kind == 'exception' and all(fields):
+        elif len(fields) == len(EXCEPTION_ROW_FIELDS) and kind == 'exception' and all(fields):
             has_exception = True
-        elif len(fields) == 5 and all(fields):
+        elif len(fields) == len(LIBRARY_ROW_FIELDS) and all(fields):
             provider = fields[1]
             if provider in sys.stdlib_module_names:
                 pass
@@ -95,7 +113,11 @@ def admitted_libraries():
 
 
 def admission_action(argv):
-    action, source = argv[2], Path(argv[3])
+    action = argv[2]
+    if action == 'schema':
+        print(planner_schema())
+        return 0
+    source = Path(argv[3])
     plan = {}
     if action in ('prompt', 'label'):
         plan = json.loads(source.read_text(encoding='utf-8'))
@@ -207,12 +229,14 @@ def admission_action(argv):
             )
             if created.returncode:
                 viewed = subprocess.run(
-                    ['gh', 'label', 'view', label, '-R', repository],
-                    stdout=subprocess.DEVNULL,
+                    ['gh', 'label', 'list', '-R', repository, '--search', label,
+                     '--json', 'name', '--jq', '.[].name'],
+                    stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
+                    text=True,
                     check=False,
                 )
-                if viewed.returncode:
+                if viewed.returncode or label not in viewed.stdout.splitlines():
                     raise ValueError('library exception label unavailable')
             print(label)
     elif action == 'repair':
@@ -255,3 +279,22 @@ def _admission_rows(body):
 
 def _render_admission_section(rows):
     return '\n## LIBRARY_ADMISSION\n```text\n' + '\n'.join(rows) + '\n```\n'
+
+
+def planner_schema():
+    library_format = ' | '.join(f'<{field}>' for field in LIBRARY_ROW_FIELDS)
+    exception_format = EXCEPTION_ROW_FIELDS[0] + ' | ' + ' | '.join(
+        f'<{field}>' for field in EXCEPTION_ROW_FIELDS[1:])
+    none_format = NONE_ROW_FIELDS[0] + ' | ' + ' | '.join(
+        f'<{field}>' for field in NONE_ROW_FIELDS[1:])
+    return (
+        f'Return plan keys files, approach, reuse, tests, and the exact lowercase '
+        f'JSON key "{ADMISSION_KEY}" as a nonempty '
+        'array of strings. Each row must use one format below, with fields in order:\n'
+        f'- Library row: {library_format}\n'
+        f'  Example: {LIBRARY_ROW_EXAMPLE}\n'
+        f'- Exception row: {exception_format}\n'
+        f'  Example: {EXCEPTION_ROW_EXAMPLE}\n'
+        f'- Sole no-generic-logic row: {none_format}\n'
+        '  Example: none | no generic logic is added'
+    )

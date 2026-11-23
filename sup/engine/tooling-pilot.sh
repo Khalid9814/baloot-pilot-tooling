@@ -294,7 +294,7 @@ admission() {
 PHASE=plan
 cat > "$RUN/plan-request.md" <<EOF
 Return only JSON (optionally in one \`\`\`json fence). Plan the issue below without inspecting or changing a workspace.
-Required: files, approach, reuse, tests, and five-field LIBRARY_ADMISSION rows.
+$(admission schema)
 
 $(cat "$RUN/issue.md")
 EOF

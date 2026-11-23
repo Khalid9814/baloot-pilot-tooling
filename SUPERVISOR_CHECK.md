@@ -240,4 +240,13 @@ LESSON 2026-11-05: governor.py is Python, atomic_edit.py only syntax-checks .sh 
 
 ## Library admission exception review (LIB-E)
 
-An `exception` row in `LIBRARY_ADMISSION` requires an independent non-author review before merge. Check each named candidate library against the stated API need, verify the cited specification and the named edge-case and bypass tests, and record `LIBRARY_ADMISSION_EXCEPTION: APPROVED | <exact entry> | <reviewed head sha>`. The receipt must name the exact reviewed head. Rejection or a missing receipt blocks merge approval; renew the receipt after any head change.
+An `exception` row in `LIBRARY_ADMISSION` requires an independent non-author
+review before merge. Check each named candidate library against the stated API
+need, verify the cited specification and the named edge-case and bypass tests,
+and record the exact-head approval receipt:
+
+`LIBRARY_ADMISSION_EXCEPTION: APPROVED | <exact entry> | <reviewed head sha>`
+
+The receipt must name the exact reviewed head.
+Rejection or a missing receipt blocks merge approval.
+Renew the receipt after any head change.

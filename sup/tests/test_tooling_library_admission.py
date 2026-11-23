@@ -235,6 +235,7 @@ class LibraryAdmission(unittest.TestCase):
         self.assertIn('CPython 3.12.16 stdlib or an admitted library', prompt)
         self.assertIn('DEPENDENCY_REQUEST', prompt)
         shell = MODULE.with_name('tooling-pilot.sh').read_text(encoding='utf-8')
+        self.assertIn('$(admission schema)', shell)
         self.assertIn('admission prompt "$RUN/plan.json"', shell)
         self.assertIn('> "$RUN/admission-prompt.txt"', shell)
         self.assertIn('|| task_fail "prompt failed"', shell)
@@ -412,21 +413,42 @@ class LibraryAdmission(unittest.TestCase):
             final_body = body.with_name('pr-body.final.md').read_text(encoding='utf-8')
             self.assertIn('LIBRARY_ADMISSION_REVIEW: REQUIRED', final_body)
 
-    def test_exception_label_create_conflict_confirms_existing_label(self):
+    def test_existing_exception_label_is_found_with_supported_gh_command(self):
         with tempfile.TemporaryDirectory() as temp:
+            bin_dir = Path(temp) / 'bin'
+            bin_dir.mkdir()
+            gh = bin_dir / 'gh'
+            gh.write_text(
+                '#!/usr/bin/env python3\n'
+                'import sys\n'
+                'args = sys.argv[1:]\n'
+                'label = "pilot:library-exception"\n'
+                'if args == ["label", "create", label, "-R", "owner/repo", "--color", "5319e7"]:\n'
+                '    raise SystemExit(1)\n'
+                'expected = ["label", "list", "-R", "owner/repo", "--search", label,\n'
+                '            "--json", "name", "--jq", ".[].name"]\n'
+                'if args != expected:\n'
+                '    print("unsupported gh command", file=sys.stderr)\n'
+                '    raise SystemExit(2)\n'
+                'print(label)\n', encoding='utf-8')
+            gh.chmod(0o755)
             path = Path(temp) / 'plan.json'
             self.write_json(path, self.plan([self.exception]))
-            calls = []
-
-            def run(args, **kwargs):
-                calls.append(args)
-                return subprocess.CompletedProcess(args, 1 if len(calls) == 1 else 0)
-
-            with mock.patch.object(pilot._admission.subprocess, 'run', side_effect=run):
+            with mock.patch.dict(os.environ, {'PATH': str(bin_dir) + os.pathsep + os.environ['PATH']}):
                 label = self.action('label', path, 'owner/repo')
         self.assertEqual(label.strip(), 'pilot:library-exception')
-        self.assertEqual([call[1] for call in calls], ['label', 'label'])
-        self.assertEqual([call[2] for call in calls], ['create', 'view'])
+
+    def test_planner_schema_examples_match_validator(self):
+        schema = self.action('schema')
+        self.assertIn('"library_admission"', schema)
+        self.assertNotIn('"LIBRARY_ADMISSION"', schema)
+        self.assertIn('Exception row: exception | <need>', schema)
+        self.assertIn('Sole no-generic-logic row: none | <specific reason', schema)
+        examples = [line.removeprefix('  Example: ') for line in schema.splitlines()
+                    if line.startswith('  Example: ')]
+        self.assertEqual(len(examples), 3)
+        for row in examples:
+            self.assertEqual(pilot.validate_admission([row]), [row])
 
     def test_repair_label_update_carries_exception_label(self):
         completed = subprocess.CompletedProcess([], 0)

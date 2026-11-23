@@ -14,6 +14,8 @@ SCHEMA = "baloot-review-findings-detail/v1"
 KINDS = ("pre_review", "luna", "cloud_review", "codex_inline")
 DISPOSITIONS = ("addressed", "deferred", "contradicted")
 RECEIPT_STATES = ("complete", "pending", "malformed", "truncated", "unavailable")
+# CommonMark block tokens with payloads that do not appear in an inline token.
+_BLOCK_TEXT_TOKENS = {"fence", "code_block", "html_block"}
 RECEIPT_SCHEMA = {"type": "object", "required": ["source_kind", "source_id", "status", "raw_sha256", "finding_count"],
                   "properties": {"source_kind": {"enum": KINDS}, "source_id": {"type": "string", "minLength": 1},
                                  "status": {"enum": RECEIPT_STATES}, "raw_sha256": {"type": ["string", "null"]},
@@ -44,8 +46,12 @@ def parse_markdown(raw):
             items.append({"level": token.level, "target": []})
         elif token.type == "inline" and items:
             items[-1]["target"].append(" ".join(token.content.split()))
-        elif token.type == "fence" and items:
-            items[0]["target"].append(_fence_text(token))
+        elif token.type in _BLOCK_TEXT_TOKENS and items:
+            # Keep the established outer-finding ownership for block payloads:
+            # nested list prose belongs to its own item, while code blocks
+            # remain supporting content of the enclosing finding.
+            items[0]["target"].append(
+                _fence_text(token) if token.type == "fence" else token.content)
         elif token.type == "list_item_close" and items:
             while items and items[-1]["level"] > token.level:
                 items.pop()

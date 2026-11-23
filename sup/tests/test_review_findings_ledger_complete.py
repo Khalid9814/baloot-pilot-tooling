@@ -1,7 +1,11 @@
 import json
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import patch
+
+from markdown_it import MarkdownIt
 
 from sup.review_batch.ledger import (
     append_disposition,
@@ -121,6 +125,36 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 self.assertNotEqual(first[0]["content_sha256"], changed[0]["content_sha256"])
                 self.assertNotEqual(first[0]["content_sha256"], info_changed[0]["content_sha256"])
+                events = append_disposition([], first[0]["finding_id"], "addressed", "fixed")
+                self.assertEqual(unresolved_delta(changed, events), changed)
+
+    def test_markdown_text_token_types_bind_identity_and_reopen(self):
+        cases = (
+            ("paragraph inline children", b"  detail old\n", b"  detail new\n"),
+            ("fence", b"\n   ```py\n   old()\n   ```\n", b"\n   ```py\n   new()\n   ```\n"),
+            ("code_block", b"\n      old()\n", b"\n      new()\n"),
+            ("html_block", b"\n   <div>old</div>\n", b"\n   <div>new</div>\n"),
+            ("html_inline", b"  <span>old</span>\n", b"  <span>new</span>\n"),
+            ("code_inline", b"  `old()`\n", b"  `new()`\n"),
+            ("heading content", b"\n   ## old\n", b"\n   ## new\n"),
+            ("blockquote content", b"\n   > old\n", b"\n   > new\n"),
+            ("table cell text (table syntax)", b"\n   | old |\n   | --- |\n", b"\n   | new |\n   | --- |\n"),
+            ("softbreak", b"  first\n  old\n", b"  first\n  new\n"),
+            ("hardbreak", b"  first  \n  old\n", b"  first  \n  new\n"),
+        )
+        for token_type, before, after in cases:
+            raw_before = b"1. [P1] Same prose\n" + before
+            raw_after = b"1. [P1] Same prose\n" + after
+            with self.subTest(token_type=token_type):
+                parser = MarkdownIt("commonmark").enable("table")
+                parser_context = (patch("sup.review_batch.ledger.MarkdownIt", return_value=parser)
+                                  if token_type.startswith("table cell") else nullcontext())
+                with parser_context:
+                    first = make_findings("run", HEAD, "pre_review", "review:1", raw_before)
+                    changed = make_findings("run", HEAD, "pre_review", "review:1", raw_after)
+                self.assertEqual(len(first), 1)
+                self.assertNotEqual(first[0]["content_sha256"], changed[0]["content_sha256"])
+                self.assertNotEqual(first[0]["finding_id"], changed[0]["finding_id"])
                 events = append_disposition([], first[0]["finding_id"], "addressed", "fixed")
                 self.assertEqual(unresolved_delta(changed, events), changed)
 

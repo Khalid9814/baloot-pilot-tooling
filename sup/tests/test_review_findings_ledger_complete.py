@@ -207,9 +207,9 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         self.assertEqual(findings[0]["description"], "sup/example.py:12 Concrete failure")
         self.assertEqual(findings[0]["target"], "file")
         expected_ids = [
-            "2c7d047f49de6aa3c9b374608aeadcaba68040569d17e80d41e4a988d0895a50",
-            "e17bcbdfd84a2b1d8cafb59121c767b08c1f6d8effa9b50e6f99cbf5dcadf50f",
-            "239970b691a0e1589636912681b3ac06d9e03aa800d301c213f59b9fbe83befa",
+            "acce37a9b91830b74ed1cf6398296b8e29ce3546955d85f9759ff1342aa97cea",
+            "325250167a5e30d12235521eacd6d5a99c5925435174dbfa9725f39f605117ad",
+            "548dfa7ddf55cdf1a8eb2968070631b4a97c8c9dbdc57405332e46944941506d",
         ]
         self.assertEqual([row["finding_id"] for row in findings], expected_ids)
         receipts = complete_receipts()

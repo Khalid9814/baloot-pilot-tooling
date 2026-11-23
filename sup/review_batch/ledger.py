@@ -44,6 +44,11 @@ def _sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def _identity_source(raw):
+    data = raw if isinstance(raw, bytes) else raw.encode("utf-8")
+    return data.replace(b"\r\n", b"\n").rstrip(b"\n").decode("utf-8")
+
+
 def _finding_projection(row):
     return {key: value for key, value in row.items()
             if key not in ("finding_id", "source_kind", "source_id")}
@@ -65,30 +70,25 @@ def _validate_index_finding(row, run_id, reviewed_head_sha):
         scope = {"target": row["target"]}
         if "base" in row:
             scope["base"] = row["base"]
-        content = _canonical({"content": target, **scope})
-    elif row["source_kind"] == "luna":
-        fields = {key: row[key] for key in ("severity", "location", "defect", "reproduction")}
-        target = row["location"]
-        content = _canonical(fields).decode().strip().encode()
-    else:
-        content = target.encode() if isinstance(target, str) else b""
-    if not isinstance(target, str) or _sha(content) != row["content_sha256"]:
+    digest = row["content_sha256"]
+    if not isinstance(target, str) or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("review findings content mismatch")
-    expected_id = finding_id(run_id, reviewed_head_sha, row["source_kind"], row["source_id"],
-                             target, content, scope)
+    expected_id = finding_id(run_id, reviewed_head_sha, row["source_kind"],
+                             row["source_id"], target, digest, scope, True)
     if row["finding_id"] != expected_id:
         raise ValueError("review findings identity mismatch")
 
 
-def parse_markdown(raw, include_nested=False):
+def parse_markdown(raw, include_nested=False, include_identity=False):
     """Extract top-level finding records with nested list content as support."""
     text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+    source_lines = text.splitlines(keepends=True) if include_identity else ()
     tokens = MarkdownIt().parse(text)
     rows = []
     items = []
     for token in tokens:
         if token.type == "list_item_open":
-            items.append({"level": token.level, "target": []})
+            items.append({"level": token.level, "target": [], "span": token.map or []})
         elif items and token.type in _MARKDOWN_TEXT_TOKENS:
             payload = _markdown_token_text(token)
             if token.type == "inline":
@@ -107,14 +107,18 @@ def parse_markdown(raw, include_nested=False):
                 continue
             value = " ".join(part for part in item["target"] if part)
             if value:
-                rows.append({"target": value})
+                row = {"target": value}
+                if include_identity:
+                    start, end = item["span"] or (0, len(source_lines))
+                    row["content"] = _identity_source("".join(source_lines[start:end]))
+                rows.append(row)
     return rows
 
 
-def finding_id(run_id, reviewed_head_sha, source_kind, source_id, target, content, scope=None):
-    identity = {"run_id": run_id, "reviewed_head_sha": reviewed_head_sha,
-                "source_kind": source_kind, "source_id": source_id,
-                "target": target, "content_sha256": _sha(content if isinstance(content, bytes) else content.encode())}
+def finding_id(run_id, reviewed_head_sha, source_kind, source_id, target, content, scope=None, hashed=False):
+    digest = content if hashed else _sha(content if isinstance(content, bytes) else content.encode())
+    identity = {"run_id": run_id, "reviewed_head_sha": reviewed_head_sha, "source_kind": source_kind,
+                "source_id": source_id, "target": target, "content_sha256": digest}
     if scope is not None:
         identity["scope"] = scope
     return _sha(_canonical(identity))
@@ -137,7 +141,7 @@ def make_findings(run_id, reviewed_head_sha, source_kind, source_id, raw):
         rows = _luna_rows(data)
     else:
         count = validate_source_findings(data, source_kind)
-        rows = parse_markdown(data, include_nested=True)
+        rows = parse_markdown(data, include_nested=True, include_identity=True)
         if len(rows) != count:
             raise ValueError("pre-review findings structure mismatch")
     return _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows)
@@ -147,7 +151,7 @@ def _cloud_rows(raw):
     text = raw.decode("utf-8")
     if "REVIEW-FINDINGS" not in text:
         count = validate_source_findings(raw, "cloud_review")
-        rows = parse_markdown(raw, include_nested=True)
+        rows = parse_markdown(raw, include_nested=True, include_identity=True)
         if len(rows) != count:
             raise ValueError("cloud findings structure mismatch")
         return rows
@@ -157,20 +161,16 @@ def _cloud_rows(raw):
     rows = []
     for item in json.loads(record):
         description = _markdown_text(item["reason"])
-        row = {"target": _cloud_target(item, description), "cloud_target": item.get("target", "file")}
+        location = item.get("path", item.get("target", "review"))
+        row = {"target": f"{location}:{item['line']} {description}", "cloud_target": item.get("target", "file"),
+               "content": _identity_source(item["reason"])}
         if "base" in item:
             row["base"] = item["base"]
         rows.append(row)
     return rows
 
 
-def _cloud_target(item, description=None):
-    location = item.get("path", item.get("target", "review"))
-    return f"{location}:{item['line']} {item['reason'] if description is None else description}"
-
-
 def _luna_rows(raw):
-    """Parse Luna's producer-defined four-field pipe record after source validation."""
     text = raw.decode("utf-8").strip()
     if text == "NO FINDINGS":
         return []
@@ -183,7 +183,7 @@ def _luna_rows(raw):
         fields = {"severity": severity, "location": location,
                   "defect": _markdown_text(defect),
                   "reproduction": _markdown_text(reproduction)}
-        rows.append({"target": location, "content": _canonical(fields).decode().strip(),
+        rows.append({"target": location, "content": _identity_source(line),
                      "luna_fields": fields})
     return rows
 
@@ -255,6 +255,12 @@ def _inline_rows(raw):
         rows.append({"target": "".join(current)})
     if len(rows) != count:
         raise ValueError("inline findings structure mismatch")
+    source_lines = raw.splitlines(keepends=True)
+    starts = [index for index, line in enumerate(source_lines)
+              for _ in range(inline_finding_boundaries(line.decode("utf-8")))]
+    for index, row in enumerate(rows):
+        end = starts[index + 1] if index + 1 < len(starts) and starts[index + 1] > starts[index] else len(source_lines)
+        row["content"] = _identity_source(b"".join(source_lines[starts[index]:end]))
     return rows
 
 
@@ -320,14 +326,12 @@ def _finding_rows(run_id, reviewed_head_sha, source_kind, source_id, rows):
     for item in rows:
         target = item["target"]
         scope = None
-        content = target
-        if "content" in item:
-            content = item["content"]
+        content = item["content"]
         if "cloud_target" in item:
             scope = {"target": item["cloud_target"]}
             if "base" in item:
                 scope["base"] = item["base"]
-            content = _canonical({"content": target, **scope})
+            content = _canonical({"content": content, **scope})
         identity = finding_id(run_id, reviewed_head_sha, source_kind, source_id,
                               target, content, scope)
         if identity in seen:

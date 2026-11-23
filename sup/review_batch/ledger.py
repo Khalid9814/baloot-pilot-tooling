@@ -98,25 +98,57 @@ def _cloud_target(item):
 
 def _inline_rows(raw):
     count = validate_source_findings(raw, "codex_inline")
-    rows = []
     parser = MarkdownIt()
-    for line in raw.decode("utf-8").splitlines():
-        line_count = validate_source_findings(line.encode(), "codex_inline")
-        if not line_count:
+    rows = []
+    current = []
+    heading = False
+    for token in parser.parse(raw.decode("utf-8")):
+        if token.type == "heading_open":
+            heading = True
             continue
-        tokens = parser.parse(line)
-        inline = next((token for token in tokens if token.type == "inline"), None)
-        if inline is None:
-            raise ValueError("inline findings structure mismatch")
-        badges = [child.content for child in inline.children or () if _is_badge(child)]
-        if badges:
-            rows.extend({"target": badge} for badge in badges)
+        if token.type != "inline":
+            continue
+        children = token.children or ()
+        has_badge = any(_is_badge(child) for child in children)
+        is_priority_heading = heading and bool(
+            re.match(r"^(?:P[0-3]\b|Finding\s+\d+\b|\d+[.)])", token.content, re.I))
+        heading = False
+        if current and (has_badge or is_priority_heading):
+            rows.append({"target": "".join(current)})
+            current = []
+        if has_badge:
+            for child in children:
+                if _is_badge(child):
+                    current.append(child.content)
+                elif child.type in ("softbreak", "hardbreak"):
+                    current.append("\n")
+                elif child.type == "html_inline":
+                    continue
+                else:
+                    current.append(child.content)
         else:
-            target = " ".join(inline.content.split())
-            rows.extend({"target": target} for _ in range(line_count))
+            if current:
+                current.append("\n\n")
+            current.append(_inline_text(children))
+    if current:
+        rows.append({"target": "".join(current)})
     if len(rows) != count:
         raise ValueError("inline findings structure mismatch")
     return rows
+
+
+def _inline_text(children):
+    parts = []
+    for child in children:
+        if child.type == "html_inline":
+            continue
+        if child.type in ("softbreak", "hardbreak"):
+            parts.append("\n")
+        elif child.type == "image":
+            parts.append(child.content)
+        else:
+            parts.append(child.content)
+    return "".join(parts)
 
 
 def _is_badge(token):

@@ -66,6 +66,27 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         index = build_index("run", HEAD, findings, receipts)
         self.assertEqual(index["total_findings"], 3)
 
+    def test_inline_title_edit_changes_identity_and_reopens_finding(self):
+        first = make_findings(
+            "run", HEAD, "codex_inline", "inline-comment:1",
+            b"![P1 Badge](https://img.shields.io/badge/P1-high-red) First title\n")
+        changed = make_findings(
+            "run", HEAD, "codex_inline", "inline-comment:1",
+            b"![P1 Badge](https://img.shields.io/badge/P1-high-red) Edited title\n")
+        self.assertNotEqual(first[0]["content_sha256"], changed[0]["content_sha256"])
+        self.assertNotEqual(first[0]["finding_id"], changed[0]["finding_id"])
+        events = append_disposition([], first[0]["finding_id"], "addressed", "fixed")
+        self.assertEqual(unresolved_delta(changed, events), changed)
+
+    def test_inline_finding_retains_continuation_paragraph_in_row(self):
+        rows = make_findings(
+            "run", HEAD, "codex_inline", "inline-comment:1",
+            b"![P2 Badge](https://img.shields.io/badge/P2-yellow) Title and explanation\n"
+            b"\nContinuation paragraph with additional evidence.\n")
+        self.assertEqual(rows[0]["target"],
+                         "P2 Badge Title and explanation\n\n"
+                         "Continuation paragraph with additional evidence.")
+
     def test_inline_indented_legacy_finding_rejects_missing_inline_token(self):
         with self.assertRaisesRegex(ValueError, "^inline findings structure mismatch$"):
             make_findings("run", HEAD, "codex_inline", "inline-comment:1", b"    P1 foo")

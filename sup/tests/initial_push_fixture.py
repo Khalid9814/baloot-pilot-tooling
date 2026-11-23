@@ -15,6 +15,8 @@ BRANCH='codex/task-7'
 
 GH=r'''import fcntl,json,os,subprocess,sys
 from pathlib import Path
+sys.path.insert(0,os.environ['PILOT_TEST_ROOT'])
+from sup.tests.support.initial_custody import probe_same_pr_custody
 root=Path(os.environ['PUSH_FIXTURE_ROOT']);args=sys.argv[1:]
 state=root/'baloot-state';claim=state/'claimlock-7'
 remote_head=subprocess.check_output([os.environ['PUSH_REAL_GIT'],'--git-dir',str(root/'remote.git'),
@@ -25,12 +27,9 @@ def event(value):
  with (root/'events.jsonl').open('a') as stream:stream.write(json.dumps(value)+'\n')
 def call(row):
  with (root/'gh-calls.jsonl').open('a') as stream:stream.write(json.dumps(row)+'\n')
-row=dict(args=args,provider_head=head,mutex_held=False)
-with (state/'.claimlock.mutex').open('a') as lock:
- try:
-  fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);held=False;fcntl.flock(lock,fcntl.LOCK_UN)
- except BlockingIOError:held=True
-row['mutex_held']=held
+row=dict(args=args,provider_head=head)
+row.update(probe_same_pr_custody(state,7))
+row['mutex_held']=row['global_mutex_locked']
 if (claim/'generation').exists():
  row.update(generation=(claim/'generation').read_text().strip(),
             holder=(claim/'holder').read_text().strip(),
@@ -92,7 +91,8 @@ class Fixture:
                       PUSH_FIXTURE_ROOT=str(self.root),PUSH_REAL_GIT=self.real_git,
                       BALOOT_STATE=str(self.state),BALOOT_HOST='khalidWorks',BALOOT2_SHADOW='0',
                       GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null',
-                      GIT_TERMINAL_PROMPT='0',PYTHONDONTWRITEBYTECODE='1')
+                      GIT_TERMINAL_PROMPT='0',PYTHONDONTWRITEBYTECODE='1',
+                      PILOT_TEST_ROOT=str(SUP.parent))
         for key in list(self.env):
             if key.startswith('GIT_') and key not in {'GIT_CONFIG_NOSYSTEM','GIT_CONFIG_GLOBAL','GIT_TERMINAL_PROMPT'}:
                 self.env.pop(key)

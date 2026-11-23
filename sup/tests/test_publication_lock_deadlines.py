@@ -1,6 +1,15 @@
 """Subprocess regressions for publication custody and its shared deadline."""
 
-import fcntl, importlib.util, json, os, shlex, subprocess, sys, tempfile, time, unittest
+import fcntl
+import importlib.util
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -44,38 +53,56 @@ class PublicationLockDeadlines(unittest.TestCase):
         (lock / "generation").write_text("fixture\n")
         (lock / "purpose").write_text("repair\n")
 
-    def lease(self, pr, command, *extra, budget=5, ssh=None):
-        self.seed_claim(pr)
+    def lease_args(self, pr, budget=None, ssh=None):
         args = [
             sys.executable,
             "-B",
             str(LEASE),
-            "--budget-seconds",
-            str(budget),
-            "--state",
-            str(self.state),
-            "--pr",
-            str(pr),
-            "--host",
-            "khalidWorks",
-            "--pid",
-            str(os.getpid()),
-            "--generation",
-            "fixture",
         ]
+        if budget is not None:
+            args.extend(["--budget-seconds", str(budget)])
+        args.extend(
+            [
+                "--state",
+                str(self.state),
+                "--pr",
+                str(pr),
+                "--host",
+                "khalidWorks",
+                "--pid",
+                str(os.getpid()),
+                "--generation",
+                "fixture",
+            ]
+        )
         if ssh:
-            args += ["--ssh", ssh]
+            args.extend(["--ssh", ssh])
+        return args
+
+    def lease(self, pr, command, *extra, budget=5, ssh=None):
+        self.seed_claim(pr)
         return subprocess.run(
-            [*args, *extra, "--", *command], env=self.env, capture_output=True, text=True, timeout=budget + 10
+            [*self.lease_args(pr, budget, ssh), *extra, "--", *command],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=budget + 10,
         )
 
     def start_publisher(self, pr, ready, release):
         self.seed_claim(pr)
         return subprocess.Popen(
-            [sys.executable, "-B", str(LEASE), "--budget-seconds", "15", "--state", str(self.state),
-             "--pr", str(pr), "--host", "khalidWorks", "--pid", str(os.getpid()), "--generation", "fixture",
-             "--", "/bin/sh", "-c", f"touch {ready}; while [ ! -e {release} ]; do sleep .02; done"],
-            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            [
+                *self.lease_args(pr, budget=15),
+                "--",
+                "/bin/sh",
+                "-c",
+                f"touch {ready}\nwhile [ ! -e {release} ]; do\n    sleep .02\ndone\n",
+            ],
+            env=self.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
         )
 
     def wait_for(self, path, message, timeout=5):
@@ -200,107 +227,29 @@ class PublicationLockDeadlines(unittest.TestCase):
                 stopped.communicate(timeout=8)
 
     def test_second_pr_claims_while_first_pr_publishes(self):
-        self.seed_claim(7101)
         ready = self.root / "ready"
         release = self.root / "release"
-        first = subprocess.Popen(
-            [
-                sys.executable,
-                "-B",
-                str(LEASE),
-                "--budget-seconds",
-                "15",
-                "--state",
-                str(self.state),
-                "--pr",
-                "7101",
-                "--host",
-                "khalidWorks",
-                "--pid",
-                str(os.getpid()),
-                "--generation",
-                "fixture",
-                "--",
-                "/bin/sh",
-                "-c",
-                f"touch {ready}; while [ ! -e {release} ]; do sleep .02; done",
-            ],
-            env=self.env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
+        first = self.start_publisher(7101, ready, release)
         self.addCleanup(lambda: first.poll() is None and first.kill())
-        limit = time.monotonic() + 8
-        while not (self.state / "publication-7101.json").exists() and time.monotonic() < limit:
-            time.sleep(0.02)
-        self.assertTrue((self.state / "publication-7101.json").exists(), "publication reservation did not appear")
+        self.wait_for(self.state / "publication-7101.json", "publication reservation did not appear", timeout=8)
         second = self.run_claim(7102)
         self.assertEqual(second.returncode, 0, second.stderr)
-        while not ready.exists() and time.monotonic() < limit:
-            time.sleep(0.02)
-        self.assertTrue(ready.exists(), "publisher did not start after GO")
+        self.wait_for(ready, "publisher did not start after GO", timeout=8)
         release.touch()
         out, err = first.communicate(timeout=10)
         self.assertEqual(first.returncode, 0, err)
 
     def test_second_publication_refuses_live_same_pr_custody(self):
-        self.seed_claim(7110)
         release = self.root / "release-same-pr"
-        first = subprocess.Popen(
-            [
-                sys.executable,
-                "-B",
-                str(LEASE),
-                "--budget-seconds",
-                "15",
-                "--state",
-                str(self.state),
-                "--pr",
-                "7110",
-                "--host",
-                "khalidWorks",
-                "--pid",
-                str(os.getpid()),
-                "--generation",
-                "fixture",
-                "--",
-                "/bin/sh",
-                "-c",
-                f"while [ ! -e {release} ]; do sleep .02; done",
-            ],
-            env=self.env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
+        ready = self.root / "same-pr-ready"
+        first = self.start_publisher(7110, ready, release)
         self.addCleanup(lambda: first.poll() is None and first.kill())
         path = self.state / "publication-7110.json"
-        limit = time.monotonic() + 8
-        while not path.exists() and time.monotonic() < limit:
-            time.sleep(0.02)
-        self.assertTrue(path.exists(), "publication reservation did not appear")
+        self.wait_for(path, "publication reservation did not appear", timeout=8)
+        self.wait_for(ready, "publisher did not start after GO", timeout=8)
         before = path.read_bytes()
         second = subprocess.run(
-            [
-                sys.executable,
-                "-B",
-                str(LEASE),
-                "--budget-seconds",
-                "5",
-                "--state",
-                str(self.state),
-                "--pr",
-                "7110",
-                "--host",
-                "khalidWorks",
-                "--pid",
-                str(os.getpid()),
-                "--generation",
-                "fixture",
-                "--",
-                "true",
-            ],
+            [*self.lease_args(7110, budget=5), "--", "true"],
             env=self.env,
             capture_output=True,
             text=True,
@@ -407,7 +356,9 @@ mutate(sys.argv[1], 7111, 'head', lambda: 'head', lambda: 0)
             "#!/bin/sh\n"
             'printf "%s\\n" "$@" > "$SSH_ARGV_LOG"\n'
             'printf "%s\\n" "$PPID" > "$SSH_PPID_LOG"\n'
-            "for last do :; done\n"
+            "for last do\n"
+            "    :\n"
+            "done\n"
             'exec sh -c "$last"\n'
         )
         shim.chmod(0o755)
@@ -421,27 +372,7 @@ mutate(sys.argv[1], 7111, 'head', lambda: 'head', lambda: 0)
         )
         command = [sys.executable, "-c", "import time\ntime.sleep(65)"]
         result = subprocess.run(
-            [
-                sys.executable,
-                "-B",
-                str(LEASE),
-                "--budget-seconds",
-                "180",
-                "--state",
-                str(self.state),
-                "--pr",
-                "7106",
-                "--host",
-                "khalidWorks",
-                "--pid",
-                str(os.getpid()),
-                "--generation",
-                "fixture",
-                "--ssh",
-                PRODUCTION_SSH,
-                "--",
-                *command,
-            ],
+            [*self.lease_args(7106, budget=180, ssh=PRODUCTION_SSH), "--", *command],
             env=env,
             capture_output=True,
             text=True,
@@ -455,27 +386,11 @@ mutate(sys.argv[1], 7111, 'head', lambda: 'head', lambda: 0)
         pidfile = self.root / "remote-limited-publisher-pid"
         limited = subprocess.run(
             [
-                sys.executable,
-                "-B",
-                str(LEASE),
-                "--budget-seconds",
-                "3",
-                "--state",
-                str(self.state),
-                "--pr",
-                "7112",
-                "--host",
-                "khalidWorks",
-                "--pid",
-                str(os.getpid()),
-                "--generation",
-                "fixture",
-                "--ssh",
-                PRODUCTION_SSH,
+                *self.lease_args(7112, budget=3, ssh=PRODUCTION_SSH),
                 "--",
                 "/bin/sh",
                 "-c",
-                f"echo $$ > {pidfile}; sleep 10",
+                f"echo $$ > {pidfile}\nsleep 10",
             ],
             env=env,
             capture_output=True,
@@ -518,27 +433,11 @@ mutate(sys.argv[1], 7111, 'head', lambda: 'head', lambda: 0)
         env = dict(self.env, PATH=str(shimdir) + os.pathsep + os.environ["PATH"], SSH_FIFO=str(fifo))
         result = subprocess.run(
             [
-                sys.executable,
-                "-B",
-                str(LEASE),
-                "--budget-seconds",
-                "20",
-                "--state",
-                str(self.state),
-                "--pr",
-                "7104",
-                "--host",
-                "khalidWorks",
-                "--pid",
-                str(os.getpid()),
-                "--generation",
-                "fixture",
-                "--ssh",
-                PRODUCTION_SSH,
+                *self.lease_args(7104, budget=20, ssh=PRODUCTION_SSH),
                 "--",
                 "/bin/sh",
                 "-c",
-                f"echo $$ > {pidfile}; sleep 20",
+                f"echo $$ > {pidfile}\nsleep 20",
             ],
             env=env,
             capture_output=True,
@@ -552,35 +451,22 @@ mutate(sys.argv[1], 7111, 'head', lambda: 'head', lambda: 0)
             psutil.Process(int(pidfile.read_text()))
 
     def test_budget_cli_validation_and_subprocess_deadline(self):
-        base = [
-            sys.executable,
-            "-B",
-            str(LEASE),
-            "--state",
-            str(self.state),
-            "--pr",
-            "7105",
-            "--host",
-            "khalidWorks",
-            "--pid",
-            str(os.getpid()),
-            "--generation",
-            "fixture",
-        ]
+        base = self.lease_args(7105)
         for value in ("x", "0", "-1", "301", "1.5"):
-            result = subprocess.run(
-                [*base, "--budget-seconds", value, "--", "true"],
-                env=self.env,
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            self.assertNotEqual(result.returncode, 0, value)
-            self.assertFalse((self.state / "publication-7105.json").exists())
+            with self.subTest(value=value):
+                result = subprocess.run(
+                    [*base, "--budget-seconds", value, "--", "true"],
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                self.assertNotEqual(result.returncode, 0, value)
+                self.assertFalse((self.state / "publication-7105.json").exists())
         self.seed_claim(7105)
         pidfile = self.root / "publisher-pid"
         result = subprocess.run(
-            [*base, "--budget-seconds", "3", "--", "/bin/sh", "-c", f"echo $$ > {pidfile}; sleep 10"],
+            [*base, "--budget-seconds", "3", "--", "/bin/sh", "-c", f"echo $$ > {pidfile}\nsleep 10"],
             env=self.env,
             capture_output=True,
             text=True,

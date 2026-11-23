@@ -342,6 +342,54 @@ class CurrentBalootWiring(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):
             verify_current_wiring(self.root,certificate)
 
+    def test_full_verifier_rejects_unvalidated_helper_path_rewind(self):
+        row=self.with_ledger_complete()
+        generic=generic_row(row)
+        complete=next(record for record in generic['revisions']
+                      if record['id']=='ledger-complete')
+        findings=self.root/'sup/review_batch/findings.py'
+        old_sha=hashlib.sha256(findings.read_bytes()).hexdigest()
+        new_bytes=b'def findings(): return "replacement helper"\n'
+        findings.write_bytes(new_bytes)
+        new_sha=hashlib.sha256(new_bytes).hexdigest()
+        declared=complete['declaration']['helpers']
+        finding=next(helper for helper in declared
+                     if helper['path']=='sup/review_batch/findings.py')
+        finding['sha256']=new_sha
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
+        closure['files']['sup/review_batch/findings.py']=new_sha
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        sources=self.root/'sup/review_batch/sources.py'
+        sources_sha=hashlib.sha256(sources.read_bytes()).hexdigest()
+        generic['revisions'].extend(({
+            'id':'unrelated-sources-helper',
+            'policy':'helper',
+            'member':'sup/review_batch/sources.py',
+            'source_sha256':sources_sha,
+            'destination_sha256':sources_sha,
+            'reason':'record an unrelated sources helper',
+            'parent':'sources-helper',
+            'history_path':None,
+            'history_sha256':None,
+            'declaration':{'helpers':[{'path':'sup/review_batch/findings.py',
+                                       'sha256':old_sha}]},
+        },{
+            'id':'stale-findings-child',
+            'policy':'helper',
+            'member':'sup/review_batch/findings.py',
+            'source_sha256':old_sha,
+            'destination_sha256':new_sha,
+            'reason':'advance findings from the stale digest',
+            'parent':'unrelated-sources-helper',
+            'history_path':None,
+            'history_sha256':None,
+            'declaration':{},
+        }))
+        self._save_generic_and_repin(generic)
+        with self.assertRaisesRegex(ValueError,'^invalid declared revision record$'):
+            verify(self.root)
+
     def test_absent_ledger_complete_record_preserves_legacy_reconstruction(self):
         self.assertNotIn('review_batch_ledger_complete',self.row())
         self.assertEqual(verify(self.root)['reconstruction'],'PASS')

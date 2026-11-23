@@ -20,6 +20,7 @@ REVISION_MEMBERS = {'gate-summary.sh', *REVIEW_MEMBERS, 'mergegate.sh',
                     'sup/review_batch/findings.py'}
 REVISION_POLICIES = {'external', 'review', 'rollout', 'sources', 'ledger', 'helper',
                      'review_batch_ledger_complete'}
+NESTED_DECLARATION_POLICIES = {'sources', 'ledger', 'review_batch_ledger_complete'}
 EXACT_REWRITES = {
     'mergegate.sh': ((b'python3 - "$D/sup" "$S" <<\'PYMODE\'',
                       b'python3 - "$D/sup" "$S" "$W/repo" "$pr" <<\'PYMODE\''),
@@ -254,7 +255,7 @@ def verify_current_wiring(root, certificate):
     for item in records:
         tips[item.get('member')]=item.get('id')
         declaration=item.get('declaration',{})
-        if isinstance(declaration,dict):
+        if item.get('policy') in NESTED_DECLARATION_POLICIES and isinstance(declaration,dict):
             helper=declaration.get('helper')
             if isinstance(helper,dict):
                 tips[helper.get('path')]=item.get('id')
@@ -369,6 +370,7 @@ def verify_current_wiring(root, certificate):
                                                         helper_tips,history_path)
                 elif policy=='helper':
                     path=root/name
+                    if declaration:raise ValueError('invalid declared revision record')
                     if (record['history_path'] is not None or record['history_sha256'] is not None or
                             path.is_symlink() or not path.is_file() or
                             (tips.get(name)==ident and digest(path.read_bytes())!=destination)):
@@ -385,14 +387,10 @@ def verify_current_wiring(root, certificate):
         if policy in ('external','review'):
             before['files'][name]=destination
         advanced={name:destination}
-        helper=declaration.get('helper')
-        if isinstance(helper,dict) and isinstance(helper.get('path'),str):
-            advanced[helper['path']]=helper.get('sha256')
-        helpers=declaration.get('helpers')
-        if isinstance(helpers,list):
-            for helper in helpers:
-                if isinstance(helper,dict) and isinstance(helper.get('path'),str):
-                    advanced[helper['path']]=helper.get('sha256')
+        if policy in ('sources','ledger'):
+            helper=declaration['helper'];advanced[helper['path']]=helper['sha256']
+        elif policy=='review_batch_ledger_complete':
+            advanced.update({helper['path']:helper['sha256'] for helper in declaration['helpers']})
         current.update(advanced)
         prior[ident]=advanced
         seen.add(ident)

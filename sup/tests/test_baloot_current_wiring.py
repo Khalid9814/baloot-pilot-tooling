@@ -24,7 +24,8 @@ def legacy_row(path):
             boundary['members'][name]={'historical_sha256':r['source_sha256'],'current_sha256':r['destination_sha256']}
         elif p in ('rollout','sources','ledger'):
             old[{'rollout':'enforcement_rollout','sources':'review_batch_sources','ledger':'review_batch_ledger'}[p]]=d
-        elif p=='review_batch_ledger_complete':old['review_batch_ledger_complete']=d
+        elif p=='review_batch_ledger_complete':
+            old['review_batch_ledger_complete']=d
         elif p=='helper':
             parent='review_batch_sources' if name.endswith('sources.py') else 'review_batch_ledger'
             key='review_batch_sources' if parent=='review_batch_sources' else 'review_batch_ledger'
@@ -88,7 +89,8 @@ class CurrentBalootWiring(unittest.TestCase):
         history.write_bytes(source_bytes)
         findings=self.root/'sup/review_batch/findings.py'
         findings.parent.mkdir(parents=True,exist_ok=True)
-        if not findings.exists():findings.write_bytes(b'def findings(): return None\n')
+        if not findings.exists():
+            findings.write_bytes(b'def findings(): return None\n')
         if 'review_batch_ledger' not in row:
             ledger_history=self.root/'sup/baloot/history/before-review-batch-ledger-review-batch.sh.txt'
             ledger_history.write_bytes(source_bytes)
@@ -202,6 +204,45 @@ class CurrentBalootWiring(unittest.TestCase):
         certificate=json.loads((self.root/'sup/baloot/extraction.json').read_bytes())
         result=verify_current_wiring(self.root,certificate)
         self.assertIsInstance(result,dict)
+
+    def test_current_wiring_dispatch_skips_non_tip_helper_bytes(self):
+        row=self.with_ledger_complete()
+        generic=generic_row(row)
+        parent=next(record for record in generic['revisions']
+                    if record['id']=='ledger-complete')
+        findings=self.root/'sup/review_batch/findings.py'
+        changed_findings=b'def findings(): return "later helper revision"\n'
+        findings.write_bytes(changed_findings)
+        findings_sha=hashlib.sha256(changed_findings).hexdigest()
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
+        closure['files']['sup/review_batch/findings.py']=findings_sha
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        boundary=json.loads(json.dumps(parent['declaration']))
+        boundary['helpers']=[helper for helper in boundary['helpers']
+                             if helper['path']=='sup/review_batch/findings.py']
+        boundary['helpers'][0]['sha256']=findings_sha
+        generic['revisions'].append({
+            'id':'ledger-complete-findings-child',
+            'policy':'review_batch_ledger_complete',
+            'member':'sup/review-batch.sh',
+            'source_sha256':parent['destination_sha256'],
+            'destination_sha256':parent['destination_sha256'],
+            'reason':'later findings helper revision',
+            'parent':'ledger-complete',
+            'history_path':'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt',
+            'history_sha256':parent['destination_sha256'],
+            'declaration':boundary,
+        })
+        self._save_generic_and_repin(generic)
+        certificate=json.loads((self.root/'sup/baloot/extraction.json').read_bytes())
+        result=verify_current_wiring(self.root,certificate)
+        self.assertIsInstance(result,dict)
+
+        ledger=self.root/'sup/review_batch/ledger.py'
+        ledger.write_bytes(ledger.read_bytes()+b'# tampered current-tip helper\n')
+        with self.assertRaisesRegex(ValueError,'^invalid review batch ledger complete helper$'):
+            verify_current_wiring(self.root,certificate)
 
     def test_absent_ledger_complete_record_preserves_legacy_reconstruction(self):
         self.assertNotIn('review_batch_ledger_complete',self.row())

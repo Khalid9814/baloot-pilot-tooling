@@ -223,5 +223,20 @@ class ClaimRefreshCAS(unittest.TestCase):
         self.assertIsNone(records['evidence-42.md.identity.json'])
         self.assertIsNone(records['owner-continue-42'])
 
+    def test_central_snapshot_refuses_fifo_and_oversized_members(self):
+        evidence=self.central_state/'evidence-42.md'
+        identity=self.central_state/'evidence-42.md.identity.json'
+        identity.write_bytes(b'{}')
+        os.mkfifo(evidence)
+        try:
+            with self.assertRaisesRegex(ValueError,'invalid central state member'):
+                central.snapshot(self.central_state,'42')
+        finally:
+            evidence.unlink()
+        evidence.write_bytes(b'123456789')
+        with patch.object(central,'MAX_FILE',8):
+            with self.assertRaisesRegex(ValueError,'invalid central state member'):
+                central.snapshot(self.central_state,'42')
+
 
 if __name__ == '__main__': unittest.main()

@@ -454,7 +454,7 @@ def apply_if_unchanged(snapshot,state,pr,baseline,generation):
     """Install one typed central snapshot only if destination custody is current."""
     state=Path(state);pr=str(pr)
     if not re.fullmatch('[0-9a-f]{32}',str(generation)):raise ValueError('invalid claim generation')
-    try:expected=json.loads(Path(baseline).read_bytes())
+    try:expected=json.loads(_read(baseline,MAX_SNAPSHOT_BYTES))
     except (OSError,ValueError,TypeError) as exc:raise ValueError('invalid claim baseline') from exc
     if set(expected)!={'version','pr','members','revision'} or expected.get('version')!=1 or expected.get('pr')!=pr or expected.get('revision')!=_revision(expected.get('members',{})):
         raise ValueError('invalid claim baseline')

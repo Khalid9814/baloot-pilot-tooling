@@ -48,11 +48,19 @@ class DependencyClosureFixture(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(message, result.stderr)
 
-    def pack(self):
+    def pack(self, dispatched=False, launcher=None):
         with self.archive.open("wb") as out:
             env = test_audit8_b4_sync.SyncTests().trusted_env(self.base)
+            args = [sys.executable, "-B", "-c", self.code, "pack", str(self.remote)]
+            if dispatched:
+                if launcher is None:
+                    env.pop("AP3_TRUSTED_LAUNCHER", None)
+                else:
+                    env["AP3_TRUSTED_LAUNCHER"] = str(launcher)
+                args = [sys.executable, "-B", str(self.remote / "baloot-autopilot3/sup/sync_dispatch.py"),
+                        shlex.join(["python3", "-c", self.code, "pack", str(self.remote)])]
             return subprocess.run(
-                [sys.executable, "-B", "-c", self.code, "pack", str(self.remote)],
+                args,
                 stdout=out,
                 stderr=subprocess.PIPE,
                 timeout=90,

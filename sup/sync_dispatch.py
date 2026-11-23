@@ -90,6 +90,13 @@ def dispatch(command):
             permitted=(words[2]==payloads[0] and words[3:]==['pack',str(root)] or
                        words[2]==payloads[1] and words[3:] in (['read',state,'khalidWorks'],['write',state,'sknana']))
             if not permitted:raise ValueError('unreviewed remote sync payload operation')
+            if words[2]==payloads[0]:
+                # run-landed pins this entry path to the admitted generation;
+                # never let the SSH caller choose the isolation launcher.
+                launcher=pilot/'sup/test-isolated.sh'
+                if launcher.is_symlink() or not launcher.is_file():
+                    raise ValueError('tooling trusted isolated launcher unavailable')
+                os.environ['AP3_TRUSTED_LAUNCHER']=str(launcher)
             sys.argv=['sync-remote',*words[3:]]
             exec(compile(words[2],'<reviewed cmdlink sync>','exec'),{'__name__':'__main__'})
             return 0

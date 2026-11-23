@@ -31,6 +31,14 @@ class DependencyClosure(DependencyClosureFixture):
             )
         self.reject(result, "tooling trusted isolated launcher unavailable")
 
+    def test_dispatch_pack_uses_only_the_pinned_generation_launcher(self):
+        launcher = self.remote / "baloot-autopilot3/sup/test-isolated.sh"
+        for supplied in (None, self.base / "caller-selected-launcher"):
+            result = self.pack(True, supplied)
+            self.assertEqual((result.returncode, tarfile.is_tarfile(self.archive)), (0, True), result.stderr)
+        launcher.unlink()
+        self.reject(self.pack(True), b"tooling trusted isolated launcher unavailable")
+
     def test_MUTATION_CANDIDATE_LAUNCHER_MUST_NOT_RUN_ON_HOST(self):
         self.assertEqual(self.pack().returncode, 0)
         launcher = self.remote / "baloot-autopilot3/sup/test-isolated.sh"

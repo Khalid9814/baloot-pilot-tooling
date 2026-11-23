@@ -226,44 +226,40 @@ def _inline_rows(raw):
         if token.type != "inline":
             continue
         children = token.children or ()
-        badge_count = sum(_is_badge(child) for child in children)
-        if badge_count:
-            if not current and not boundary_count:
-                # A syntactically parsed image that does not satisfy the
-                # source validator's badge grammar is supporting prose only.
-                continue
-            first_badge = next(i for i, child in enumerate(children) if _is_badge(child))
-            if current:
-                prefix = _markdown_inline_text(children[:first_badge])
-                if prefix:
-                    current.append(prefix)
-            segment = []
-            seen_badge = False
-            for child in children:
-                if _is_badge(child):
-                    if current:
-                        suffix = _markdown_inline_text(segment)
-                        if suffix:
-                            current.append(suffix)
-                        rows.append({"target": "".join(current)})
-                    current = [_markdown_token_text(child)]
-                    segment = []
-                    seen_badge = True
-                elif seen_badge and current:
-                    segment.append(child)
-            suffix = _markdown_inline_text(segment)
-            if suffix and current:
-                current.append(suffix)
-            continue
-        if boundary_count:
-            if current:
-                rows.append({"target": "".join(current)})
-            current = []
-        elif not current:
-            continue
-        if current:
+        line_number = token_lines[0] if token_lines else 0
+        at_line_start = True
+        segment = []
+        first_line = source_lines[line_number] if line_number < len(source_lines) else ""
+        if current and not inline_finding_boundaries(first_line):
             current.append("\n\n")
-        current.append(_markdown_inline_text(children))
+
+        def flush_segment():
+            nonlocal segment
+            value = _markdown_inline_text(segment)
+            if value and current:
+                current.append(value)
+            segment = []
+
+        for child in children:
+            if at_line_start:
+                raw_line = source_lines[line_number] if line_number < len(source_lines) else ""
+                if inline_finding_boundaries(raw_line) and not _INLINE_BADGE.search(raw_line):
+                    flush_segment()
+                    if current:
+                        rows.append({"target": "".join(current)})
+                    current = [""]
+                at_line_start = False
+            if _is_badge(child):
+                flush_segment()
+                if current:
+                    rows.append({"target": "".join(current)})
+                current = [_markdown_token_text(child)]
+                continue
+            segment.append(child)
+            if child.type in ("softbreak", "hardbreak"):
+                line_number += 1
+                at_line_start = True
+        flush_segment()
     if current:
         rows.append({"target": "".join(current)})
     if len(rows) != count:

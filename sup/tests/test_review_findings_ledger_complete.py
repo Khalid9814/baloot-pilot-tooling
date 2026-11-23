@@ -33,6 +33,28 @@ def complete_receipts():
 
 
 class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
+    def test_inline_boundary_corpus_conforms_to_frozen_count_and_spans(self):
+        badges = (
+            "![P1 Badge](https://img.shields.io/badge/P1-high-red)",
+            "![P2](https://img.shields.io/badge/P2-medium-yellow)",
+        )
+        units = ("P0 legacy zero", "P3 legacy three", badges[0], badges[1], "prose")
+        corpus = list(units) + [a + "\n" + b for a in units for b in units]
+        corpus += ["P1 First issue\nP2 Second issue", f"P1 First issue {badges[0]} second badge\nP2 Second issue",
+                   f"{badges[0]} First issue\n\nprose continuation\n{badges[1]} Second issue"]
+        for text in corpus:
+            raw = text.encode(); rows = ledger._inline_rows(raw)
+            starts = []
+            for line in text.splitlines(keepends=True):
+                matches = list(ledger._INLINE_BADGE.finditer(line))
+                if matches:
+                    starts.extend(line[match.start():].rstrip("\n") for match in matches)
+                elif ledger.inline_finding_boundaries(line):
+                    starts.append(line.rstrip("\n"))
+            self.assertEqual(len(rows), parse_findings(raw, "codex_inline"))
+            self.assertEqual(len(rows), len(starts))
+            self.assertTrue(all(row["content"].startswith(start) for row, start in zip(rows, starts)))
+
     def test_source_conformance_corpus_matches_validator_counts_or_refuses(self):
         badge = b"![P1 Badge](https://img.shields.io/badge/P1-high-red)"
         cloud_body = (b"Claude review CHANGES REQUESTED at head " + HEAD.encode() + b"\n"

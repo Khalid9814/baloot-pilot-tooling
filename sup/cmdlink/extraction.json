@@ -1,8 +1,8 @@
 {
-  "entry_sha256": "c99b8699fc23de0b915b3ae95b5ab95249d00efd01008496f0cd4b5ba429f432",
-  "include": "# BEGIN cmdlink sync payload\n_cmdlink_payload=\"$(dirname \"$(readlink -f \"${BASH_SOURCE[0]}\")\")/cmdlink/sync-payload.sh\"\n  _cmdlink_payload_hash=$(sha256sum \"$_cmdlink_payload\" | cut -d' ' -f1)\n  [ \"$_cmdlink_payload_hash\" = \\\n    \"2abdd03cf5f50d44f494cfb4b9c5a1abdd880f3048d45e3d131e8ef009503e95\" ] || {\n    echo 'cmdlink payload identity mismatch' >&2\n    exit 1\n  }\n. \"$_cmdlink_payload\"\nunset _cmdlink_payload\n# END cmdlink sync payload\n",
-  "parent_blob": "b822e0f6fefcae3647ce248db6d0594630bd5f97",
   "parent_commit": "b81292b48814f4d2829bfd9d16645f8f61472e71",
   "parent_sha256": "d91e71b8fa61f811bd85e0284c0ca3073a158fa780c31750df271727dcaceb7d",
-  "payload_sha256": "2abdd03cf5f50d44f494cfb4b9c5a1abdd880f3048d45e3d131e8ef009503e95"
+  "parent_blob": "b822e0f6fefcae3647ce248db6d0594630bd5f97",
+  "entry_sha256": "ad396b833b9f1a1f84509103e22bfa248c1c3973ac771af5adf65769cd9f53b1",
+  "payload_sha256": "812b0dbbcb7a811ae00041c386d20e5df73832f80bebf1008c3275114c367feb",
+  "include": "# BEGIN cmdlink sync payload\n_cmdlink_payload=\"$(dirname \"$(readlink -f \"${BASH_SOURCE[0]}\")\")/cmdlink/sync-payload.sh\"\n[ \"$(sha256sum \"$_cmdlink_payload\" | cut -d' ' -f1)\" = \"812b0dbbcb7a811ae00041c386d20e5df73832f80bebf1008c3275114c367feb\" ] || { echo 'cmdlink payload identity mismatch' >&2; exit 1; }\n. \"$_cmdlink_payload\"\nunset _cmdlink_payload\n# END cmdlink sync payload\n"
 }

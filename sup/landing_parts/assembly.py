@@ -232,6 +232,10 @@ def check_runtime_entries(_module_context, /, pilot):
 
 
 def check_companions(_module_context, /, root, evidence):
+    tools = root/'codex-tasks/devtools'
+    for name in _module_context['REQUIRED']:
+        if not (tools/name).is_file():
+            raise ValueError('missing devtools companion: '+name)
     assembly=root/'baloot-autopilot3/sup/landing_parts/assembly.py'
     if assembly.is_symlink() or not assembly.is_file():
         raise ValueError('tooling dependency closure missing: baloot-autopilot3/sup/landing_parts/assembly.py')
@@ -273,10 +277,6 @@ def check_companions(_module_context, /, root, evidence):
         isolation_inputs=_module_context['isolated_host_inputs'](),
         trusted_launcher=trusted_launcher,
     )
-    tools = root/'codex-tasks/devtools'
-    for name in _module_context['REQUIRED']:
-        if not (tools/name).is_file():
-            raise ValueError('missing devtools companion: '+name)
     # Resolve imports to local modules first, then installed external packages.
     # The independent mandatory list prevents a missing imported file silently
     # falling back to an unrelated installed module with the same name.

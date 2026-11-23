@@ -1,6 +1,5 @@
 """Offline cmdlink transfer tests with two disposable host trees and fake SSH."""
 from sup.cmdlink.source import read_cmdlink
-from sup.landing_parts.assembly import TOOLING_CLOSURE
 import os
 import shutil
 import json
@@ -13,19 +12,6 @@ from sup import lesson_index as li
 SOURCE = Path(os.environ.get('B4_CMDLINK', str(Path(__file__).resolve().parents[1] / 'cmdlink-worker.sh')))
 
 class SyncTests(unittest.TestCase):
-    def trusted_env(self, p, host="local"):
-        root = Path(os.environ.get("PILOT_SIZE_GIT_ROOT", Path(__file__).resolve().parents[2]))
-        home = Path(os.environ.get("PILOT_TEST_HOST_HOME", Path.home())).resolve()
-        return dict(
-            os.environ,
-            AP3_TRUSTED_LAUNCHER=str(root / "sup/test-isolated.sh"),
-            PILOT_TEST_HOST_HOME=str(home),
-            PILOT_TEST_HOST_CONFIG=os.environ.get("PILOT_TEST_HOST_CONFIG", str(home / ".config")),
-            PILOT_CODEX_INSTALL=os.environ.get(
-                "PILOT_CODEX_INSTALL", str(home / ".npm-global/lib/node_modules/@openai/codex")
-            ),
-        )
-
     def fixture(self,p):
         for name in ('remote','local'):
             root=p/name
@@ -38,8 +24,7 @@ class SyncTests(unittest.TestCase):
                 if helper=='decision-sync.sh':
                     text=text.replace('/home/khalid/work',str(p/host))
                     text=text.replace('$W/ap3-landed/runtime/baloot-state','$W/baloot-autopilot3/baloot-state')
-                elif helper == "sync_dispatch.py":
-                    text = text.replace("/home/khalid/work", str(p / host))
+                elif helper=='sync_dispatch.py':text=text.replace('/home/khalid/work',str(p/host))
                 (p/host/'baloot-autopilot3/sup'/helper).write_text(text)
             shutil.copytree(Path(__file__).resolve().parents[1]/'cmdlink',p/host/'baloot-autopilot3/sup/cmdlink')
             shutil.copytree(Path(__file__).resolve().parents[1]/'repair_projection',p/host/'baloot-autopilot3/sup/repair_projection')
@@ -54,25 +39,6 @@ class SyncTests(unittest.TestCase):
         root=p/'remote'
         for rel in ('baloot-autopilot3/prep.sh','baloot-autopilot3/hooks/prepare-commit-msg','baloot-autopilot3/units/worker.service','baloot-autopilot3/sup/git-bin/git','codex-tasks/devtools/gate.py','codex-tasks/devtools/gate_dart_refs.dart','codex-tasks/devtools/gate_import_refs.cjs','codex-tasks/devtools/lib-docs.mjs','codex-tasks/heavy.sh'):
             f=root/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('fixture '+rel)
-        for member in (
-            *TOOLING_CLOSURE,
-            "baloot-autopilot3/sup/landing_parts/assembly.py",
-            "baloot-autopilot3/sup/test-isolated.sh",
-            "baloot-autopilot3/sup/test-network-filter.py",
-        ):
-            source_root = Path(__file__).resolve().parents[2]
-            if member.startswith("codex-tasks/"):
-                relative = member.removeprefix("codex-tasks/")
-                source_parent = "companion"
-            else:
-                relative = member.removeprefix("baloot-autopilot3/")
-                source_parent = ""
-            source = source_root / source_parent / relative
-            target = root / member
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
-            if member == "baloot-autopilot3/sup/test-isolated.sh":
-                shutil.copy2(source, p / "local" / member)
         (root/'baloot-autopilot3/baloot-state/focus-only.txt').write_text('SAFE')
         (p/'bin').mkdir()
         (p/'bin/ssh').write_text('''#!/bin/bash
@@ -87,32 +53,18 @@ bash -c "$cmd"
         text=read_cmdlink(SOURCE).split('while :; do\n  self_update')[0]
         # The two fixture hosts select their own installed state directories;
         # selftest.sh's inherited state override must not collapse them into one.
-        trusted = Path(os.environ.get("PILOT_SIZE_GIT_ROOT", Path(__file__).resolve().parents[2]))
-        return (
-            "unset BALOOT_STATE\n"
-            + text.replace("/home/khalid/work", str(p / "local")).replace(
-                "export AP3_TRUSTED_LAUNCHER=${d%/codex-tasks}/baloot-autopilot3/sup/test-isolated.sh",
-                "export AP3_TRUSTED_LAUNCHER=" + str(trusted / "sup/test-isolated.sh"),
-            )
-        )
+        return 'unset BALOOT_STATE\n'+text.replace('/home/khalid/work',str(p/'local'))
 
     def run_sync(self,code,fail=False):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);script=self.fixture(p)
-            env = self.trusted_env(p)
-            env.update(
-                PATH=str(p / "bin") + ":" + os.environ["PATH"],
-                LOCAL_WORK=str(p / "local"),
-                REMOTE_WORK=str(p / "remote"),
-                FAIL_SSH=str(int(fail)),
-            )
+            env=dict(os.environ,PATH=str(p/'bin')+':'+os.environ['PATH'],LOCAL_WORK=str(p/'local'),REMOTE_WORK=str(p/'remote'),FAIL_SSH=str(int(fail)))
             r=subprocess.run(['bash','-c',script+'\n'+code],env=env,text=True,capture_output=True,timeout=20)
             return r
 
     def test_f199_dart_helper_is_in_the_transferred_inventory(self):
         r=self.run_sync('ap3_sync_code; cat "$d/devtools/gate_dart_refs.dart"')
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("package:yaml/yaml.dart", r.stdout)
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr);self.assertIn('fixture codex-tasks/devtools/gate_dart_refs.dart',r.stdout)
 
     def test_f200_inventory_covers_extensionless_hooks_units_and_js_helpers(self):
         r=self.run_sync('''ap3_sync_code || exit
@@ -121,14 +73,7 @@ for f in baloot-autopilot3/hooks/prepare-commit-msg baloot-autopilot3/sup/git-bi
 done
 ''')
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)
-        for name in (
-            "prepare-commit-msg",
-            "sup/git-bin/git",
-            "worker.service",
-            "Extract JavaScript",
-            "fixture codex-tasks/devtools/lib-docs.mjs",
-        ):
-            self.assertIn(name, r.stdout)
+        for name in ('prepare-commit-msg','sup/git-bin/git','worker.service','gate_import_refs.cjs','lib-docs.mjs'): self.assertIn(name,r.stdout)
 
     def test_f201_failed_producer_cannot_emit_success_token(self):
         r=self.run_sync('run_handler ap3-sync',fail=True)

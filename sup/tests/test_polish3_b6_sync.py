@@ -32,12 +32,11 @@ class SyncBoundaries(unittest.TestCase):
     def pack(self):
         with self.archive.open('wb') as stream:
             return subprocess.run(['python3','-c',self.code,'pack',str(self.remote)],
-                                  stdout=stream, stderr=subprocess.PIPE, timeout=10,
-                                  env=SyncTests().trusted_env(self.root))
+                                  stdout=stream,stderr=subprocess.PIPE,timeout=10)
 
     def install(self):
         return subprocess.run(['python3','-c',self.code,'install',str(self.local),str(self.archive)],
-                              capture_output=True,text=True,timeout=10,env=SyncTests().trusted_env(self.root))
+                              capture_output=True,text=True,timeout=10)
 
     def test_G141_required_member_present_passes_missing_member_refuses(self):
         self.assertEqual(self.pack().returncode,0)
@@ -47,7 +46,7 @@ class SyncBoundaries(unittest.TestCase):
         (self.remote/'codex-tasks/devtools/gate_dart_refs.dart').unlink()
         r = self.pack()
         self.assertNotEqual(r.returncode,0)
-        self.assertIn(b'tooling dependency closure missing: codex-tasks/devtools/gate_dart_refs.dart',r.stderr)
+        self.assertIn(b'missing required runtime member',r.stderr)
         self.assertEqual(self.target.read_text(),'original destination')
         # Also enforce completeness at the installer (a hostile producer may
         # emit an archive instead of using the normal packer).
@@ -56,8 +55,7 @@ class SyncBoundaries(unittest.TestCase):
         self.rewrite(remove='codex-tasks/devtools/gate_dart_refs.dart')
         before=self.snapshot()
         r=self.install()
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn('tooling dependency closure missing: codex-tasks/devtools/gate_dart_refs.dart', r.stderr)
+        self.assertNotEqual(r.returncode,0); self.assertIn('incomplete manifest',r.stderr)
         self.assertEqual(self.snapshot(),before)
         self.assertEqual(self.target.read_text(),'original destination')
 

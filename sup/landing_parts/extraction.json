@@ -138,8 +138,8 @@
       "header": "def check_companions(root, evidence=None):\n",
       "body_sha256": "f1447061553b99a7bbf7c0bedd7f7e79fbc811bdf05abb735448d916e341543f",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "f1283176b053fbba2be1f3e7fa1745ad6b431a4668c4ede1e7213fd6807218ad",
-      "behavior_reason": "Run candidate tooling import/API preflight inside the isolated launcher before central promotion and worker activation; refuse missing launcher inputs."
+      "behavior_body_sha256": "27956334eff7f781a2ffa32431eedd51cde6b82cf1dcbd7377cbbd2719bd0f87",
+      "behavior_reason": "Preserve the established missing-devtools-companion refusal before checking the declared tooling closure, so the new closure check does not supersede the existing landing diagnostic."
     },
     {
       "name": "expected_policy",

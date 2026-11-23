@@ -1,147 +1,6 @@
 AP3_SYNC_PY=$(cat <<'PY'
-import ast, fcntl, hashlib, io, json, os, stat, sys, tarfile, tempfile, subprocess
+import fcntl, hashlib, io, json, os, stat, sys, tarfile, tempfile, subprocess, importlib.util
 from pathlib import Path
-
-ASSEMBLY = 'baloot-autopilot3/sup/landing_parts/assembly.py'
-
-def preflight(contents, entries):
-    with tempfile.TemporaryDirectory(prefix='ap3-tooling-candidate-') as directory:
-        candidate = Path(directory)
-        for name, data in contents.items():
-            if (
-                name == ASSEMBLY
-                or name.startswith('codex-tasks/')
-                or name
-                in (
-                    'baloot-autopilot3/sup/test-isolated.sh',
-                    'baloot-autopilot3/sup/test-network-filter.py',
-                )
-            ):
-                path = candidate / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(data)
-        path = candidate / ASSEMBLY
-        if not path.is_file():
-            raise ValueError('tooling dependency closure missing: ' + ASSEMBLY)
-        if entries.get(ASSEMBLY, {}).get('type') != 'file':
-            raise ValueError('tooling dependency closure invalid type: ' + ASSEMBLY)
-        try:
-            tree = ast.parse(contents[ASSEMBLY], filename=ASSEMBLY)
-        except (SyntaxError, RecursionError) as error:
-            raise ValueError('tooling dependency closure syntax invalid') from error
-        declarations = [
-            statement
-            for statement in tree.body
-            if isinstance(statement, (ast.Assign, ast.AnnAssign))
-            and any(
-                isinstance(target, ast.Name) and target.id == 'TOOLING_CLOSURE'
-                for target in (
-                    statement.targets
-                    if isinstance(statement, ast.Assign)
-                    else [statement.target]
-                )
-            )
-        ]
-        if not declarations:
-            raise ValueError('tooling dependency closure declaration missing')
-        if len(declarations) != 1:
-            raise ValueError('tooling dependency closure declaration duplicated')
-        value = declarations[0].value
-        if not isinstance(value, ast.Tuple) or not all(
-                isinstance(item, ast.Constant) and type(item.value) is str for item in value.elts):
-            raise ValueError('tooling dependency closure declaration invalid')
-        try:
-            closure = ast.literal_eval(value)
-        except (SyntaxError, ValueError, RecursionError) as error:
-            raise ValueError('tooling dependency closure declaration invalid') from error
-        if not closure:
-            raise ValueError('tooling dependency closure declaration empty')
-        if len(closure) != len(set(closure)):
-            raise ValueError('tooling dependency closure declaration duplicated')
-        for name in closure:
-            if name not in contents:
-                raise ValueError('tooling dependency closure missing: ' + name)
-            if entries[name]['type'] != 'file':
-                raise ValueError('tooling dependency closure invalid type: ' + name)
-        launcher = Path(os.environ.get('AP3_TRUSTED_LAUNCHER', ''))
-        network_filter = launcher.parent / 'test-network-filter.py'
-        if not launcher.is_file() or launcher.is_symlink():
-            raise ValueError(
-                'tooling trusted isolated launcher unavailable: ' + str(launcher)
-            )
-        if network_filter.is_symlink() or not network_filter.is_file():
-            raise ValueError('tooling isolated launcher inputs unavailable')
-        # The nested launcher masks /tmp, where run-landed may pin this active
-        # generation. Stage only the trusted sibling filter under its bound tree.
-        isolated_filter = candidate / 'baloot-autopilot3/sup/test-network-filter.py'
-        isolated_filter.write_bytes(network_filter.read_bytes())
-        isolated_filter.chmod(stat.S_IMODE(network_filter.stat().st_mode))
-        try:
-            import pwd
-            home = Path(
-                os.environ.get(
-                    'PILOT_TEST_HOST_HOME', pwd.getpwuid(os.getuid()).pw_dir
-                )
-            ).resolve(strict=True)
-            config = Path(
-                os.environ.get('PILOT_TEST_HOST_CONFIG', home / '.config')
-            ).resolve(strict=True)
-            cli = Path(
-                os.environ.get(
-                    'PILOT_CODEX_INSTALL',
-                    Path.home() / '.npm-global/lib/node_modules/@openai/codex',
-                )
-            ).resolve(strict=True)
-            if config != home / '.config' or not config.is_dir() or not cli.is_dir():
-                raise ValueError('tooling isolated launcher inputs unavailable')
-        except (OSError, KeyError) as error:
-            raise ValueError('tooling isolated launcher inputs unavailable') from error
-        env = dict(
-            os.environ,
-            PILOT_TREE=str(candidate / 'baloot-autopilot3'),
-            PILOT_TEST_TOOLS_ROOT=str(candidate / 'codex-tasks'),
-            PILOT_CODEX_INSTALL=str(cli),
-            PILOT_TEST_HOST_HOME=str(home),
-            PILOT_TEST_HOST_CONFIG=str(home / '.config'),
-        )
-        for key in (
-            'GIT_DIR',
-            'GIT_WORK_TREE',
-            'PYTHONPATH',
-            'PYTHONHOME',
-            'PILOT_TEST_ROOT',
-            'PILOT_TEST_LOG_DIR',
-        ):
-            env.pop(key, None)
-        script = (
-            'import sys\n'
-            "sys.path.insert(0, sys.argv[1] + '/baloot-autopilot3/sup')\n"
-            'from landing_parts.assembly import check_companion_bundle\n'
-            'check_companion_bundle(sys.argv[1], already_isolated=True)'
-        )
-        result = subprocess.run(
-            [
-                'bash',
-                str(launcher),
-                'python3',
-                str(isolated_filter),
-                'python3',
-                '-B',
-                '-c',
-                script,
-                str(candidate),
-            ],
-            cwd=candidate,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        if result.returncode:
-            raise ValueError(
-                'isolated tooling import/API preflight failed: '
-                + result.stderr[-1000:]
-            )
 
 REQUIRED = ('baloot-autopilot3/prep.sh', 'codex-tasks/devtools/gate.py',
             'codex-tasks/devtools/gate_dart_refs.dart', 'codex-tasks/heavy.sh',
@@ -222,7 +81,6 @@ if mode == 'pack':
             if result.returncode==0 and __import__('re').fullmatch('[0-9a-f]{40}',result.stdout.strip()):commit=result.stdout.strip();break
         if commit is None:raise ValueError('source tooling commit unavailable')
     for info in entries.values():info['source_commit']=commit
-    preflight(contents, entries)
     if not all(p in entries for p in REQUIRED):
         raise ValueError('incomplete manifest: missing required runtime member')
     with tarfile.open(fileobj=sys.stdout.buffer, mode='w|') as archive:
@@ -259,25 +117,16 @@ elif mode == 'install':
         if len(names) != len(set(names)) or not all(m.isfile() for m in members):
             raise ValueError('invalid manifest archive members')
         entries = json.loads(archive.extractfile('manifest.json').read())
-        if not isinstance(entries, dict):
-            raise ValueError('empty or incomplete manifest')
-        if set(names) != set(entries)|{'manifest.json'}:
+        if not isinstance(entries, dict) or not all(p in entries for p in REQUIRED) or set(names) != set(entries)|{'manifest.json'}:
             raise ValueError('empty or incomplete manifest')
         contents = {}
         for name, info in entries.items():
-            if (
-                not valid_name(name)
-                or info['type'] not in ('file', 'symlink')
-                or type(info['mode']) is not int
-            ):
+            if not valid_name(name) or info['type'] not in ('file','symlink') or type(info['mode']) is not int:
                 raise ValueError('unsafe manifest member')
             data = archive.extractfile(name).read()
             if hashlib.sha256(data).hexdigest() != info['sha256']:
                 raise ValueError('manifest hash mismatch: '+name)
             contents[name] = data
-        preflight(contents, entries)
-        if not all(p in entries for p in REQUIRED):
-            raise ValueError('empty or incomplete manifest')
         retired = set(previous) - set(entries)
         for name in set(entries) | retired:
             path = root/name

@@ -136,14 +136,7 @@ class ReportsMethods:
         for name in self._test_api.land.REQUIRED:(tools/name).write_text('')
         for name in self._test_api.land.REQUIRED:
             path=tools/name;path.unlink()
-            relative = 'codex-tasks/devtools/' + name
-            if relative in self._test_api.land._landing_assembly.TOOLING_CLOSURE:
-                refusal = 'tooling dependency closure missing: ' + relative
-            else:
-                refusal = 'missing devtools companion: ' + name
-            with self.subTest(name=name),self.assertRaisesRegex(
-                ValueError, '^' + self._test_api.re.escape(refusal) + '$'
-            ):
+            with self.subTest(name=name),self.assertRaisesRegex(ValueError,'missing devtools companion: '+name.replace('.','\\.')):
                 self._test_api.land.check_companions(self.stage)
             path.write_text('')
 

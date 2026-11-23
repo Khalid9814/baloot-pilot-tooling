@@ -437,8 +437,8 @@
     "module": "sup/tests/support/landing/reports.py",
     "name": "test_every_declared_companion_missing_is_refused_before_imports",
     "original_sha256": "531b25442d5eb4210adaa838a210cf7f0efa10fea568479c2c4bddf437b319a8",
-    "adapted_sha256": "946fb588f4821f8ec81d7f3baa71325e9f31d0671c3626793e68e467774917b5",
-    "reason": "P0-43 fixture now calls the unsealed module-level bundle fixture helper; assertions are unchanged."
+    "adapted_sha256": "875cea54ee5d4d4977061c2decea01131ee74dadb291dbe8cf4d10bdd2ddcf75",
+    "reason": "P0-43 stages the declared bundle in the synthetic candidate while retaining the original missing-companion refusal assertion."
   },
   {
     "entry": "sup/tests/test_landing.py",

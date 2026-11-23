@@ -23,20 +23,11 @@ ps1() {
 }
 valid_task() { [[ "$1" =~ ^[a-z0-9][a-z0-9.-]{0,120}$ ]]; }
 
-# Local install uses this host's active generation; remote pack resolves its
-# launcher in sync_dispatch after the admitted command is matched.
-export AP3_TRUSTED_LAUNCHER=${d%/codex-tasks}/baloot-autopilot3/sup/test-isolated.sh
-
 # One inventory drives both the transferred archive and content/type verification.
 # Runtime state is deliberately outside this code inventory.
 # BEGIN cmdlink sync payload
 _cmdlink_payload="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cmdlink/sync-payload.sh"
-  _cmdlink_payload_hash=$(sha256sum "$_cmdlink_payload" | cut -d' ' -f1)
-  [ "$_cmdlink_payload_hash" = \
-    "2abdd03cf5f50d44f494cfb4b9c5a1abdd880f3048d45e3d131e8ef009503e95" ] || {
-    echo 'cmdlink payload identity mismatch' >&2
-    exit 1
-  }
+[ "$(sha256sum "$_cmdlink_payload" | cut -d' ' -f1)" = "812b0dbbcb7a811ae00041c386d20e5df73832f80bebf1008c3275114c367feb" ] || { echo 'cmdlink payload identity mismatch' >&2; exit 1; }
 . "$_cmdlink_payload"
 unset _cmdlink_payload
 # END cmdlink sync payload

@@ -1,6 +1,5 @@
 """CommonMark structure checks for the issue allowlist parser."""
-import re
-import random
+import random, re
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -45,8 +44,7 @@ CORPUS = (
     '## Allowed files\n- `a`\n\nAllowed_files\n',
     '## Allowed files\n- `a` (ok)\n',
     '## Allowed files\n- `a` (one-line `--stage-only` source assertion only)\n',
-    '## Allowed files\n- `a`\n* `b`\n',
-    '## Allowed files\n',
+    '## Allowed files\n- `a`\n* `b`\n', '## Allowed files\n',
 )
 def result(parser, text):
     try:
@@ -346,8 +344,9 @@ class AllowedPathsMarkdown(unittest.TestCase):
         separators = ('\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\x85', '\u2028', '\u2029')
         atoms = (
             '- `a`', '* `b` (note)', '- - `y`', '-\t- `y`', '* * *', '-->',
-            '- ``double``', '- `a`(x)', '- `a` (x) *em*', '- `a` [l](u)',
-            'plain text', ' - `indent`', '- `x` bad\ncont', '- `../x`',
+            '- ``double``', '- `a`(x)', '- `a` (x) *em*', '- `a` [l](u)', 'plain text',
+            ' - `indent`', '- `x` bad\ncont', '- `../x`',
+            *(item.replace('X', s) for s in separators for item in ('- `aXb.py`', '- `a.py` (xXy)')),
         )
         widenings = []
         differences = {}
@@ -377,7 +376,9 @@ class AllowedPathsMarkdown(unittest.TestCase):
             elif new is not None and old is not None and (not set(new) <= set(old)):
                 widenings.append(body)
             elif old is not None and new is None:
-                if body.startswith('```markdown'):
+                if any((separator in row for separator in separators for row in rows)):
+                    key = 'item-line-separator'
+                elif body.startswith('```markdown'):
                     key = 'fenced-heading'
                 elif '\u2028' in body:
                     key = 'separator-split-heading'
@@ -385,8 +386,6 @@ class AllowedPathsMarkdown(unittest.TestCase):
                     key = 'trailing-backtick-line'
                 elif re.search('(?m)^(?: {1,4}|\\t)[-*]\\s', body):
                     key = 'indented-bullet'
-                elif any((separator in body for separator in separators)):
-                    key = 'item-line-separator'
                 else:
                     key = 'unexpected'
                 differences[key] = differences.get(key, 0) + 1
@@ -397,3 +396,4 @@ class AllowedPathsMarkdown(unittest.TestCase):
         )
         self.assertEqual(widenings, [], widenings[:3])
         self.assertEqual(differences.get('unexpected', 0), 0)
+        self.assertGreater(differences.get('item-line-separator', 0), 0)

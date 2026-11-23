@@ -42,15 +42,19 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
 - **Normal formatting (owner decision 14):** added or changed code has one
   statement per line, lines of at most 120 characters, no semicolon-joined
   statements and no compound one-liners (`if x: y`). Caps are measured on
-  that formatting; packing code to fit a cap is a cap violation.
+  that formatting; packing code to fit a cap is a cap violation. These caps
+  apply to every open PR and every new spec. `pr-size.py` still enforces its
+  own older changed-line limits until it is updated.
 - **Library first (owner decision 11, 2026-11-22):** use the standard library
   or an admitted library for generic logic (parsing, validation, schemas,
   process handling). Record each use as a five-field `LIBRARY_ADMISSION` line
   (need, library and version, API, documentation receipt, calling file).
   Hand-written generic logic needs a recorded `LIBRARY_ADMISSION: exception`
-  approved by a non-author. A missing library is a `DEPENDENCY_REQUEST`, never
-  a hand-written substitute. A missing or untrue admission is P1 in verifier
-  or security paths and P2 elsewhere.
+  approved by a non-author; the exception states why each candidate library
+  does not cover the need, cites the specification, and lists the edge-case
+  and bypass tests. A missing library is a `DEPENDENCY_REQUEST`, never a
+  hand-written substitute. A missing or untrue admission is P1 in verifier,
+  security or privacy paths and P2 elsewhere.
 - **Behaviour-preserving changes stay behaviour-preserving.** Classify each PR
   as extraction, tooling, or intentional behaviour change; never mix them.
   Record defects found during an extraction and fix them in their own PR.

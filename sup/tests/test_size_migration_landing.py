@@ -63,6 +63,7 @@ class LandingSizeMigration(unittest.TestCase):
                 shutil.copy2(source, target)
         return tools
 
+    @patch.dict(os.environ, {'TRUSTED_PR_BASE': 'origin/main'})
     def test_worker_certificate_uses_pinned_origin_only_at_transition_base(self):
         root = Path(__file__).resolve().parents[2]
         repository = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', root))

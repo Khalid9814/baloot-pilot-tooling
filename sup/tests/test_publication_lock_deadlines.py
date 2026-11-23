@@ -1,7 +1,9 @@
 """Subprocess regressions for publication custody and its shared deadline."""
 
-import fcntl, json, os, subprocess, sys, tempfile, time, unittest
+import fcntl, importlib.util, json, os, shlex, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 import psutil
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,6 +83,32 @@ class PublicationLockDeadlines(unittest.TestCase):
         while not path.exists() and time.monotonic() < deadline:
             time.sleep(.02)
         self.assertTrue(path.exists(), message)
+
+    def test_remote_hold_uses_remote_python3_interpreter(self):
+        spec = importlib.util.spec_from_file_location("lease_publish_test", LEASE)
+        module = importlib.util.module_from_spec(spec)
+        with patch("sys.path", [str(ROOT / "sup"), *sys.path]):
+            spec.loader.exec_module(module)
+        child = MagicMock(pid=12345, returncode=0)
+        child.poll.return_value = 0
+        server = MagicMock()
+        server.stdout.readline.return_value = "LEASE-GRANTED\n"
+        server.poll.side_effect = [None, 0]
+        server.returncode = 0
+        server.wait.return_value = 0
+        args = SimpleNamespace(
+            command=["true"], state=str(self.state), pr=7124, host="khalidWorks",
+            pid=os.getpid(), generation="fixture", ssh="ssh host", expected_head=None, result_head=None,
+        )
+        with patch.object(module, "publisher", return_value=child), patch.object(
+            module, "identity", return_value={"pid": 12345}
+        ), patch.object(module.subprocess, "Popen", return_value=server) as popen, patch.object(
+            module.select, "select", return_value=([server.stdout], [], [])
+        ):
+            module.remote(args, time.monotonic() + 10)
+        hold_command = shlex.split(popen.call_args.args[0][-1])
+        self.assertEqual(hold_command[0], "python3")
+        self.assertNotEqual(hold_command[0], sys.executable)
 
     def start_stop(self, pr):
         return subprocess.Popen(

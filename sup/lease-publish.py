@@ -219,7 +219,7 @@ def remote(a, deadline):
     try:
         remaining = max(1, int(math.ceil(deadline - time.monotonic())))
         argv = [
-            sys.executable,
+            "python3",
             str(Path(a.state).parent/'sup/lease-publish.py'),
             "--hold",
             "--budget-seconds",

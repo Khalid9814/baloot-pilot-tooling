@@ -134,11 +134,11 @@
     {
       "name": "check_companions",
       "module": "sup/landing_parts/assembly.py",
-      "original_sha256": "75d5365b5385efaf9bb8cef9adebe0744cca61cc36a046dc2ec4bcddc94426ef",
+      "original_sha256": "584215026a33852ae01bf7da33dc1dc1b1116bc9851975aeb50bb0340624b5e8",
       "header": "def check_companions(root, evidence=None):\n",
-      "body_sha256": "2fcc69d3b4d694f97ecd7b8045eddd3c63ef8f0a5267a24b8ce8d3f1cacb8eec",
+      "body_sha256": "f1447061553b99a7bbf7c0bedd7f7e79fbc811bdf05abb735448d916e341543f",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "030f0bc395ad21ade99704fbbfd5838ed3cb87225d3bf1ac716e4bd14572d865",
+      "behavior_body_sha256": "f1283176b053fbba2be1f3e7fa1745ad6b431a4668c4ede1e7213fd6807218ad",
       "behavior_reason": "Run candidate tooling import/API preflight inside the isolated launcher before central promotion and worker activation; refuse missing launcher inputs."
     },
     {

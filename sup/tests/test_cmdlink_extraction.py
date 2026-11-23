@@ -15,43 +15,95 @@ ROOT=Path(os.environ.get('PILOT_TREE',Path(__file__).resolve().parents[2])).reso
 
 
 class CmdlinkExtraction(unittest.TestCase):
-    def assert_bundle_is_trusted(self,bundle,record,candidate_root):
-        output_sha=hashlib.sha256(bundle).hexdigest()
-        if output_sha==record['parent_sha256']:
+    def write_include_fixture(self, directory, include, payload):
+        command_directory = directory / 'cmdlink'
+        command_directory.mkdir(parents=True)
+        (command_directory / 'sync-payload.sh').write_bytes(payload)
+        entry = directory / 'cmdlink-worker.sh'
+        entry.write_text('worker prefix\n' + include + 'worker suffix\n')
+        return entry
+
+    def assert_bundle_is_trusted(self, bundle, record, candidate_root):
+        output_sha = hashlib.sha256(bundle).hexdigest()
+        if output_sha == record['parent_sha256']:
             return
-        repository=candidate_root if (candidate_root/'.git').exists() else None
+        repository = candidate_root if (candidate_root / '.git').exists() else None
         if repository is None:
-            source=os.environ.get('PILOT_SIZE_GIT_ROOT')
-            if source:repository=Path(source).resolve()
+            source = os.environ.get('PILOT_SIZE_GIT_ROOT')
+            if source:
+                repository = Path(source).resolve()
         if repository is None or not repository.is_dir():
-            self.fail('changed cmdlink bundle requires a Git repository; none is available from ROOT or PILOT_SIZE_GIT_ROOT')
-        git_dir=subprocess.run(['git','rev-parse','--git-dir'],cwd=repository,
-            capture_output=True,text=True)
+            self.fail(
+                'changed cmdlink bundle requires a Git repository; '
+                'none is available from ROOT or PILOT_SIZE_GIT_ROOT'
+            )
+        git_dir = subprocess.run(
+            ['git', 'rev-parse', '--git-dir'],
+            cwd=repository,
+            capture_output=True,
+            text=True,
+        )
         if git_dir.returncode:
             self.fail('changed cmdlink bundle requires a Git repository at ROOT or PILOT_SIZE_GIT_ROOT')
-        base=os.environ.get('TRUSTED_PR_BASE')
+        base = os.environ.get('TRUSTED_PR_BASE')
         if not base:
-            merge_base=subprocess.run(['git','merge-base','origin/main','HEAD'],cwd=repository,
-                capture_output=True,text=True)
-            if merge_base.returncode==0:base=merge_base.stdout.strip()
+            merge_base = subprocess.run(
+                ['git', 'merge-base', 'origin/main', 'HEAD'],
+                cwd=repository,
+                capture_output=True,
+                text=True,
+            )
+            if merge_base.returncode == 0:
+                base = merge_base.stdout.strip()
         if not base:
             self.fail('changed cmdlink bundle requires TRUSTED_PR_BASE or an origin/main merge-base')
         try:
-            tree_entry=subprocess.run(['git','ls-tree','-z',base,'--','sup/checks/size-revisions.json'],
-                cwd=repository,check=True,capture_output=True).stdout
-            head=None
+            tree_entry = subprocess.run(
+                ['git', 'ls-tree', '-z', base, '--', 'sup/checks/size-revisions.json'],
+                cwd=repository,
+                check=True,
+                capture_output=True,
+            ).stdout
+            head = None
+            candidate_head = None
             if tree_entry:
-                metadata,name=tree_entry.rstrip(b'\0').split(b'\t',1)
-                mode,kind,_blob=metadata.decode().split()
-                self.assertEqual(name.decode(),'sup/checks/size-revisions.json')
-                self.assertIn((mode,kind),{('100644','blob'),('100755','blob')})
-                revisions=subprocess.run(['git','show',base+':sup/checks/size-revisions.json'],
-                    cwd=repository,check=True,capture_output=True).stdout
-                head=size_revision_head(revisions,record['parent_sha256'])
-        except (OSError,subprocess.SubprocessError,ValueError) as error:
-            self.fail('could not validate cmdlink revision chain at trusted base '+base+': '+str(error))
-        self.assertIn(output_sha,{record['parent_sha256'],head},
-                      'changed cmdlink bundle is absent from the trusted-base revision chain')
+                metadata, name = tree_entry.rstrip(b'\0').split(b'\t', 1)
+                mode, kind, _blob = metadata.decode().split()
+                self.assertEqual(name.decode(), 'sup/checks/size-revisions.json')
+                self.assertIn((mode, kind), {('100644', 'blob'), ('100755', 'blob')})
+                revisions = subprocess.run(
+                    ['git', 'show', base + ':sup/checks/size-revisions.json'],
+                    cwd=repository,
+                    check=True,
+                    capture_output=True,
+                ).stdout
+                trusted_rows = json.loads(revisions)['revisions']
+                head = size_revision_head(revisions, record['parent_sha256'])
+                candidate_path = candidate_root / 'sup/checks/size-revisions.json'
+                candidate_rows = (
+                    json.loads(candidate_path.read_bytes())['revisions']
+                    if candidate_path.is_file()
+                    else trusted_rows
+                )
+                if candidate_rows[:len(trusted_rows)] != trusted_rows:
+                    raise ValueError('candidate cmdlink revision chain does not extend trusted base')
+                if candidate_path.is_file():
+                    if (
+                        len(candidate_rows) != len(trusted_rows) + 1
+                        or candidate_rows[-1]['to_sha256'] != output_sha
+                    ):
+                        raise ValueError('candidate cmdlink revision chain must contain its exact successor seal')
+                candidate_head = size_revision_head(
+                    json.dumps({'version': 1, 'revisions': candidate_rows}).encode(),
+                    record['parent_sha256'],
+                )
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+            self.fail('could not validate cmdlink revision chain at trusted base ' + base + ': ' + str(error))
+        self.assertIn(
+            output_sha,
+            {record['parent_sha256'], head, candidate_head},
+            'changed cmdlink bundle is absent from the trusted-base revision chain',
+        )
 
     def test_current_bundle_reconstructs_original_worker_bytes(self):
         record=json.loads((ROOT/'sup/cmdlink/extraction.json').read_bytes())
@@ -136,3 +188,80 @@ class CmdlinkExtraction(unittest.TestCase):
             path=Path(tmp)/'cmdlink.sh';expected=read_cmdlink(ROOT/'sup/cmdlink-worker.sh')
             path.write_text(expected)
             self.assertEqual(read_cmdlink(path),expected)
+
+    def test_wrapped_include_stanza_is_accepted(self):
+        payload = b'wrapped payload\n'
+        pin = hashlib.sha256(payload).hexdigest()
+        include = (
+            '# BEGIN cmdlink sync payload\n'
+            '_cmdlink_payload="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cmdlink/sync-payload.sh"\n'
+            '  _cmdlink_payload_hash=$(sha256sum "$_cmdlink_payload" | cut -d\' \' -f1)\n'
+            '  [ "$_cmdlink_payload_hash" = \\\n'
+            '    "' + pin + '" ] || {\n'
+            "    echo 'cmdlink payload identity mismatch' >&2\n"
+            '    exit 1\n'
+            '  }\n'
+            '. "$_cmdlink_payload"\nunset _cmdlink_payload\n'
+            '# END cmdlink sync payload\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self.write_include_fixture(Path(tmp), include, payload)
+            self.assertEqual(
+                read_cmdlink(entry).encode(),
+                b'worker prefix\n' + payload + b'worker suffix\n',
+            )
+
+    def test_legacy_include_stanza_is_accepted_byte_for_byte(self):
+        payload = b'legacy payload\n'
+        pin = hashlib.sha256(payload).hexdigest()
+        include = (
+            '# BEGIN cmdlink sync payload\n'
+            '_cmdlink_payload="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cmdlink/sync-payload.sh"\n'
+            '[ "$(sha256sum "$_cmdlink_payload" | cut -d\' \' -f1)" = "'
+            + pin
+            + '" ] || { echo \'cmdlink payload identity mismatch\' >&2; exit 1; }\n'
+            '. "$_cmdlink_payload"\nunset _cmdlink_payload\n'
+            '# END cmdlink sync payload\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self.write_include_fixture(Path(tmp), include, payload)
+            assembled = read_cmdlink(entry).encode()
+            historical_bytes = b'worker prefix\n' + payload + b'worker suffix\n'
+            self.assertEqual(assembled, historical_bytes)
+
+    def test_malformed_include_stanzas_are_refused(self):
+        payload = b'payload\n'
+        pin = hashlib.sha256(payload).hexdigest()
+        include = (
+            '# BEGIN cmdlink sync payload\n'
+            '_cmdlink_payload="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cmdlink/sync-payload.sh"\n'
+            '  _cmdlink_payload_hash=$(sha256sum "$_cmdlink_payload" | cut -d\' \' -f1)\n'
+            '  [ "$_cmdlink_payload_hash" = \\\n'
+            '    "' + pin + '" ] || {\n'
+            "    echo 'cmdlink payload identity mismatch' >&2\n"
+            '    exit 1\n'
+            '  }\n'
+            '. "$_cmdlink_payload"\nunset _cmdlink_payload\n'
+            '# END cmdlink sync payload\n'
+        )
+        malformed = (
+            include.replace(pin, '0' * 64),
+            include.replace('exit 1\n', 'exit 1 unexpected\n'),
+            include.replace(
+                '# BEGIN cmdlink sync payload\n',
+                '# BEGIN cmdlink sync payload extra\n',
+            ),
+            include + '# BEGIN cmdlink sync payload extra\n',
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for index, stanza in enumerate(malformed):
+                with self.subTest(index=index):
+                    fixture_directory = Path(tmp) / str(index)
+                    fixture_directory.mkdir()
+                    entry = self.write_include_fixture(
+                        fixture_directory,
+                        stanza,
+                        payload,
+                    )
+                    with self.assertRaises(ValueError):
+                        read_cmdlink(entry)

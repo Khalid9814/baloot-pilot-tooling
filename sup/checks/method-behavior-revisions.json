@@ -437,7 +437,7 @@
     "module": "sup/tests/support/landing/reports.py",
     "name": "test_every_declared_companion_missing_is_refused_before_imports",
     "original_sha256": "531b25442d5eb4210adaa838a210cf7f0efa10fea568479c2c4bddf437b319a8",
-    "adapted_sha256": "2ec6be0f8502c600f6dd3c0384c3478380e8c55bee75d02b67099aa4e039f0a5",
+    "adapted_sha256": "946fb588f4821f8ec81d7f3baa71325e9f31d0671c3626793e68e467774917b5",
     "reason": "P0-43 fixture now calls the unsealed module-level bundle fixture helper; assertions are unchanged."
   },
   {
@@ -446,7 +446,7 @@
     "module": "sup/tests/support/landing/reports.py",
     "name": "test_candidate_import_cannot_write_outside_private_test_state",
     "original_sha256": "faf48acc8167f8f834e9286d94811013922f66c0ec7ef5aead0033e65ff0b4e4",
-    "adapted_sha256": "14d229ae9bc457d215e291aca11ed3f11e3243199f2c5aeb9c2c903ca9b374dd",
+    "adapted_sha256": "f4ae71854466b13db987a8e520b9cb83ee9165a5a16f30b05002980e933dcf76",
     "reason": "P0-43: make the sandbox write probe unconditional and remove the redundant initial fixture copy; assertions are retained."
   },
   {
@@ -455,7 +455,7 @@
     "module": "sup/tests/support/landing/reports.py",
     "name": "test_installed_launcher_refuses_pointer_change_after_stable_import",
     "original_sha256": "355cd560d95cb1347ae56455ef3b535ea2b97429b3b3f8303f98732365fe51b0",
-    "adapted_sha256": "e6665e8d7b4e8c4dc6f2a8be465c0d0db182b805f0d67f4a059d563df3ca0d6c",
+    "adapted_sha256": "563c73ea25b71a8b8786615ae94f7f69afc5801413a781c91a166ecf7ed3a7cd",
     "reason": "Issue #392: stage the landing-parts assembly before fixture activation so the pre-activation companion check can read it; assertions unchanged."
   },
   {
@@ -464,7 +464,7 @@
     "module": "sup/tests/support/landing/services.py",
     "name": "test_packaging_script_never_creates_candidate_bytecode",
     "original_sha256": "9ff588e5a62b1769870e25baf09d3d3dd4eb0e2e73dcb7fb114faf3f5886e3ea",
-    "adapted_sha256": "2bbe1dc8f973ee82b253c693ac45eab07e33fceac64e2c04ccde51c7d4e0bbcc",
+    "adapted_sha256": "9ff588e5a62b1769870e25baf09d3d3dd4eb0e2e73dcb7fb114faf3f5886e3ea",
     "reason": "Issue #392: stage the landing-parts assembly before fixture activation so the pre-activation companion check can read it; assertions unchanged."
   }
 ]

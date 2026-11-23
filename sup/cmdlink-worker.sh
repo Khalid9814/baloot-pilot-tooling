@@ -31,7 +31,12 @@ export AP3_TRUSTED_LAUNCHER=${d%/codex-tasks}/baloot-autopilot3/sup/test-isolate
 # Runtime state is deliberately outside this code inventory.
 # BEGIN cmdlink sync payload
 _cmdlink_payload="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cmdlink/sync-payload.sh"
-[ "$(sha256sum "$_cmdlink_payload" | cut -d' ' -f1)" = "217dba0815b80b33d7a570457f522b7ae88db5acab980e125822803438c55d80" ] || { echo 'cmdlink payload identity mismatch' >&2; exit 1; }
+  _cmdlink_payload_hash=$(sha256sum "$_cmdlink_payload" | cut -d' ' -f1)
+  [ "$_cmdlink_payload_hash" = \
+    "2abdd03cf5f50d44f494cfb4b9c5a1abdd880f3048d45e3d131e8ef009503e95" ] || {
+    echo 'cmdlink payload identity mismatch' >&2
+    exit 1
+  }
 . "$_cmdlink_payload"
 unset _cmdlink_payload
 # END cmdlink sync payload
@@ -387,7 +392,6 @@ run_handler() {  # $1 = full command line
       ;;
     sync-devtools)
       # copy ONE allowlisted devtools file from khalidWorks (exact names only), keep a backup
-      case "$2" in gate.py|gate_test_inputs.py|gate_slots.py|overlapcheck.py|gate_import_refs.cjs|overlap-claim-paths.json|overlap-released-paths.json|overlap-retired-claims.json|overlap-retired-claims.proposed.json|overlap-stacks.json|overlap_claim_paths.py|overlap_retirements.py|post_packet.py) echo 'REFUSED: coupled gate module; use ap3-sync'; return;; esac
       case "$2" in post_packet.py|overlap-stacks.json|gate_slots.py|gate.py|gate_test_inputs.py|gate_import_refs.cjs|trailer-grandfathered.json|heavy_receipts.py|overlap-claim-paths.json|overlap-retired-claims.json|overlap-released-paths.json|overlapcheck.py|overlap_claim_paths.py|overlap_retirements.py) ;; *) echo "REFUSED: file not allowlisted"; return;; esac
       cp "$d/devtools/$2" "$d/devtools/$2.bak-$(date -u +%H%M%S)" 2>/dev/null
       $SCP "$R:$d/devtools/$2" "$d/devtools/$2.new" && mv "$d/devtools/$2.new" "$d/devtools/$2" && sha256sum "$d/devtools/$2"

@@ -32,7 +32,8 @@ class SyncBoundaries(unittest.TestCase):
     def pack(self):
         with self.archive.open('wb') as stream:
             return subprocess.run(['python3','-c',self.code,'pack',str(self.remote)],
-                                  stdout=stream,stderr=subprocess.PIPE,timeout=10,env=SyncTests().trusted_env(self.root))
+                                  stdout=stream, stderr=subprocess.PIPE, timeout=10,
+                                  env=SyncTests().trusted_env(self.root))
 
     def install(self):
         return subprocess.run(['python3','-c',self.code,'install',str(self.local),str(self.archive)],
@@ -55,7 +56,8 @@ class SyncBoundaries(unittest.TestCase):
         self.rewrite(remove='codex-tasks/devtools/gate_dart_refs.dart')
         before=self.snapshot()
         r=self.install()
-        self.assertNotEqual(r.returncode,0); self.assertIn('tooling dependency closure missing: codex-tasks/devtools/gate_dart_refs.dart',r.stderr)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('tooling dependency closure missing: codex-tasks/devtools/gate_dart_refs.dart', r.stderr)
         self.assertEqual(self.snapshot(),before)
         self.assertEqual(self.target.read_text(),'original destination')
 

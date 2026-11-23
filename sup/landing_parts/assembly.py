@@ -3,12 +3,11 @@
 
 
 TOOLING_CLOSURE = (
-    'codex-tasks/devtools/common.py', 'codex-tasks/devtools/flutter_machine.py',
-    'codex-tasks/devtools/gate.py', 'codex-tasks/devtools/gate_dart_inputs.py',
-    'codex-tasks/devtools/gate_dart_refs.dart', 'codex-tasks/devtools/gate_failures.py',
-    'codex-tasks/devtools/gate_flutter_outputs.py', 'codex-tasks/devtools/gate_import_refs.cjs',
-    'codex-tasks/devtools/gate_run_manifest.py', 'codex-tasks/devtools/gate_slots.py',
-    'codex-tasks/devtools/gate_slot_run.py', 'codex-tasks/devtools/gate_speed.py',
+    'codex-tasks/devtools/common.py', 'codex-tasks/devtools/flutter_machine.py', 'codex-tasks/devtools/gate.py',
+    'codex-tasks/devtools/gate_dart_inputs.py', 'codex-tasks/devtools/gate_dart_refs.dart',
+    'codex-tasks/devtools/gate_failures.py', 'codex-tasks/devtools/gate_flutter_outputs.py',
+    'codex-tasks/devtools/gate_import_refs.cjs', 'codex-tasks/devtools/gate_run_manifest.py',
+    'codex-tasks/devtools/gate_slots.py', 'codex-tasks/devtools/gate_slot_run.py', 'codex-tasks/devtools/gate_speed.py',
     'codex-tasks/devtools/gate_test_inputs.py', 'codex-tasks/devtools/gate_workflow_inputs.py',
     'codex-tasks/devtools/gate_workflow_refs.cjs', 'codex-tasks/devtools/mainsync.py',
     'codex-tasks/devtools/overlap-claim-paths.json', 'codex-tasks/devtools/overlap-released-paths.json',
@@ -16,20 +15,20 @@ TOOLING_CLOSURE = (
     'codex-tasks/devtools/overlap_claim_paths.py', 'codex-tasks/devtools/overlap_retirements.py',
     'codex-tasks/devtools/overlapcheck.py', 'codex-tasks/devtools/post_packet.py',
     'codex-tasks/devtools/resource_lifetime.py', 'codex-tasks/devtools/workflow_classification.py',
-    'codex-tasks/devtools/workflow_composites.py', 'codex-tasks/devtools/wt.py',
-    'codex-tasks/conductor/common.py', 'codex-tasks/conductor/tracker.py',
+    'codex-tasks/devtools/workflow_composites.py', 'codex-tasks/devtools/wt.py', 'codex-tasks/conductor/common.py',
+    'codex-tasks/conductor/tracker.py',
 )
 
 
 class _CompanionBundle:
     @staticmethod
-    def check_companion_bundle(root, members=TOOLING_CLOSURE, isolation_inputs=None, already_isolated=False, trusted_launcher=None):
+    def check_companion_bundle(
+        root, members=TOOLING_CLOSURE, isolation_inputs=None,
+        already_isolated=False, trusted_launcher=None,
+    ):
         """Check the captured candidate's full tool closure and import/API contract."""
-        import os
+        import os, subprocess, sys, textwrap
         from pathlib import Path
-        import subprocess
-        import sys
-        import textwrap
         if not isinstance(members, tuple) or not members:
             raise ValueError('tooling dependency closure empty')
         root = Path(root)
@@ -42,34 +41,61 @@ class _CompanionBundle:
         tools = root / 'codex-tasks'
         scripts = (
             (textwrap.dedent('''
-    import inspect,sys
-    sys.path.insert(0,sys.argv[1])
-    import gate,gate_slot_run,gate_flutter_outputs,gate_speed,gate_failures,gate_run_manifest
-    if not callable(getattr(gate_speed,'client_or_docs_only',None)): raise RuntimeError('gate_speed.client_or_docs_only')
-    try: inspect.signature(gate_speed.area_skip).bind([], [], None)
-    except TypeError as e: raise RuntimeError('gate_speed.area_skip') from e
-    try: inspect.signature(gate_speed.preexisting_on_main).bind({}, None, 0, None, None)
-    except TypeError as e: raise RuntimeError('gate_speed.preexisting_on_main') from e
-    for n in ('gate','gate_slot_run','gate_flutter_outputs','gate_speed','gate_failures','gate_run_manifest'):
-     assert str(sys.modules[n].__file__).startswith(sys.argv[1]+'/')
+    import inspect
+    import sys
+    sys.path.insert(0, sys.argv[1])
+    import gate
+    import gate_slot_run
+    import gate_flutter_outputs
+    import gate_speed
+    import gate_failures
+    import gate_run_manifest
+    if not callable(getattr(gate_speed, 'client_or_docs_only', None)):
+        raise RuntimeError('gate_speed.client_or_docs_only')
+    try:
+     inspect.signature(gate_speed.area_skip).bind([], [], None)
+    except TypeError as e:
+     raise RuntimeError('gate_speed.area_skip') from e
+    try:
+     inspect.signature(gate_speed.preexisting_on_main).bind({}, None, 0, None, None)
+    except TypeError as e:
+     raise RuntimeError('gate_speed.preexisting_on_main') from e
+    for n in (
+     'gate', 'gate_slot_run', 'gate_flutter_outputs', 'gate_speed',
+     'gate_failures', 'gate_run_manifest'
+    ):
+     assert str(sys.modules[n].__file__).startswith(sys.argv[1] + '/')
     '''), str(tools / 'devtools')),
             (textwrap.dedent('''
     import sys
-    sys.path[:0]=[sys.argv[1]+'/conductor',sys.argv[1]+'/devtools']
-    import markdown_it, overlapcheck
-    assert str(overlapcheck.__file__).startswith(sys.argv[1]+'/devtools/')
+    sys.path[:0] = [sys.argv[1] + '/conductor', sys.argv[1] + '/devtools']
+    import markdown_it
+    import overlapcheck
+    assert str(overlapcheck.__file__).startswith(sys.argv[1] + '/devtools/')
     '''), str(tools)))
         env = dict(os.environ)
         for key in ('PYTHONPATH', 'PYTHONHOME'):
             env.pop(key, None)
         for module in ('yaml', 'jsonschema', 'markdown_it'):
-            check = subprocess.run([sys._base_executable, '-B', '-c',
-                                    'import importlib.util,sys;sys.exit(importlib.util.find_spec(sys.argv[1]) is None)', module],
-                                   cwd=root, env=env, capture_output=True, text=True)
+            check = subprocess.run(
+                [
+                    sys._base_executable,
+                    '-B',
+                    '-c',
+                    'import importlib.util\n'
+                    'import sys\n'
+                    'sys.exit(importlib.util.find_spec(sys.argv[1]) is None)',
+                    module,
+                ],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
             if check.returncode:
                 raise ValueError('tooling external dependency unavailable: ' + module)
-        launcher=Path(trusted_launcher) if trusted_launcher is not None else None
-        network_filter=root/'baloot-autopilot3/sup/test-network-filter.py'
+        launcher = Path(trusted_launcher) if trusted_launcher is not None else None
+        network_filter = root / 'baloot-autopilot3/sup/test-network-filter.py'
         if (not already_isolated and trusted_launcher is not None and
                 (launcher is None or not launcher.is_file() or launcher.is_symlink())):
             raise ValueError('tooling trusted isolated launcher unavailable')
@@ -79,15 +105,40 @@ class _CompanionBundle:
             raise ValueError('tooling isolated launcher inputs unavailable')
         if not already_isolated and launcher is None:
             raise ValueError('tooling trusted isolated launcher unavailable')
-        if isolation_inputs is not None:env.update(isolation_inputs)
-        env.update(PILOT_TREE=str(root/'baloot-autopilot3'),
-                   PILOT_TEST_TOOLS_ROOT=str(root/'codex-tasks'))
-        for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME','PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR'):
-            env.pop(key,None)
+        if isolation_inputs is not None:
+            env.update(isolation_inputs)
+        env.update(
+            PILOT_TREE=str(root / 'baloot-autopilot3'),
+            PILOT_TEST_TOOLS_ROOT=str(root / 'codex-tasks'),
+        )
+        for key in (
+            'GIT_DIR', 'GIT_WORK_TREE', 'PYTHONPATH', 'PYTHONHOME',
+            'PILOT_TEST_ROOT', 'PILOT_TEST_LOG_DIR',
+        ):
+            env.pop(key, None)
         for script, argument in scripts:
-            command=([sys.executable,'-B','-c',script,argument] if already_isolated else
-                     ['bash',str(launcher),'python3',str(network_filter),sys.executable,'-B','-c',script,argument])
-            result = subprocess.run(command,cwd=root,env=env,capture_output=True,text=True,timeout=120)
+            if already_isolated:
+                command = [sys.executable, '-B', '-c', script, argument]
+            else:
+                command = [
+                    'bash',
+                    str(launcher),
+                    'python3',
+                    str(network_filter),
+                    sys.executable,
+                    '-B',
+                    '-c',
+                    script,
+                    argument,
+                ]
+            result = subprocess.run(
+                command,
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
             if result.returncode:
                 error = result.stderr
                 for name in ('client_or_docs_only', 'area_skip', 'preexisting_on_main'):
@@ -185,24 +236,43 @@ def check_companions(_module_context, /, root, evidence):
     if assembly.is_symlink() or not assembly.is_file():
         raise ValueError('tooling dependency closure missing: baloot-autopilot3/sup/landing_parts/assembly.py')
     ast_module=_module_context['ast']
-    try:tree=ast_module.parse(assembly.read_bytes(),filename=str(assembly))
-    except (SyntaxError,RecursionError) as error:raise ValueError('tooling dependency closure syntax invalid') from error
-    statements=[node for node in tree.body if isinstance(node,(ast_module.Assign,ast_module.AnnAssign))
-                and any(isinstance(target,ast_module.Name) and target.id=='TOOLING_CLOSURE'
-                        for target in (node.targets if isinstance(node,ast_module.Assign) else [node.target]))]
-    if not statements:raise ValueError('tooling dependency closure declaration missing')
-    if len(statements)!=1:raise ValueError('tooling dependency closure declaration duplicated')
-    value=statements[0].value
+    try:
+        tree = ast_module.parse(assembly.read_bytes(), filename=str(assembly))
+    except (SyntaxError, RecursionError) as error:
+        raise ValueError('tooling dependency closure syntax invalid') from error
+    statements = [
+        node for node in tree.body
+        if isinstance(node, (ast_module.Assign, ast_module.AnnAssign))
+        and any(
+            isinstance(target, ast_module.Name) and target.id == 'TOOLING_CLOSURE'
+            for target in (
+                node.targets if isinstance(node, ast_module.Assign) else [node.target]
+            )
+        )
+    ]
+    if not statements:
+        raise ValueError('tooling dependency closure declaration missing')
+    if len(statements) != 1:
+        raise ValueError('tooling dependency closure declaration duplicated')
+    value = statements[0].value
     if not isinstance(value,ast_module.Tuple) or not all(
             isinstance(item,ast_module.Constant) and type(item.value) is str for item in value.elts):
         raise ValueError('tooling dependency closure declaration invalid')
-    try:members=ast_module.literal_eval(value)
-    except (SyntaxError,ValueError,RecursionError) as error:raise ValueError('tooling dependency closure declaration invalid') from error
-    if not members:raise ValueError('tooling dependency closure declaration empty')
-    if len(members)!=len(set(members)):raise ValueError('tooling dependency closure declaration duplicated')
+    try:
+        members = ast_module.literal_eval(value)
+    except (SyntaxError, ValueError, RecursionError) as error:
+        raise ValueError('tooling dependency closure declaration invalid') from error
+    if not members:
+        raise ValueError('tooling dependency closure declaration empty')
+    if len(members) != len(set(members)):
+        raise ValueError('tooling dependency closure declaration duplicated')
     trusted_launcher=_module_context['Path'](_module_context['__file__']).resolve().with_name('test-isolated.sh')
-    globals()['check_companion_bundle'](root,members=members,
-        isolation_inputs=_module_context['isolated_host_inputs'](),trusted_launcher=trusted_launcher)
+    globals()['check_companion_bundle'](
+        root,
+        members=members,
+        isolation_inputs=_module_context['isolated_host_inputs'](),
+        trusted_launcher=trusted_launcher,
+    )
     tools = root/'codex-tasks/devtools'
     for name in _module_context['REQUIRED']:
         if not (tools/name).is_file():
@@ -213,7 +283,10 @@ def check_companions(_module_context, /, root, evidence):
     local = {p.stem for d in _module_context['COMPANION_DIRS'] for p in (root/'codex-tasks'/d).rglob('*.py')}
     for path in tools.rglob('*.py'):
         try:tree = _module_context['ast'].parse(path.read_bytes(), filename=str(path))
-        except (SyntaxError,RecursionError) as error:raise ValueError(f'candidate companion syntax invalid: {path.name}') from error
+        except (SyntaxError, RecursionError) as error:
+            raise ValueError(
+                f'candidate companion syntax invalid: {path.name}'
+            ) from error
         for node in _module_context['ast'].walk(tree):
             modules = [n.name for n in node.names] if isinstance(node,_module_context['ast'].Import) else [node.module] if isinstance(node,_module_context['ast'].ImportFrom) and not node.level else []
             for module in filter(None,modules):

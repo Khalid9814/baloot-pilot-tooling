@@ -1,4 +1,4 @@
-"""Unsealed support for complete synthetic landing companion bundles."""
+"""Populate a synthetic candidate with its declared companion bundle."""
 
 
 def populate_bundle_fixture(root, source, members, copy2):
@@ -7,3 +7,10 @@ def populate_bundle_fixture(root, source, members, copy2):
         target = root / member
         target.parent.mkdir(parents=True, exist_ok=True)
         copy2(source / relative, target)
+
+
+def populate_landing_bundle(root, sup, source, members, copy2):
+    assembly = root / 'baloot-autopilot3/sup/landing_parts/assembly.py'
+    assembly.parent.mkdir(parents=True, exist_ok=True)
+    copy2(sup / 'landing_parts/assembly.py', assembly)
+    populate_bundle_fixture(root, source, members, copy2)

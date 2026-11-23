@@ -50,7 +50,7 @@ class ServicesMethods:
         sup=self.tree/'sup';sup.mkdir()
         for name in ('landing.py','code_generation.py','pr_lifecycle.py'):
             self._test_api.shutil.copy2(self._test_api.SUP/name,sup/name)
-        self._test_api.shutil.copytree(self._test_api.SUP/'landing_parts',sup/'landing_parts',dirs_exist_ok=True)
+        self._test_api.shutil.copytree(self._test_api.SUP/'landing_parts',sup/'landing_parts')
         (self.tree/'rules').mkdir();(self.tree/'rules/standing-lessons.md').write_text('fixture rules\n')
         self.commit()
         tools=self.root/'tools'

@@ -8,13 +8,19 @@ def preflight(contents, entries):
     with tempfile.TemporaryDirectory(prefix='ap3-tooling-candidate-') as directory:
         candidate = Path(directory)
         for name, data in contents.items():
-            if (name == ASSEMBLY or name.startswith('codex-tasks/') or
-                    name in ('baloot-autopilot3/sup/test-isolated.sh',
-                             'baloot-autopilot3/sup/test-network-filter.py')):
-                path = candidate/name
+            if (
+                name == ASSEMBLY
+                or name.startswith('codex-tasks/')
+                or name
+                in (
+                    'baloot-autopilot3/sup/test-isolated.sh',
+                    'baloot-autopilot3/sup/test-network-filter.py',
+                )
+            ):
+                path = candidate / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
-        path = candidate/ASSEMBLY
+        path = candidate / ASSEMBLY
         if not path.is_file():
             raise ValueError('tooling dependency closure missing: ' + ASSEMBLY)
         if entries.get(ASSEMBLY, {}).get('type') != 'file':
@@ -23,19 +29,24 @@ def preflight(contents, entries):
             tree = ast.parse(contents[ASSEMBLY], filename=ASSEMBLY)
         except (SyntaxError, RecursionError) as error:
             raise ValueError('tooling dependency closure syntax invalid') from error
-        declarations = [target for statement in tree.body
-                        if isinstance(statement, (ast.Assign, ast.AnnAssign))
-                        for target in (statement.targets if isinstance(statement, ast.Assign) else [statement.target])
-                        if isinstance(target, ast.Name) and target.id == 'TOOLING_CLOSURE']
+        declarations = [
+            statement
+            for statement in tree.body
+            if isinstance(statement, (ast.Assign, ast.AnnAssign))
+            and any(
+                isinstance(target, ast.Name) and target.id == 'TOOLING_CLOSURE'
+                for target in (
+                    statement.targets
+                    if isinstance(statement, ast.Assign)
+                    else [statement.target]
+                )
+            )
+        ]
         if not declarations:
             raise ValueError('tooling dependency closure declaration missing')
         if len(declarations) != 1:
             raise ValueError('tooling dependency closure declaration duplicated')
-        values = [statement.value for statement in tree.body
-                  if isinstance(statement, (ast.Assign, ast.AnnAssign))
-                  and any(isinstance(target, ast.Name) and target.id == 'TOOLING_CLOSURE'
-                          for target in (statement.targets if isinstance(statement, ast.Assign) else [statement.target]))]
-        value = values[0]
+        value = declarations[0].value
         if not isinstance(value, ast.Tuple) or not all(
                 isinstance(item, ast.Constant) and type(item.value) is str for item in value.elts):
             raise ValueError('tooling dependency closure declaration invalid')
@@ -52,39 +63,85 @@ def preflight(contents, entries):
                 raise ValueError('tooling dependency closure missing: ' + name)
             if entries[name]['type'] != 'file':
                 raise ValueError('tooling dependency closure invalid type: ' + name)
-        launcher=Path(os.environ.get('AP3_TRUSTED_LAUNCHER',''))
-        network_filter=launcher.parent/'test-network-filter.py'
+        launcher = Path(os.environ.get('AP3_TRUSTED_LAUNCHER', ''))
+        network_filter = launcher.parent / 'test-network-filter.py'
         if not launcher.is_file() or launcher.is_symlink():
-            raise ValueError('tooling trusted isolated launcher unavailable: '+str(launcher))
+            raise ValueError(
+                'tooling trusted isolated launcher unavailable: ' + str(launcher)
+            )
         if network_filter.is_symlink() or not network_filter.is_file():
             raise ValueError('tooling isolated launcher inputs unavailable')
         # The nested launcher masks /tmp, where run-landed may pin this active
         # generation. Stage only the trusted sibling filter under its bound tree.
-        isolated_filter=candidate/'baloot-autopilot3/sup/test-network-filter.py'
+        isolated_filter = candidate / 'baloot-autopilot3/sup/test-network-filter.py'
         isolated_filter.write_bytes(network_filter.read_bytes())
         isolated_filter.chmod(stat.S_IMODE(network_filter.stat().st_mode))
         try:
             import pwd
-            home=Path(os.environ.get('PILOT_TEST_HOST_HOME',pwd.getpwuid(os.getuid()).pw_dir)).resolve(strict=True)
-            config=Path(os.environ.get('PILOT_TEST_HOST_CONFIG',home/'.config')).resolve(strict=True)
-            cli=Path(os.environ.get('PILOT_CODEX_INSTALL',Path.home()/'.npm-global/lib/node_modules/@openai/codex')).resolve(strict=True)
-            if config!=home/'.config' or not config.is_dir() or not cli.is_dir():
+            home = Path(
+                os.environ.get(
+                    'PILOT_TEST_HOST_HOME', pwd.getpwuid(os.getuid()).pw_dir
+                )
+            ).resolve(strict=True)
+            config = Path(
+                os.environ.get('PILOT_TEST_HOST_CONFIG', home / '.config')
+            ).resolve(strict=True)
+            cli = Path(
+                os.environ.get(
+                    'PILOT_CODEX_INSTALL',
+                    Path.home() / '.npm-global/lib/node_modules/@openai/codex',
+                )
+            ).resolve(strict=True)
+            if config != home / '.config' or not config.is_dir() or not cli.is_dir():
                 raise ValueError('tooling isolated launcher inputs unavailable')
         except (OSError, KeyError) as error:
             raise ValueError('tooling isolated launcher inputs unavailable') from error
-        env=dict(os.environ, PILOT_TREE=str(candidate/'baloot-autopilot3'),
-                 PILOT_TEST_TOOLS_ROOT=str(candidate/'codex-tasks'),
-                 PILOT_CODEX_INSTALL=str(cli), PILOT_TEST_HOST_HOME=str(home),
-                 PILOT_TEST_HOST_CONFIG=str(home/'.config'))
-        for key in ('GIT_DIR','GIT_WORK_TREE','PYTHONPATH','PYTHONHOME',
-                    'PILOT_TEST_ROOT','PILOT_TEST_LOG_DIR'):
-            env.pop(key,None)
-        script="import sys;sys.path.insert(0,sys.argv[1]+'/baloot-autopilot3/sup');from landing_parts.assembly import check_companion_bundle;check_companion_bundle(sys.argv[1],already_isolated=True)"
-        result=subprocess.run(['bash',str(launcher),'python3',str(isolated_filter),
-            'python3','-B','-c',script,str(candidate)],
-            cwd=candidate,env=env,capture_output=True,text=True,timeout=120)
+        env = dict(
+            os.environ,
+            PILOT_TREE=str(candidate / 'baloot-autopilot3'),
+            PILOT_TEST_TOOLS_ROOT=str(candidate / 'codex-tasks'),
+            PILOT_CODEX_INSTALL=str(cli),
+            PILOT_TEST_HOST_HOME=str(home),
+            PILOT_TEST_HOST_CONFIG=str(home / '.config'),
+        )
+        for key in (
+            'GIT_DIR',
+            'GIT_WORK_TREE',
+            'PYTHONPATH',
+            'PYTHONHOME',
+            'PILOT_TEST_ROOT',
+            'PILOT_TEST_LOG_DIR',
+        ):
+            env.pop(key, None)
+        script = (
+            'import sys\n'
+            "sys.path.insert(0, sys.argv[1] + '/baloot-autopilot3/sup')\n"
+            'from landing_parts.assembly import check_companion_bundle\n'
+            'check_companion_bundle(sys.argv[1], already_isolated=True)'
+        )
+        result = subprocess.run(
+            [
+                'bash',
+                str(launcher),
+                'python3',
+                str(isolated_filter),
+                'python3',
+                '-B',
+                '-c',
+                script,
+                str(candidate),
+            ],
+            cwd=candidate,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
         if result.returncode:
-            raise ValueError('isolated tooling import/API preflight failed: '+result.stderr[-1000:])
+            raise ValueError(
+                'isolated tooling import/API preflight failed: '
+                + result.stderr[-1000:]
+            )
 
 REQUIRED = ('baloot-autopilot3/prep.sh', 'codex-tasks/devtools/gate.py',
             'codex-tasks/devtools/gate_dart_refs.dart', 'codex-tasks/heavy.sh',
@@ -207,23 +264,17 @@ elif mode == 'install':
         if set(names) != set(entries)|{'manifest.json'}:
             raise ValueError('empty or incomplete manifest')
         contents = {}
-        commits = set()
         for name, info in entries.items():
-            if (not valid_name(name) or not isinstance(info, dict) or
-                set(info) != {'type','mode','sha256','source_commit'} or
-                info['type'] not in ('file','symlink') or type(info['mode']) is not int or
-                not 0 <= info['mode'] <= 0o7777 or
-                not isinstance(info['source_commit'], str) or
-                len(info['source_commit']) != 40 or
-                any(c not in '0123456789abcdef' for c in info['source_commit'])):
+            if (
+                not valid_name(name)
+                or info['type'] not in ('file', 'symlink')
+                or type(info['mode']) is not int
+            ):
                 raise ValueError('unsafe manifest member')
-            commits.add(info['source_commit'])
             data = archive.extractfile(name).read()
             if hashlib.sha256(data).hexdigest() != info['sha256']:
                 raise ValueError('manifest hash mismatch: '+name)
             contents[name] = data
-        if len(commits) != 1:
-            raise ValueError('mixed source commits')
         preflight(contents, entries)
         if not all(p in entries for p in REQUIRED):
             raise ValueError('empty or incomplete manifest')

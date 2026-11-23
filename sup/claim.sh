@@ -60,6 +60,20 @@ except (OSError,ValueError,TypeError,psutil.Error) as exc:
     sys.exit(1)
 IDENTITY
 }
+if [ "$op" != check ]
+then
+  if ! python3 - "$S" "$pr" "$(dirname "$0")" <<'PUBLICATION'
+import sys
+sys.path.insert(0,sys.argv[3])
+from pr_lifecycle import publication_retired
+if not publication_retired(sys.argv[1], int(sys.argv[2])):
+    raise SystemExit(1)
+PUBLICATION
+  then
+    echo 'active publication custody' >&2
+    exit 1
+  fi
+fi
 case "$op" in
   claim|claim-repair-v1|adopt-accounting|credit-rounds)
     host=${3:?host}; pid=${4:?pid}

@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -210,12 +211,12 @@ class LibraryAdmission(unittest.TestCase):
             (root / 'ci').mkdir()
             inventory = root / 'ci' / 'admitted-libraries.json'
             inventory.write_text('{"approved":"1.2"}', encoding='utf-8')
-            original = pilot.__file__
+            original = pilot._admission.__file__
             try:
-                pilot.__file__ = str(root / 'engine' / 'tooling_pilot.py')
+                pilot._admission.__file__ = str(root / 'engine' / 'tooling_admission.py')
                 self.assertEqual(pilot.admitted_libraries(), {'approved': '1.2'})
             finally:
-                pilot.__file__ = original
+                pilot._admission.__file__ = original
 
     def test_render_excludes_admission_from_legacy_character_cap(self):
         rows = [f'Need {index} | json | api | docs | a.py' for index in range(50)]
@@ -233,6 +234,9 @@ class LibraryAdmission(unittest.TestCase):
         self.assertIn('DEPENDENCY_REQUEST', prompt)
         shell = MODULE.with_name('tooling-pilot.sh').read_text(encoding='utf-8')
         self.assertIn('admission prompt "$RUN/plan.json"', shell)
+        self.assertIn('> "$RUN/admission-prompt.txt"', shell)
+        self.assertIn('|| task_fail "prompt failed"', shell)
+        self.assertIn('$(cat "$RUN/admission-prompt.txt")', shell)
         guidance = MODULE.parents[2].joinpath('SUPERVISOR_CHECK.md').read_text()
         self.assertIn(
             'LIBRARY_ADMISSION_EXCEPTION: APPROVED | <exact entry> | <reviewed head sha>',
@@ -246,6 +250,29 @@ class LibraryAdmission(unittest.TestCase):
             self.write_json(path, self.plan([self.exception]))
             prompt = self.action('prompt', path)
         self.assertIn('non-author approval before merge', prompt)
+
+    def test_exception_classification_accepts_spacing_and_case_variants(self):
+        variants = (
+            'exception|need|candidates do not cover need|cited spec|edge tests',
+            'exception  |need|candidates do not cover need|cited spec|edge tests',
+            'Exception|need|candidates do not cover need|cited spec|edge tests',
+        )
+        for row in variants:
+            with self.subTest(row=row), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / 'plan.json'
+                body = Path(temp) / 'body.md'
+                body.write_text('Summary', encoding='utf-8')
+                self.write_json(path, self.plan([row]))
+                prompt = self.action('prompt', path)
+                publication = self.action('body', body, path)
+                with mock.patch.object(
+                        pilot._admission.subprocess, 'run',
+                        return_value=subprocess.CompletedProcess([], 0)) as run:
+                    label = self.action('label', path, 'owner/repo')
+                self.assertIn('non-author approval before merge', prompt)
+                self.assertIn('LIBRARY_ADMISSION_REVIEW: REQUIRED', publication)
+                self.assertEqual(label.strip(), 'pilot:library-exception')
+                run.assert_called_once()
 
     def test_pr_body_contains_frozen_rows_and_exception_marker_only_for_exception(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -296,7 +323,7 @@ class LibraryAdmission(unittest.TestCase):
             body = Path(temp) / 'body.md'
             body.write_text('Summary', encoding='utf-8')
             self.write_json(path, self.plan([self.standard]))
-            with mock.patch.object(pilot, '_render_admission_section', return_value=''):
+            with mock.patch.object(pilot._admission, '_render_admission_section', return_value=''):
                 with self.assertRaisesRegex(
                         ValueError, '^PR library admission missing$'):
                     pilot.admission_action([
@@ -352,21 +379,36 @@ class LibraryAdmission(unittest.TestCase):
                 calls.append(args)
                 return subprocess.CompletedProcess(args, 0)
 
-            with mock.patch.object(pilot.subprocess, 'run', side_effect=run):
+            with mock.patch.object(pilot._admission.subprocess, 'run', side_effect=run):
                 label = self.action('label', path, 'owner/repo')
             self.assertEqual(label.strip(), 'pilot:library-exception')
             self.assertEqual(calls[0][1:4], ['label', 'create', 'pilot:library-exception'])
         shell = MODULE.with_name('tooling-pilot.sh').read_text(encoding='utf-8')
-        self.assertIn('gh pr create', shell)
+        self.assertIn('admission publish "$RUN/pr-body.md" "$RUN/plan.json"', shell)
         self.assertIn('LIB_LABEL=$(admission label "$RUN/plan.json" "$REPO")', shell)
-        self.assertIn('${LIB_LABEL:+--label "$LIB_LABEL"}', shell)
-        self.assertIn('--add-label "$LIB_LABEL"', shell)
-        self.assertIn('gh pr view "$REPAIR_PR" -R "$REPO" --json body', shell)
-        self.assertIn('admission repair "$RUN/repair-body.md" >> "$RUN/plan-request.md"', shell)
+        self.assertIn('admission repair-label "$REPAIR_PR" "$REPO"', shell)
         self.assertIn(
-            'admission repair "$RUN/repair-body.md" "$RUN/plan.json"',
+            'admission repair-request "$REPAIR_PR" "$REPO" "$RUN/repair-body.md"',
             shell,
         )
+
+    def test_publish_carries_exception_marker_and_label(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            body = Path(temp) / 'pr-body.md'
+            body.write_text('Summary\n', encoding='utf-8')
+            self.write_json(path, self.plan([self.exception]))
+            completed = subprocess.CompletedProcess([], 0, stdout='https://example/pr/1\n')
+            with mock.patch.dict(os.environ, {
+                    'REPO': 'owner/repo', 'BRANCH': 'pilot/issue-1',
+                    'TITLE': 'Example', 'ISSUE': '1', 'LIB_LABEL': 'pilot:library-exception'}):
+                with mock.patch.object(
+                        pilot._admission.subprocess, 'run', return_value=completed) as run:
+                    result = self.action('publish', body, path)
+            self.assertEqual(result.strip(), 'https://example/pr/1')
+            self.assertEqual(run.call_args.args[0][-2:], ['--label', 'pilot:library-exception'])
+            final_body = body.with_name('pr-body.final.md').read_text(encoding='utf-8')
+            self.assertIn('LIBRARY_ADMISSION_REVIEW: REQUIRED', final_body)
 
     def test_exception_label_create_conflict_confirms_existing_label(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -378,17 +420,29 @@ class LibraryAdmission(unittest.TestCase):
                 calls.append(args)
                 return subprocess.CompletedProcess(args, 1 if len(calls) == 1 else 0)
 
-            with mock.patch.object(pilot.subprocess, 'run', side_effect=run):
+            with mock.patch.object(pilot._admission.subprocess, 'run', side_effect=run):
                 label = self.action('label', path, 'owner/repo')
         self.assertEqual(label.strip(), 'pilot:library-exception')
         self.assertEqual([call[1] for call in calls], ['label', 'label'])
         self.assertEqual([call[2] for call in calls], ['create', 'view'])
 
+    def test_repair_label_update_carries_exception_label(self):
+        completed = subprocess.CompletedProcess([], 0)
+        with mock.patch.object(
+                pilot._admission.subprocess, 'run', return_value=completed) as run:
+            self.action('repair-label', '42', 'owner/repo', 'pilot:needs-fix',
+                        'pilot:library-exception')
+        self.assertEqual(
+            run.call_args.args[0],
+            ['gh', 'pr', 'edit', '42', '-R', 'owner/repo', '--remove-label',
+             'pilot:needs-fix', '--add-label', 'pilot:library-exception'],
+        )
+
     def test_non_exception_does_not_create_or_return_label(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'plan.json'
             self.write_json(path, self.plan([self.standard]))
-            with mock.patch.object(pilot.subprocess, 'run') as run:
+            with mock.patch.object(pilot._admission.subprocess, 'run') as run:
                 label = self.action('label', path, 'owner/repo')
         self.assertEqual(label, '')
         run.assert_not_called()

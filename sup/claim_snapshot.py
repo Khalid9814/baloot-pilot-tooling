@@ -6,6 +6,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
+import argparse
 import base64
 import hashlib
 import json
@@ -379,6 +380,14 @@ def recover(state,pr,journal):
     sync_member_dirs(state,row['before']);sync_dir(state);journal.unlink();sync_dir(state)
 
 
+def recover_cli(state,pr):
+    state=Path(state)
+    pr=str(pr)
+    if not re.fullmatch('[1-9][0-9]*',pr):raise ValueError('invalid PR')
+    with claim_mutex(state):
+        recover(state,pr,state/f'.claim-install-{pr}.json')
+
+
 def install(snapshot,state,pr):
     state=Path(state);pr=str(pr)
     if not re.fullmatch('[1-9][0-9]*',pr):raise ValueError('invalid PR')
@@ -501,6 +510,17 @@ if __name__=='__main__':
         try:apply_if_unchanged(sys.argv[2],sys.argv[3],sys.argv[4],sys.argv[5],sys.argv[6])
         except (OSError,ValueError,KeyError,TypeError,InstallRecoveryRefused) as error:
             print('authoritative snapshot not installed: '+str(error),file=sys.stderr);sys.exit(1)
+        sys.exit(0)
+    if len(sys.argv)>1 and sys.argv[1]=='recover':
+        parser=argparse.ArgumentParser(prog='claim_snapshot.py recover')
+        parser.add_argument('state')
+        parser.add_argument('pr')
+        try:
+            args=parser.parse_args(sys.argv[2:])
+            recover_cli(args.state,args.pr)
+        except (OSError,ValueError,KeyError,TypeError,InstallRecoveryRefused) as error:
+            print('authoritative snapshot not installed: '+str(error),file=sys.stderr)
+            sys.exit(1)
         sys.exit(0)
     commands={'acquire','renew','validate','release'}
     if len(sys.argv)>1 and sys.argv[1] in commands:

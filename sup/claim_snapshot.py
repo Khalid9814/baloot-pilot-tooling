@@ -381,7 +381,8 @@ def recover(state,pr,journal):
 
 
 def recover_cli(state,pr):
-    state=Path(state);pr=str(pr)
+    state=Path(state)
+    pr=str(pr)
     if not re.fullmatch('[1-9][0-9]*',pr):raise ValueError('invalid PR')
     with claim_mutex(state):
         recover(state,pr,state/f'.claim-install-{pr}.json')
@@ -518,7 +519,8 @@ if __name__=='__main__':
             args=parser.parse_args(sys.argv[2:])
             recover_cli(args.state,args.pr)
         except (OSError,ValueError,KeyError,TypeError,InstallRecoveryRefused) as error:
-            print('authoritative snapshot not installed: '+str(error),file=sys.stderr);sys.exit(1)
+            print('authoritative snapshot not installed: '+str(error),file=sys.stderr)
+            sys.exit(1)
         sys.exit(0)
     commands={'acquire','renew','validate','release'}
     if len(sys.argv)>1 and sys.argv[1] in commands:

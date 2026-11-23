@@ -137,6 +137,10 @@ claim.install(sys.argv[2], sys.argv[3], 7)
         child=subprocess.run([sys.executable,'-B','-c',script,str(Path(__file__).resolve().parents[1]),
                               str(self.snapshot),str(self.state),*self.names],check=False)
         self.assertEqual(child.returncode,86)
+        self.assertTrue((self.state/'.claim-install-7.json').exists())
+        current={name:(self.state/name).read_bytes() for name in self.names}
+        self.assertTrue(any(current[name]!=raw for name,raw in expected.items()))
+        self.assertTrue(any(current[name]==raw for name,raw in expected.items()))
         recovered=subprocess.run([sys.executable,'-B',str(Path(claim.__file__).resolve()),
                                   'recover',str(self.state),'7'],capture_output=True,text=True,check=False)
         self.assertEqual(recovered.returncode,0,recovered.stderr)

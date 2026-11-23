@@ -47,10 +47,17 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
             {"target": "Second target"},
         ])
 
+    def test_nested_list_preserves_parent_finding_target(self):
+        rows = parse_markdown(b"- Parent finding\n  - Supporting detail\n")
+        self.assertIn({"target": "Parent finding"}, rows)
+
     def test_large_source_is_fully_addressable_across_pages(self):
         raw = "\n".join(f"- finding {index} target sup/file{index}.py" for index in range(137)).encode()
         findings = make_findings("run", HEAD, "luna", "review:1", raw)
-        index = build_index("run", HEAD, findings, complete_receipts(), page_size=17)
+        receipts = complete_receipts()
+        receipts[1]["source_id"] = "review:1"
+        receipts[1]["finding_count"] = len(findings)
+        index = build_index("run", HEAD, findings, receipts, page_size=17)
         self.assertEqual(index["total_findings"], 137)
         self.assertEqual(index["page_count"], 9)
         self.assertEqual(sum(page["count"] for page in index["pages"]), 137)
@@ -58,7 +65,7 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         self.assertEqual([page["page"] for page in index["pages"]], list(range(1, 10)))
         self.assertTrue(all(page["reference"] and page["source_sha256"] for page in index["pages"]))
         with self.assertRaisesRegex(ValueError, "review findings source pending"):
-            build_index("run", HEAD, findings, complete_receipts(), page_size=17, pages=[])
+            build_index("run", HEAD, findings, receipts, page_size=17, pages=[])
 
     def test_dispositions_append_and_next_delta_reopens_only_unresolved(self):
         rows = make_findings("run", HEAD, "luna", "review:1", b"- one\n- two\n- three\n")
@@ -86,6 +93,12 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "review findings source pending"):
             build_index("run", HEAD, rows, complete_receipts() + [
                 source_receipt("codex_inline", "inline:failed", "unavailable", None, 0)])
+
+    def test_receipt_finding_counts_must_match_indexed_findings(self):
+        receipts = complete_receipts()
+        receipts[0]["finding_count"] = 1
+        with self.assertRaisesRegex(ValueError, "^review findings count mismatch$"):
+            build_index("run", HEAD, [], receipts)
 
     def test_publish_is_create_once_and_rejects_different_collision(self):
         ledger = build_index("run", HEAD, [], complete_receipts())

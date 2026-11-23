@@ -36,18 +36,21 @@ def parse_markdown(raw):
     text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
     tokens = MarkdownIt().parse(text)
     rows = []
-    active = False
-    target = []
+    items = []
     for token in tokens:
         if token.type == "list_item_open":
-            active, target = True, []
-        elif token.type == "inline" and active:
-            target.append(" ".join(token.content.split()))
-        elif token.type == "list_item_close" and active:
-            value = " ".join(part for part in target if part)
+            items.append({"level": token.level, "target": []})
+        elif token.type == "inline" and items:
+            items[-1]["target"].append(" ".join(token.content.split()))
+        elif token.type == "list_item_close" and items:
+            while items and items[-1]["level"] > token.level:
+                items.pop()
+            if not items or items[-1]["level"] != token.level:
+                continue
+            item = items.pop()
+            value = " ".join(part for part in item["target"] if part)
             if value:
                 rows.append({"target": value})
-            active = False
     return rows
 
 
@@ -77,7 +80,7 @@ def make_findings(run_id, reviewed_head_sha, source_kind, source_id, raw):
 
 
 def source_receipt(source_kind, source_id, status, raw=None, finding_count=0):
-    """Create a validated source receipt; only complete bytes can be complete."""
+    """Create a validated source receipt, allowing complete status only for complete bytes."""
     digest = _sha(raw) if isinstance(raw, bytes) else None
     if status == "complete" and not isinstance(raw, bytes):
         status = "malformed"
@@ -102,7 +105,7 @@ def unresolved_delta(findings, events):
 
 
 def build_index(run_id, reviewed_head_sha, findings, receipts, page_size=50, pages=None):
-    """Build a paginated index; refuse until required source and page receipts are complete."""
+    """Build a paginated index and refuse until required source and page receipts are complete."""
     if not isinstance(page_size, int) or page_size < 1:
         raise ValueError("invalid page size")
     for receipt in receipts:
@@ -110,6 +113,18 @@ def build_index(run_id, reviewed_head_sha, findings, receipts, page_size=50, pag
     kinds = {row["source_kind"] for row in receipts if row["status"] == "complete"}
     if kinds != set(KINDS) or any(row["status"] != "complete" for row in receipts):
         raise ValueError("review findings source pending")
+    receipt_counts = {}
+    for receipt in receipts:
+        key = (receipt["source_kind"], receipt["source_id"])
+        if key in receipt_counts:
+            raise ValueError("review findings count mismatch")
+        receipt_counts[key] = receipt["finding_count"]
+    finding_counts = {}
+    for finding in findings:
+        key = (finding["source_kind"], finding["source_id"])
+        finding_counts[key] = finding_counts.get(key, 0) + 1
+    if finding_counts != {key: count for key, count in receipt_counts.items() if count}:
+        raise ValueError("review findings count mismatch")
     refs = [_sha(_canonical(page)) for page in [findings[i:i + page_size] for i in range(0, len(findings), page_size)]]
     if pages is not None and list(pages) != refs:
         raise ValueError("review findings source pending")

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from markdown_it import MarkdownIt
 
+import sup.review_batch.ledger as ledger
 from sup.review_batch.ledger import (
     append_disposition,
     build_index,
@@ -306,6 +307,43 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
         self.assertEqual(rows[0]["target"],
                          "P2 Badge Title and explanation\n\n"
                          "Continuation paragraph with additional evidence.")
+
+    def test_inline_commonmark_corpus_token_types_always_render_as_strings(self):
+        corpus = (
+            "![P2 Badge](https://img.shields.io/badge/P2-yellow) **Bold *italic* "
+            "[link label](https://example.test/review) ![image alt]"
+            "(https://example.test/image.png) ~~strikethrough~~**\n\n"
+            "### Supporting heading\n\n- list item\n\n"
+            "```py\nexample()\n```\n\n    indented code\n\n"
+            "Inline <span>HTML</span>.\n\n<div>Block HTML</div>\n")
+        tokens = MarkdownIt("commonmark").parse(corpus)
+        rendered_tokens = [token for token in tokens]
+        rendered_tokens.extend(child for token in tokens for child in token.children or ())
+        self.assertTrue(rendered_tokens)
+        token_types = {token.type for token in rendered_tokens}
+        self.assertIn("strong_open", token_types)
+        self.assertIn("link_open", token_types)
+        self.assertIn("image", token_types)
+        for token in rendered_tokens:
+            with self.subTest(token_type=token.type):
+                self.assertIsInstance(ledger._markdown_token_text(token), str)
+
+        rows = make_findings("run", HEAD, "codex_inline", "inline:corpus", corpus)
+        self.assertEqual(len(rows), 1)
+        self.assertIn("https://example.test/review", rows[0]["target"])
+        self.assertIn("image alt", rows[0]["target"])
+
+    def test_inline_bold_badge_and_link_render_exact_targets(self):
+        badge = make_findings(
+            "run", HEAD, "codex_inline", "inline:bold-badge",
+            b"**![P2 Badge](https://img.shields.io/badge/P2-yellow) Finding title**")
+        self.assertEqual(badge[0]["target"], "P2 Badge Finding title")
+        linked = make_findings(
+            "run", HEAD, "codex_inline", "inline:link",
+            b"![P1 Badge](https://img.shields.io/badge/P1-high-red) Read "
+            b"[the review guide](https://example.test/review) now")
+        self.assertEqual(linked[0]["target"],
+                         "P1 Badge Read the review guide (https://example.test/review) now")
 
     def test_inline_indented_legacy_finding_rejects_missing_inline_token(self):
         with self.assertRaisesRegex(ValueError, "^inline findings structure mismatch$"):

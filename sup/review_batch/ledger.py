@@ -47,7 +47,8 @@ def parse_markdown(raw, include_nested=False):
     for token in tokens:
         if token.type == "list_item_open":
             items.append({"level": token.level, "target": []})
-        elif items and (payload := _markdown_token_text(token)) is not None:
+        elif items and token.type in _MARKDOWN_TEXT_TOKENS:
+            payload = _markdown_token_text(token)
             if token.type == "inline":
                 if include_nested or len(items) == 1:
                     items[0]["target"].append(" ".join(payload.split()))
@@ -153,7 +154,7 @@ def _inline_rows(raw):
     heading = False
     for token in parser.parse(raw.decode("utf-8")):
         payload = _markdown_token_text(token)
-        if payload is not None and token.type != "inline":
+        if token.type in _MARKDOWN_TEXT_TOKENS and token.type != "inline":
             if current:
                 current.append(payload)
             continue
@@ -171,15 +172,17 @@ def _inline_rows(raw):
             rows.append({"target": "".join(current)})
             current = []
         if has_badge:
+            remaining = []
             for child in children:
                 if _is_badge(child):
                     current.append(child.content)
                 else:
-                    current.append(_markdown_token_text(child))
+                    remaining.append(child)
+            current.append(_markdown_inline_text(remaining))
         else:
             if current:
                 current.append("\n\n")
-            current.append("".join(_markdown_token_text(child) for child in children))
+            current.append(_markdown_inline_text(children))
     if current:
         rows.append({"target": "".join(current)})
     if len(rows) != count:
@@ -188,20 +191,43 @@ def _inline_rows(raw):
 
 
 def _markdown_token_text(token):
-    """Return the text payload for any Markdown token that can carry content."""
-    if token.type not in _MARKDOWN_TEXT_TOKENS:
-        return None
+    """Return a string for every token, retaining destinations and image alt text."""
     if token.type == "fence":
         return f"```{token.info}\n{token.content}```"
     if token.type in ("softbreak", "hardbreak"):
         return "\n"
-    return token.content
+    if token.type == "link_open":
+        return (token.attrs or {}).get("href", "")
+    if token.type in _MARKDOWN_TEXT_TOKENS:
+        return token.content or ""
+    return ""
+
+
+def _markdown_inline_text(children):
+    """Render inline children as strings, including link destinations deliberately."""
+    rendered = []
+    index = 0
+    while index < len(children):
+        child = children[index]
+        if child.type == "link_open":
+            end = next((position for position in range(index + 1, len(children))
+                        if children[position].type == "link_close"), None)
+            if end is not None:
+                label = "".join(_markdown_token_text(part)
+                                for part in children[index + 1:end])
+                destination = _markdown_token_text(child)
+                rendered.append(f"{label} ({destination})" if label else destination)
+                index = end + 1
+                continue
+        rendered.append(_markdown_token_text(child))
+        index += 1
+    return "".join(rendered)
 
 
 def _markdown_text(text):
     """Extract Markdown payload through the shared token rendering rule."""
-    return "\n".join(payload for token in MarkdownIt().parse(text)
-                      if (payload := _markdown_token_text(token)) is not None)
+    return "\n".join(_markdown_token_text(token) for token in MarkdownIt().parse(text)
+                      if token.type in _MARKDOWN_TEXT_TOKENS)
 
 
 def _is_badge(token):

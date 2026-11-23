@@ -82,6 +82,10 @@ def make_findings(run_id, reviewed_head_sha, source_kind, source_id, raw):
     if source_kind not in KINDS or not source_id:
         raise ValueError("invalid finding source identity")
     data = raw if isinstance(raw, bytes) else raw.encode()
+    if not data.decode("utf-8").strip():
+        label = {"pre_review": "pre-review", "luna": "Luna",
+                 "cloud_review": "cloud", "codex_inline": "inline"}[source_kind]
+        raise ValueError(f"empty {label} findings")
     if source_kind == "cloud_review":
         rows = _cloud_rows(data)
     elif source_kind == "codex_inline":
@@ -125,7 +129,7 @@ def _cloud_target(item, description=None):
 def _luna_rows(raw):
     """Parse Luna's producer-defined four-field pipe record after source validation."""
     text = raw.decode("utf-8").strip()
-    if text in ("NO FINDINGS", "no issue"):
+    if text == "NO FINDINGS":
         return []
     pattern = re.compile(r"P[0-2] \| [^\s|]+:[1-9][0-9]* \| [^|\s][^|\n]* \| [^|\s][^|\n]*")
     rows = []
@@ -244,6 +248,15 @@ def source_receipt(source_kind, source_id, status, raw=None, finding_count=0):
     digest = _sha(raw) if isinstance(raw, bytes) else None
     if status == "complete" and not isinstance(raw, bytes):
         status = "malformed"
+    elif status == "complete":
+        if not raw.decode("utf-8").strip():
+            label = {"pre_review": "pre-review", "luna": "Luna",
+                     "cloud_review": "cloud", "codex_inline": "inline"}.get(source_kind, "review")
+            raise ValueError(f"empty {label} findings")
+        if source_kind == "luna":
+            parsed = make_findings("receipt-validation", "0" * 40, source_kind, source_id, raw)
+            if len(parsed) != finding_count:
+                raise ValueError("review findings receipt count mismatch")
     receipt = {"source_kind": source_kind, "source_id": source_id, "status": status,
                "raw_sha256": digest, "finding_count": finding_count}
     Draft7Validator(RECEIPT_SCHEMA).validate(receipt)

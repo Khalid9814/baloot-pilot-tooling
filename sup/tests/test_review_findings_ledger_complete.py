@@ -24,7 +24,10 @@ KINDS = ("pre_review", "luna", "cloud_review", "codex_inline")
 
 
 def complete_receipts():
-    return [source_receipt(kind, "source:" + kind, "complete", b"", 0) for kind in KINDS]
+    empty_results = {"pre_review": b"VERDICT: APPROVE\n", "luna": b"NO FINDINGS\n",
+                     "cloud_review": b"Claude review PASS\n", "codex_inline": b"No findings.\n"}
+    return [source_receipt(kind, "source:" + kind, "complete", empty_results[kind], 0)
+            for kind in KINDS]
 
 
 class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
@@ -59,6 +62,19 @@ class ReviewFindingsLedgerCompleteTests(unittest.TestCase):
                     b"NO FINDINGS\n" + valid):
             with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "malformed Luna"):
                 make_findings("run", HEAD, "luna", "review:1", raw)
+
+    def test_empty_or_whitespace_source_is_incomplete_for_every_kind(self):
+        messages = {"pre_review": "empty pre-review findings", "luna": "empty Luna findings",
+                    "cloud_review": "empty cloud findings", "codex_inline": "empty inline findings"}
+        for kind in KINDS:
+            for raw in (b"", b" \t\r\n "):
+                with self.subTest(kind=kind, raw=raw):
+                    with self.assertRaisesRegex(ValueError, "^" + messages[kind] + "$"):
+                        make_findings("run", HEAD, kind, "source:1", raw)
+                    with self.assertRaisesRegex(ValueError, "^" + messages[kind] + "$"):
+                        source_receipt(kind, "source:1", "complete", raw, 0)
+        with self.assertRaisesRegex(ValueError, "^malformed Luna findings$"):
+            make_findings("run", HEAD, "luna", "source:1", b"no issue\n")
 
     def test_markdown_tokens_preserve_multiline_finding_targets(self):
         raw = (b"- Finding targets [sup/a.py](https://example.test/a)\n"

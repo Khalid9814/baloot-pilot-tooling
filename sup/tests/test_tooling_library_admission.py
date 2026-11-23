@@ -1,9 +1,16 @@
-"""Library admission plan and helper contracts."""
+"""Library admission validation and publication helper contracts."""
+import contextlib
 import importlib.util
+import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from sup.tests import test_tooling_pilot
 
 MODULE = Path(__file__).resolve().parents[1] / 'engine' / 'tooling_pilot.py'
 spec = importlib.util.spec_from_file_location('tooling_admission', MODULE)
@@ -13,60 +20,196 @@ spec.loader.exec_module(pilot)
 
 class LibraryAdmission(unittest.TestCase):
     allowed = ['a.py']
-    standard = 'Plan | json | json.loads | Python 3.12.16 Library Reference, json, checked 2026-11-23 | a.py'
-    package = 'Render | markdown-it-py@3.0.0 | MarkdownIt | API docs, 3.0.0, checked 2026-11-23 | a.py'
+    standard = (
+        'Plan | json | json.loads | Python 3.12.16 Library Reference, json, '
+        'checked 2026-11-23 | a.py'
+    )
+    package = (
+        'Render | markdown-it-py@3.0.0 | MarkdownIt | API docs, 3.0.0, '
+        'checked 2026-11-23 | a.py'
+    )
+    exception = (
+        'exception | need | candidates do not cover need | cited spec | '
+        'edge and bypass tests'
+    )
 
     def plan(self, rows=None):
-        return {'files': ['a.py'], 'approach': 'reuse', 'reuse': 'stdlib', 'tests': ['test'],
-                'library_admission': rows if rows is not None else [self.standard]}
+        return {
+            'files': ['a.py'],
+            'approach': 'reuse',
+            'reuse': 'stdlib',
+            'tests': ['test'],
+            'library_admission': rows if rows is not None else [self.standard],
+        }
 
-    def test_valid_stdlib_package_exception_and_none_are_preserved(self):
-        exception = 'exception | need | candidates do not cover need | cited spec | edge and bypass tests'
-        for row in ([self.standard], [self.package], [exception], ['none | no generic logic is added']):
-            with self.subTest(row=row):
-                self.assertEqual(pilot.normalize(self.plan(row), self.allowed)['library_admission'], row)
+    def write_json(self, path, value):
+        path.write_text(json.dumps(value), encoding='utf-8')
+
+    def action(self, *args):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            pilot.admission_action(['tooling_pilot.py', 'admission', *map(str, args)])
+        return output.getvalue()
+
+    def run_slot(self, value):
+        slot = test_tooling_pilot.ToolingPilot()
+        slot.setUp()
+        self.addCleanup(slot.doCleanups)
+        result = slot.run_slot(
+            TEST_ISSUE='7',
+            TEST_ISSUE_BODY='## Allowed files\n- `a.txt`\n',
+            TEST_PLAN=json.dumps(value),
+        )
+        return slot, result
+
+    def test_valid_stdlib_packages_exception_and_none(self):
+        package_rows = [
+            f'Render | {name}@{version} | API | docs, {version}, checked date | a.py'
+            for name, version in pilot.admitted_libraries().items()
+        ]
+        rows_to_check = [
+            [self.standard],
+            *([row] for row in package_rows),
+            [self.exception],
+            ['none | no generic logic is added'],
+        ]
+        for rows in rows_to_check:
+            with self.subTest(rows=rows):
+                result = pilot.normalize(self.plan(rows), self.allowed)
+                self.assertEqual(result['library_admission'], rows)
 
     def test_plan_without_library_admission_refuses_before_writer(self):
         value = self.plan()
         del value['library_admission']
-        with self.assertRaisesRegex(ValueError, '^plan library admission missing$'):
-            pilot.normalize(value, self.allowed)
+        value['files'] = ['a.txt']
+        slot, result = self.run_slot(value)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('plan library admission missing', slot.log.read_text())
+        calls = slot.calls_made()
+        self.assertEqual(sum(line.startswith('codex ') for line in calls), 1)
+        self.assertFalse(any('workspace-write' in line for line in calls))
+        self.assertFalse(any(line.startswith('git push ') for line in calls))
+        self.assertFalse(any(line.startswith('gh pr create ') for line in calls))
 
     def test_malformed_admission_rows_refuse(self):
-        malformed = [[], ['x | y'], ['Plan | json || doc | file'],
-                     ['none | reason', self.standard], ['x\ny | z'], ['x | y | z | `f` | q']]
+        malformed = [
+            [],
+            ['x | y'],
+            ['Plan | json || doc | file'],
+            ['none | reason', self.standard],
+            ['none | first', 'none | second'],
+            ['x\ny | z | api | docs | file'],
+            ['x\x01y | z | api | docs | file'],
+            ['x\x85y | z | api | docs | file'],
+            ['x | y | z | `f` | q'],
+        ]
         for rows in malformed:
-            with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, 'plan library admission malformed'):
+            with self.subTest(rows=rows), self.assertRaisesRegex(
+                    ValueError, '^plan library admission malformed$'):
                 pilot.normalize(self.plan(rows), self.allowed)
 
     def test_unknown_or_wrong_version_library_refuses(self):
-        for provider in ('made-up@1.0', 'jsonschema@4.10.2', 'jsonschema'):
+        providers = ('made-up@1.0', 'jsonschema@4.10.2', 'jsonschema')
+        for provider in providers:
             row = f'Need | {provider} | api | docs | a.py'
-            with self.subTest(provider=provider), self.assertRaisesRegex(
-                    ValueError, '^plan library not admitted\\nDEPENDENCY_REQUEST: '):
-                pilot.normalize(self.plan([row]), self.allowed)
+            with self.subTest(provider=provider):
+                with self.assertRaises(ValueError) as caught:
+                    pilot.normalize(self.plan([row]), self.allowed)
+                lines = str(caught.exception).splitlines()
+                self.assertEqual(lines[0], 'plan library not admitted')
+                self.assertEqual(
+                    lines[1],
+                    f'DEPENDENCY_REQUEST: {provider} | Need | missing from admitted lock',
+                )
+
+    def test_failure_comment_contains_dependency_request(self):
+        row = 'Need | unknown-pkg@9.0 | api | docs | a.txt'
+        value = self.plan([row])
+        value['files'] = ['a.txt']
+        slot, result = self.run_slot(value)
+        self.assertEqual(result.returncode, 1)
+        calls = slot.calls_made()
+        comments = [line for line in calls if 'Pilot could not prepare this issue:' in line]
+        self.assertTrue(comments)
+        self.assertIn(
+            'plan refused: plan library not admitted DEPENDENCY_REQUEST:',
+            comments[-1],
+        )
+        self.assertIn('unknown-pkg@9.0 | Need | missing from admitted lock', comments[-1])
+        self.assertFalse(any('workspace-write' in line for line in calls))
+        self.assertFalse(any(line.startswith('git push ') for line in calls))
+        self.assertFalse(any(line.startswith('gh pr create ') for line in calls))
+
+    def test_dependency_request_comment_is_bounded_in_utf8(self):
+        row = f'Need | {"🤖" * 115}@1 | api | docs | a.py'
+        with tempfile.TemporaryDirectory() as temp:
+            issue = Path(temp) / 'issue.md'
+            raw = Path(temp) / 'plan.json'
+            output = Path(temp) / 'normalized.json'
+            issue.write_text('## Allowed files\n- `a.py`\n', encoding='utf-8')
+            self.write_json(raw, self.plan([row]))
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                result = pilot.main(['tooling_pilot.py', str(issue), str(raw), str(output)])
+        lines = errors.getvalue().splitlines()
+        self.assertEqual(result, 1)
+        self.assertEqual(lines[0], 'plan library not admitted')
+        self.assertTrue(lines[1].startswith('DEPENDENCY_REQUEST: '))
+        self.assertLessEqual(len('\n'.join(lines).encode('utf-8')), 500)
 
     def test_none_requires_specific_reason(self):
         for row in ('none | ', 'none |   '):
-            with self.subTest(row=row), self.assertRaisesRegex(ValueError, 'plan library admission malformed'):
+            with self.subTest(row=row), self.assertRaisesRegex(
+                    ValueError, '^plan library admission malformed$'):
                 pilot.normalize(self.plan([row]), self.allowed)
 
     def test_admission_entry_bounds_and_preservation(self):
-        # A syntactically valid long entry remains intact through neutralization.
-        prefix, suffix = 'Need | json | ', ' | docs | a.py'
-        entry = prefix + 'x' * (300 - len(prefix) - len(suffix)) + suffix
-        self.assertEqual(len(pilot.validate_admission([entry])[0]), len(entry))
-        with self.assertRaisesRegex(ValueError, 'plan library admission malformed'):
-            pilot.validate_admission([entry + 'x'])
+        prefix = 'Need | json | '
+        suffix = ' | docs | a.py'
+        raw = prefix + ('x' * (300 - len(prefix) - len(suffix))) + suffix
+        normalized = pilot.validate_admission([raw])[0]
+        self.assertEqual(len(normalized), 300)
+        self.assertEqual(normalized, raw)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            body = Path(temp) / 'body.md'
+            body.write_text('Summary', encoding='utf-8')
+            self.write_json(path, self.plan([raw]))
+            self.assertIn(raw, self.action('body', body, path))
+        unsafe_values = (
+            'Need | json | Closes #123 | docs | a.py',
+            'Need | json | @x | docs | a.py',
+            'Need | json | https://github.com/org/repo | docs | a.py',
+        )
+        for value in unsafe_values:
+            with self.subTest(value=value):
+                result = pilot.validate_admission([value])[0]
+                self.assertNotIn('Closes #123', result)
+                self.assertNotIn('@x', result)
+                self.assertNotIn('github.com', result)
+        with self.assertRaisesRegex(
+                ValueError, '^plan library admission malformed$'):
+            pilot.validate_admission([raw + 'x'])
+
+    def test_aggregate_limit_applies_in_normalizer_not_render(self):
+        rows = []
+        for index in range(34):
+            prefix = f'Need {index} | json | '
+            suffix = ' | docs | a.py'
+            rows.append(prefix + ('x' * (300 - len(prefix) - len(suffix))) + suffix)
+        self.assertEqual(max(map(len, rows)), 300)
+        with self.assertRaisesRegex(
+                ValueError, '^plan library admission malformed$'):
+            pilot.normalize(self.plan(rows), self.allowed)
 
     def test_admission_inventory_bootstrap_and_json_authoritative(self):
         self.assertEqual(pilot.admitted_libraries()['jsonschema'], '4.10.3')
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / 'sup'
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / 'sup'
             (root / 'engine').mkdir(parents=True)
             (root / 'ci').mkdir()
-            path = root / 'ci' / 'admitted-libraries.json'
-            path.write_text(json.dumps({'approved': '1.2'}))
+            inventory = root / 'ci' / 'admitted-libraries.json'
+            inventory.write_text('{"approved":"1.2"}', encoding='utf-8')
             original = pilot.__file__
             try:
                 pilot.__file__ = str(root / 'engine' / 'tooling_pilot.py')
@@ -74,12 +217,181 @@ class LibraryAdmission(unittest.TestCase):
             finally:
                 pilot.__file__ = original
 
-    def test_prompt_and_body_helpers_include_frozen_rows(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            plan = Path(tmp) / 'plan.json'
-            plan.write_text(json.dumps(self.plan()))
-            prompt = pilot.admission_action(['tooling_pilot.py', 'admission', 'prompt', str(plan)])
-            self.assertEqual(prompt, 0)
+    def test_render_excludes_admission_from_legacy_character_cap(self):
+        rows = [f'Need {index} | json | api | docs | a.py' for index in range(50)]
+        plan = self.plan(rows)
+        self.assertLessEqual(len(pilot.render(plan)), pilot.MAX_RENDERED)
+
+    def test_prompt_contains_frozen_admission_block(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            self.write_json(path, self.plan([self.standard]))
+            prompt = self.action('prompt', path)
+        self.assertIn('## Frozen LIBRARY_ADMISSION', prompt)
+        self.assertIn(self.standard, prompt)
+        self.assertIn('CPython 3.12.16 stdlib or an admitted library', prompt)
+        self.assertIn('DEPENDENCY_REQUEST', prompt)
+        shell = MODULE.with_name('tooling-pilot.sh').read_text(encoding='utf-8')
+        self.assertIn('admission prompt "$RUN/plan.json"', shell)
+        guidance = MODULE.parents[2].joinpath('SUPERVISOR_CHECK.md').read_text()
+        self.assertIn(
+            'LIBRARY_ADMISSION_EXCEPTION: APPROVED | <exact entry> | <reviewed head sha>',
+            guidance,
+        )
+        self.assertIn('Rejection or a missing receipt blocks merge approval', guidance)
+
+    def test_prompt_marks_exception_for_non_author_review(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            self.write_json(path, self.plan([self.exception]))
+            prompt = self.action('prompt', path)
+        self.assertIn('non-author approval before merge', prompt)
+
+    def test_pr_body_contains_frozen_rows_and_exception_marker_only_for_exception(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            body = Path(temp) / 'body.md'
+            body.write_text('## Summary\nReady\n', encoding='utf-8')
+            self.write_json(path, self.plan([self.standard]))
+            ordinary = self.action('body', body, path)
+            self.assertIn('## LIBRARY_ADMISSION\n```text', ordinary)
+            self.assertIn(self.standard, ordinary)
+            self.assertNotIn('LIBRARY_ADMISSION_REVIEW: REQUIRED', ordinary)
+            self.write_json(path, self.plan([self.exception]))
+            exceptional = self.action('body', body, path)
+        self.assertIn('LIBRARY_ADMISSION_REVIEW: REQUIRED', exceptional)
+
+    def test_pr_body_neutralizes_closing_mentions_and_urls(self):
+        raw = 'Need | json | Closes #123 @x https://github.com/a/b | docs | a.py'
+        row = pilot.validate_admission([raw])[0]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            body = Path(temp) / 'body.md'
+            body.write_text('Summary', encoding='utf-8')
+            self.write_json(path, self.plan([raw]))
+            result = self.action('body', body, path)
+        self.assertIn(row, result)
+        self.assertNotIn('Closes #123', result)
+        self.assertNotIn('@x', result)
+        self.assertNotIn('github.com', result)
+
+    def test_pr_body_changed_entry_refuses_before_create(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            body = Path(temp) / 'body.md'
+            body.write_text(
+                '## LIBRARY_ADMISSION\n```text\nother row\n```\n',
+                encoding='utf-8',
+            )
+            self.write_json(path, self.plan([self.standard]))
+            with self.assertRaisesRegex(
+                    ValueError, '^PR library admission missing$'):
+                pilot.admission_action([
+                    'tooling_pilot.py', 'admission', 'body', str(body), str(path)
+                ])
+
+    def test_pr_body_missing_entry_refuses_before_create(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            body = Path(temp) / 'body.md'
+            body.write_text('Summary', encoding='utf-8')
+            self.write_json(path, self.plan([self.standard]))
+            with mock.patch.object(pilot, '_render_admission_section', return_value=''):
+                with self.assertRaisesRegex(
+                        ValueError, '^PR library admission missing$'):
+                    pilot.admission_action([
+                        'tooling_pilot.py', 'admission', 'body', str(body), str(path)
+                    ])
+
+    def test_repair_parses_text_fence_and_carries_exact_rows(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'body.md'
+            path.write_text(
+                '## Summary\ntext\n\n## LIBRARY_ADMISSION\n```text\n'
+                + self.standard + '\n```\n',
+                encoding='utf-8',
+            )
+            output = self.action('repair', path)
+        self.assertIn('Carried LIBRARY_ADMISSION entries:', output)
+        self.assertIn(self.standard, output)
+
+    def test_repair_requires_frozen_admission(self):
+        with tempfile.TemporaryDirectory() as temp:
+            body = Path(temp) / 'body.md'
+            plan = Path(temp) / 'plan.json'
+            body.write_text(
+                '## LIBRARY_ADMISSION\n```text\n' + self.standard + '\n```\n',
+                encoding='utf-8',
+            )
+            self.write_json(plan, self.plan([self.package]))
+            with self.assertRaisesRegex(
+                    ValueError, '^plan library admission malformed$'):
+                pilot.admission_action([
+                    'tooling_pilot.py', 'admission', 'repair', str(body), str(plan)
+                ])
+
+    def test_repair_requires_markdown_text_fence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            body = Path(temp) / 'body.md'
+            body.write_text(
+                '## LIBRARY_ADMISSION\n' + self.standard + '\n', encoding='utf-8'
+            )
+            with self.assertRaisesRegex(
+                    ValueError, '^plan library admission malformed$'):
+                pilot.admission_action([
+                    'tooling_pilot.py', 'admission', 'repair', str(body)
+                ])
+
+    def test_exception_marks_pr_for_non_author_review(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            self.write_json(path, self.plan([self.exception]))
+            calls = []
+
+            def run(args, **kwargs):
+                calls.append(args)
+                return subprocess.CompletedProcess(args, 0)
+
+            with mock.patch.object(pilot.subprocess, 'run', side_effect=run):
+                label = self.action('label', path, 'owner/repo')
+            self.assertEqual(label.strip(), 'pilot:library-exception')
+            self.assertEqual(calls[0][1:4], ['label', 'create', 'pilot:library-exception'])
+        shell = MODULE.with_name('tooling-pilot.sh').read_text(encoding='utf-8')
+        self.assertIn('gh pr create', shell)
+        self.assertIn('LIB_LABEL=$(admission label "$RUN/plan.json" "$REPO")', shell)
+        self.assertIn('${LIB_LABEL:+--label "$LIB_LABEL"}', shell)
+        self.assertIn('--add-label "$LIB_LABEL"', shell)
+        self.assertIn('gh pr view "$REPAIR_PR" -R "$REPO" --json body', shell)
+        self.assertIn('admission repair "$RUN/repair-body.md" >> "$RUN/plan-request.md"', shell)
+        self.assertIn(
+            'admission repair "$RUN/repair-body.md" "$RUN/plan.json"',
+            shell,
+        )
+
+    def test_exception_label_create_conflict_confirms_existing_label(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            self.write_json(path, self.plan([self.exception]))
+            calls = []
+
+            def run(args, **kwargs):
+                calls.append(args)
+                return subprocess.CompletedProcess(args, 1 if len(calls) == 1 else 0)
+
+            with mock.patch.object(pilot.subprocess, 'run', side_effect=run):
+                label = self.action('label', path, 'owner/repo')
+        self.assertEqual(label.strip(), 'pilot:library-exception')
+        self.assertEqual([call[1] for call in calls], ['label', 'label'])
+        self.assertEqual([call[2] for call in calls], ['create', 'view'])
+
+    def test_non_exception_does_not_create_or_return_label(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            self.write_json(path, self.plan([self.standard]))
+            with mock.patch.object(pilot.subprocess, 'run') as run:
+                label = self.action('label', path, 'owner/repo')
+        self.assertEqual(label, '')
+        run.assert_not_called()
 
 
 if __name__ == '__main__':

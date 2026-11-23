@@ -196,7 +196,14 @@ class PlanOrchestration(unittest.TestCase):
         self.assertIn('## Implementation plan', self.slot.calls.read_text())
 
     def test_failure_comment_bound_and_neutralized_path_reason(self):
-        self.assert_refused_before_write_or_push('{"files":["@someone Closes #99"],"approach":"a","reuse":"b","tests":["c"],"library_admission":["none | no generic logic is added"]}')
+        invalid = json.dumps({
+            'files': ['@someone Closes #99'],
+            'approach': 'a',
+            'reuse': 'b',
+            'tests': ['c'],
+            'library_admission': ['none | no generic logic is added'],
+        })
+        self.assert_refused_before_write_or_push(invalid)
         output = self.slot.calls.read_text()
         comments = [line for line in output.splitlines() if 'Pilot could not prepare this issue:' in line]
         self.assertTrue(comments)

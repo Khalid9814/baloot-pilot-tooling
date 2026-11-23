@@ -126,7 +126,15 @@ if [[ "$5" == read-only ]]; then
   elif [ -n "$TEST_PLAN" ]; then printf '%s' "$TEST_PLAN" > "$out"
   else
     allowed=$(printf '%s\n' "$request" | tr -d '\r' | awk '/^## Allowed files$/{found=1;next} found && /^- `/{sub(/^- `/, "");sub(/`.*/, "");print;exit}')
-    printf '{"files":["%s"],"approach":"two phases","reuse":"existing gate and label helpers","tests":["existing tooling pilot tests"],"library_admission":["none | no generic logic is added"]}' "$allowed" > "$out"
+    cat > "$out" <<JSON
+{
+  "files": ["$allowed"],
+  "approach": "two phases",
+  "reuse": "existing gate and label helpers",
+  "tests": ["existing tooling pilot tests"],
+  "library_admission": ["none | no generic logic is added"]
+}
+JSON
   fi
   case "$TEST_PLAN_ACTION" in
     write) echo planner > "$repo/planner-output.txt" ;;

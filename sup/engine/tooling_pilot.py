@@ -1,6 +1,7 @@
 """Bounded planning artifact validation for the tooling pilot."""
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 from markdown_it import MarkdownIt
@@ -397,7 +398,8 @@ def normalize(value, allowed):
         raise ValueError('tests must be a nonempty list of at most 50 items')
     clean_files = []
     for path in files:
-        if not isinstance(path, str) or not path or path.startswith('/') or '\\' in path or re.match(r'^[A-Za-z]:', path):
+        if (not isinstance(path, str) or not path or path.startswith('/') or '\\' in path
+                or re.match(r'^[A-Za-z]:', path)):
             raise ValueError('unsafe plan path')
         parts = path.split('/')
         if any(part in ('', '.', '..') for part in parts):
@@ -432,7 +434,8 @@ def validate_admission(rows):
     result = []
     for row in rows:
         if (not isinstance(row, str) or len(row) > 300
-                or any(ord(c) < 32 or ord(c) == 127 for c in row) or '`' in row):
+                or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in row)
+                or '`' in row):
             raise ValueError('plan library admission malformed')
         clean = _neutralize(row, 300)
         fields = [part.strip() for part in clean.split('|')]
@@ -457,12 +460,9 @@ def validate_admission(rows):
     if sum(map(len, result)) > 10000:
         raise ValueError('plan library admission malformed')
     return result
-
-
 def _unadmitted(provider, need):
     request = _neutralize(f'{provider} | {_neutralize(need, 120)} | missing from admitted lock', 120)
     return ValueError('plan library not admitted\nDEPENDENCY_REQUEST: ' + request)
-
 
 def admitted_libraries():
     path = Path(__file__).resolve().parents[1] / 'ci' / 'admitted-libraries.json'
@@ -470,7 +470,6 @@ def admitted_libraries():
         return BOOTSTRAP_LIBRARIES
     data = json.loads(path.read_text(encoding='utf-8'))
     return data if isinstance(data, dict) else {}
-
 
 def admission_action(argv):
     action, source = argv[2], Path(argv[3])
@@ -480,42 +479,86 @@ def admission_action(argv):
     elif action == 'body':
         plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
     rows = plan.get('library_admission', []) if isinstance(plan, dict) else []
+    if action in ('prompt', 'body', 'label'):
+        rows = validate_admission(rows)
     marker = any(x.startswith('exception |') for x in rows)
     if action == 'prompt':
         print('\n## Frozen LIBRARY_ADMISSION\n' + '\n'.join(rows))
         print('\nUse CPython 3.12.16 stdlib or an admitted library. Missing packages require DEPENDENCY_REQUEST.')
-        if marker: print('Exceptions require non-author approval before merge.')
+        if marker:
+            print('Exceptions require non-author approval before merge.')
     elif action == 'body':
         body = source.read_text(encoding='utf-8')
         plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
-        rows = plan['library_admission']
-        section = '\n## LIBRARY_ADMISSION\n```text\n' + '\n'.join(rows) + '\n```\n'
-        if marker: section += '\nLIBRARY_ADMISSION_REVIEW: REQUIRED\n'
-        if len(section) > 10000: raise ValueError('plan library admission malformed')
-        if not all(row in section for row in rows): raise ValueError('PR library admission missing')
+        rows = validate_admission(plan['library_admission'])
+        if '## LIBRARY_ADMISSION' in body:
+            existing = _admission_rows(body)
+            if existing != rows:
+                raise ValueError('PR library admission missing')
+        section = _render_admission_section(rows)
+        if marker:
+            section += '\nLIBRARY_ADMISSION_REVIEW: REQUIRED\n'
+        if len(section) > 10000:
+            raise ValueError('plan library admission malformed')
+        if not all(row in section for row in rows):
+            raise ValueError('PR library admission missing')
         print(body + section)
     elif action == 'label':
-        if marker: print('pilot:library-exception')
+        if marker:
+            label = 'pilot:library-exception'
+            repository = argv[4]
+            created = subprocess.run(
+                ['gh', 'label', 'create', label, '-R', repository, '--color', '5319e7'],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            if created.returncode:
+                viewed = subprocess.run(
+                    ['gh', 'label', 'view', label, '-R', repository],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+                if viewed.returncode:
+                    raise ValueError('library exception label unavailable')
+            print(label)
     elif action == 'repair':
-        tokens = MarkdownIt('commonmark').parse(source.read_text(encoding='utf-8'))
-        found = []
-        for i, token in enumerate(tokens[:-1]):
-            if (token.type == 'heading_open' and token.tag == 'h2'
-                    and tokens[i + 1].type == 'inline'
-                    and tokens[i + 1].content == 'LIBRARY_ADMISSION'):
-                fence = next((t for t in tokens[i+2:] if t.type == 'fence'), None)
-                if fence: found = fence.content.rstrip('\n').split('\n')
-                break
+        found = _admission_rows(source.read_text(encoding='utf-8'))
         if len(argv) > 4:
             plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
-            if found != plan.get('library_admission'): raise ValueError('plan library admission malformed')
-        elif not found: raise ValueError('plan library admission malformed')
+            if found != plan.get('library_admission'):
+                raise ValueError('plan library admission malformed')
+        elif not found:
+            raise ValueError('plan library admission malformed')
         print('\nCarried LIBRARY_ADMISSION entries:\n' + '\n'.join(found))
     else:
         raise ValueError('unknown admission action')
     return 0
+def _admission_rows(body):
+    tokens = MarkdownIt('commonmark').parse(body)
+    headings = [index for index, token in enumerate(tokens)
+                if token.type == 'heading_open' and token.tag == 'h2'
+                and index + 2 < len(tokens)
+                and tokens[index + 1].type == 'inline'
+                and tokens[index + 1].content == 'LIBRARY_ADMISSION'
+                and tokens[index + 2].type == 'heading_close']
+    if len(headings) != 1:
+        return []
+    start = headings[0] + 3
+    while start < len(tokens) and tokens[start].type == 'blank_line':
+        start += 1
+    if start >= len(tokens) or tokens[start].type != 'fence':
+        return []
+    if tokens[start].info.strip() != 'text':
+        return []
+    try:
+        return validate_admission(tokens[start].content.rstrip('\n').split('\n'))
+    except ValueError:
+        return []
 
-
+def _render_admission_section(rows):
+    return '\n## LIBRARY_ADMISSION\n```text\n' + '\n'.join(rows) + '\n```\n'
 def read_plan(path):
     plan_path = Path(path)
     if plan_path.stat().st_size > MAX_PLAN_BYTES:
@@ -536,7 +579,8 @@ def read_plan(path):
 
 def main(argv):
     try:
-        if len(argv) > 2 and argv[1] == 'admission': return admission_action(argv)
+        if len(argv) > 2 and argv[1] == 'admission':
+            return admission_action(argv)
         issue, raw, output = map(Path, argv[1:4])
         plan = normalize(read_plan(raw), allowed_paths(issue.read_text(encoding='utf-8')))
         output.write_text(json.dumps(plan, ensure_ascii=False), encoding='utf-8')
@@ -544,12 +588,13 @@ def main(argv):
         message = str(exc)
         if message.startswith('plan library not admitted\nDEPENDENCY_REQUEST: '):
             print('plan library not admitted', file=sys.stderr)
-            print('DEPENDENCY_REQUEST: ' + _neutralize(message.split('\n', 1)[1].split(': ', 1)[1], 120), file=sys.stderr)
+            request = message.split('\n', 1)[1].split(': ', 1)[1]
+            bounded = _neutralize(request, 120).encode('utf-8')[:450].decode('utf-8', 'ignore')
+            print('DEPENDENCY_REQUEST: ' + bounded, file=sys.stderr)
         else:
             print(neutralize(message)[:500], file=sys.stderr)
         return 1
     return 0
-
 
 if __name__ == '__main__':
     raise SystemExit(main(sys.argv))

@@ -8,7 +8,7 @@ import tempfile
 
 from jsonschema import Draft7Validator
 from markdown_it import MarkdownIt
-from .findings import parse_findings as validate_source_findings
+from .findings import _BADGE as _INLINE_BADGE, parse_findings as validate_source_findings
 
 SCHEMA = "baloot-review-findings-detail/v1"
 KINDS = ("pre_review", "luna", "cloud_review", "codex_inline")
@@ -20,8 +20,6 @@ _MARKDOWN_TEXT_TOKENS = {"inline", "fence", "code_block", "html_block",
                          "text", "code_inline", "html_inline", "image",
                          "softbreak", "hardbreak"}
 _INLINE_LEGACY_FINDING = re.compile(r"^\s*(?:#{1,6}\s*)?(?:P[0-3]\b|Finding\s+\d+\b|\d+[.)]\s+\[(?:P[0-3])\])", re.I)
-_INLINE_BADGE = re.compile(
-    r"!\[P[0-3](?:\s+Badge)?\]\([^\n)]*img\.shields\.io/badge/P[0-3]-[^\n)]*\)", re.I)
 RECEIPT_SCHEMA = {"type": "object", "required": ["source_kind", "source_id", "status", "raw_sha256",
                                                   "finding_count", "findings_sha256"],
                   "properties": {"source_kind": {"enum": KINDS}, "source_id": {"type": "string", "minLength": 1},
@@ -45,7 +43,7 @@ def _sha(raw):
 
 def _normalize_newlines(raw):
     data = raw if isinstance(raw, bytes) else raw.encode("utf-8")
-    return data.replace(b"\r\n", b"\n")
+    return data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
 
 
 def _identity_source(raw, env=None, source_lines=()):

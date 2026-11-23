@@ -59,6 +59,8 @@ class ReviewFindingsLedgerReceiptTests(unittest.TestCase):
         after = make_findings("run", HEAD, "codex_inline", "source:normalization", crlf)[0]
         self.assertEqual(before["content_sha256"], after["content_sha256"])
         self.assertEqual(before["finding_id"], after["finding_id"])
+        lone_cr = make_findings("run", HEAD, "codex_inline", "source:normalization", lf.replace(b"\n", b"\r"))[0]
+        self.assertEqual(before["finding_id"], lone_cr["finding_id"])
 
     def test_complete_receipt_count_is_reconciled_for_every_source_kind(self):
         samples = {

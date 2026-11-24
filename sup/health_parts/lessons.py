@@ -33,18 +33,17 @@ def lessons_alerts(_module_context, /, path):
         with lock_path.open('rb') as lock:
             fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
             try:
-                result = validate_pending_locked(rules)
-                if isinstance(result, JournalRefusal):
-                    journal_alert = {'lessons-journal-recovery': (
-                        'CRIT', 'lesson journal recovery refused; intent retained')}
+                validate_pending_locked(rules)
             except JournalRefusal:
                 journal_alert = {'lessons-journal-recovery': (
                     'CRIT', 'lesson journal recovery refused; intent retained')}
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
-    except (OSError, BlockingIOError) as error:
+    except BlockingIOError:
+        pass
+    except OSError:
         pending = rules / '.standing-lessons.pending'
-        if isinstance(error, OSError) and (pending.exists() or pending.is_symlink()):
+        if pending.exists() or pending.is_symlink():
             journal_alert = {'lessons-journal-recovery': (
                 'CRIT', 'lesson journal recovery refused; intent retained')}
     shadow = _module_context['lesson_index_alerts'](rules)

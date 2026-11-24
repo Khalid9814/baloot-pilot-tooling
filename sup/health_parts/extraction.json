@@ -146,8 +146,8 @@
       "header": "def lessons_alerts(path):\n",
       "body_sha256": "0458a0a9b21a7a5e4fd7744d5c72d95e6bc421b76650fbf7531854bd94bd4c7b",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])",
-      "behavior_body_sha256": "470a994de8c0c8bbf093396f7736fe47fa73d8a12fadc723e3896925b7b56b94",
-      "behavior_reason": "P0-51: invalid journals raise CRIT; preserve installer intent and current alerts."
+      "behavior_body_sha256": "09534b1908048453988a29ffbd2da6e08e6f3a60383d52ae355576c39463a658",
+      "behavior_reason": "P0-51: invalid journals raise CRIT; busy locks keep the index-shadow WARN; preserve installer intent and current alerts."
     },
     {
       "name": "lesson_index_alerts",

@@ -174,6 +174,7 @@ class GitHubApplierTests(unittest.TestCase):
             'delivery': {
                 'outbox': 'telegram',
                 'block': question,
+                'ask_question': question,
                 'key': '',
                 'wake': ['owner'],
                 'marker': None,
@@ -242,6 +243,62 @@ class GitHubApplierTests(unittest.TestCase):
         )
         import decision_inventory
         self.assertTrue(decision_inventory.verified(self.state, marker.name))
+
+    def test_inflight_ask_defers_then_retry_publishes_marker_once(self):
+        self.setUpRepo()
+        fields, q, digest = self.seedApproval()
+        active_path = self.state/'owner-request.json'
+        active = json.loads(active_path.read_text())
+        ask = active['active']['delivery']['ask']
+        ask['status'] = 'inflight'
+        ask.pop('receipt')
+        active_path.write_text(json.dumps(active))
+        q['checkpoint_recorded'] = True
+        data = {'questions': {'inflight-github': q}}
+        marker = self.state/'owner-approved-github-7'
+
+        with patch.dict(os.environ, self.environment):
+            self.bridge.complete(data, q)
+
+        self.assertFalse(marker.exists())
+        self.assertNotEqual(q.get('application'), 'failed')
+        self.assertTrue(q['completion_pending'])
+
+        ask['status'] = 'sent'
+        ask['receipt'] = dict(
+            question_id=q['id'],
+            message_id=q['message_id'],
+            question_sha256=q['question_sha256'],
+        )
+        active_path.write_text(json.dumps(active))
+        with patch.dict(os.environ, self.environment):
+            self.bridge.complete(data, q)
+            self.bridge.complete(data, q)
+
+        self.assertEqual(
+            marker.read_text(),
+            f'{digest} ledger:2026-11-24T12:00:00Z {self.head}',
+        )
+        self.assertEqual(q['application'], 'github-approved')
+        self.assertFalse(q['completion_pending'])
+        self.assertEqual(list(self.state.glob(marker.name+'.prev-*')), [])
+
+    def test_mismatched_sent_ask_receipt_fails_terminally(self):
+        self.setUpRepo()
+        fields, q, _ = self.seedApproval()
+        active_path = self.state/'owner-request.json'
+        active = json.loads(active_path.read_text())
+        active['active']['delivery']['ask']['receipt']['message_id'] += 1
+        active_path.write_text(json.dumps(active))
+        q['checkpoint_recorded'] = True
+        data = {'questions': {'mismatched-github': q}}
+
+        with patch.dict(os.environ, self.environment):
+            self.bridge.complete(data, q)
+
+        self.assertEqual(q['application'], 'failed')
+        self.assertFalse(q['completion_pending'])
+        self.assertFalse((self.state/'owner-approved-github-7').exists())
 
     def test_read_only_source_checkout_still_publishes_approval(self):
         self.setUpRepo()

@@ -67,12 +67,25 @@ class ApplicationMethods:
                 ask = delivery.get('ask') if isinstance(delivery, dict) else None
                 ask_receipt = ask.get('receipt') if isinstance(ask, dict) else None
                 attempt = ask.get('attempt') if isinstance(ask, dict) else None
-                if (not active or not isinstance(delivery, dict) or
+                question = q.get('question')
+                question_sha256 = (
+                    request_api.hashlib.sha256(question.encode()).hexdigest()
+                    if isinstance(question, str) else None
+                )
+                if (not active or not isinstance(delivery, dict) or not isinstance(ask, dict) or
                     type(attempt) is not int or attempt < 1 or
                     active.get('kind') != 'GITHUB-APPROVAL' or
                     active.get('pr') != fields['pr'] or active.get('attempt') != attempt or
-                    ask.get('status') != 'sent' or delivery.get('key') != key or
-                    not isinstance(ask_receipt, dict) or
+                    delivery.get('key') != key or q.get('key') != key or
+                    delivery.get('ask_question') != question or
+                    q.get('id') != request_api.hashlib.sha256(key.encode()).hexdigest() or
+                    q.get('question_sha256') != question_sha256 or
+                    type(q.get('message_id')) is not int or q['message_id'] <= 0 or
+                    ask.get('status') not in ('inflight', 'sent')):
+                    raise refused('invalid GitHub approval key')
+                if ask.get('status') == 'inflight':
+                    raise self._owner_api.ConsumptionPending('owner ask delivery receipt pending')
+                if (not isinstance(ask_receipt, dict) or
                     ask_receipt.get('question_id') != q.get('id') or
                     ask_receipt.get('message_id') != q.get('message_id') or
                     ask_receipt.get('question_sha256') != q.get('question_sha256')):

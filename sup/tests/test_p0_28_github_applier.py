@@ -61,7 +61,7 @@ class GitHubApplierTests(unittest.TestCase):
             self.bridge.apply_github_approval({}, q, fields)
         self.assertFalse((self.state/'owner-approved-github-7').exists())
 
-    def test_receipt_reference_supplies_ledger_timestamp(self):
+    def test_invalid_receipt_reference_refuses(self):
         fields = telegram.github_approval_question(self.question())
         q = {'key': 'ghask-7-'+'a'*12+'-attempt-1', 'pending': {'answer': 'اعتمد'},
              'receipt': {'reference': 'ledger:bad'}}

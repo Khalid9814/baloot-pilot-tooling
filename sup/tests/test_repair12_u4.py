@@ -12,7 +12,6 @@ from unittest.mock import patch
 from sup.tests import test_agreement_producer as pf
 from sup.tests import test_plan_remedy as rf
 from sup.tests.test_polish3_b1_prep import function
-from sup.tests.support.initial_publication_heartbeat import InitialPublicationHeartbeat
 import agreement_producer as ap
 import packet_agreement as pa
 import task_custody as custody
@@ -184,7 +183,7 @@ class TraceSyntax(unittest.TestCase):
         self.assertEqual(open_result('1.0 openat(AT_FDCWD, "/x", O_RDONLY) = 3</x>(deleted)'),(3,'/x'))
 
 
-class InitialPublication(InitialPublicationHeartbeat, unittest.TestCase):
+class InitialPublication(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name);self.state=self.root/'baloot-state'

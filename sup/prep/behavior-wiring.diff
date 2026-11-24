@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '75e8c24af4fa06d09631aa22e95335235df7eb14e3d60bf4f47f8c33a18494f8':
+++    if hashlib.sha256(manifest_raw).hexdigest() != 'd068d7e1a29ff06b1a0621629d2da2c4cf3e9b2f51829deb79d16991be80421f':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -320,36 +320,31 @@
 +@@ -28 +64 @@
 +-  local pr=${1:-${fixpr:-${adopt:-}}}
 ++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
-+@@ -31,3 +67,14 @@
++@@ -31,3 +67,9 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -315,2 +592,18 @@
+@@ -315,2 +592,13 @@
 -+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
 -@@ -40 +40 @@
 +-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
 ++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
-++  [ ! -e "$S/.claim-heartbeat-$pr-$CLAIM_GENERATION.failed" ] || return 1
 ++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-++    local remote_check remote_renew
+++    local remote_check
 ++    remote_check="bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$'"
 ++    remote_check+=" '$CLAIM_GENERATION' lease"
-++    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_check" || return 1
-++    remote_renew="bash '${KW_S%/baloot-state}/sup/claim.sh' renew '$pr' sknana '$$'"
-++    remote_renew+=" '$CLAIM_GENERATION'"
-++    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_renew"
+++    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_check"
 ++  else
-++    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION" lease || return 1
-++    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" renew "$pr" khalidWorks $$ "$CLAIM_GENERATION"
+++    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION" lease
 ++  fi
-+@@ -35,0 +83 @@
++@@ -35,0 +78 @@
 ++  # Legacy claim-repair-v1 callers outside prep remain on the 18b allowlist.
-+@@ -40,5 +88,94 @@
-@@ -318,2 +611,3 @@
++@@ -40,5 +83,51 @@
+@@ -318,2 +606,3 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 +-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 +-}
-@@ -321,2 +615,101 @@
+@@ -321,2 +610,58 @@
 -+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
 ++    local remote_claim
@@ -374,41 +369,6 @@
 ++  CLAIM_TOKEN=${lease_values[1]}
 ++  unset CLAIM_LEASE_RESULT
 ++  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]] && [[ "$CLAIM_TOKEN" =~ ^[0-9a-f]{32}$ ]] || return 1
-++  CLAIM_HEARTBEAT_FILE="$S/.claim-heartbeat-$1-$CLAIM_GENERATION.failed"
-++  CLAIM_HEARTBEAT_STOP="$S/.claim-heartbeat-$1-$CLAIM_GENERATION.stop"
-++  if ! rm -f -- "$CLAIM_HEARTBEAT_FILE" "$CLAIM_HEARTBEAT_STOP"; then
-++    release_pr "$1"
-++    return 1
-++  fi
-++  (
-++    _heartbeat_sleep_pid=""
-++    stop_heartbeat_sleep() {
-++      [ -z "$_heartbeat_sleep_pid" ] || kill "$_heartbeat_sleep_pid" 2>/dev/null || true
-++      [ -z "$_heartbeat_sleep_pid" ] || wait "$_heartbeat_sleep_pid" 2>/dev/null || true
-++      exit 0
-++    }
-++    trap stop_heartbeat_sleep TERM
-++    while true; do
-++      command sleep "${CLAIM_HEARTBEAT_SECONDS:-30}" &
-++      _heartbeat_sleep_pid=$!
-++      wait "$_heartbeat_sleep_pid" || true
-++      _heartbeat_sleep_pid=""
-++      [ ! -e "$CLAIM_HEARTBEAT_STOP" ] || exit 0
-++      if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-++        remote_renew="bash '${KW_S%/baloot-state}/sup/claim.sh' renew '$1' sknana '$$' '$CLAIM_GENERATION'"
-++        printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_renew" || {
-++          printf 'renewal failed\n' > "$CLAIM_HEARTBEAT_FILE"
-++          exit 1
-++        }
-++      else
-++        printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" renew "$1" khalidWorks $$ "$CLAIM_GENERATION" || {
-++          printf 'renewal failed\n' > "$CLAIM_HEARTBEAT_FILE"
-++          exit 1
-++        }
-++      fi
-++    done
-++  ) >/dev/null 2>&1 &
-++  CLAIM_HEARTBEAT_PID=$!
 ++  if ! claim_fence "$1"; then
 ++    release_pr "$1"
 ++    return 1
@@ -417,15 +377,7 @@
 ++release_pr() {
 ++  [ -n "${1:-}" ] || return 0
 ++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
-++  local heartbeat_status=0 release_status=0
-++  if [ -n "${CLAIM_HEARTBEAT_PID:-}" ]; then
-++    : > "${CLAIM_HEARTBEAT_STOP:-/nonexistent}" || heartbeat_status=1
-++    kill "$CLAIM_HEARTBEAT_PID" 2>/dev/null || true
-++    wait "$CLAIM_HEARTBEAT_PID" 2>/dev/null || true
-++    CLAIM_HEARTBEAT_PID=
-++  fi
-++  [ ! -e "${CLAIM_HEARTBEAT_FILE:-/nonexistent}" ] || heartbeat_status=1
-++  rm -f -- "${CLAIM_HEARTBEAT_FILE:-/nonexistent}" "${CLAIM_HEARTBEAT_STOP:-/nonexistent}" || heartbeat_status=1
+++  local release_status=0
 ++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
 ++    local remote_release
 ++    remote_release="bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$"
@@ -444,16 +396,16 @@
 ++    fi
 ++  fi
 ++  [ "$release_status" = 0 ] || return "$release_status"
-++  return "$heartbeat_status"
+++  return 0
 ++}
-+@@ -47 +184,3 @@
++@@ -47 +136,3 @@
 +-  local snapshot rc
 ++  local snapshot baseline rc receipt
 ++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
 ++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
-+@@ -49,2 +188,17 @@
++@@ -49,2 +140,17 @@
 +-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +717,20 @@
+@@ -324,2 +669,20 @@
 -+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
 ++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
@@ -473,10 +425,10 @@
 ++  receipt="$S/.claim-refresh-receipt-$1.json"
 ++  if ! python3 - "$receipt" "$snapshot" "$baseline" "$1" "$CLAIM_GENERATION" <<'PYRECEIPT'
 ++import json,re,sys
-+@@ -52,24 +205,0 @@
++@@ -52,24 +157,0 @@
 +-root, pr = Path(sys.argv[1]), sys.argv[2]
 +-def scan():
-@@ -327,2 +738,22 @@
+@@ -327,2 +690,22 @@
 -+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
@@ -498,3 +450,51 @@
 +-            raise ValueError("state moved during read")
 +-        result[name] = dict(data=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest(), mtime_ns=after.st_mtime_ns)
 +-    if not result[f"evidence-{pr}.md"] or not result[f"evidence-{pr}.md"]["data"]:
++-        raise ValueError("required authoritative evidence missing")
++-    return result
++@@ -77,12 +159,55 @@
+@@ -332,6 +715,7 @@
+-+    with (root/".claimlock.mutex").open("a") as lock:
+-+        fcntl.flock(lock,fcntl.LOCK_EX)
+-+        records = scan()
+-+        if records != scan():
+-+            raise ValueError("state revision changed during snapshot")
+-@@ -87,45 +89 @@
++-    payload = json.dumps(records, sort_keys=True).encode()
++-    print(json.dumps(dict(pr=pr, sha256=hashlib.sha256(payload).hexdigest(), records=records)))
++-except (OSError, ValueError) as error:
++-    print(f"authoritative state unavailable: {error}", file=sys.stderr)
++-    sys.exit(1)
++-PYSNAPSHOT
++-  then rm -f "$snapshot"; return 1; fi
+@@ -340 +724,56 @@
+--from pathlib import Path
+++    row=json.loads(Path(sys.argv[1]).read_bytes())
+++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
+++    baseline=json.loads(Path(sys.argv[3]).read_bytes())
+++    if row.get('pr')!=sys.argv[4] or row.get('generation')!=sys.argv[5]:
+++        raise ValueError('claim refresh receipt generation mismatch')
+++    if (row.get('central_revision')!=snapshot.get('sha256') or
+++            row.get('baseline_revision')!=baseline.get('revision') or
+++            not isinstance(row.get('installed_revision'),str) or
+++            not re.fullmatch(r'[0-9a-f]{64}',row['installed_revision'])):
+++        raise ValueError('claim refresh receipt mismatch')
+++except FileNotFoundError:
+++    raise SystemExit('claim refresh receipt missing')
+++except (OSError,ValueError,TypeError) as error:
+++    print(error,file=sys.stderr);raise SystemExit(1)
+++PYRECEIPT
+++  then rm -f "$snapshot" "$baseline"; return 1; fi
+++  rc=$?; rm -f "$snapshot" "$baseline"; return "$rc"
+++}
+++# Lesson 209: archive and verify admission on khalidWorks before implementation; preserve append-only records.
+++
+++repair_rpc() { # Payload bytes are hex: never interpolate JSON prose into remote shell.
+++  local op=$1 pr=$2 payload; shift 2
+++  payload=$(python3 - "$@" <<'PYREPAIRRPC'
+++import json,sys
+++row=dict(item.split('=',1) for item in sys.argv[1:])
+++if 'ordinal' in row:row['ordinal']=int(row['ordinal'])
+++print(json.dumps(row,sort_keys=True,separators=(',',':')).encode().hex())
+++PYREPAIRRPC
+++  ) || return 1

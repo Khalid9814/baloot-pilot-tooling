@@ -1,15 +1,12 @@
 """P0-18a lease identity follows prep claims through every write boundary."""
 import hashlib
-import importlib.util
 import io
 import json
 import os
-import psutil
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from contextlib import redirect_stderr
 from unittest.mock import patch
@@ -151,7 +148,6 @@ class ClaimLeaseAdoption(ClaimRefreshBehavior, unittest.TestCase):
             "adopt-accounting": ("adopt-accounting", "0", "none", "claim"),
             "credit-rounds": ("credit-rounds", "0", "none", "claim"),
             "check": ("repair", "0", "none", "check"),
-            "renew": ("repair", "0", "none", "renew"),
             "release": ("release", "0", "none", "release"),
         }
         for op, expected_profile in expected.items():
@@ -161,30 +157,6 @@ class ClaimLeaseAdoption(ClaimRefreshBehavior, unittest.TestCase):
                 actual = tuple(profile.split())
                 self.assertEqual(actual, expected_profile)
 
-    def test_renew_refuses_foreign_and_stale_publication_custody(self):
-        row = self.claimed_row()
-        path = self.state / "publication-7.json"
-        identity = {
-            "pid": os.getpid(),
-            "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
-            "created": psutil.Process(os.getpid()).create_time(),
-            "observed": time.time(),
-        }
-        for generation, publisher in (
-            ("f" * 32, identity),
-            (row["holder"]["claim_generation"], dict(identity, pid=99999999)),
-        ):
-            path.write_text(json.dumps({"host": "khalidWorks", "generation": generation,
-                                        "identity": publisher}))
-            result = subprocess.run(
-                ["bash", str(CLAIM), "renew", "7", "khalidWorks", str(os.getpid()),
-                 row["holder"]["claim_generation"]],
-                input=row["token"], capture_output=True, text=True,
-                env=dict(os.environ, BALOOT_STATE=str(self.state)), timeout=20,
-            )
-            self.assertNotEqual(result.returncode, 0)
-        path.unlink()
-
     def test_failed_repair_timestamp_publication_releases_central_lease(self):
         lastclaim = self.state / "lastclaim-7"
         lastclaim.unlink(missing_ok=True)
@@ -192,135 +164,6 @@ class ClaimLeaseAdoption(ClaimRefreshBehavior, unittest.TestCase):
         result = self.claim()
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.state / "claimlock-7").exists())
-        lease = json.loads((self.state / ".claim-lease-7.json").read_text())
-        self.assertIsNone(lease["holder"])
-
-    def test_accelerated_long_work_renews_same_revision_then_publishes_and_releases(self):
-        row = self.claimed_row()
-        sys.path.insert(0, str(SUP))
-        import claim_snapshot
-        holder = dict(row["holder"])
-        record_path = self.state / ".claim-lease-7.json"
-        original = json.loads(record_path.read_text())
-        clock = [original["issued_at_ns"] + 60_000_000_000]
-        with patch.object(claim_snapshot, "_now_ns", side_effect=lambda: clock[0]):
-            first = claim_snapshot.renew(
-                self.state, 7, holder, row["token"]
-            )
-            clock[0] += 60_000_000_000
-            second = claim_snapshot.renew(
-                self.state, 7, holder, row["token"]
-            )
-        self.assertEqual(first["revision"], original["revision"])
-        self.assertEqual(second["revision"], original["revision"])
-        self.assertEqual(second["token"], row["token"])
-        marker = self.root / "long-work-published"
-        spec = importlib.util.spec_from_file_location("lease_publish_under_test", SUP / "lease-publish.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        argv = [
-            "lease-publish.py",
-            "--state",
-            str(self.state),
-            "--pr",
-            "7",
-            "--host",
-            "khalidWorks",
-            "--pid",
-            str(os.getpid()),
-            "--generation",
-            holder["claim_generation"],
-            "--lease-token",
-            "--",
-            "/bin/sh",
-            "-c",
-            f'printf OK > "{marker}"',
-        ]
-        publish_error = io.StringIO()
-        with patch.object(claim_snapshot, "_now_ns", side_effect=lambda: clock[0]), \
-                patch.dict(os.environ, BALOOT_STATE=str(self.state), CLAIM_TOKEN=row["token"]), \
-                patch.object(sys, "argv", argv), redirect_stderr(publish_error):
-            self.assertEqual(module.main(), 0, publish_error.getvalue())
-        self.assertEqual(marker.read_text(), "OK")
-        with patch.object(claim_snapshot, "_now_ns", side_effect=lambda: clock[0]):
-            released = claim_snapshot.release(self.state, 7, holder, row["token"])
-        self.assertTrue(released["released"])
-
-    def test_accelerated_revision_change_refuses_renewal(self):
-        row = self.claimed_row()
-        sys.path.insert(0, str(SUP))
-        import claim_snapshot
-
-        record = json.loads((self.state / ".claim-lease-7.json").read_text())
-        holder = dict(row["holder"])
-        (self.state / "owner-scope-7").write_text('{"scope":"changed"}\n')
-        clock = [record["issued_at_ns"] + 60_000_000_000]
-        with patch.object(claim_snapshot, "_now_ns", side_effect=lambda: clock[0]):
-            with self.assertRaisesRegex(claim_snapshot.LeaseRefused, "digest mismatch"):
-                claim_snapshot.renew(self.state, 7, holder, row["token"])
-
-    def test_prep_heartbeat_renews_during_long_writer_window(self):
-        accelerated = self.root / "accelerated-clock"
-        accelerated.mkdir()
-        clock = accelerated / "clock"
-        clock.write_text(f"{time.time_ns()} {time.monotonic_ns()}\n")
-        (accelerated / "sitecustomize.py").write_text(
-            "import os\nimport time\n"
-            "values=open(os.environ['CLAIM_ACCEL_CLOCK']).read().split()\n"
-            "base,started=map(int,values)\n"
-            "real=time.monotonic_ns\n"
-            "time.time_ns=lambda: base+(real()-started)*100\n"
-        )
-        script = '''
-D="$PILOT"
-S="$STATE"
-fixpr=7
-source "$PILOT/sup/prep/claims.sh"
-claim_pr 7 || exit 11
-python3 - "$S/publication-7.json" "$$" "$CLAIM_GENERATION" <<'PUBLICATION'
-import json
-import psutil
-import sys
-import time
-from pathlib import Path
-
-path = Path(sys.argv[1])
-pid = int(sys.argv[2])
-record = {
-    "host": "khalidWorks",
-    "generation": sys.argv[3],
-    "identity": {
-        "pid": pid,
-        "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
-        "created": psutil.Process(pid).create_time(),
-        "observed": time.time(),
-    },
-}
-path.write_text(json.dumps(record))
-PUBLICATION
-sleep 1.5
-claim_fence 7 || exit 12
-rm "$S/publication-7.json"
-release_pr 7 || exit 13
-'''
-        result = subprocess.run(
-            ["bash", "-c", script],
-            env=dict(
-                os.environ,
-                PILOT=str(ROOT),
-                STATE=str(self.state),
-                BALOOT_STATE=str(self.state),
-                BALOOT_HOST="khalidWorks",
-                BALOOT2_SHADOW="0",
-                PYTHONPATH=str(accelerated),
-                CLAIM_ACCEL_CLOCK=str(clock),
-                CLAIM_HEARTBEAT_SECONDS="0.02",
-            ),
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
         lease = json.loads((self.state / ".claim-lease-7.json").read_text())
         self.assertIsNone(lease["holder"])
 

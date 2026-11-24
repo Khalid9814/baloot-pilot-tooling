@@ -83,17 +83,39 @@ def initialize(state, pr, pid, *, baseline=None, stopped=False):
         request=dict(inventory=legacy_inventory(state,pr),baseline=count,reason='explicit isolated fixture baseline',token='f'*32)
         row=rounds.adopt(state,int(pr),row,request,dict(host='khalidWorks',pid=int(pid),generation=generation))
         save(state/f'pr-lifecycle-{pr}.json',row,durable=True)
-    return generation
+    import decision_inventory
+    decision_inventory.publish_current(state)
+    import claim_snapshot
+    identity=lease_identity(
+        state,
+        int(pr),
+        dict(host='khalidWorks',pid=int(pid),generation=generation),
+    )['identity']
+    holder=dict(
+        host='khalidWorks',
+        pid=int(pid),
+        boot_id=identity['boot'],
+        start_time=identity['created'],
+        claim_generation=generation,
+    )
+    token=claim_snapshot.acquire_locked(state,int(pr),holder)['token']
+    return generation,token
 
 
 def shell_initialize(pr):
     return '''
-CLAIM_GENERATION=$(python3 - "$D" "$S" "'''+str(pr)+'''" $$ <<'PYROUNDSETUP'
+CLAIM_VALUES=$(python3 - "$D" "$S" "'''+str(pr)+'''" $$ <<'PYROUNDSETUP'
 import sys
 sys.path.insert(0,sys.argv[1])
 from sup.tests.repair_round_fixture import initialize
-print(initialize(sys.argv[2],int(sys.argv[3]),int(sys.argv[4])))
+generation,token=initialize(sys.argv[2],int(sys.argv[3]),int(sys.argv[4]))
+print(generation)
+print(token)
 PYROUNDSETUP
 ) || exit 1
+mapfile -t _claim_values <<< "$CLAIM_VALUES"
+CLAIM_GENERATION=${_claim_values[0]}
+CLAIM_TOKEN=${_claim_values[1]}
+unset CLAIM_VALUES _claim_values
 BALOOT_HOST=khalidWorks
 '''

@@ -37,9 +37,6 @@ case "$op" in
   check)
     OP_PROFILE='repair 0 none check'
     ;;
-  renew)
-    OP_PROFILE='repair 0 none renew'
-    ;;
   release)
     OP_PROFILE='release 0 none release'
     ;;
@@ -48,11 +45,6 @@ esac
 read -r OP_PURPOSE OP_LASTCLAIM OP_PROTOCOL OP_KIND <<< "$OP_PROFILE"
 if [ "$OP_KIND" = claim ] && [ "$OP_PURPOSE" != repair ] && [ "${3:-}" != khalidWorks ]; then
   exit 2
-fi
-if [ "$OP_KIND" = renew ]; then
-  host=${3:?host}
-  pid=${4:?pid}
-  generation=${5:?generation}
 fi
 exec 7>"$S/.claimlock.mutex"
 # Admission is a capacity probe. An active publisher owns this mutex until
@@ -102,7 +94,7 @@ except (OSError,ValueError,TypeError,psutil.Error) as exc:
     sys.exit(1)
 IDENTITY
 }
-if [ "$OP_KIND" != check ] && [ "$OP_KIND" != renew ]; then
+if [ "$OP_KIND" != check ]; then
   if ! python3 - "$S" "$pr" "$(dirname "$0")" <<'PUBLICATION'
 import sys
 sys.path.insert(0,sys.argv[3])
@@ -114,54 +106,6 @@ PUBLICATION
     echo 'active publication custody' >&2
     exit 1
   fi
-fi
-if [ "$OP_KIND" = renew ]; then
-  python3 - "$S" "$pr" "$host" "$generation" "$_claim_sup" <<'PUBLICATION_RENEW'
-import json
-import sys
-from pathlib import Path
-
-import psutil
-
-state = Path(sys.argv[1])
-pr = int(sys.argv[2])
-host = sys.argv[3]
-generation = sys.argv[4]
-path = state / f"publication-{pr}.json"
-if path.exists():
-    record = json.loads(path.read_text())
-    if not isinstance(record, dict):
-        raise SystemExit("publication custody mismatch")
-    identity = record.get("identity")
-    if (
-        record.get("host") != host
-        or record.get("generation") != generation
-        or not isinstance(identity, dict)
-        or set(identity) != {"pid", "boot", "created", "observed"}
-        or type(identity.get("pid")) is not int
-        or not isinstance(identity.get("boot"), str)
-        or type(identity.get("created")) not in (int, float)
-    ):
-        raise SystemExit("publication custody mismatch")
-    if host == "sknana":
-        sys.path.insert(0, sys.argv[5])
-        from pr_lifecycle import remote_dead
-
-        snapshot = json.loads((state / "sknana-working.json").read_text())
-        if remote_dead(snapshot, identity):
-            raise SystemExit("publication process is not live")
-    else:
-        current_boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-        if identity["boot"] != current_boot:
-            raise SystemExit("publication custody host mismatch")
-        try:
-            process = psutil.Process(identity["pid"])
-            if process.create_time() != identity["created"]:
-                raise SystemExit("publication custody identity mismatch")
-        except psutil.Error as error:
-            raise SystemExit("publication process is not live") from error
-PUBLICATION_RENEW
-  [ "$?" = 0 ] || exit 1
 fi
 case "$OP_KIND" in
   claim)
@@ -217,7 +161,6 @@ PROTOCOL
 import json,sys
 sys.path.insert(0,sys.argv[3])
 import claim_snapshot
-claim_snapshot.LEASE_MAX_NS=7200*1_000_000_000
 from repair_lifecycle.records import lease_identity
 from pr_lifecycle import save
 from pathlib import Path
@@ -281,25 +224,6 @@ holder=dict(host=host,pid=pid,boot_id=ident['boot'],start_time=ident['created'],
 claim_snapshot.validate_locked(state,pr,holder,os.environ.get('CLAIM_TOKEN',''))
 LEASE_CHECK
     fi
-    exit 0 ;;
-  renew)
-    [ "$(cat "$L/holder" 2>/dev/null)" = "$host $pid" ] || exit 1
-    [ "$(cat "$L/generation" 2>/dev/null)" = "$generation" ] || exit 1
-    [ "$(cat "$L/purpose" 2>/dev/null || echo repair)" = repair ] || exit 1
-    lease_token=$(cat) || exit 1
-    CLAIM_TOKEN="$lease_token" python3 - "$S" "$pr" "$_claim_sup" "$host" "$pid" "$generation" <<'LEASE_RENEW' || exit 1
-import os,sys
-sys.path.insert(0,sys.argv[3])
-import claim_snapshot
-claim_snapshot.LEASE_MAX_NS=7200*1_000_000_000
-from repair_lifecycle.records import lease_identity
-from pr_lifecycle import apply_locked
-state,pr,host,pid,generation=sys.argv[1],int(sys.argv[2]),sys.argv[4],int(sys.argv[5]),sys.argv[6]
-ident=lease_identity(state,pr,dict(host=host,pid=pid,generation=generation))['identity']
-holder=dict(host=host,pid=pid,boot_id=ident['boot'],start_time=ident['created'],claim_generation=generation)
-apply_locked(state,pr,'check',lease=dict(host=host,pid=int(pid),generation=generation))
-claim_snapshot.renew_locked(state,pr,holder,os.environ.get('CLAIM_TOKEN',''))
-LEASE_RENEW
     exit 0 ;;
   # Supervisor 2026-11-07 (root fix, #1558 double claim): a release only removes the lock its OWN holder took.
   release)

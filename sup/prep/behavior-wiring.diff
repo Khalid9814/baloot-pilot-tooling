@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '85cafab596e58b088d57cb324bb41763ccd737fcc8c06d2770b0c087236de95c':
+++    if hashlib.sha256(manifest_raw).hexdigest() != 'd965980564dfce107ac897a7c06cb1dfe7bede1f4dee00134e91e53f2e93ece5':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -322,7 +322,7 @@
 ++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
 +@@ -31,3 +67,9 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -315,2 +592,13 @@
+@@ -315,2 +592,18 @@
 -+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
 -@@ -40 +40 @@
 +-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
@@ -335,25 +335,56 @@
 ++  else
 ++    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION" lease
 ++  fi
-+@@ -35,0 +78 @@
++@@ -36 +78,5 @@
++-  local boot created
+++  CLAIM_OUTCOME=observation-failure
+++  CLAIM_DIAGNOSTIC=""
 ++  # Legacy claim-repair-v1 callers outside prep remain on the 18b allowlist.
-+@@ -40,5 +83,51 @@
-@@ -318,2 +606,3 @@
+++  local boot created claim_error claim_status
+++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
++@@ -40,5 +86,93 @@
+@@ -318,2 +611,3 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 +-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 +-}
-@@ -321,2 +610,58 @@
+@@ -321,2 +615,100 @@
 -+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
 ++    local remote_claim
 ++    remote_claim="bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-leased-v1 '$1' sknana '$$'"
 ++    remote_claim+=" '$boot' '$created'"
-++    CLAIM_LEASE_RESULT=$($KW_SSH "$remote_claim") || return 1
+++    CLAIM_LEASE_RESULT=$($KW_SSH "$remote_claim" 2>"$claim_error") || {
+++      claim_status=$?
+++      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$claim_error")
+++      rm -f "$claim_error"
+++      case "$claim_status" in
+++        10) CLAIM_OUTCOME=capacity ;;
+++        11) CLAIM_OUTCOME=busy-lease ;;
+++        12) CLAIM_OUTCOME=stopped-incident ;;
+++        *) CLAIM_OUTCOME=observation-failure ;;
+++      esac
+++      claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
+++      return 1
+++    }
 ++  else
-++    CLAIM_LEASE_RESULT=$(bash "$D/sup/claim.sh" claim-repair-leased-v1 "$1" khalidWorks $$) || return 1
+++    CLAIM_LEASE_RESULT=$(bash "$D/sup/claim.sh" claim-repair-leased-v1 "$1" khalidWorks $$ 2>"$claim_error") || {
+++      claim_status=$?
+++      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$claim_error")
+++      rm -f "$claim_error"
+++      case "$claim_status" in
+++        10) CLAIM_OUTCOME=capacity ;;
+++        11) CLAIM_OUTCOME=busy-lease ;;
+++        12) CLAIM_OUTCOME=stopped-incident ;;
+++        *) CLAIM_OUTCOME=observation-failure ;;
+++      esac
+++      claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
+++      return 1
+++    }
 ++  fi
+++  rm -f "$claim_error"
+++  CLAIM_OUTCOME=claimed
 ++  local -a lease_values
 ++  local lease_lines
 ++  lease_lines=$(printf '%s' "$CLAIM_LEASE_RESULT" | python3 -c '
@@ -377,35 +408,51 @@
 ++release_pr() {
 ++  [ -n "${1:-}" ] || return 0
 ++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
-++  local release_status=0
+++  local release_status=0 release_error
+++  release_error=$(mktemp "${S:-/tmp}/.release-error.XXXXXX") || return 1
 ++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
 ++    local remote_release
 ++    remote_release="bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$"
 ++    remote_release+=" ${CLAIM_GENERATION:-} lease"
-++    if printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_release" 2>/dev/null; then
+++    if printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_release" 2>"$release_error"; then
 ++      :
 ++    else
 ++      release_status=$?
+++      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$release_error")
 ++    fi
 ++  else
 ++    local -a release_args=(release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}" lease)
-++    if printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" "${release_args[@]}"; then
+++    if printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" "${release_args[@]}" 2>"$release_error"; then
 ++      :
 ++    else
 ++      release_status=$?
+++      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$release_error")
 ++    fi
 ++  fi
-++  [ "$release_status" = 0 ] || return "$release_status"
+++  rm -f "$release_error"
+++  if [ "$release_status" != 0 ]; then
+++    claim_outcome_record "$1" release "$1" observation-failure pending "$CLAIM_DIAGNOSTIC"
+++    return "$release_status"
+++  fi
+++  claim_outcome_record "$1" release "$1" - delivered ""
 ++  return 0
 ++}
-+@@ -47 +136,3 @@
+++
+++claim_outcome_record() {
+++  local pr=$1 operation=$2 incident=$3 outcome=$4 delivery=$5 diagnostic=${6:-}
+++  [ -n "$pr" ] || return 0
+++  local state=${S:-/tmp}
+++  python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \
+++    "$outcome" "$delivery" "$diagnostic" >/dev/null
+++}
++@@ -47 +181,3 @@
 +-  local snapshot rc
 ++  local snapshot baseline rc receipt
 ++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
 ++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
-+@@ -49,2 +140,17 @@
++@@ -49,2 +185,17 @@
 +-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +669,20 @@
+@@ -324,2 +716,20 @@
 -+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
 ++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
@@ -425,10 +472,10 @@
 ++  receipt="$S/.claim-refresh-receipt-$1.json"
 ++  if ! python3 - "$receipt" "$snapshot" "$baseline" "$1" "$CLAIM_GENERATION" <<'PYRECEIPT'
 ++import json,re,sys
-+@@ -52,24 +157,0 @@
++@@ -52,24 +202,0 @@
 +-root, pr = Path(sys.argv[1]), sys.argv[2]
 +-def scan():
-@@ -327,2 +690,22 @@
+@@ -327,2 +737,22 @@
 -+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
@@ -452,8 +499,8 @@
 +-    if not result[f"evidence-{pr}.md"] or not result[f"evidence-{pr}.md"]["data"]:
 +-        raise ValueError("required authoritative evidence missing")
 +-    return result
-+@@ -77,12 +159,55 @@
-@@ -332,6 +715,7 @@
++@@ -77,12 +204,55 @@
+@@ -332,6 +762,7 @@
 -+    with (root/".claimlock.mutex").open("a") as lock:
 -+        fcntl.flock(lock,fcntl.LOCK_EX)
 -+        records = scan()
@@ -467,7 +514,7 @@
 +-    sys.exit(1)
 +-PYSNAPSHOT
 +-  then rm -f "$snapshot"; return 1; fi
-@@ -340 +724,56 @@
+@@ -340 +771,56 @@
 --from pathlib import Path
 ++    row=json.loads(Path(sys.argv[1]).read_bytes())
 ++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
@@ -524,8 +571,8 @@
 ++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
-+@@ -90,45 +215,93 @@
-@@ -383 +822,96 @@
++@@ -90,45 +260,93 @@
+@@ -383 +869,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -551,10 +598,3 @@
 ++  [ -n "$pr" ] || return 0 # Initial task implementation has no existing PR repair budget.
 ++  head=$(git -C "$1" rev-parse HEAD) || return 1
 ++  prompt=$(sha256sum "$2" | cut -d' ' -f1) || return 1
-++  [ -n "${REPAIR_GUIDANCE_SHA:-}" ] || return 1
-++  if [ -z "${REPAIR_ATTEMPT:-}" ]; then
-++    row=$(repair_rpc round-reserve "$pr" "head=$head" "inputs_sha256=$prompt" "guidance_sha256=$REPAIR_GUIDANCE_SHA") || return 1
-++    REPAIR_ATTEMPT=$(python3 -c 'import json,sys;print(json.load(sys.stdin)["round_receipt"]["attempt"])' <<< "$row") || return 1
-++    [[ "$REPAIR_ATTEMPT" =~ ^[0-9a-f]{64}$ ]] || return 1
-++    REPAIR_ATTEMPT_PR=$pr; REPAIR_STEP=0
-++  fi

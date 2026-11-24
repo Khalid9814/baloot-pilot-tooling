@@ -50,7 +50,7 @@ exec 7>"$S/.claimlock.mutex"
 # Admission is a capacity probe. An active publisher owns this mutex until
 # mutation completes; a competing claim must defer without waiting on it.
 if [ "$OP_KIND" = claim ]; then
-    flock -n 7 || exit 1
+    flock -n 7 || exit 10
 else
     flock -w 30 7 || exit 1
 fi
@@ -115,7 +115,8 @@ case "$OP_KIND" in
       exit 2
     fi
     if [ "$OP_PROTOCOL" != none ]; then
-    python3 - "$S" "$pr" "$(dirname "$0")" "$op" <<'CHECK' || exit 1
+    _claim_check_error=$(mktemp "$S/.claim-check-$pr.XXXXXX") || exit 1
+    if python3 - "$S" "$pr" "$(dirname "$0")" "$op" 2>"$_claim_check_error" <<'CHECK'
 import sys
 sys.path.insert(0,sys.argv[3])
 from pr_lifecycle import apply_locked,load
@@ -123,6 +124,19 @@ if sys.argv[4]=='claim' and 'rounds' in load(sys.argv[1],int(sys.argv[2])):
     raise ValueError('repair accounting protocol upgrade required; legacy worker cannot claim adopted PR')
 apply_locked(sys.argv[1],int(sys.argv[2]),'check')
 CHECK
+    then
+      rm -f "$_claim_check_error"
+    else
+      check_status=$?
+      if grep -q 'owner disposition required' "$_claim_check_error"; then
+        cat "$_claim_check_error" >&2
+        rm -f "$_claim_check_error"
+        exit 12
+      fi
+      cat "$_claim_check_error" >&2
+      rm -f "$_claim_check_error"
+      exit "$check_status"
+    fi
     fi
     if mkdir "$L" 2>/dev/null || { stale && rm -rf "$L" && mkdir "$L" 2>/dev/null; }; then
       python3 - "$L" "$host" "$pid" "${5:-}" "${6:-}" "$(dirname "$0")" <<'LEASE' || { rm -rf "$L"; exit 1; }
@@ -198,7 +212,7 @@ LEASE_ACQUIRE
       # Still under the mutex: this is precisely the reservation we created.
       rm -rf -- "$L"; exit 1
     fi
-    exit 1 ;;
+    exit 11 ;;
   check)
     host=${3:?host}; pid=${4:?pid}; generation=${5:?generation}
     [ "$(cat "$L/holder" 2>/dev/null)" = "$host $pid" ] && [ "$(cat "$L/generation" 2>/dev/null)" = "$generation" ] || exit 1

@@ -116,7 +116,12 @@ RECOVERY_LABELS
       log "PR #$cand: state files refreshed from khalidWorks after the claim (lesson 187)"
     fi
     break; fi
-  log "PR #$cand is claimed by another slot/host; trying the next"
+  case "${CLAIM_OUTCOME:-observation-failure}" in
+    busy-lease) log "PR #$cand claim deferred: busy lease; trying the next" ;;
+    stopped-incident) log "PR #$cand claim refused: stopped incident requires owner disposition; trying the next" ;;
+    capacity) log "PR #$cand claim deferred: central claim capacity unavailable; trying the next" ;;
+    *) log "PR #$cand claim observation failed: ${CLAIM_DIAGNOSTIC:-details unavailable}; trying the next" ;;
+  esac
 done
 [ -n "$fixpr" ] && { echo $$ > "$S/working-$fixpr"; gh pr edit "$fixpr" -R "$R" --add-label autopilot:preparing > /dev/null; }
 # Lesson 204: a pending review batch becomes ONE evidence file (pre-review, Luna, cloud auto-review, Codex bot threads) for this round.
@@ -223,7 +228,15 @@ if [ -n "$adopt" ] && [ "$(gh pr view "$adopt" -R "$R" --json author --jq .autho
       --jq '[.[] | select((.labels | map(.name) | index("autopilot")) | not) | select((.labels | map(.name) | (index("hold") or index("autopilot:hold"))) | not) | select((.author.login | test("dependabot")) | not)] | sort_by(.number) | .[0].number // empty')
   fi
 fi
-if [ -n "$adopt" ] && ! claim_pr "$adopt"; then log "PR #$adopt is claimed by another slot/host; skipping"; adopt=""; fi
+if [ -n "$adopt" ] && ! claim_pr "$adopt"; then
+  case "${CLAIM_OUTCOME:-observation-failure}" in
+    busy-lease) log "PR #$adopt adoption deferred: busy lease; skipping" ;;
+    stopped-incident) log "PR #$adopt adoption refused: stopped incident requires owner disposition; skipping" ;;
+    capacity) log "PR #$adopt adoption deferred: central claim capacity unavailable; skipping" ;;
+    *) log "PR #$adopt adoption claim observation failed: ${CLAIM_DIAGNOSTIC:-details unavailable}; skipping" ;;
+  esac
+  adopt=""
+fi
 _cp=${fixpr:-$adopt}
 if [ -n "$_cp" ] && [ -f "$S/github-ci-only-$_cp" ]; then  # owner exception #1527 c6699296350
   GATE_PROMPT='Owner exception (#1527 c6699296350) for this PR: do NOT run gate.py or any heavy suite locally. Before you commit run only git diff --check and the focused tests of the files you changed; GitHub CI judges the heavy lanes after push.'

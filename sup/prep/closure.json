@@ -21,10 +21,10 @@
     "sup/prep/workload-admission.sh": "b25626c6425422fb473e821a160afb72fdbcc0b184f255257bdca0d333eed1ea",
     "sup/prep/publication.sh": "2ca6fc5041ccb0ca104cd7f131adb4dbff405c140eae6e0889d6c6a40611d913",
     "sup/prep/wake-supervisor.sh": "037819ebbf0ef2f2804e4d103c37a8d88bf6505be92140bd7d57786398cc3ab2",
-    "sup/prep/claims.sh": "81507d29deaf9480733f0b7001546262666ff6b30ec8f13f7d0d3974d85e6a56",
+    "sup/prep/claims.sh": "c4d872829f270c464b65ef8180724828f38f274ca8fb21d2465221f8823b925e",
     "sup/prep/owner-grants.sh": "7e2019f929e21cd202c6fba881e5a0d464692a0a5c27c432178006fe6ab243b0",
     "sup/prep/library-admission.sh": "fbe783c2427524a91257ea356c21c093cb8aac4470e31919a83336047c9642f7",
-    "sup/prep/select-work.sh": "9104e8fc4f0b74c218d4dcf640cc5703d1d23345e3a99e2b9d66b6fd139dfda2",
+    "sup/prep/select-work.sh": "53c9d35cf2fe95c5838e11dca818599128f2cabae29b5411235012652112917b",
     "sup/prep/clone.sh": "2d4eaf20a034ed6e4108baf16834ef2fc86b86321bb36c16f07057af1f41dced",
     "sup/prep/setup.sh": "2423d99dcf5504409d314c287e9956475965858e6d50ffc64c9bbbbaf6acefa0",
     "sup/prep/initial-publication.sh": "228162aedd92f5e836a78c02cfaf299adf519f416de03fffbc28534b3df78173",
@@ -47,7 +47,8 @@
     "sup/prep/snapshot.sh": "03b93085c3359f68113487ceb791cfeaf161336514ed6b9cc26abb4e15b81053",
     "sup/prep/journal.py": "d5a9b75a8747017ad9edc73456e42f4d899015c872fce55433c10325ebc2c516",
     "sup/review_batch/sources.py": "4b085edaa2a23d0d4758a66921c8ddc2f6725b74d54c0325a06ad6dfc66e08c0",
-    "sup/review_batch/findings.py": "f5ec926db9c580b619c91bbb2a40c3709c3be3130f1cd29a2bdd4cdcb2e18e01"
+    "sup/review_batch/findings.py": "f5ec926db9c580b619c91bbb2a40c3709c3be3130f1cd29a2bdd4cdcb2e18e01",
+    "sup/claim_outcomes/__init__.py": "84dfba31ef55e68a8a371875eacbda553abd398065b9f9e1e92dd9eec3776e23"
   },
   "source_wiring": {
     "gate.sh": [

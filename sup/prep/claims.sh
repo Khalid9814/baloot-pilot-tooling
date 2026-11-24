@@ -75,18 +75,47 @@ claim_fence() {
   fi
 }
 claim_pr() {
+  CLAIM_OUTCOME=observation-failure
+  CLAIM_DIAGNOSTIC=""
   # Legacy claim-repair-v1 callers outside prep remain on the 18b allowlist.
-  local boot created
+  local boot created claim_error claim_status
+  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     boot=$(cat /proc/sys/kernel/random/boot_id) || return 1
     created=$(python3 -c 'import psutil,sys;print(psutil.Process(int(sys.argv[1])).create_time())' $$) || return 1
     local remote_claim
     remote_claim="bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-leased-v1 '$1' sknana '$$'"
     remote_claim+=" '$boot' '$created'"
-    CLAIM_LEASE_RESULT=$($KW_SSH "$remote_claim") || return 1
+    CLAIM_LEASE_RESULT=$($KW_SSH "$remote_claim" 2>"$claim_error") || {
+      claim_status=$?
+      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$claim_error")
+      rm -f "$claim_error"
+      case "$claim_status" in
+        10) CLAIM_OUTCOME=capacity ;;
+        11) CLAIM_OUTCOME=busy-lease ;;
+        12) CLAIM_OUTCOME=stopped-incident ;;
+        *) CLAIM_OUTCOME=observation-failure ;;
+      esac
+      claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
+      return 1
+    }
   else
-    CLAIM_LEASE_RESULT=$(bash "$D/sup/claim.sh" claim-repair-leased-v1 "$1" khalidWorks $$) || return 1
+    CLAIM_LEASE_RESULT=$(bash "$D/sup/claim.sh" claim-repair-leased-v1 "$1" khalidWorks $$ 2>"$claim_error") || {
+      claim_status=$?
+      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$claim_error")
+      rm -f "$claim_error"
+      case "$claim_status" in
+        10) CLAIM_OUTCOME=capacity ;;
+        11) CLAIM_OUTCOME=busy-lease ;;
+        12) CLAIM_OUTCOME=stopped-incident ;;
+        *) CLAIM_OUTCOME=observation-failure ;;
+      esac
+      claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
+      return 1
+    }
   fi
+  rm -f "$claim_error"
+  CLAIM_OUTCOME=claimed
   local -a lease_values
   local lease_lines
   lease_lines=$(printf '%s' "$CLAIM_LEASE_RESULT" | python3 -c '
@@ -110,26 +139,42 @@ print(record["token"])
 release_pr() {
   [ -n "${1:-}" ] || return 0
   [ -n "${CLAIM_TOKEN:-}" ] || return 1
-  local release_status=0
+  local release_status=0 release_error
+  release_error=$(mktemp "${S:-/tmp}/.release-error.XXXXXX") || return 1
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     local remote_release
     remote_release="bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$"
     remote_release+=" ${CLAIM_GENERATION:-} lease"
-    if printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_release" 2>/dev/null; then
+    if printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_release" 2>"$release_error"; then
       :
     else
       release_status=$?
+      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$release_error")
     fi
   else
     local -a release_args=(release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}" lease)
-    if printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" "${release_args[@]}"; then
+    if printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" "${release_args[@]}" 2>"$release_error"; then
       :
     else
       release_status=$?
+      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$release_error")
     fi
   fi
-  [ "$release_status" = 0 ] || return "$release_status"
+  rm -f "$release_error"
+  if [ "$release_status" != 0 ]; then
+    claim_outcome_record "$1" release "$1" observation-failure pending "$CLAIM_DIAGNOSTIC"
+    return "$release_status"
+  fi
+  claim_outcome_record "$1" release "$1" - delivered ""
   return 0
+}
+
+claim_outcome_record() {
+  local pr=$1 operation=$2 incident=$3 outcome=$4 delivery=$5 diagnostic=${6:-}
+  [ -n "$pr" ] || return 0
+  local state=${S:-/tmp}
+  python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \
+    "$outcome" "$delivery" "$diagnostic" >/dev/null
 }
 
 refresh_claim_state() { # Never start a remote writer from partial/failed state reads.

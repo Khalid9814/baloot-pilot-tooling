@@ -47,7 +47,8 @@ class SizeRevision(unittest.TestCase):
                     selected=base_rows if base_rows is not None else trusted_rows
                 else:
                     selected=trusted_rows if selected_base==trusted_base else base_rows
-                if selected is None:selected=self.rows
+                if selected is None:
+                    selected=self.rows
                 return json.dumps(selected).encode()
             raise AssertionError(args)
         with patch('cmdlink.source.read_cmdlink',return_value=output.decode()):

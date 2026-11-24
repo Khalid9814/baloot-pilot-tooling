@@ -1,4 +1,12 @@
 """Closed current revisions over the untouched S2 byte certificate."""
+# LIBRARY_ADMISSION: hashing | Python 3.12 stdlib hashlib | hashlib.sha256(raw).hexdigest() |
+#   Python 3.12 Library Reference, hashlib, checked 2026-11-24 | sup/checks/baloot_wiring_revision.py
+# LIBRARY_ADMISSION: JSON parsing | Python 3.12 stdlib json |
+#   json.loads(raw); validate shapes before use and preserve RecursionError refusal |
+#   Python 3.12 Library Reference, json, checked 2026-11-24 | sup/checks/baloot_wiring_revision.py
+# LIBRARY_ADMISSION: bounded paths and file reads | Python 3.12 stdlib pathlib |
+#   Path, is_symlink, is_file, stat, read_bytes; retain 262144-byte bound |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-24 | sup/checks/baloot_wiring_revision.py
 import hashlib
 import json
 import re
@@ -12,10 +20,12 @@ LEDGER_HISTORY = 'sup/baloot/history/before-review-batch-ledger-review-batch.sh.
 LEDGER_COMPLETE_HISTORY = 'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
 REVIEW_MEMBERS = ('sup/baloot/active-slot.sh', 'sup/baloot/repair.sh',
                   'sup/baloot/review-runtime.sh', 'threads.sh')
+CHAINED_REVIEW_MEMBERS = {'gate.sh', 'sup/primary-evidence.sh', 'sup/review-batch.sh'}
 FIELDS = {'schema', 'reason', 'base_certificate_sha256', 'historical_entry_sha256',
           'historical_closure_sha256', 'current_entry_sha256', 'current_closure_sha256',
           'revisions'}
-REVISION_MEMBERS = {'gate-summary.sh', *REVIEW_MEMBERS, 'mergegate.sh',
+REVISION_MEMBERS = {'gate-summary.sh', *REVIEW_MEMBERS, *CHAINED_REVIEW_MEMBERS,
+                    'mergegate.sh',
                     'sup/review-batch.sh', 'sup/review_batch/sources.py',
                     'sup/review_batch/findings.py'}
 REVISION_POLICIES = {'external', 'review', 'rollout', 'sources', 'ledger', 'helper',
@@ -280,7 +290,8 @@ def verify_current_wiring(root, certificate):
         if (not isinstance(ident,str) or not ident or ident in seen or
                 not isinstance(policy,str) or policy not in REVISION_POLICIES):
             raise ValueError('invalid declared revision record')
-        allowed={'external':{'gate-summary.sh'},'review':set(REVIEW_MEMBERS),
+        allowed={'external':{'gate-summary.sh'},
+                 'review':set(REVIEW_MEMBERS) | CHAINED_REVIEW_MEMBERS,
                  'rollout':{'mergegate.sh'},'sources':{'sup/review-batch.sh'},
                  'ledger':{'sup/review-batch.sh'},
                  'helper':{'sup/review_batch/sources.py','sup/review_batch/findings.py'},
@@ -302,26 +313,36 @@ def verify_current_wiring(root, certificate):
             if parent not in prior or name not in prior[parent]:
                 raise ValueError('invalid declared revision chain')
             pinned=prior[parent][name]
-        if (pinned != source or (name in current and current[name] != source) or
+        if (pinned != source or
                 (name not in before['files'] and parent is None and policy!='helper')):
             raise ValueError('declared revision hash mismatch')
+        if name in current and current[name] != source:
+            raise ValueError('invalid declared revision chain')
         declaration=record['declaration']
         if not isinstance(declaration,dict):raise ValueError('invalid declared revision record')
         history_path=record['history_path']
-        expected_history = (('sup/baloot/history/before-review-boundary-'+Path(name).name+'.txt')
-                            if policy=='review' else
+        legacy_history = 'sup/baloot/history/before-review-boundary-'+Path(name).name+'.txt'
+        keyed_history = ('sup/baloot/history/revision-'+name.replace('/', '-')+'-'+source+'.txt'
+                         if policy=='review' else None)
+        expected_history = (legacy_history if policy=='review' and parent is None and
+                            name in REVIEW_MEMBERS else
+                            keyed_history if policy=='review' else
                             ROLLOUT_HISTORY if policy=='rollout' else
                             SOURCES_HISTORY if policy=='sources' else
                             LEDGER_HISTORY if policy=='ledger' else
                             LEDGER_COMPLETE_HISTORY if policy=='review_batch_ledger_complete' else None)
-        keyed_history=None
         if (policy=='review_batch_ledger_complete' and
                 isinstance(record['history_sha256'],str) and
                 re.fullmatch('[0-9a-f]{64}',record['history_sha256'])):
             keyed_history=('sup/baloot/history/review-batch-ledger-complete-'+
                            record['history_sha256']+'.txt')
+        keyed_only = name in CHAINED_REVIEW_MEMBERS
+        legacy_only = name in REVIEW_MEMBERS and parent is None
         if (history_path!=expected_history and
-                not (keyed_history is not None and history_path==keyed_history)):
+                not (policy=='review_batch_ledger_complete' and keyed_history is not None and
+                     history_path==keyed_history)):
+            raise ValueError('invalid declared revision history reference')
+        if policy=='review' and (keyed_only or not legacy_only) and history_path!=keyed_history:
             raise ValueError('invalid declared revision history reference')
         if policy=='external':
             if name!='gate-summary.sh' or record['history_path'] is not None or record['history_sha256'] is not None or set(declaration):
@@ -329,22 +350,26 @@ def verify_current_wiring(root, certificate):
             if source==destination or digest((root/name).read_bytes())!=destination:
                 raise ValueError('declared revision hash mismatch')
         elif policy=='review':
-            if (name not in REVIEW_MEMBERS or set(declaration)!={'schema','reason'} or
+            if (name not in set(REVIEW_MEMBERS) | CHAINED_REVIEW_MEMBERS or
+                    set(declaration)!={'schema','reason'} or
                     declaration['schema']!='baloot-review-boundary/v1' or
                     declaration['reason']!=record['reason']):
                 raise ValueError('invalid declared revision record')
-            if not isinstance(record['history_path'],str):raise ValueError('declared revision history missing or changed')
+            if not isinstance(record['history_path'],str):
+                raise ValueError('declared revision history missing or changed')
             history=root/record['history_path']
             if history.is_symlink() or not history.is_file() or history.stat().st_size>262144:
                 raise ValueError('declared revision history missing or changed')
             raw_history=history.read_bytes()
             if digest(raw_history)!=record['history_sha256'] or record['history_sha256']!=source:
                 raise ValueError('declared revision history missing or changed')
-            if digest((root/name).read_bytes())!=destination:raise ValueError('declared revision hash mismatch')
+            if (tips.get(name)==ident and digest((root/name).read_bytes())!=destination):
+                raise ValueError('declared revision hash mismatch')
             if name.startswith('sup/baloot/'):
                 if name not in {r['path'] for r in certificate['ranges']}:
                     raise ValueError('review projection is not an extracted stage')
-                projection[name]=raw_history
+                if name not in projection:
+                    projection[name]=raw_history
         else:
             if policy not in ('rollout','sources','ledger','helper','review_batch_ledger_complete'):
                 raise ValueError('invalid declared revision record')

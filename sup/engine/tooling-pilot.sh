@@ -76,16 +76,9 @@ emit_result() {
   RESULT_WRITTEN=1
   local outcome=$1 reason=${2:-} pr=${3:-} elapsed=$SECONDS f=$STATE/task-results/$ISSUE-${STAMP:-unknown}.json
   mkdir -p "$STATE/task-results" 2>/dev/null || true
-  python3 -I -B - "$f" "$elapsed" "$CHANGED_LINES" "$LINES" \
-    "$FILE_COUNT" "$outcome" "$reason" "$pr" <<'PY' || log "task result write failed"
-import json, os, sys
-row={'elapsed_seconds':int(sys.argv[2]),'changed_lines':int(sys.argv[3]),
-     'added_lines':int(sys.argv[4]),'file_count':int(sys.argv[5]),'outcome':sys.argv[6]}
-if sys.argv[7]: row['reason']=sys.argv[7]
-if sys.argv[8]: row['pr_url']=sys.argv[8]
-fd=os.open(sys.argv[1],os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
-with os.fdopen(fd,'w',encoding='utf-8') as out: json.dump(row,out,separators=(',',':')); out.write('\n')
-PY
+  python3 -I -B "$ENGINE/sup/engine/diff_size.py" task-result \
+    "$f" "$elapsed" "$CHANGED_LINES" "$LINES" "$FILE_COUNT" \
+    "$outcome" "$reason" "$pr" 2>/dev/null || log "task result write failed"
 }
 stable_reason() {
   case $PHASE in setup) RESULT_REASON=task_setup_failed ;; plan) RESULT_REASON=plan_failed ;; implement) RESULT_REASON=implementation_failed ;; gate) RESULT_REASON=gate_failed ;; publish) RESULT_REASON=publish_failed ;; *) RESULT_REASON=unexpected_stop ;; esac

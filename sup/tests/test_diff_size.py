@@ -97,7 +97,7 @@ class DiffSize(unittest.TestCase):
                 "sup/engine/logic.py": self.lines(399),
                 "sup/tests/a.dat": self.raw_lines(400),
                 "sup/tests/b.dat": self.raw_lines(400),
-                "docs/extra.dat": self.raw_lines(300),
+                "docs/extra.txt": self.raw_lines(300),
             }
         )
         self.assertEqual(passing["total_added_lines"], 1499)
@@ -107,25 +107,57 @@ class DiffSize(unittest.TestCase):
                 "sup/engine/logic.py": self.lines(399),
                 "sup/tests/a.dat": self.raw_lines(400),
                 "sup/tests/b.dat": self.raw_lines(400),
-                "docs/extra.dat": self.raw_lines(301),
+                "docs/extra.txt": self.raw_lines(301),
             }
         )
         self.assertEqual(failing["total_added_lines"], 1500)
         self.assertIn("total: 1500 (limit 1499)", failing["failures"])
 
     def test_touched_file_cap_boundary(self):
-        passing = self.measure({"docs/lines.dat": self.raw_lines(600)})
-        self.assertEqual(passing["touched_file_lines"]["docs/lines.dat"], 600)
+        passing = self.measure({"docs/lines.txt": self.raw_lines(600)})
+        self.assertEqual(passing["touched_file_lines"]["docs/lines.txt"], 600)
         self.assertEqual(passing["failures"], [])
-        failing = self.measure({"docs/lines.dat": self.raw_lines(601)})
+        failing = self.measure({"docs/lines.txt": self.raw_lines(601)})
         self.assertTrue(
-            any("docs/lines.dat has 601 lines (limit 600)" in item for item in failing["failures"])
+            any("docs/lines.txt has 601 lines (limit 600)" in item for item in failing["failures"])
         )
 
     def test_test_classification_uses_path(self):
         result = self.measure({"sup/tests/ordinary_name.py": self.lines(3)})
         self.assertEqual(result["test_added_lines"], 3)
         self.assertEqual(result["production_added_logic"], 0)
+
+    def test_tracked_checkout_paths_have_only_code_or_explicit_non_code_class(self):
+        checkout = Path(__file__).resolve().parents[2]
+        listing = subprocess.run(
+            [shutil.which("git"), "-C", str(checkout), "ls-files", "-z"],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ).stdout
+        paths = [path.decode("utf-8") for path in listing.split(b"\0") if path]
+        for path in paths:
+            if path.startswith("sup/tests/"):
+                continue
+            with self.subTest(path=path):
+                self.assertIn(
+                    diff_size.classify_path(path),
+                    {"production", "non-code"},
+                )
+
+    def test_extensionless_executables_are_production(self):
+        for path in (
+            "hooks/commit-msg",
+            "hooks/prepare-commit-msg",
+            "sup/git-bin/git",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(diff_size.classify_path(path), "production")
+
+    def test_extensionless_commit_hook_additions_hit_production_cap(self):
+        result = self.measure({"hooks/commit-msg": self.lines(401, "command")})
+        self.assertEqual(result["production_added_logic"], 401)
+        self.assertIn("production: 401 (limit 400)", result["failures"])
 
     def test_diff_command_forces_no_renames(self):
         self.candidate({"old.txt": "old\n"})

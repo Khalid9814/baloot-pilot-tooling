@@ -1,9 +1,61 @@
 #!/usr/bin/env python3
 """Measure added lines and touched-file sizes for a tooling-pilot candidate."""
 
+import json
+import os
 import pathlib
 import subprocess
 import sys
+
+
+# Explicit non-code suffixes cover tracked documents, data, and configuration.
+# Unknown suffixes and extensionless paths fail closed as production code.
+NON_CODE_SUFFIXES = frozenset(
+    {
+        ".before",
+        ".diff",
+        ".env",
+        ".gz",
+        ".in",
+        ".json",
+        ".log",
+        ".md",
+        ".patch",
+        ".restore",
+        ".service",
+        ".timer",
+        ".tsv",
+        ".txt",
+        ".yaml",
+        ".yml",
+    }
+)
+
+# Comment syntax by file type; an absent entry uses '#' for unknown files.
+COMMENT_MARKERS = {
+    ".cjs": "//",
+    ".dart": "//",
+    ".js": "//",
+    ".mjs": "//",
+    ".ps1": "#",
+    ".py": "#",
+    ".sh": "#",
+}
+
+
+def classify_path(path):
+    """Classify a diff path as test, production, or explicit non-code."""
+    if path.startswith("sup/tests/"):
+        return "test"
+    suffix = pathlib.PurePosixPath(path).suffix.lower()
+    if suffix in NON_CODE_SUFFIXES:
+        return "non-code"
+    return "production"
+
+
+def _comment_marker(path):
+    suffix = pathlib.PurePosixPath(path).suffix.lower()
+    return COMMENT_MARKERS.get(suffix, "#").encode("ascii")
 
 
 GIT_CONFIG = (
@@ -144,12 +196,10 @@ def _added_logic(repository, base, candidate, expected):
             if current_path is None:
                 raise MeasurementError("added line has no candidate path")
             observed[current_path] += 1
-            if (
-                not current_path.startswith("sup/tests/")
-                and current_path.endswith((".py", ".sh"))
-            ):
+            classification = classify_path(current_path)
+            if classification == "production":
                 content = line[1:].strip()
-                if content and not content.startswith(b"#"):
+                if content and not content.startswith(_comment_marker(current_path)):
                     production += 1
     expected_added = {path: added for path, (added, _) in expected.items() if added}
     if {path: count for path, count in observed.items() if count} != expected_added:
@@ -207,8 +257,39 @@ def measure_diff(repository, base, candidate):
     }
 
 
+def write_task_result(path, elapsed, changed, added, file_count, outcome, reason, pr_url):
+    row = {
+        "elapsed_seconds": int(elapsed),
+        "changed_lines": int(changed),
+        "added_lines": int(added),
+        "file_count": int(file_count),
+        "outcome": outcome,
+    }
+    if reason:
+        row["reason"] = reason
+    if pr_url:
+        row["pr_url"] = pr_url
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+        json.dump(row, output, separators=(",", ":"))
+        output.write("\n")
+
+
 def main(argv=None):
     arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] == "task-result":
+        if len(arguments) != 9:
+            print(
+                "usage: diff_size.py task-result PATH ELAPSED CHANGED ADDED FILES OUTCOME REASON PR_URL",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            write_task_result(*arguments[1:])
+        except (OSError, ValueError) as exc:
+            print(f"task result write failed: {exc}", file=sys.stderr)
+            return 1
+        return 0
     if len(arguments) not in (3, 4):
         print("usage: diff_size.py REPOSITORY BASE CANDIDATE [TOTAL_OVERRIDE]", file=sys.stderr)
         return 2

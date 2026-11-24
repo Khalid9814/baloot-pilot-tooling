@@ -203,7 +203,7 @@ class DiffSize(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(mode, "100644")
                 if path not in allowlist:
-                    self.assertFalse((checkout / path).read_bytes().startswith(b"#!"))
+                    self.assertFalse((repository / path).read_bytes().startswith(b"#!"))
         self.assertLessEqual(allowlist, non_code_paths)
 
     def test_repair_caps_measure_whole_pr_against_base(self):

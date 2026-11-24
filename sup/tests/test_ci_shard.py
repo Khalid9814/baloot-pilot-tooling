@@ -31,10 +31,28 @@ class CiShardTests(unittest.TestCase):
 
     def test_unset_shard_selects_every_module(self):
         selected = RUNNER.select_modules(self.modules, None)
-        self.assertEqual(selected, sorted(self.modules))
+        self.assertEqual(selected, list(self.modules))
+
+    def test_failed_import_pseudo_module_lands_in_one_shard(self):
+        failed_test = unittest.loader._FailedTest(
+            'missing_test_module', ImportError('module import failed')
+        )
+        failed_module = failed_test.__class__.__module__
+        modules = {
+            failed_module: unittest.TestSuite([failed_test]),
+            'unittest': unittest.TestSuite(),
+            'pathlib': unittest.TestSuite(),
+            're': unittest.TestSuite(),
+        }
+        shards = RUNNER.partition_modules(modules, 4)
+        self.assertEqual(sum(failed_module in shard for shard in shards), 1)
+
+    def test_shard_count_cannot_exceed_module_count(self):
+        with self.assertRaisesRegex(ValueError, 'discovered module count'):
+            RUNNER.select_modules({'one': unittest.TestSuite()}, '1/2')
 
     def test_malformed_values_are_refused(self):
-        for value in ('0/4', '5/4', 'a/b', '1/0', '1/17', ''):
+        for value in ('0/4', '5/4', 'a/b', '1/0', '1/17', '١/٤', ''):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, 'PILOT_TEST_SHARD'):
                     RUNNER.select_modules(self.modules, value)

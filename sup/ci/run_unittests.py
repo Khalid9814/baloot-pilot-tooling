@@ -2,6 +2,7 @@
 import faulthandler
 import os
 from pathlib import Path
+import re
 import sys
 import unittest
 
@@ -9,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 TEST_ROOT = ROOT/'sup/tests'
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT/'sup'))
+
+# LIBRARY_ADMISSION: parsing | re@Python 3.12 | re.fullmatch | Python 3.12 re documentation | sup/ci/run_unittests.py
 
 
 class ImmediateResult(unittest.TextTestResult):
@@ -38,10 +41,10 @@ def parse_shard(value):
     """Return the one-based shard and count, rejecting every malformed value."""
     if value is None:
         return None
-    parts = value.split('/')
-    if len(parts) != 2 or not all(part.isascii() and part.isdigit() for part in parts):
+    match = re.fullmatch(r'([0-9]+)/([0-9]+)', value)
+    if match is None:
         raise ValueError('PILOT_TEST_SHARD must be formatted as <i>/<n>')
-    index, count = (int(part) for part in parts)
+    index, count = (int(part) for part in match.groups())
     if count < 1 or count > 16 or index < 1 or index > count:
         raise ValueError('PILOT_TEST_SHARD requires 1 <= i <= n <= 16')
     return index, count
@@ -55,14 +58,19 @@ def flatten(suite):
             yield item
 
 
-def discover_test_modules(root=TEST_ROOT):
-    """Discover tests and group complete modules to preserve unittest fixtures."""
-    discovered = unittest.defaultTestLoader.discover(str(root), 'test_*.py')
+def group_test_modules(discovered):
+    """Group discovered tests by module to preserve unittest fixtures."""
     modules = {}
     for test in flatten(discovered):
         module = test.__class__.__module__
         modules.setdefault(module, unittest.TestSuite()).addTest(test)
     return modules
+
+
+def discover_test_modules(root=TEST_ROOT):
+    """Discover tests and group complete modules to preserve unittest fixtures."""
+    discovered = unittest.defaultTestLoader.discover(str(root), 'test_*.py')
+    return group_test_modules(discovered)
 
 
 def partition_modules(modules, count):
@@ -82,10 +90,12 @@ def partition_modules(modules, count):
 
 def select_modules(modules, value):
     selection = parse_shard(value)
-    names = sorted(modules)
+    names = list(modules)
     if selection is None:
         return names
     index, count = selection
+    if len(names) < count:
+        raise ValueError('PILOT_TEST_SHARD cannot exceed the discovered module count')
     return list(partition_modules(modules, count)[index-1])
 
 
@@ -95,13 +105,19 @@ def main():
     except ValueError as error:
         print(f'run_unittests: {error}', file=sys.stderr)
         return 2
-    modules = discover_test_modules()
-    selected = select_modules(modules, os.environ.get('PILOT_TEST_SHARD'))
+    discovered = unittest.defaultTestLoader.discover(str(TEST_ROOT), 'test_*.py')
+    modules = group_test_modules(discovered)
+    try:
+        selected = select_modules(modules, os.environ.get('PILOT_TEST_SHARD'))
+    except ValueError as error:
+        print(f'run_unittests: {error}', file=sys.stderr)
+        return 2
     label = 'all' if selection is None else f'{selection[0]}/{selection[1]}'
     print(f'PILOT_TEST_SHARD={label} modules={len(selected)}: {", ".join(selected)}', flush=True)
-    suite = unittest.TestSuite()
-    for module in selected:
-        suite.addTests(modules[module])
+    suite = discovered if selection is None else unittest.TestSuite()
+    if selection is not None:
+        for module in selected:
+            suite.addTests(modules[module])
     result = unittest.TextTestRunner(verbosity=2, resultclass=ImmediateResult).run(suite)
     return int(not result.wasSuccessful())
 

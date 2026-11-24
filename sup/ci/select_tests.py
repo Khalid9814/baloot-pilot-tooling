@@ -10,7 +10,8 @@ import sys
 
 # LIBRARY_ADMISSION: import census | importlib@Python 3.12, sys@Python 3.12 | sys.modules, module __spec__/__file__ |
 #   Python 3.12 importlib and sys documentation (2026-11-24) | sup/ci/select_tests.py
-# LIBRARY_ADMISSION: parallel workers | concurrent.futures@Python 3.12, subprocess@Python 3.12 | ThreadPoolExecutor, subprocess.run |
+# LIBRARY_ADMISSION: parallel workers | concurrent.futures@Python 3.12, subprocess@Python 3.12 |
+#   ThreadPoolExecutor, subprocess.run |
 #   Python 3.12 concurrent.futures and subprocess documentation (2026-11-24) | sup/ci/select_tests.py
 # LIBRARY_ADMISSION: literal reference scan | git@2.43 | git grep -F |
 #   git grep documentation (2026-11-24) | sup/ci/select_tests.py

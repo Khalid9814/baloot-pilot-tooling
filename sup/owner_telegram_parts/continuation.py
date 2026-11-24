@@ -4,6 +4,7 @@
 class ContinuationMethods:
     def continue_release_binding(self, q, pr):
         """Revalidate the already consumed grant; never transact another epoch."""
+        from plan_owner import PAIR
         from owner_continuation import verify_grant
         from pr_lifecycle import load
         from repair_lifecycle.rounds import current as repair_count
@@ -11,6 +12,10 @@ class ContinuationMethods:
         from repair_lifecycle.api import read_limit
         row = load(self.state, pr)
         fields = self._owner_api.continue_grant(q['question'])
+        pair = PAIR.fullmatch(q['receipt']['block'])
+        if pair is None or pair[3] != 'اعتمد':
+            raise self._owner_api.Refused(
+                'continuation approval must be literal اعتمد; fresh Telegram approval required')
         if fields is None or q['pending']['answer'] != 'اعتمد' or row['stopped']:
             raise self._owner_api.Refused('deferred continuation is no longer authorized')
         identity = self._owner_api.hashlib.sha256(q['receipt']['block'].encode()).hexdigest()
@@ -88,11 +93,16 @@ class ContinuationMethods:
             raise
 
     def consume_continue(self, data, q, fields):
+        from plan_owner import PAIR
         from owner_continuation import verify_grant, incident_digest, question
         from pr_lifecycle import load, apply_locked, continuation_target
         from repair_lifecycle.rounds import current as repair_count
         from repair_lifecycle.checkpoints import question_checkpoint
         from repair_lifecycle.api import read_limit
+        pair = PAIR.fullmatch(q['receipt']['block'])
+        if pair is None or pair[3] != 'اعتمد':
+            raise self._owner_api.Refused(
+                'continuation approval must be literal اعتمد; fresh Telegram approval required')
         pr = fields['pr']; marker = self.state/f'owner-continue-{pr}'
         intent_path = self.state/f'.owner-consume-{pr}.json'
         identity = self._owner_api.hashlib.sha256(q['receipt']['block'].encode()).hexdigest()

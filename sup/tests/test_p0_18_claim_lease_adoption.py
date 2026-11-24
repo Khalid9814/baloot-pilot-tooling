@@ -12,14 +12,13 @@ from contextlib import redirect_stderr
 from unittest.mock import patch
 
 from sup.tests import gate_checkpoint_fixture
-from sup.tests.support.initial_publication_heartbeat import ClaimRefreshBehavior
 
 ROOT = Path(__file__).resolve().parents[2]
 SUP = ROOT / "sup"
 CLAIM = SUP / "claim.sh"
 
 
-class ClaimLeaseAdoption(ClaimRefreshBehavior, unittest.TestCase):
+class ClaimLeaseAdoption(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)

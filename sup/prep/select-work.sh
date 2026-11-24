@@ -224,13 +224,6 @@ if [ -n "$adopt" ] && [ "$(gh pr view "$adopt" -R "$R" --json author --jq .autho
   fi
 fi
 if [ -n "$adopt" ] && ! claim_pr "$adopt"; then log "PR #$adopt is claimed by another slot/host; skipping"; adopt=""; fi
-if [ -n "$adopt" ] && [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-  if ! refresh_claim_state "$adopt"; then
-    log "PR #$adopt: authoritative refresh failed; releasing without a writer"
-    release_pr "$adopt"
-    adopt=""
-  fi
-fi
 _cp=${fixpr:-$adopt}
 if [ -n "$_cp" ] && [ -f "$S/github-ci-only-$_cp" ]; then  # owner exception #1527 c6699296350
   GATE_PROMPT='Owner exception (#1527 c6699296350) for this PR: do NOT run gate.py or any heavy suite locally. Before you commit run only git diff --check and the focused tests of the files you changed; GitHub CI judges the heavy lanes after push.'

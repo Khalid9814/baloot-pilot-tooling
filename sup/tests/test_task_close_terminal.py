@@ -11,7 +11,7 @@ from unittest import mock
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
-from task_close import close, records, source_profile, source_profiles
+from task_close import close, go, records, source_profile, source_profiles
 from plan_locks import Locks
 from task_custody import code as task_code_from_packet
 from repair_lifecycle import creation_ready, creation_records, creation_transport
@@ -70,6 +70,54 @@ class TaskCloseTerminalTests(unittest.TestCase):
         if pr is not None:
             locks.bind(sid, pr)
         return locks
+
+    def _registered_publication(self):
+        session = {'peer': ['192.0.2.1', '1234', '192.0.2.2', '22'],
+                   'issuer_key_sha256': 'c' * 64, 'account': 'khalid'}
+        claim = {'pr': self.number, 'generation': 'f' * 32}
+        claim_root = self.state / ('claimlock-' + str(self.number))
+        claim_root.mkdir()
+        (claim_root / 'generation').write_text(claim['generation'] + '\n')
+        provider = lambda *_: self.profile
+        reservation, challenge = go.begin(
+            self.state, task_code=self.code, generation=self.generation, kind='writer',
+            request_token='d' * 64, publication_id='1' * 32,
+            session_provider=lambda: session, profile_provider=provider, claim=claim)
+        message = go.accept(
+            challenge, task_row=self.lease, claim=claim, profile_provider=provider,
+            actual_profile_digest=self.profile['digest'], actor=self.lease['identity'])
+        go.issue(self.state, message, session_provider=lambda: session, profile_provider=provider)
+        completion = dict(
+            schema='worker-task-completion/v1', publication_id=reservation['publication_id'],
+            task_code=self.code, generation=self.generation, actor=self.lease['identity'],
+            status='complete')
+        return reservation, completion, provider
+
+    def test_live_go_publication_blocks_close_until_worker_finishes(self):
+        reservation, completion, provider = self._registered_publication()
+        barrier = records.member(
+            self.state, '.task-close/by-task/' + self.code + '-' + self.generation + '.json')
+        with self.assertRaisesRegex(ValueError, '^Task GO publication outstanding; custody retained$'):
+            self.reconcile()
+
+        self.assertFalse(barrier.exists())
+        self.assertEqual(records.task(self.state, self.code)['phase'], 'bound')
+        self.assertEqual(records.load(
+            self.state / 'task-publications' / self.generation /
+            (reservation['publication_id'] + '.json'))['phase'], 'registered')
+        go.finish(self.state, reservation['publication_id'], self.code, self.generation,
+                  completion, provider)
+        outcome = self.reconcile()
+        self.assertEqual(records.task(self.state, self.code)['phase'], 'terminal')
+        self.assertEqual(outcome['identity'], self.identity_value)
+
+    def test_completed_go_publication_allows_close(self):
+        reservation, completion, provider = self._registered_publication()
+        go.finish(self.state, reservation['publication_id'], self.code, self.generation,
+                  completion, provider)
+        outcome = self.reconcile()
+        self.assertEqual(outcome['identity'], self.identity_value)
+        self.assertEqual(records.task(self.state, self.code)['phase'], 'terminal')
 
     def test_minimum_is_exact_current_package_plus_close(self):
         parent = set('''__init__ accounting admission capability claims completion custody engine identity locks

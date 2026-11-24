@@ -79,6 +79,11 @@ def reconcile(state,sid,effects):
         fcntl.flock(lock,fcntl.LOCK_EX)
         current=json.loads(path.read_text())
         if current!=row or not dead(state,row['host'],row['identity']):return False
+        barrier=state/'.task-close'/'by-task'/(sid+'-'+current.get('generation','')+'.json')
+        terminal_close = barrier.exists() or (
+            current.get('phase') == 'terminal' and 'terminal_event' in current)
+        if terminal_close:
+            return False
         if terminal:
             row.update(phase='released',terminal=terminal);save(path,row);path.with_suffix('.md').unlink(missing_ok=True);return True
         if effect is not False:

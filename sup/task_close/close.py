@@ -79,6 +79,31 @@ def _release_locks(code, number, admission):
         _sync_lock_root(root)
 
 
+def _require_publications_complete(state, code, generation):
+    root = records.member(state, 'task-publications/' + generation)
+    if not root.exists():
+        return
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError('Task GO publication inventory unavailable; custody retained')
+    for path in sorted(root.glob('*.json')):
+        reservation = records.load(path)
+        publication_id = path.stem
+        if (not isinstance(reservation, dict) or reservation.get('task_code') != code or
+                reservation.get('generation') != generation or
+                reservation.get('publication_id') != publication_id):
+            raise ValueError('Task GO publication identity differs; custody retained')
+        completion_path = records.member(
+            state, '.task-close/worker-completions/' + publication_id + '.json')
+        completion = records.load(completion_path)
+        if (reservation.get('phase') != 'completed' or
+                not isinstance(completion, dict) or
+                completion.get('schema') != 'worker-task-completion/v1' or
+                completion.get('publication_id') != publication_id or
+                completion.get('task_code') != code or
+                completion.get('generation') != generation):
+            raise ValueError('Task GO publication outstanding; custody retained')
+
+
 def _resume(state, event_row, journal, wake, admission):
     identity_value = event_row['identity']
     code = identity_value['task_code']
@@ -174,10 +199,12 @@ def reconcile(state, repo, pr, wake=None):
             journal = records.load(journal_path)
             if not isinstance(journal, dict) or journal.get('event_id') != key:
                 raise ValueError('terminal close journal unavailable; custody retained')
+            _require_publications_complete(state, row['task_code'], row['generation'])
         else:
             if row.get('source_profile_ref') is None:
                 raise ValueError('immutable Task source profile reference required')
             source_profiles.load(state, row)
+            _require_publications_complete(state, row['task_code'], row['generation'])
             event_row = dict(schema='task-terminal-event/v1', id=key,
                              identity=identity_value,
                              source_profile_ref=row['source_profile_ref'])

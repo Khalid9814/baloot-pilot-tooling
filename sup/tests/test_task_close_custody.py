@@ -17,6 +17,35 @@ import task_custody
 
 
 class TaskCloseCustodyTests(unittest.TestCase):
+    def test_terminal_intent_written_during_census_keeps_task_custody(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            leases = state / 'task-leases'
+            leases.mkdir()
+            path = leases / 'A6-21.json'
+            row = {
+                'task_code': 'A6-21', 'generation': 'a' * 32, 'phase': 'bound',
+                'host': 'sknana', 'identity': {'pid': 123, 'boot': 'boot', 'created': 4},
+                'pr': 17, 'branch': 'pilot/task', 'packet': '# TASK\n',
+            }
+            records.save(path, row)
+            projection = leases / 'A6-21.md'
+            projection.write_text(row['packet'])
+            before = path.read_bytes()
+            barrier = state / '.task-close' / 'by-task' / ('A6-21-' + row['generation'] + '.json')
+
+            def write_intent(_row):
+                records.save(barrier, {'event_id': 'b' * 64, 'identity': {'pr': 17}})
+                return 'closed'
+
+            with mock.patch.object(task_custody, 'dead', return_value=True), \
+                    mock.patch.object(task_custody, 'terminal_pr', side_effect=write_intent):
+                self.assertFalse(task_custody.reconcile(state, 'A6-21', lambda _: False))
+
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(projection.read_text(), row['packet'])
+            self.assertTrue(barrier.is_file())
+
     def test_terminal_event_without_intent_file_is_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory)

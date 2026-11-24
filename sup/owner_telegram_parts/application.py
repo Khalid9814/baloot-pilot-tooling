@@ -1,4 +1,11 @@
-"""Bridge: application methods; dependencies resolve through the public entry."""
+"""Bridge application methods; dependencies resolve through the public entry.
+
+LIBRARY_ADMISSION: key parsing | re@3.12 | re.fullmatch | Py3.12 re docs 2026-11-24 | application.py
+LIBRARY_ADMISSION: process | subprocess@3.12 | run(argv, timeout) | Py3.12 subprocess docs 2026-11-24 | application.py
+LIBRARY_ADMISSION: lock | fcntl@3.12 | flock, monotonic, sleep | Py3.12 fcntl/time docs 2026-11-24 | application.py
+LIBRARY_ADMISSION: atomic | decision_inventory@repo | run_mutation | decision_inventory.py 2026-11-24 | application.py
+LIBRARY_ADMISSION: request JSON | owner_requests@current | Requests.load | owner_requests.py 2026-11-24 | application.py
+"""
 
 
 class ApplicationMethods:
@@ -15,8 +22,12 @@ class ApplicationMethods:
         if not isinstance(pending, dict) or pending.get('answer') != 'اعتمد':
             raise refused('GitHub approval requires the exact affirmative button')
         key = q.get('key')
-        key_match = re.fullmatch(r'ghask-([1-9][0-9]*)-([0-9a-f]{12})-attempt-([1-9][0-9]*)', key or '')
-        if not key_match or int(key_match[1]) != fields['pr'] or key_match[2] != fields['head_prefix']:
+        key_match = re.fullmatch(
+            r'GITHUB-APPROVAL pr=#([1-9][0-9]*) head=([0-9a-f]{40}) diff=([0-9a-f]{64})',
+            key or '',
+        )
+        if (not key_match or int(key_match[1]) != fields['pr'] or
+            key_match[2][:12] != fields['head_prefix'] or key_match[3][:12] != fields['diff_prefix']):
             raise refused('invalid GitHub approval key')
         receipt = q.get('receipt')
         reference = receipt.get('reference') if isinstance(receipt, dict) else None
@@ -49,13 +60,21 @@ class ApplicationMethods:
                 except ValueError as error:
                     raise refused('invalid GitHub approval key') from error
                 active = request_data.get('active')
+                if not isinstance(active, dict):
+                    raise refused('invalid GitHub approval key')
                 delivery = active.get('delivery') if isinstance(active, dict) else None
-                attempt = int(key_match[3])
-                expected_key = f"ghask-{fields['pr']}-{fields['head_prefix']}-attempt-{attempt}"
+                ask = delivery.get('ask') if isinstance(delivery, dict) else None
+                ask_receipt = ask.get('receipt') if isinstance(ask, dict) else None
+                attempt = ask.get('attempt') if isinstance(ask, dict) else None
                 if (not active or not isinstance(delivery, dict) or
+                    type(attempt) is not int or attempt < 1 or
                     active.get('kind') != 'GITHUB-APPROVAL' or
                     active.get('pr') != fields['pr'] or active.get('attempt') != attempt or
-                    delivery.get('key') != key or key != expected_key):
+                    ask.get('status') != 'sent' or delivery.get('key') != key or
+                    not isinstance(ask_receipt, dict) or
+                    ask_receipt.get('question_id') != q.get('id') or
+                    ask_receipt.get('message_id') != q.get('message_id') or
+                    ask_receipt.get('question_sha256') != q.get('question_sha256')):
                     raise refused('invalid GitHub approval key')
 
                 def run(args):
@@ -72,25 +91,28 @@ class ApplicationMethods:
                 head = view.stdout.decode().strip()
                 if not re.fullmatch('[0-9a-f]{40}', head) or head[:12] != fields['head_prefix']:
                     raise refused('GitHub approval head changed')
+                pull_ref = f"refs/owner-approval/pr-{fields['pr']}/head"
                 for args in (['git', 'fetch', 'origin', 'main'],
-                             ['git', 'fetch', 'origin', f'pull/{fields["pr"]}/head:pr/{fields["pr"]}']):
+                             ['git', 'fetch', 'origin',
+                              f'+refs/pull/{fields["pr"]}/head:{pull_ref}']):
                     result = run(args)
                     if result.returncode:
                         raise refused('GitHub approval fetch failed')
-                fetched = run(['git', 'rev-parse', f'pr/{fields["pr"]}'])
+                fetched = run(['git', 'rev-parse', pull_ref])
                 if fetched.returncode or fetched.stdout.decode().strip() != head:
                     raise refused('fetched head differs')
-                ancestor = run(['git', 'merge-base', '--is-ancestor', 'origin/main', f'pr/{fields["pr"]}'])
+                ancestor = run(['git', 'merge-base', '--is-ancestor', 'origin/main', pull_ref])
                 if ancestor.returncode:
                     raise refused(
                         'head is behind origin/main: sync the PR with main first, then ask '
                         'the owner on the new head; refusing'
                     )
-                diff = run(['git', 'diff', '--full-index', f'origin/main...pr/{fields["pr"]}', '--', '.github'])
+                diff = run(['git', 'diff', '--full-index', f'origin/main...{pull_ref}', '--', '.github'])
                 if diff.returncode:
                     raise refused('GitHub approval diff check failed')
                 digest = request_api.hashlib.sha256(diff.stdout).hexdigest()
-                if digest[:12] != fields['diff_prefix'] or active.get('head') != head or active.get('diff') != digest:
+                if (digest[:12] != fields['diff_prefix'] or active.get('head') != head or
+                    active.get('diff') != digest or key_match[2] != head or key_match[3] != digest):
                     raise refused('GitHub approval active reservation changed')
                 env = dict(request_api.os.environ, LEDGER=str(self.ledger),
                            OWNER_CHAIN=str(self.chain), OWNER_CHAIN_PLAN=str(self.plan),

@@ -12,6 +12,7 @@ from unittest.mock import patch
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 import owner_telegram as telegram
+from owner_delivery.ask import canonical
 
 
 class GitHubApplierTests(unittest.TestCase):
@@ -41,10 +42,9 @@ class GitHubApplierTests(unittest.TestCase):
     def test_attempt_key_must_bind_active_reservation(self):
         self.setUpRepo()
         fields, q, _ = self.seedApproval()
-        q['key'] = 'ghask-7-'+self.head[:12]+'-attempt-2'
         active_path = self.state/'owner-request.json'
         active = json.loads(active_path.read_text())
-        active['active']['attempt'] = 2
+        active['active']['delivery']['ask']['attempt'] = 2
         active_path.write_text(json.dumps(active))
         with self.assertRaisesRegex(telegram.Refused, 'invalid GitHub approval key'):
             self.bridge.apply_github_approval({}, q, fields)
@@ -63,7 +63,10 @@ class GitHubApplierTests(unittest.TestCase):
 
     def test_invalid_receipt_reference_refuses(self):
         fields = telegram.github_approval_question(self.question())
-        q = {'key': 'ghask-7-'+'a'*12+'-attempt-1', 'pending': {'answer': 'اعتمد'},
+        key = canonical(dict(
+            kind='GITHUB-APPROVAL', pr=7, head='a'*40, diff='b'*64,
+        ))[0]
+        q = {'key': key, 'pending': {'answer': 'اعتمد'},
              'receipt': {'reference': 'ledger:bad'}}
         with self.assertRaisesRegex(telegram.Refused, 'invalid GitHub approval receipt reference'):
             self.bridge.apply_github_approval({}, q, fields)
@@ -130,7 +133,13 @@ class GitHubApplierTests(unittest.TestCase):
         self.environment['GITHUB_FIXTURE_HEAD'] = self.head
         self.environment.pop('REBASED_FROM', None)
 
-    def seedApproval(self, reserved_diff=None, record_kind='GITHUB-APPROVAL', answer='اعتمد'):
+    def seedApproval(
+        self,
+        reserved_diff=None,
+        record_kind='GITHUB-APPROVAL',
+        answer='اعتمد',
+        message_id=91,
+    ):
         from owner_record import record
         from sup.tests.owner_fixture import write
 
@@ -155,7 +164,6 @@ class GitHubApplierTests(unittest.TestCase):
             answer,
             timestamp='2026-11-24T12:00:00Z',
         )
-        attempt_key = f'ghask-7-{self.head[:12]}-attempt-1'
         active = {
             'kind': 'GITHUB-APPROVAL',
             'pr': 7,
@@ -166,7 +174,7 @@ class GitHubApplierTests(unittest.TestCase):
             'delivery': {
                 'outbox': 'telegram',
                 'block': question,
-                'key': attempt_key,
+                'key': '',
                 'wake': ['owner'],
                 'marker': None,
                 'attempts': 0,
@@ -174,11 +182,27 @@ class GitHubApplierTests(unittest.TestCase):
                 'woken': False,
             },
         }
+        active['delivery']['key'] = canonical(active)[0]
+        attempt_key = active['delivery']['key']
+        active['delivery']['ask'] = dict(
+            channel='ask',
+            attempts=1,
+            attempt=active['attempt'],
+            status='sent',
+            receipt=dict(
+                question_id=telegram.hashlib.sha256(attempt_key.encode()).hexdigest(),
+                message_id=message_id,
+                question_sha256=telegram.hashlib.sha256(question.encode()).hexdigest(),
+            ),
+        )
         request = {'active': active, 'retired': [], 'ruleset_next': None}
         (self.state/'owner-request.json').write_text(json.dumps(request))
         q = {
+            'id': telegram.hashlib.sha256(attempt_key.encode()).hexdigest(),
             'question': question,
             'key': attempt_key,
+            'message_id': message_id,
+            'question_sha256': telegram.hashlib.sha256(question.encode()).hexdigest(),
             'pending': {'answer': 'اعتمد', 'kind': 'callback', 'update_id': 22},
             'receipt': receipt,
         }
@@ -219,6 +243,35 @@ class GitHubApplierTests(unittest.TestCase):
         import decision_inventory
         self.assertTrue(decision_inventory.verified(self.state, marker.name))
 
+    def test_force_pushed_head_accepts_fresh_approval_and_refuses_stale_one(self):
+        self.setUpRepo()
+        old_fields, old_q, _ = self.seedApproval()
+        with patch.dict(os.environ, self.environment):
+            self.bridge.apply_github_approval({}, old_q, old_fields)
+
+        (self.repo/'.github/workflow.yml').write_text('name: amended\n')
+        self.run_command(['git', 'add', '.'], cwd=self.repo)
+        self.run_command(['git', 'commit', '--amend', '--no-edit'], cwd=self.repo)
+        self.head = self.output(['git', 'rev-parse', 'HEAD'], cwd=self.repo)
+        self.run_command(
+            ['git', 'push', '--force', 'origin', 'HEAD:refs/pull/7/head'], cwd=self.repo
+        )
+        self.environment['GITHUB_FIXTURE_HEAD'] = self.head
+
+        fields, fresh_q, digest = self.seedApproval(message_id=92)
+        with patch.dict(os.environ, self.environment):
+            with self.assertRaisesRegex(
+                telegram.Refused, '^invalid GitHub approval key$'
+            ):
+                self.bridge.apply_github_approval({}, old_q, old_fields)
+            self.bridge.apply_github_approval({}, fresh_q, fields)
+
+        marker = self.state/'owner-approved-github-7'
+        self.assertEqual(
+            marker.read_text(),
+            f'{digest} ledger:2026-11-24T12:00:00Z {self.head}',
+        )
+
     def test_receipt_reference_supplies_ledger_timestamp(self):
         q, _ = self.applyApproval()
         marker = self.state/'owner-approved-github-7'
@@ -247,7 +300,7 @@ class GitHubApplierTests(unittest.TestCase):
 
     def test_active_reservation_full_diff_must_match_current_diff(self):
         self.setUpRepo()
-        fields, q, digest = self.seedApproval(reserved_diff=digest_suffix())
+        fields, q, digest = self.seedApproval()
         active_path = self.state/'owner-request.json'
         active = json.loads(active_path.read_text())
         active['active']['diff'] = digest[:12]+'f'*(64-12)
@@ -368,10 +421,6 @@ class GitHubApplierTests(unittest.TestCase):
             self.bridge.apply_github_approval({}, q, fields)
         self.assertEqual(marker.with_name(marker.name+'.prev-'+suffix).read_bytes(), previous)
         self.assertEqual(marker.read_text(), f'{digest} ledger:2026-11-24T12:00:00Z {self.head}')
-
-
-def digest_suffix():
-    return 'b'*12+'f'*(64-12)
 
 
 if __name__ == '__main__':

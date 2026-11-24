@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "b262f3c6f29c8449dbdab8266c46830ada44846afbc81ca18f641046ab7ceb1c",
-  "closure_sha256": "2855e3e65ecf3b03e98020e8775eecc8f328b24d3a21ced45a9f56bbff168c61",
+  "entry_sha256": "6fda219d07f88ff13662328fe9291f10c666457abf97e011fe19884834acf941",
+  "closure_sha256": "75e8c24af4fa06d09631aa22e95335235df7eb14e3d60bf4f47f8c33a18494f8",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -19,8 +19,8 @@
       "path": "sup/prep/claims.sh",
       "historical_path": "sup/prep/history/claims.sh.before",
       "historical_sha256": "1ce873e88eae5ff4f6ee0570458813b13801ed8eb8068777435e47836a19a743",
-      "current_sha256": "ee222bef534f804d774c755aa3112d402f5c5342b7536cb638985e43be5915a1",
-      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. Issue7 CI repair: claim refresh derives counter snapshots only from validated central accounting proofs, preserves unreviewed legacy counter history and immutable prior projections, and never promotes worker scalar/JSON authority. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; Issue 394 P0-06b: resolve claim and lease fallback to the dynamically scoped review PR. Issue 400 P0-28b: relay canonical scope paths over base64 stdin to central owner delivery and bind exact escalation incident bytes; failed delivery cannot grant scope. Issue 418 P0-34: capture the worker claim-state baseline before the central snapshot round trip, fence the exact claim generation immediately before the CAS install, require a durable generation-bound receipt, and transfer the explicit scope/lifecycle/grant authority set through the typed central reader. P0-34 review corrections: shared member names, central decision view and mutex, baseline delegation, pre-install local preservation, content-only conflict detection, and exact durable receipt validation. P0-18: acquire, carry, validate and release the exact central lease token across prep claim, fence and publication. P0-18 lease wiring: carry the token through central claim, validation, refresh, publication and release. P1 4674459329: renew the same revision lease in a background heartbeat and at each fence for the bounded writer window; refuse revision drift. P1 4674459336: propagate lifecycle check failures before optional lease validation on prep and legacy checks. P2 4674459343: refresh fair-order timestamps after successful repair claims. Heartbeat cadence uses the system sleep command so caller shell helpers cannot turn renewal into a busy loop. Termination stops and reaps the active system-sleep child before claim release returns.",
+      "current_sha256": "aacce58d4c6c482184651dfdb9f73cf90f3417a8987e6915dab4e00be8275025",
+      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. Issue7 CI repair: claim refresh derives counter snapshots only from validated central accounting proofs, preserves unreviewed legacy counter history and immutable prior projections, and never promotes worker scalar/JSON authority. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; Issue 394 P0-06b: resolve claim and lease fallback to the dynamically scoped review PR. Issue 400 P0-28b: relay canonical scope paths over base64 stdin to central owner delivery and bind exact escalation incident bytes; failed delivery cannot grant scope. Issue 418 P0-34: capture the worker claim-state baseline before the central snapshot round trip, fence the exact claim generation immediately before the CAS install, require a durable generation-bound receipt, and transfer the explicit scope/lifecycle/grant authority set through the typed central reader. P0-34 review corrections: shared member names, central decision view and mutex, baseline delegation, pre-install local preservation, content-only conflict detection, and exact durable receipt validation. P0-18: acquire, carry, validate and release the exact central lease token across prep claim, fence and publication. P0-18 lease wiring: carry the token through central claim, validation, refresh, publication and release. P1 4674459329: renew the same revision lease in a background heartbeat and at each fence for the bounded writer window; refuse revision drift. P1 4674459336: propagate lifecycle check failures before optional lease validation on prep and legacy checks. P2 4674459343: refresh fair-order timestamps after successful repair claims. Heartbeat cadence uses the system sleep command so caller shell helpers cannot turn renewal into a busy loop. Termination stops and reaps the active system-sleep child before claim release returns. P1 4676259439: expand heartbeat-setup cleanup so release and return use separate statements.",
       "prior_current_sha256": [
         "c9f8cd60198133f3872ee8bf29938c74a718a738128319bb4828b6470040d0b7",
         "87d1440335a52cfb85dbb9d1c0fca0a23ae60002db15767e2e16299c72b1e4fa",
@@ -44,7 +44,8 @@
         "39b73c11d6fa402e168b493440ee0d155f82b7ee06102764f0c1e47af1dbc908",
         "476519d95f0f2fb823ab1165d5f9ab822910e79da56a45b94e27a9db391657ad",
         "8fefafd375c283845ed175b678516e27ef6a25a98ee227e82cc7b709b7874d20",
-        "e2f5c4ab77c020e351a5b303e399d9c7b022024629b58360375c963e552f3979"
+        "e2f5c4ab77c020e351a5b303e399d9c7b022024629b58360375c963e552f3979",
+        "ee222bef534f804d774c755aa3112d402f5c5342b7536cb638985e43be5915a1"
       ]
     },
     {
@@ -222,8 +223,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "ba8942a1a2dc217283ffb2488bec704a6971959114c5cb5abf004902f29b93f2",
-  "wiring_delta_sha256": "4ca2dbd8e3930e9682f35c822780ee21d2a95efa18147a1f1bd4e1f47fc976ad",
+  "current_wiring_sha256": "e08858a1ecdf6910944c972154db38740fd14f2710c3cd85977a1c8f7801f319",
+  "wiring_delta_sha256": "40d0a426b181ca4c62f525264a935987fa971315ea1646ec9e85e4436a169177",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -276,11 +277,11 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "d36b08c2b5db7c206da3a94f6e519746eba3ac20d93596580f3a9fdaa01164a3"
+      "sha256": "ec5d87b260fef145153fdb324a976486ba3bf641bf75a3c2bd17a3fa8f5b2d8a"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "e947927bfc56ef3372822e2327c3f3bdad23912cfd549471273481522f5a3e56"
+      "sha256": "c81a0fcadf8b0a14b18a115cdc01127e8c9f61207582d05204118d6efb88bd11"
     }
   ]
 }

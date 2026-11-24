@@ -12,21 +12,56 @@ esac
 # (3) an identity-free release cannot remove any live claim, on either host.
 set -u
 S=${BALOOT_STATE:-/home/khalid/work/baloot-autopilot3/baloot-state}
-op=${1:?op}; pr=${2:?pr}
+op=${1:?op}
+pr=${2:?pr}
 [[ "$pr" =~ ^[0-9]+$ ]] || exit 2
 L="$S/claimlock-$pr"
 _claim_sup=$(dirname "$0")
+OP_PROFILE=
+case "$op" in
+  claim)
+    OP_PROFILE='repair 1 legacy claim'
+    ;;
+  claim-repair-v1)
+    OP_PROFILE='repair 1 repair claim'
+    ;;
+  claim-repair-leased-v1)
+    OP_PROFILE='repair leased repair claim'
+    ;;
+  adopt-accounting)
+    OP_PROFILE='adopt-accounting 0 none claim'
+    ;;
+  credit-rounds)
+    OP_PROFILE='credit-rounds 0 none claim'
+    ;;
+  check)
+    OP_PROFILE='repair 0 none check'
+    ;;
+  renew)
+    OP_PROFILE='repair 0 none renew'
+    ;;
+  release)
+    OP_PROFILE='release 0 none release'
+    ;;
+  *) exit 2 ;;
+esac
+read -r OP_PURPOSE OP_LASTCLAIM OP_PROTOCOL OP_KIND <<< "$OP_PROFILE"
+if [ "$OP_KIND" = claim ] && [ "$OP_PURPOSE" != repair ] && [ "${3:-}" != khalidWorks ]; then
+  exit 2
+fi
+if [ "$OP_KIND" = renew ]; then
+  host=${3:?host}
+  pid=${4:?pid}
+  generation=${5:?generation}
+fi
 exec 7>"$S/.claimlock.mutex"
 # Admission is a capacity probe. An active publisher owns this mutex until
 # mutation completes; a competing claim must defer without waiting on it.
-case "$op" in
-  claim|claim-repair-v1|claim-repair-leased-v1|adopt-accounting|credit-rounds)
+if [ "$OP_KIND" = claim ]; then
     flock -n 7 || exit 1
-    ;;
-  *)
+else
     flock -w 30 7 || exit 1
-    ;;
-esac
+fi
 stale() {
   python3 - "$S" "$pr" "$(dirname "$0")" <<'DEAD'
 import sys
@@ -67,8 +102,7 @@ except (OSError,ValueError,TypeError,psutil.Error) as exc:
     sys.exit(1)
 IDENTITY
 }
-if [ "$op" != check ]
-then
+if [ "$OP_KIND" != check ] && [ "$OP_KIND" != renew ]; then
   if ! python3 - "$S" "$pr" "$(dirname "$0")" <<'PUBLICATION'
 import sys
 sys.path.insert(0,sys.argv[3])
@@ -81,15 +115,60 @@ PUBLICATION
     exit 1
   fi
 fi
-case "$op" in
-  claim|claim-repair-v1|claim-repair-leased-v1|adopt-accounting|credit-rounds)
+if [ "$OP_KIND" = renew ]; then
+  python3 - "$S" "$pr" "$host" "$generation" "$_claim_sup" <<'PUBLICATION_RENEW'
+import json
+import sys
+from pathlib import Path
+
+import psutil
+
+state = Path(sys.argv[1])
+pr = int(sys.argv[2])
+host = sys.argv[3]
+generation = sys.argv[4]
+path = state / f"publication-{pr}.json"
+if path.exists():
+    record = json.loads(path.read_text())
+    identity = record.get("identity")
+    if (
+        not isinstance(record, dict)
+        or record.get("host") != host
+        or record.get("generation") != generation
+        or not isinstance(identity, dict)
+        or set(identity) != {"pid", "boot", "created", "observed"}
+        or type(identity.get("pid")) is not int
+        or not isinstance(identity.get("boot"), str)
+        or type(identity.get("created")) not in (int, float)
+    ):
+        raise SystemExit("publication custody mismatch")
+    if host == "sknana":
+        from pr_lifecycle import remote_dead
+
+        snapshot = json.loads((state / "sknana-working.json").read_text())
+        if remote_dead(snapshot, identity):
+            raise SystemExit("publication process is not live")
+    else:
+        current_boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        if identity["boot"] != current_boot:
+            raise SystemExit("publication custody host mismatch")
+        try:
+            process = psutil.Process(identity["pid"])
+            if process.create_time() != identity["created"]:
+                raise SystemExit("publication custody identity mismatch")
+        except psutil.Error as error:
+            raise SystemExit("publication process is not live") from error
+PUBLICATION_RENEW
+  [ "$?" = 0 ] || exit 1
+fi
+case "$OP_KIND" in
+  claim)
     host=${3:?host}; pid=${4:?pid}
     [[ "$pid" =~ ^[1-9][0-9]*$ ]] && [[ "$host" = khalidWorks || "$host" = sknana ]] || exit 2
-    case "$op" in
-      claim|claim-repair-v1|claim-repair-leased-v1) ;;
-      *) [ "$host" = khalidWorks ] || exit 2 ;;
-    esac
-    if [ "$op" = claim ] || [ "$op" = claim-repair-v1 ] || [ "$op" = claim-repair-leased-v1 ]; then
+    if [ "$OP_PURPOSE" != repair ] && [ "$host" != khalidWorks ]; then
+      exit 2
+    fi
+    if [ "$OP_PROTOCOL" != none ]; then
     python3 - "$S" "$pr" "$(dirname "$0")" "$op" <<'CHECK' || exit 1
 import sys
 sys.path.insert(0,sys.argv[3])
@@ -111,19 +190,11 @@ if host=='sknana':
     if not boot or not created or not math.isfinite(float(created)) or float(created)<=0:raise ValueError('remote process start identity required')
     save(root/'identity.json',dict(pid=int(pid),boot=boot,created=float(created),observed=time.time()),durable=True)
 LEASE
-      _purpose=repair
-      case "$op" in
-        claim|claim-repair-v1|claim-repair-leased-v1) ;;
-        *) _purpose=$op ;;
-      esac
+      _purpose=$OP_PURPOSE
       if printf '%s\n' "$_purpose" > "$L/purpose" && printf '%s %s\n' "$host" "$pid" > "$L/holder" &&
           [ "$(cat "$L/holder")" = "$host $pid" ] &&
-          { [ "$host" != khalidWorks ] || local_identity save "$pid"; } &&
-          { case "$op" in
-            claim|claim-repair-v1|claim-repair-leased-v1) true ;;
-            *) true ;;
-          esac; }; then
-        if [ "$op" = claim-repair-v1 ] || [ "$op" = claim-repair-leased-v1 ]; then
+          { [ "$host" != khalidWorks ] || local_identity save "$pid"; }; then
+        if [ "$OP_PROTOCOL" = repair ]; then
           python3 - "$S" "$pr" "$(dirname "$0")" "$host" "$pid" "$(cat "$L/generation")" <<'PROTOCOL' || { rm -rf -- "$L"; exit 1; }
 import sys
 from pathlib import Path
@@ -135,7 +206,7 @@ lease=lease_identity(state,pr,dict(host=host,pid=pid,generation=generation))
 save(Path(state)/f'claimlock-{pr}'/'repair-protocol.json',dict(protocol=REPAIR_PROTOCOL,lease=lease),durable=True)
 PROTOCOL
         fi
-        if [ "$op" = claim-repair-leased-v1 ]; then
+        if [ "$OP_LASTCLAIM" = leased ]; then
           if ! generation=$(cat "$L/generation"); then
             rm -rf -- "$L"
             exit 1
@@ -167,11 +238,15 @@ LEASE_ACQUIRE
           fi
           exit 0
         fi
-        if [ "$op" != claim-repair-leased-v1 ]; then
-          date +%s > "$S/lastclaim-$pr.tmp" && mv "$S/lastclaim-$pr.tmp" "$S/lastclaim-$pr" || {
+        if [ "$OP_LASTCLAIM" = 1 ]; then
+          if ! date +%s > "$S/lastclaim-$pr.tmp"; then
             rm -rf -- "$L"
             exit 1
-          }
+          fi
+          if ! mv "$S/lastclaim-$pr.tmp" "$S/lastclaim-$pr"; then
+            rm -rf -- "$L"
+            exit 1
+          fi
         fi
         cat "$L/generation"; exit 0
       fi
@@ -206,9 +281,6 @@ LEASE_CHECK
     fi
     exit 0 ;;
   renew)
-    host=${3:?host}
-    pid=${4:?pid}
-    generation=${5:?generation}
     [ "$(cat "$L/holder" 2>/dev/null)" = "$host $pid" ] || exit 1
     [ "$(cat "$L/generation" 2>/dev/null)" = "$generation" ] || exit 1
     [ "$(cat "$L/purpose" 2>/dev/null || echo repair)" = repair ] || exit 1

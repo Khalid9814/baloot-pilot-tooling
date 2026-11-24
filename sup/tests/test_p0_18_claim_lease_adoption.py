@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import psutil
 from pathlib import Path
 import subprocess
 import sys
@@ -142,6 +143,50 @@ class ClaimLeaseAdoption(unittest.TestCase):
         ).strip()
         self.assertEqual(ordered.split()[0], "8")
 
+    def test_claim_operation_table_matches_each_accepted_operation(self):
+        source = CLAIM.read_text()
+        table = source[source.index('case "$op" in'):source.index('esac', source.index('case "$op" in'))]
+        expected = {
+            "claim": ("repair", "1", "legacy", "claim"),
+            "claim-repair-v1": ("repair", "1", "repair", "claim"),
+            "claim-repair-leased-v1": ("repair", "leased", "repair", "claim"),
+            "adopt-accounting": ("adopt-accounting", "0", "none", "claim"),
+            "credit-rounds": ("credit-rounds", "0", "none", "claim"),
+            "check": ("repair", "0", "none", "check"),
+            "renew": ("repair", "0", "none", "renew"),
+            "release": ("release", "0", "none", "release"),
+        }
+        for op, expected_profile in expected.items():
+            with self.subTest(op=op):
+                block = table.split(f"  {op})", 1)[1].split(";;", 1)[0]
+                profile = block.split("OP_PROFILE=", 1)[1].splitlines()[0].strip("'")
+                actual = tuple(profile.split())
+                self.assertEqual(actual, expected_profile)
+
+    def test_renew_refuses_foreign_and_stale_publication_custody(self):
+        row = self.claimed_row()
+        path = self.state / "publication-7.json"
+        identity = {
+            "pid": os.getpid(),
+            "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+            "created": psutil.Process(os.getpid()).create_time(),
+            "observed": time.time(),
+        }
+        for generation, publisher in (
+            ("f" * 32, identity),
+            (row["holder"]["claim_generation"], dict(identity, pid=99999999)),
+        ):
+            path.write_text(json.dumps({"host": "khalidWorks", "generation": generation,
+                                        "identity": publisher}))
+            result = subprocess.run(
+                ["bash", str(CLAIM), "renew", "7", "khalidWorks", str(os.getpid()),
+                 row["holder"]["claim_generation"]],
+                input=row["token"], capture_output=True, text=True,
+                env=dict(os.environ, BALOOT_STATE=str(self.state)), timeout=20,
+            )
+            self.assertNotEqual(result.returncode, 0)
+        path.unlink()
+
     def test_failed_repair_timestamp_publication_releases_central_lease(self):
         lastclaim = self.state / "lastclaim-7"
         lastclaim.unlink(missing_ok=True)
@@ -223,7 +268,7 @@ class ClaimLeaseAdoption(unittest.TestCase):
         clock = accelerated / "clock"
         clock.write_text(f"{time.time_ns()} {time.monotonic_ns()}\n")
         (accelerated / "sitecustomize.py").write_text(
-            "import os,time\n"
+            "import os\nimport time\n"
             "values=open(os.environ['CLAIM_ACCEL_CLOCK']).read().split()\n"
             "base,started=map(int,values)\n"
             "real=time.monotonic_ns\n"
@@ -235,8 +280,30 @@ S="$STATE"
 fixpr=7
 source "$PILOT/sup/prep/claims.sh"
 claim_pr 7 || exit 11
+python3 - "$S/publication-7.json" "$$" "$CLAIM_GENERATION" <<'PUBLICATION'
+import json
+import psutil
+import sys
+import time
+from pathlib import Path
+
+path = Path(sys.argv[1])
+pid = int(sys.argv[2])
+record = {
+    "host": "khalidWorks",
+    "generation": sys.argv[3],
+    "identity": {
+        "pid": pid,
+        "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+        "created": psutil.Process(pid).create_time(),
+        "observed": time.time(),
+    },
+}
+path.write_text(json.dumps(record))
+PUBLICATION
 sleep 1.5
 claim_fence 7 || exit 12
+rm "$S/publication-7.json"
 release_pr 7 || exit 13
 '''
         result = subprocess.run(
@@ -302,15 +369,23 @@ release_pr 7 || exit 13
         )
         self.assertNotEqual(missing.returncode, 0)
         self.assertIn("wrong holder", missing.stderr)
+        shell_script = "\n".join(
+            (
+                'D="$PILOT"',
+                'S="$STATE"',
+                "fixpr=7",
+                'CLAIM_TOKEN=""',
+                'CLAIM_GENERATION=""',
+                'source "$PILOT/sup/prep/claims.sh"',
+                "claim_fence 7",
+                "fence=$?",
+                "lease_publish true",
+                "publish=$?",
+                'printf "%s %s\n" "$fence" "$publish"',
+            )
+        )
         shell = subprocess.run(
-            [
-                "bash",
-                "-c",
-                'D="$PILOT"; S="$STATE"; fixpr=7; CLAIM_TOKEN=""; CLAIM_GENERATION=""; '
-                'source "$PILOT/sup/prep/claims.sh"; '
-                'claim_fence 7; fence=$?; lease_publish true; publish=$?; '
-                'printf "%s %s\\n" "$fence" "$publish"',
-            ],
+            ["bash", "-c", shell_script],
             env=dict(os.environ, PILOT=str(ROOT), STATE=str(self.state), CLAIM_TOKEN="", CLAIM_GENERATION=""),
             capture_output=True,
             text=True,

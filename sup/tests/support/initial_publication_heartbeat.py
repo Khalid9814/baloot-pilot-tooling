@@ -17,7 +17,10 @@ class InitialPublicationHeartbeat:
         stdout_file=self.root/'heartbeat.stdout'
         stderr_file=self.root/'heartbeat.stderr'
         script='''
-D="$DROOT"; S="$STATE"; BALOOT_HOST=khalidWorks; CLAIM_HEARTBEAT_SECONDS=30
+D="$DROOT"
+S="$STATE"
+BALOOT_HOST=khalidWorks
+CLAIM_HEARTBEAT_SECONDS=30
 CLAIM_GENERATION='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 CLAIM_TOKEN='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 bash() {
@@ -26,37 +29,61 @@ bash() {
     case "$1" in
       claim-repair-leased-v1)
         printf '%s\\n' \
-          '{"holder":{"claim_generation":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"token":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}'
+        '{"holder":{"claim_generation":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"token":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}'
         return 0 ;;
-      renew|release) return 0 ;;
+      renew|release)
+        return 0
+        ;;
     esac
   fi
   return 2
 }
 '''+claims+'''
 claim_pr() {
-  claim_pr_impl "$@" || return
+  if ! claim_pr_impl "$@"; then
+    return
+  fi
   printf '%s\\n' "$CLAIM_HEARTBEAT_PID" > "$PID_FILE"
   readlink "/proc/$CLAIM_HEARTBEAT_PID/fd/1" > "$STDOUT_FILE"
   readlink "/proc/$CLAIM_HEARTBEAT_PID/fd/2" > "$STDERR_FILE"
 }
-claim_fence() { return 0; }
-gate_failed() { return 0; }
-mark_prepared() { return 0; }
-repair_round_complete() { return 0; }
+claim_fence() {
+  return 0
+}
+gate_failed() {
+  return 0
+}
+mark_prepared() {
+  return 0
+}
+repair_round_complete() {
+  return 0
+}
 '''+publication+'''
 initial_pr_disposition 7 0
 '''
-        started=time.monotonic()
-        result=subprocess.run(['bash','-c',script],cwd=self.repo,
-                              env=dict(self.env,DROOT=str(ROOT),STATE=str(self.state),
-                                       PID_FILE=str(pid_file),STDOUT_FILE=str(stdout_file),
-                                       STDERR_FILE=str(stderr_file)),capture_output=True,text=True,timeout=4)
+        started = time.monotonic()
+        result = subprocess.run(
+            ['bash', '-c', script],
+            cwd=self.repo,
+            env=dict(
+                self.env,
+                DROOT=str(ROOT),
+                STATE=str(self.state),
+                PID_FILE=str(pid_file),
+                STDOUT_FILE=str(stdout_file),
+                STDERR_FILE=str(stderr_file),
+            ),
+            capture_output=True,
+            text=True,
+            timeout=4,
+        )
         elapsed=time.monotonic()-started
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertLess(elapsed,3)
         pid=int(pid_file.read_text())
-        with self.assertRaises(ProcessLookupError):os.kill(pid,0)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
         self.assertEqual(stdout_file.read_text().strip(),'/dev/null')
         self.assertEqual(stderr_file.read_text().strip(),'/dev/null')
         self.assertFalse(marker.exists())

@@ -109,7 +109,10 @@ print(record["token"])
   [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]] && [[ "$CLAIM_TOKEN" =~ ^[0-9a-f]{32}$ ]] || return 1
   CLAIM_HEARTBEAT_FILE="$S/.claim-heartbeat-$1-$CLAIM_GENERATION.failed"
   CLAIM_HEARTBEAT_STOP="$S/.claim-heartbeat-$1-$CLAIM_GENERATION.stop"
-  rm -f -- "$CLAIM_HEARTBEAT_FILE" "$CLAIM_HEARTBEAT_STOP" || { release_pr "$1"; return 1; }
+  if ! rm -f -- "$CLAIM_HEARTBEAT_FILE" "$CLAIM_HEARTBEAT_STOP"; then
+    release_pr "$1"
+    return 1
+  fi
   (
     _heartbeat_sleep_pid=""
     stop_heartbeat_sleep() {

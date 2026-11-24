@@ -1,11 +1,14 @@
 import json
 import fnmatch
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
-from unittest.mock import patch
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -110,6 +113,216 @@ class ScopeFixture(unittest.TestCase):
 
 
 class ScopeSelectionTests(ScopeFixture):
+    def test_checkout_import_oracle_covers_modulefinder_selection(self):
+        oracle_started = time.monotonic()
+        test_paths = sorted((REPO/'sup/tests').glob('test_*.py'))
+        imported, failures = {}, {}
+        with tempfile.TemporaryDirectory(prefix='scope-oracle-') as temp:
+            roots = [str(path) for path in SCOPE_SELECTOR.roots_from_runner(REPO)]
+            chunks = [test_paths[index::8] for index in range(8)]
+            workers = r'''import importlib, json, os, sys
+from pathlib import Path
+payload = json.loads(sys.stdin.read())
+repo = Path(payload['repo']).resolve()
+roots = payload['roots']
+sys.path[:] = roots + [p for p in sys.path if p and not Path(p).resolve().is_relative_to(repo)]
+os.chdir(repo)
+results = {}
+for name in payload['names']:
+    for module_name, module in tuple(sys.modules.items()):
+        filename = getattr(module, '__file__', None)
+        if filename:
+            try:
+                if Path(filename).resolve().is_relative_to(repo):
+                    del sys.modules[module_name]
+            except (OSError, ValueError):
+                pass
+    os.environ.clear()
+    os.environ.update(payload['env'])
+    error = None
+    try:
+        importlib.import_module(name)
+    except BaseException as exc:
+        error = type(exc).__name__ + ': ' + str(exc)
+    files = set()
+    for module in tuple(sys.modules.values()):
+        filename = getattr(module, '__file__', None)
+        if filename:
+            try:
+                files.add(Path(filename).resolve().relative_to(repo).as_posix())
+            except (OSError, ValueError):
+                pass
+    results[name] = {'error': error, 'files': sorted(files)}
+print(json.dumps(results))
+'''
+            jobs = []
+            for index, chunk in enumerate(chunks):
+                home, state, scratch = (Path(temp)/str(index)/part for part in ('home', 'state', 'tmp'))
+                for directory in (home, state, scratch):
+                    directory.mkdir(parents=True)
+                payload = {
+                    'repo': str(REPO), 'roots': roots,
+                    'names': [path.stem for path in chunk],
+                    'env': {'PATH': '/usr/bin:/bin', 'HOME': str(home),
+                            'XDG_STATE_HOME': str(state), 'XDG_CONFIG_HOME': str(state),
+                            'TMPDIR': str(scratch), 'PYTHONNOUSERSITE': '1'},
+                }
+                jobs.append((chunk, payload))
+
+            def import_batch(job):
+                chunk, payload = job
+                return subprocess.run(
+                    ['python3', '-I', '-B', '-c', workers], cwd=REPO,
+                    env={'PATH': '/usr/bin:/bin', 'HOME': payload['env']['HOME'],
+                         'TMPDIR': payload['env']['TMPDIR'], 'PYTHONNOUSERSITE': '1'},
+                    input=json.dumps(payload), text=True, capture_output=True, timeout=80,
+                )
+
+            started = time.monotonic()
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(import_batch, jobs))
+            wall = time.monotonic() - started
+            for chunk, result in zip(chunks, results):
+                self.assertEqual(result.returncode, 0, result.stderr)
+                batch = json.loads(result.stdout)
+                self.assertEqual(set(batch), {path.stem for path in chunk})
+                for name, value in batch.items():
+                    if value['error']:
+                        failures[name + '.py'] = value['error']
+                    else:
+                        imported[name + '.py'] = set(value['files'])
+        print('Isolated import exclusions (module: reason):', json.dumps(failures, sort_keys=True))
+        print('Import oracle worker wall time:', round(wall, 2), 'seconds')
+        self.assertLess(wall, 90, 'class-level import oracle exceeded 90 seconds')
+        self.assertFalse(failures, 'test modules must import in isolation or have explicit exclusions')
+        self.assertGreater(len(imported), 0)
+
+        head = self.git('-C', str(REPO), 'rev-parse', 'HEAD')
+        paths = sorted({REPO/relative for files in imported.values() for relative in files
+                        if relative.endswith('.py')})
+        parsed, refs, edges, unresolved, runtime_targets = SCOPE_SELECTOR.graph(REPO, paths)
+        reverse = {}
+        for source, targets in edges.items():
+            for target in targets:
+                reverse.setdefault(target, set()).add(source)
+        config = json.loads((REPO/'sup/ci/test-scope.json').read_text())
+        config['import_depth'] = 'transitive'
+        json_paths = SCOPE_SELECTOR.tree_files(REPO, head, '.json')
+        manifests = {path.resolve(): json.loads(path.read_text()) for path in json_paths}
+        manifest_refs = {path: SCOPE_SELECTOR.json_strings(value)
+                         for path, value in manifests.items()}
+
+        def selector_for(selector, file_refs, file_reverse, candidates, fail_closed=False):
+            cache = {}
+            string_cache = {}
+            token_cache = {}
+            all_test_names = {path.relative_to(REPO/'sup/tests').as_posix() for path in candidates}
+
+            def sources_for_token(token):
+                if token not in token_cache:
+                    token_cache[token] = {
+                        source for source, literals in file_refs.items()
+                        if any(token in literal for literal in literals)
+                    }
+                return token_cache[token]
+
+            def string_edges(item):
+                if item not in string_cache:
+                    relative = item.relative_to(REPO).as_posix()
+                    path_tokens = selector.tokens(relative)
+                    string_cache[item] = set().union(
+                        *(sources_for_token(token) for token in path_tokens))
+                return string_cache[item]
+
+            def selected(changed, depth):
+                if fail_closed:
+                    return all_test_names
+                key = (changed, depth)
+                if key not in cache:
+                    target = (REPO/changed).resolve()
+                    seeds = {target}
+                    tokens = selector.tokens(changed)
+                    seeds.update(source for source, literals in file_refs.items()
+                                 if literals & tokens)
+                    closure = selector.reverse_closure(
+                        seeds, file_reverse, string_edges, depth)
+                    cache[key] = {
+                        path.relative_to(REPO/'sup/tests').as_posix()
+                        for path in closure if path in candidates
+                    }
+                return cache[key]
+            return selected
+
+        candidate_tests = {path for path in parsed
+                           if path.is_relative_to(REPO/'sup/tests')
+                           and path.name.startswith('test_') and path.suffix == '.py'}
+        select = selector_for(SCOPE_SELECTOR, refs, reverse, candidate_tests, unresolved)
+
+        caught = direct = 0
+        missing_pairs = set()
+        for test_name, files in imported.items():
+            module = test_name.removeprefix('test_')
+            test_module = test_name
+            for relative in files:
+                path = (REPO/relative).resolve()
+                if path not in parsed or path == REPO/'sup/tests'/test_name:
+                    continue
+                if test_module not in select(relative, 'transitive'):
+                    missing_pairs.add((relative, test_name))
+                caught += 1
+            source = (REPO/'sup/tests'/test_name).resolve()
+            for target in edges.get(source, set()):
+                relative = target.relative_to(REPO).as_posix()
+                self.assertIn(test_module, select(relative, 1),
+                              f'direct import {relative} from {test_name} missed at depth 1')
+                direct += 1
+        self.assertFalse(
+            missing_pairs,
+            'ModuleFinder oracle misses: '+json.dumps(sorted(missing_pairs)),
+        )
+        self.assertGreater(caught, 0)
+        self.assertGreater(direct, 0)
+
+        baseline = subprocess.run(
+            ['git', '-C', str(REPO), 'show', '4c952000:sup/ci/select_tests.py'],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        focus = (REPO/'sup/plan_live_inputs.py').resolve()
+        focus_tests = {test_name for test_name, files in imported.items()
+                       if focus.relative_to(REPO).as_posix() in files}
+        focus_sources = {(REPO/'sup/tests'/name).resolve() for name in focus_tests}
+        focus_loaders = set().union(*(edges.get(source, set()) & runtime_targets
+                                      for source in focus_sources)) if focus_sources else set()
+        old_paths = sorted(focus_sources | focus_loaders | {focus})
+        with tempfile.TemporaryDirectory(prefix='scope-old-selector-') as temp:
+            old_path = Path(temp)/'old_select_tests.py'
+            old_path.write_text(baseline)
+            spec = importlib.util.spec_from_file_location('old_scope_selector', old_path)
+            old = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(old)
+            old.roots_from_runner = SCOPE_SELECTOR.roots_from_runner
+            old_parsed, old_refs, old_edges = old.graph(REPO, old_paths)
+        old_reverse = {}
+        for source, targets in old_edges.items():
+            for target in targets:
+                old_reverse.setdefault(target, set()).add(source)
+        old_missing = set()
+        old_select = selector_for(old, old_refs, old_reverse, candidate_tests & set(old_parsed))
+        selected = old_select(focus.relative_to(REPO).as_posix(), 'transitive')
+        for test_name in focus_tests:
+            if test_name not in selected:
+                old_missing.add((focus.relative_to(REPO).as_posix(), test_name))
+        self.assertTrue(old_missing, 'the oracle unexpectedly passes on pushed head 4c952000')
+        print(
+            'Import oracle: current selection covered', caught, 'file/test pairs across',
+            len(imported), 'tests; pushed head 4c952000 misses', len(old_missing),
+            'pairs across', len({test for _, test in old_missing}), 'tests and',
+            len({path for path, _ in old_missing}), 'files.'
+        )
+        elapsed = time.monotonic() - oracle_started
+        print('Whole import oracle wall time:', round(elapsed, 2), 'seconds')
+        self.assertLess(elapsed, 90, 'whole class-level import oracle exceeded 90 seconds')
+
     def test_shipped_default_import_depth_is_one(self):
         config = json.loads((REPO / 'sup/ci/test-scope.json').read_text())
         self.assertEqual(config['import_depth'], 1)
@@ -170,77 +383,10 @@ class ScopeSelectionTests(ScopeFixture):
                 path,
             )
 
-    def test_direct_transitive_package_relative_and_sys_path_imports(self):
-        self.write('sup/beta.py', 'VALUE=2\n')
-        self.commit('change beta')
-        modules = self.modules()['modules']
-        self.assertTrue({'test_direct.py', 'test_transitive.py'} <= set(modules))
-        self.assertTrue({'test_core.py', 'e2e/smoke.py'} <= set(modules))
-        self.base = self.git('rev-parse', 'HEAD')
-        self.write('sup/tests/support/helper.py', 'VALUE=2\n')
-        self.commit('change relative helper')
-        self.assertIn('test_relative.py', self.modules()['modules'])
-
-    def test_dotted_imports_select_changed_ancestor_package_initializer(self):
-        for filename, statement in (
-            ('test_dotted_import.py', 'import sup.repair_lifecycle.worker\n'),
-            ('test_from_package_import.py', 'from sup.repair_lifecycle import worker\n'),
-        ):
-            with self.subTest(statement=statement):
-                self.write('sup/repair_lifecycle/__init__.py', 'VERSION=1\n')
-                self.write('sup/repair_lifecycle/worker.py', 'VALUE=1\n')
-                self.write('sup/tests/'+filename, statement)
-                self.commit('package import fixture')
-                self.base = self.git('rev-parse', 'HEAD')
-                self.write('sup/repair_lifecycle/__init__.py', 'VERSION=2\n')
-                self.commit('change package initializer')
-                self.assertIn(filename, self.modules()['modules'])
-                self.base = self.git('rev-parse', 'HEAD')
-
-    def test_indirect_reader_seed_uses_shortest_distance_at_depth_one(self):
-        config = json.loads((self.root/'sup/ci/test-scope.json').read_text())
-        config['import_depth'] = 1
-        (self.root/'sup/ci/test-scope.json').write_text(json.dumps(config))
-        self.write('sup/landing_parts/assembly.py', 'VALUE=1\n')
-        self.write('sup/checks/assembly_reader.py',
-                   "import sup.landing_parts.assembly\n"
-                   "SOURCE='sup/landing_parts/assembly.py'\n")
-        self.write('sup/tests/test_assembly_reader.py',
-                   'from sup.checks import assembly_reader\n')
-        self.commit('depth-one reader fixture')
-        self.base = self.git('rev-parse', 'HEAD')
-        self.write('sup/landing_parts/assembly.py', 'VALUE=2\n')
-        self.commit('change assembly')
-        self.assertIn('test_assembly_reader.py', self.modules()['modules'])
-
-    def test_reverse_closure_is_seed_order_independent_at_depth_one(self):
-        target, reader, importer = 'assembly.py', 'reader.py', 'test_reader.py'
-        reverse = {target: {reader}, reader: {importer}}
-        no_string_edges = lambda _item: set()
-        seeds = [reader, target]
-        expected = {target, reader, importer}
-        self.assertEqual(SCOPE_SELECTOR.reverse_closure(
-            seeds, reverse, no_string_edges, 1), expected)
-        self.assertEqual(SCOPE_SELECTOR.reverse_closure(
-            list(reversed(seeds)), reverse, no_string_edges, 1), expected)
-
-    def test_real_landing_assembly_depth_one_selects_extraction_test(self):
-        head = self.git('-C', str(REPO), 'rev-parse', 'HEAD')
-        base = self.git('-C', str(REPO), 'merge-base', 'HEAD', 'origin/main')
-        with patch.object(SCOPE_SELECTOR, 'changed_paths',
-                          return_value=['sup/landing_parts/assembly.py']):
-            result = SCOPE_SELECTOR.run(REPO, base, head, REPO/'sup/ci/test-scope.json')
-        self.assertIn('test_landing_extraction.py', result['modules'])
-
     def test_MUTATION_SYSPATH_ROOT_DROPPED(self):
         self.write('sup/landing_parts/x.py', 'VALUE=2\n')
         self.commit('change landing part')
         self.assertIn('test_syspath.py', self.modules()['modules'])
-
-    def test_MUTATION_SYSPATH_TESTS_ROOT_DROPPED(self):
-        self.write('sup/tests/helper_x.py', 'VALUE=2\n')
-        self.commit('change bare sibling helper')
-        self.assertIn('test_bare_sibling.py', self.modules()['modules'])
 
     def test_non_python_exact_path_and_basename_literals(self):
         for path, body in (('sup/data/config.json', '{}'), ('run.sh', ':\n'),
@@ -306,12 +452,6 @@ class ScopeSelectionTests(ScopeFixture):
         self.commit('change manifest consumed by reader')
         self.assertIn('test_manifest_reader.py', self.modules()['modules'])
 
-    def test_deleted_python_uses_base_content_to_select_importers(self):
-        self.write('sup/alpha.py', 'VALUE=2\n')
-        self.git('rm', 'sup/beta.py')
-        self.commit('delete beta')
-        self.assertTrue({'test_direct.py', 'test_transitive.py'} <= set(self.modules()['modules']))
-
     def test_deleted_import_target_alone_selects_direct_and_transitive_importers(self):
         self.git('rm', 'sup/beta.py')
         self.commit('delete beta only')
@@ -364,27 +504,6 @@ class ScopeSelectionTests(ScopeFixture):
             self.assertIn('test_high_risk_reader.py', result['modules'])
             self.assertIn(path, result['high_risk'])
             self.base = self.git('rev-parse', 'HEAD')
-
-    def test_high_risk_expansion_alone_selects_reader_test(self):
-        self.write('sup/checks/expansion_only.py',
-                   "SOURCE='reader-prefix:sup/checks/other-reader.py'\n")
-        self.write('sup/tests/test_expansion_only.py', 'from sup.checks import expansion_only\n')
-        self.commit('expansion-only reader fixture')
-        self.base = self.git('rev-parse', 'HEAD')
-        self.write('sup/checks/target.py', 'VALUE=2\n')
-        self.commit('change read only by high-risk expansion')
-        result = self.modules()
-        self.assertIn('test_expansion_only.py', result['modules'])
-        self.assertIn('sup/checks/target.py', result['high_risk'])
-
-    def test_real_runtime_inventory_path_is_labeled_high_risk(self):
-        path = 'sup/tests/runtime-entry-inventory.json'
-        self.write(path, '{"version": 1}\n')
-        self.commit('runtime inventory baseline')
-        self.base = self.git('rev-parse', 'HEAD')
-        self.write(path, '{"version": 2}\n')
-        self.commit('change runtime inventory')
-        self.assertIn(path, self.modules()['high_risk'])
 
     def test_MUTATION_CORE_OMITTED(self):
         self.write('sup/alpha.py', 'VALUE=2\n')

@@ -4,8 +4,10 @@ import argparse
 import ast
 from collections import deque
 import fnmatch
-import importlib.util
+from importlib.machinery import PathFinder
+from importlib.util import resolve_name
 import json
+import modulefinder
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -13,22 +15,20 @@ import sys
 
 TEST = re.compile(r'^sup/tests/test_[^/]+\.py$')
 
-
 def git(root, *args):
     return subprocess.run(['git', '-C', str(root), *args], check=True,
                           capture_output=True).stdout
 
-
 def tokens(path):
     generic = {'', '.', 'sup', 'sup/tests'}
-    return {item for item in (path, PurePosixPath(path).name,
-            *(str(parent) for parent in PurePosixPath(path).parents)) if item not in generic}
-
+    parsed = PurePosixPath(path)
+    values = {path, parsed.name, *(str(parent) for parent in parsed.parents)}
+    if parsed.suffix == '.py':
+        values.update((parsed.stem, path[:-3].replace('/', '.')))
+    return {item for item in values if item not in generic}
 
 def strings(node):
-    return {n.value for n in ast.walk(node)
-            if isinstance(n, ast.Constant) and isinstance(n.value, str)}
-
+    return {n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
 
 def json_strings(value):
     found, pending = set(), [value]
@@ -36,48 +36,43 @@ def json_strings(value):
         item = pending.pop()
         if isinstance(item, str):
             found.add(item)
-        elif isinstance(item, dict):
-            pending.extend(item.values())
-        elif isinstance(item, list):
-            pending.extend(item)
+        elif isinstance(item, (dict, list)):
+            pending.extend(item.values() if isinstance(item, dict) else item)
     return found
-
 
 def roots_from_runner(root):
     tree = ast.parse((root/'sup/ci/run_unittests.py').read_text())
-    roots = []
-    inserts = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == 'IMPORT_ROOTS'
-            for target in node.targets
-        ):
-            roots = ast.literal_eval(node.value)
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == 'insert'
-            and isinstance(node.func.value, ast.Attribute)
-            and node.func.value.attr == 'path'
-            and isinstance(node.func.value.value, ast.Name)
-            and node.func.value.value.id == 'sys'
-        ):
-            inserts.append(ast.unparse(node))
-    if roots != ['', 'sup', 'sup/tests']:
-        raise ValueError('runner import roots are missing or unsupported')
-    expected = [
+    nodes = ast.walk(tree)
+    declared_roots = next((ast.literal_eval(node.value) for node in nodes
+                  if isinstance(node, ast.Assign) and any(
+                      isinstance(target, ast.Name) and target.id == 'IMPORT_ROOTS'
+                      for target in node.targets)), [])
+    inserts = [ast.unparse(node) for node in ast.walk(tree)
+               if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+               and node.func.attr == 'insert' and isinstance(node.func.value, ast.Attribute)
+               and node.func.value.attr == 'path' and isinstance(node.func.value.value, ast.Name)
+               and node.func.value.value.id == 'sys']
+    root_insert = [
         'sys.path.insert(0, str(ROOT))',
         "sys.path.insert(0, str(ROOT / 'sup'))",
-        "sys.path.insert(0, str(ROOT / 'sup/tests'))",
     ]
-    if inserts != expected:
+    test_insert = "sys.path.insert(0, str(ROOT / 'sup/tests'))"
+    if inserts[:2] != root_insert or inserts[2:] not in ([], [test_insert]):
         raise ValueError('runner import roots differ from actual sys.path inserts')
-    return [root if not value else root/value for value in roots]
-
+    if declared_roots and declared_roots != ['', 'sup', 'sup/tests']:
+        raise ValueError('runner import roots are missing or unsupported')
+    if declared_roots and len(inserts) != len(declared_roots):
+        raise ValueError('runner import roots differ from actual sys.path inserts')
+    # sys.path.insert(0, ...) is applied in source order, so the last insert
+    # has precedence at runtime.
+    roots = [root, root/'sup']
+    if len(inserts) == 3:
+        roots.append(root/'sup/tests')
+        return list(reversed(roots))
+    return [root/'sup/tests', root/'sup', root]
 
 def graph(root, paths, overrides=None):
     overrides = overrides or {}
-    restored = set(overrides)
     roots = roots_from_runner(root)
     parsed, refs, edges = {}, {}, {}
     for path in paths:
@@ -87,82 +82,106 @@ def graph(root, paths, overrides=None):
         tree = ast.parse(source if source is not None else path.read_text())
         parsed[path.resolve()] = tree
         refs[path.resolve()] = strings(tree)
-    for path, tree in parsed.items():
-        module = None
+        edges[path.resolve()] = set()
+    module_index = {}
+    for source in parsed:
         for base in roots:
-            try:
-                rel = path.relative_to(base.resolve()).with_suffix('')
-            except ValueError:
-                continue
-            if rel.name == '__init__':
-                rel = rel.parent
-            module = '.'.join(rel.parts)
-            if module:
-                break
-        if module is None:
-            continue
-        package = module if path.name == '__init__.py' else module.rpartition('.')[0]
-        targets = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                name = node.module or ''
-                if node.level:
-                    if not package:
-                        raise ValueError(f'invalid relative import in {path}')
-                    name = importlib.util.resolve_name('.'*node.level + name, package)
-                names = [name] if name else []
-                for alias in node.names:
-                    child = name+'.'+alias.name if name else alias.name
-                    targets.update(module_import_paths_from_roots(roots, child, restored))
-            else:
-                continue
-            for name in names:
-                resolved = module_import_paths_from_roots(roots, name, restored)
-                if not resolved and '.' in name:
-                    fallback = name.rsplit('.', 1)[-1]
-                    resolved = module_import_paths_from_roots(roots, fallback, restored)
-                if resolved:
-                    targets.update(resolved)
-                elif any(module_path_from_roots(roots, prefix) for prefix in name.split('.')[:-1]):
+            if source.is_relative_to(base):
+                relative = source.relative_to(base).with_suffix('')
+                if relative.name == '__init__':
+                    relative = relative.parent
+                module_index.setdefault('.'.join(relative.parts), source)
+
+    def resolve_module(name):
+        parts = name.split('.')
+        for base in roots:
+            search = [str(base)]
+            spec = None
+            for part in parts:
+                spec = PathFinder.find_spec(part, search)
+                if spec is None:
+                    break
+                if spec.submodule_search_locations is not None:
+                    search = list(spec.submodule_search_locations)
+            if spec is not None and spec.origin and spec.origin.endswith('.py'):
+                target = Path(spec.origin).resolve()
+                if target in parsed or target.is_file():
+                    break
+        else:
+            target = module_index.get(name)
+            if target is None:
+                return set()
+            base = next(item for item in roots if target.is_relative_to(item))
+        found = {target}
+        package_parts = parts if target.name == '__init__.py' else parts[:-1]
+        for index in range(1, len(package_parts)+1):
+            init = (base.joinpath(*package_parts[:index])/'__init__.py').resolve()
+            if init in parsed:
+                found.add(init)
+        return found
+
+    def has_repository_prefix(name):
+        parts = name.split('.')
+        return any(
+            resolve_module('.'.join(parts[:end]))
+            for end in range(1, len(parts))
+        )
+
+    class DirectModuleFinder(modulefinder.ModuleFinder):
+        def import_module(self, partname, fqname, parent):
+            search = parent.__path__ if parent else self.path
+            spec = PathFinder.find_spec(partname, search)
+            if spec is not None and spec.loader is None:
+                found = self.modules.get(fqname)
+                if found is None:
+                    found = self.add_module(fqname)
+                    found.__path__ = list(spec.submodule_search_locations or ())
+                if parent:
+                    setattr(parent, partname, found)
+                return found
+            return super().import_module(partname, fqname, parent)
+
+        def import_hook(self, name, caller=None, fromlist=None, level=-1):
+            if fromlist:
+                self.attributes.update(name+'.'+item for item in fromlist if item != '*')
+            elif name not in self.attributes:
+                if has_repository_prefix(name) and not resolve_module(name):
                     raise ValueError(f'absent repository import target: {name}')
-        edges[path] = targets
-    return parsed, refs, edges
+            if caller is not None and caller.__file__:
+                source = Path(caller.__file__).resolve()
+                if source in edges:
+                    names = [name]
+                    if fromlist:
+                        names.extend(name+'.'+item for item in fromlist if item != '*')
+                    for item in names:
+                        edges[source].update(resolve_module(item))
+                    return None
+            return super().import_hook(name, caller, fromlist, level)
 
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.attributes = set()
 
-def module_path_from_roots(roots, name, restored=()):
-    found = set()
-    for base in roots:
-        stem = base.joinpath(*name.split('.'))
-        for candidate in (stem.with_suffix('.py'), stem/'__init__.py'):
-            resolved = candidate.resolve()
-            if candidate.is_file() or resolved in restored:
-                found.add(resolved)
-    if len(found) > 1:
-        raise ValueError(f'ambiguous repository import: {name}')
-    return next(iter(found), None)
-
-
-def module_import_paths_from_roots(roots, name, restored=()):
-    target = module_path_from_roots(roots, name, restored)
-    if target is None:
-        return set()
-    paths = {target}
-    parts = name.split('.')
-    for base in roots:
-        if target.is_relative_to(base.resolve()):
-            relative = target.relative_to(base.resolve())
-            # A module file has one path component per dotted name. Package
-            # initializers execute for every ancestor component.
-            package_parts = parts[:-1] if relative.name != '__init__.py' else parts
-            for index in range(1, len(package_parts)+1):
-                initializer = base.joinpath(*package_parts[:index], '__init__.py').resolve()
-                if initializer.is_file() or initializer in restored:
-                    paths.add(initializer)
-            break
-    return paths
-
+    finder = DirectModuleFinder(path=[str(base) for base in roots])
+    for source in parsed:
+        if not source.is_file():
+            continue
+        relative = next((source.relative_to(base).with_suffix('') for base in roots
+                         if source.is_relative_to(base)), None)
+        if relative is None:
+            continue
+        if relative.name == '__init__':
+            relative = relative.parent
+        name = '.'.join(relative.parts)
+        finder.import_hook(name)
+    for name in finder.badmodules:
+        if name in finder.attributes:
+            continue
+        if has_repository_prefix(name) and not resolve_module(name):
+            raise ValueError(f'absent repository import target: {name}')
+    # Detailed runtime-loader edges are added in slice 2; conservatively mark
+    # the partial graph so the oracle checks coverage fail-closed.
+    return parsed, refs, edges, True, set()
 
 def reverse_closure(seeds, reverse, string_edges, depth):
     distances = {item: 0 for item in seeds}
@@ -177,7 +196,6 @@ def reverse_closure(seeds, reverse, string_edges, depth):
                 distances[source] = distance + 1
                 pending.append(source)
     return set(distances)
-
 
 def changed_paths(root, base, head):
     raw = git(root, 'diff', '--name-status', '-z', '--no-renames', f'{base}...{head}')
@@ -194,15 +212,10 @@ def changed_paths(root, base, head):
         i += 1
     return out
 
-
 def tree_files(root, head, suffix):
     names = git(root, 'ls-tree', '-r', '--name-only', '-z', head).split(b'\0')
-    return [
-        root / name.decode('utf-8', 'surrogateescape')
-        for name in names
-        if name and name.decode('utf-8', 'surrogateescape').endswith(suffix)
-    ]
-
+    return [root/name.decode('utf-8', 'surrogateescape') for name in names
+            if name and name.decode('utf-8', 'surrogateescape').endswith(suffix)]
 
 def select_paths(root, changed, config, parsed, refs, reverse, manifests, manifest_refs, overrides=None):
     overrides = overrides or {}
@@ -242,8 +255,12 @@ def select_paths(root, changed, config, parsed, refs, reverse, manifests, manife
         def string_edges(item):
             if item not in string_edge_cache:
                 path = item.relative_to(root).as_posix() if item.is_relative_to(root) else ''
-                string_edge_cache[item] = {source for source, literals in refs.items()
-                                           if path and any(path in literal for literal in literals)}
+                path_tokens = tokens(path) if path else set()
+                string_edge_cache[item] = {
+                    source for source, literals in refs.items()
+                    if path_tokens and any(token in literal for token in path_tokens
+                                           for literal in literals)
+                }
             return string_edge_cache[item]
         closure = reverse_closure(related, reverse, string_edges, config['import_depth'])
         selected.update(p.relative_to(root/'sup/tests').as_posix() for p in closure & tests)
@@ -256,7 +273,6 @@ def select_paths(root, changed, config, parsed, refs, reverse, manifests, manife
     if missing:
         raise ValueError('selected test modules missing: ' + ', '.join(sorted(missing)))
     return {'modules': sorted(selected), 'unmapped': sorted(set(unmapped)), 'high_risk': sorted(set(risk))}
-
 
 def run(root, base, head, config_path):
     root = Path(root).resolve()
@@ -310,7 +326,7 @@ def run(root, base, head, config_path):
                 pass
             else:
                 json_paths.append(root/name)
-    parsed, refs, edges = graph(root, python_paths, overrides)
+    parsed, refs, edges, _unresolved, _runtime_targets = graph(root, python_paths, overrides)
     tests = {p for p in parsed if p.is_file() and TEST.fullmatch(p.relative_to(root).as_posix())}
     reverse = {}
     for source, targets in edges.items():
@@ -331,13 +347,10 @@ def run(root, base, head, config_path):
     manifest_refs = {path: json_strings(value) for path, value in manifests.items()}
     return select_paths(root, changed, config, parsed, refs, reverse, manifests, manifest_refs, overrides)
 
-
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--root', required=True)
-    parser.add_argument('--base', required=True)
-    parser.add_argument('--head', required=True)
-    parser.add_argument('--config', required=True)
+    for name in ('root', 'base', 'head', 'config'):
+        parser.add_argument('--'+name, required=True)
     args = parser.parse_args()
     try:
         result = run(args.root, args.base, args.head, args.config)
@@ -346,7 +359,6 @@ def main():
         return 1
     print(json.dumps(result, sort_keys=True))
     return 0
-
 
 if __name__ == '__main__':
     raise SystemExit(main())

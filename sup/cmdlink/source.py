@@ -22,6 +22,8 @@ def read_cmdlink(path):
     ):
         raise ValueError('ambiguous cmdlink closure')
     begin = raw.index(start)
+    if raw.index(end) < begin:
+        raise ValueError('ambiguous cmdlink closure')
     finish = raw.index(end, begin) + len(end)
     include = raw[begin:finish]
     payload = (path.parent / 'cmdlink/sync-payload.sh').read_bytes()

@@ -87,7 +87,8 @@ def size_revision_head(raw,original):
     return current if parent is not None else None
 
 
-def check_tools(root,tools,repository,base,git,read,sealed,count,byte_limit,*,transition_base=None):
+def check_tools(root,tools,repository,base,git,read,sealed,count,byte_limit,*,transition_base=None,
+                trusted_base=None):
     """Only sealed vendor bytes and two current first-party overrides may ship."""
     if sealed is None:raise ValueError('tools inventory requires the sealed vendor manifest')
     overrides={'sknana-tools/cmdlink.sh':'sup/cmdlink-worker.sh',
@@ -121,7 +122,7 @@ def check_tools(root,tools,repository,base,git,read,sealed,count,byte_limit,*,tr
             # Older trusted bases need not contain the later revisions record.
             if output_sha!=original_sha:
                 revision_path='sup/checks/size-revisions.json'
-                revision_base = os.environ.get('TRUSTED_PR_BASE') or base
+                revision_base = trusted_base or base
                 entries=git(repository,'ls-tree','-z',revision_base,'--',revision_path)
                 if entries:
                     entry=entries.rstrip(b'\0').split(b'\t',1)

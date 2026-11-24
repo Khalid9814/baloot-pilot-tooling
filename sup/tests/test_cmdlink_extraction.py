@@ -193,6 +193,73 @@ class CmdlinkExtraction(unittest.TestCase):
                         path.write_text(json.dumps({'version':1,'revisions':chain}))
                         self.assert_bundle_is_trusted(bundle,{'parent_sha256':parent_sha},candidate)
 
+    def test_changed_bundle_with_trusted_base_chain_head_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repository=Path(tmp)/'source'
+            revisions=repository/'sup/checks/size-revisions.json'
+            revisions.parent.mkdir(parents=True)
+            original=b'historical'
+            changed=b'changed'
+            parent_sha=hashlib.sha256(original).hexdigest()
+            changed_sha=hashlib.sha256(changed).hexdigest()
+            row=dict(id='r1',target='sknana-tools/cmdlink.sh',from_sha256=parent_sha,
+                     to_sha256=changed_sha,reason='Reviewed worker output update',parent_row=None)
+            revisions.write_text(json.dumps({'version':1,'revisions':[row]}))
+            subprocess.run(['git','init','-q'],cwd=repository,check=True)
+            subprocess.run(['git','add','sup/checks/size-revisions.json'],cwd=repository,check=True)
+            subprocess.run(['git','-c','user.name=Test','-c','user.email=test@example.invalid',
+                            'commit','-qm','trusted revision fixture'],cwd=repository,check=True)
+            base=subprocess.run(['git','rev-parse','HEAD'],cwd=repository,check=True,
+                                capture_output=True,text=True).stdout.strip()
+            with patch.dict(os.environ,{'PILOT_SIZE_GIT_ROOT':str(repository),'TRUSTED_PR_BASE':base}):
+                self.assert_bundle_is_trusted(changed,{'parent_sha256':parent_sha},Path(tmp)/'candidate')
+
+    def test_changed_bundle_absent_from_trusted_base_chain_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repository=Path(tmp)/'source'
+            revisions=repository/'sup/checks/size-revisions.json'
+            revisions.parent.mkdir(parents=True)
+            original=b'historical'
+            changed=b'changed'
+            unrecorded=b'unrecorded'
+            parent_sha=hashlib.sha256(original).hexdigest()
+            changed_sha=hashlib.sha256(changed).hexdigest()
+            row=dict(id='r1',target='sknana-tools/cmdlink.sh',from_sha256=parent_sha,
+                     to_sha256=changed_sha,reason='Reviewed worker output update',parent_row=None)
+            revisions.write_text(json.dumps({'version':1,'revisions':[row]}))
+            subprocess.run(['git','init','-q'],cwd=repository,check=True)
+            subprocess.run(['git','add','sup/checks/size-revisions.json'],cwd=repository,check=True)
+            subprocess.run(['git','-c','user.name=Test','-c','user.email=test@example.invalid',
+                            'commit','-qm','trusted revision fixture'],cwd=repository,check=True)
+            base=subprocess.run(['git','rev-parse','HEAD'],cwd=repository,check=True,
+                                capture_output=True,text=True).stdout.strip()
+            with patch.dict(os.environ,{'PILOT_SIZE_GIT_ROOT':str(repository),'TRUSTED_PR_BASE':base}):
+                with self.assertRaisesRegex(
+                    AssertionError,'absent from the trusted-base revision chain'
+                ):
+                    self.assert_bundle_is_trusted(unrecorded,{'parent_sha256':parent_sha},
+                                                  Path(tmp)/'candidate')
+
+    def test_missing_or_changed_declared_payload_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            entry=root/'cmdlink-worker.sh'
+            shutil.copy2(ROOT/'sup/cmdlink-worker.sh',entry)
+            with self.assertRaises(FileNotFoundError):
+                read_cmdlink(entry)
+            shutil.copytree(ROOT/'sup/cmdlink',root/'cmdlink')
+            payload=root/'cmdlink/sync-payload.sh'
+            payload.write_text(payload.read_text()+'# changed\n')
+            with self.assertRaisesRegex(ValueError,'digest or wiring'):
+                read_cmdlink(entry)
+
+    def test_assembled_worker_needs_no_local_module_for_transport(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'cmdlink.sh'
+            expected=read_cmdlink(ROOT/'sup/cmdlink-worker.sh')
+            path.write_text(expected)
+            self.assertEqual(read_cmdlink(path),expected)
+
     def test_candidate_revision_chain_refusals(self):
         with tempfile.TemporaryDirectory() as tmp:
             repository,base,candidate,path,parent_sha,rows,tip_sha=self.trusted_revision_fixture(tmp)
@@ -216,20 +283,6 @@ class CmdlinkExtraction(unittest.TestCase):
                         path.write_text(json.dumps({'version':1,'revisions':chain}))
                         with self.assertRaises(AssertionError):
                             self.assert_bundle_is_trusted(bundle,{'parent_sha256':parent_sha},candidate)
-
-    def test_declared_payload_and_assembled_worker_paths(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp);entry=root/'cmdlink-worker.sh'
-            shutil.copy2(ROOT/'sup/cmdlink-worker.sh',entry)
-            with self.assertRaises(FileNotFoundError):read_cmdlink(entry)
-            shutil.copytree(ROOT/'sup/cmdlink',root/'cmdlink')
-            payload=root/'cmdlink/sync-payload.sh'
-            payload.write_text(payload.read_text()+'# changed\n')
-            with self.assertRaisesRegex(ValueError,'digest or wiring'):read_cmdlink(entry)
-            path=root/'assembled.sh'
-            expected=read_cmdlink(ROOT/'sup/cmdlink-worker.sh')
-            path.write_text(expected)
-            self.assertEqual(read_cmdlink(path),expected)
 
     def test_wrapped_and_legacy_include_stanzas_are_accepted(self):
         wrapped_payload=b'wrapped payload\n'
@@ -256,16 +309,27 @@ class CmdlinkExtraction(unittest.TestCase):
         payload = b'payload\n'
         pin, include = self.wrapped_include(payload)
         malformed = (
-            include.replace(pin, '0' * 64),
-            include.replace('exit 1\n', 'exit 1 unexpected\n'),
+            (include.replace(pin, '0' * 64), 'cmdlink closure digest or wiring mismatch'),
+            (include.replace('exit 1\n', 'exit 1 unexpected\n'),
+             'cmdlink closure digest or wiring mismatch'),
             include.replace(
                 '# BEGIN cmdlink sync payload\n',
                 '# BEGIN cmdlink sync payload extra\n',
             ),
-            include + '# BEGIN cmdlink sync payload extra\n',
+            (include + '# BEGIN cmdlink sync payload\n', 'ambiguous cmdlink closure'),
+            ('# END cmdlink sync payload\n' + include, 'ambiguous cmdlink closure'),
+            (include.replace('# END cmdlink sync payload\n',
+                             '# END cmdlink sync payload\n# END cmdlink sync payload\n'),
+             'ambiguous cmdlink closure'),
+        )
+        malformed = tuple(
+            (stanza, 'ambiguous cmdlink closure' if index == 2 else
+             'cmdlink closure digest or wiring mismatch')
+            if isinstance(stanza, str) else stanza
+            for index, stanza in enumerate(malformed)
         )
         with tempfile.TemporaryDirectory() as tmp:
-            for index, stanza in enumerate(malformed):
+            for index, (stanza, message) in enumerate(malformed):
                 with self.subTest(index=index):
                     fixture_directory = Path(tmp) / str(index)
                     fixture_directory.mkdir()
@@ -274,5 +338,5 @@ class CmdlinkExtraction(unittest.TestCase):
                         stanza,
                         payload,
                     )
-                    with self.assertRaises(ValueError):
+                    with self.assertRaisesRegex(ValueError, message):
                         read_cmdlink(entry)

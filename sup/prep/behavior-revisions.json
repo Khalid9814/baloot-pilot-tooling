@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "49a57251107b67bede3c321ba8f0977064ca2438e39c294761a6bd1be85c3b19",
-  "closure_sha256": "3a889045ae07d23951920a37a1558506b52c986de886a509236e1eb2ebe9c808",
+  "entry_sha256": "433fa56449960b429ffda47563eb5dcf0e03328655cd9b2c793fc473946dbcb7",
+  "closure_sha256": "85cafab596e58b088d57cb324bb41763ccd737fcc8c06d2770b0c087236de95c",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -19,8 +19,8 @@
       "path": "sup/prep/claims.sh",
       "historical_path": "sup/prep/history/claims.sh.before",
       "historical_sha256": "1ce873e88eae5ff4f6ee0570458813b13801ed8eb8068777435e47836a19a743",
-      "current_sha256": "41eee88e3aa02ed9166f10321dd76ff77aa9f76933265ae8316023b8e61b95cc",
-      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. Issue7 CI repair: claim refresh derives counter snapshots only from validated central accounting proofs, preserves unreviewed legacy counter history and immutable prior projections, and never promotes worker scalar/JSON authority. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; Issue 394 P0-06b: resolve claim and lease fallback to the dynamically scoped review PR. Issue 400 P0-28b: relay canonical scope paths over base64 stdin to central owner delivery and bind exact escalation incident bytes; failed delivery cannot grant scope. Issue 418 P0-34: capture the worker claim-state baseline before the central snapshot round trip, fence the exact claim generation immediately before the CAS install, require a durable generation-bound receipt, and transfer the explicit scope/lifecycle/grant authority set through the typed central reader. P0-34 review corrections: shared member names, central decision view and mutex, baseline delegation, pre-install local preservation, content-only conflict detection, and exact durable receipt validation.",
+      "current_sha256": "81507d29deaf9480733f0b7001546262666ff6b30ec8f13f7d0d3974d85e6a56",
+      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. Issue7 CI repair: claim refresh derives counter snapshots only from validated central accounting proofs, preserves unreviewed legacy counter history and immutable prior projections, and never promotes worker scalar/JSON authority. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; Issue 394 P0-06b: resolve claim and lease fallback to the dynamically scoped review PR. Issue 400 P0-28b: relay canonical scope paths over base64 stdin to central owner delivery and bind exact escalation incident bytes; failed delivery cannot grant scope. Issue 418 P0-34: capture the worker claim-state baseline before the central snapshot round trip, fence the exact claim generation immediately before the CAS install, require a durable generation-bound receipt, and transfer the explicit scope/lifecycle/grant authority set through the typed central reader. P0-34 review corrections: shared member names, central decision view and mutex, baseline delegation, pre-install local preservation, content-only conflict detection, and exact durable receipt validation. P0-18: acquire, carry, validate and release the exact central lease token across prep claim, fence and publication. P0-18 lease wiring: carry the token through central claim, validation, refresh, publication and release. P1 4674459329: renew the same revision lease in a background heartbeat and at each fence for the bounded writer window; refuse revision drift. P1 4674459336: propagate lifecycle check failures before optional lease validation on prep and legacy checks. P2 4674459343: refresh fair-order timestamps after successful repair claims. Heartbeat cadence uses the system sleep command so caller shell helpers cannot turn renewal into a busy loop. Termination stops and reaps the active system-sleep child before claim release returns. P1 4676259439: expand heartbeat-setup cleanup so release and return use separate statements. Slice A: retain exact claim generation and token validation at fence, publication and release; heartbeat renewal moves to Slice B.",
       "prior_current_sha256": [
         "c9f8cd60198133f3872ee8bf29938c74a718a738128319bb4828b6470040d0b7",
         "87d1440335a52cfb85dbb9d1c0fca0a23ae60002db15767e2e16299c72b1e4fa",
@@ -31,7 +31,22 @@
         "b69a72e89d023e1544aa6a595e8049e6142d9be26ee7981b2610bdcd45861977",
         "5cab1de2097592c170f11ad6f6ed237cd989b7527be1e7943d48a9a8a56c74d9",
         "ed9acaac2cbb307c1ffa65f1ffca9cd083ae6f5e897ee60d4094de3581f269ef",
-        "ebb7e1d5732fe9baf2510f4fb10601bed73f9e07276f6c918638a560bac2f00b"
+        "ebb7e1d5732fe9baf2510f4fb10601bed73f9e07276f6c918638a560bac2f00b",
+        "41eee88e3aa02ed9166f10321dd76ff77aa9f76933265ae8316023b8e61b95cc",
+        "aa6c029d267fd42d0628471e5085ce7a0835b0c5a65d874ca8a72989ed8c16fd",
+        "399c1848570fb6f0a3df649928b5ecec33cb24fca77382dc1113370dff647d86",
+        "2acb83aad97769747f69ca07d993a995abed936261620fb4ae0ac206d35473d0",
+        "b617d85afabf390bdacb1917d06c337392dbdfdeed8c7a03ebedfd7738bcdffb",
+        "e61e680326b6542dd0f15bc1a21b252cd17bde9f308386908523025f14e722c7",
+        "3fd94a347c4e463fd5dc9744fd5d7282435e6d95e95ce7aaa33668e20cd607ae",
+        "7341a86047d459b6d32012c1f5547301b64404a869ff2d83740ae52c2107155e",
+        "b047a88584e7ed8581c535361a8229befd959bd5cbf00a7b0906e9d714ea872b",
+        "39b73c11d6fa402e168b493440ee0d155f82b7ee06102764f0c1e47af1dbc908",
+        "476519d95f0f2fb823ab1165d5f9ab822910e79da56a45b94e27a9db391657ad",
+        "8fefafd375c283845ed175b678516e27ef6a25a98ee227e82cc7b709b7874d20",
+        "e2f5c4ab77c020e351a5b303e399d9c7b022024629b58360375c963e552f3979",
+        "ee222bef534f804d774c755aa3112d402f5c5342b7536cb638985e43be5915a1",
+        "aacce58d4c6c482184651dfdb9f73cf90f3417a8987e6915dab4e00be8275025"
       ]
     },
     {
@@ -138,10 +153,12 @@
       "historical_path": "sup/prep/history/select-work.sh.before",
       "historical_sha256": "25a8775a141cc511aa0db4985d43c75e50691aa811be9b8d3eb8421513b04d47",
       "current_sha256": "9104e8fc4f0b74c218d4dcf640cc5703d1d23345e3a99e2b9d66b6fd139dfda2",
-      "reason": "PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence",
+      "reason": "PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence Supervisor P2 4681737339: restore main adoption behavior in Slice A; move adoption refresh and typed absent-evidence handling to Slice B.",
       "prior_current_sha256": [
         "df094c39e5919bb7d7e2da240df6ae9ba2085f8f91353f7eef7a0c9f1cb826ad",
-        "57f01898216aba37dceea9579493a2b6010aa7c64b3989fe7f4ed7643aeaa079"
+        "57f01898216aba37dceea9579493a2b6010aa7c64b3989fe7f4ed7643aeaa079",
+        "9104e8fc4f0b74c218d4dcf640cc5703d1d23345e3a99e2b9d66b6fd139dfda2",
+        "7b256bcee5180a65d3ec3d036bc269908643ee44b0a891c1c18521797a31adc4"
       ]
     },
     {
@@ -155,14 +172,18 @@
       "path": "sup/prep/initial-publication.sh",
       "historical_path": "sup/prep/history/initial-publication.sh.before",
       "historical_sha256": "ef5130e017ac6faab47a98f4904ca11ce11789f5155edde75c5c42027b342a9d",
-      "current_sha256": "909d7412f5387239ccdc5b7f94cd3e918124384c8a67e10e9161b109934e1483",
-      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. PR83 P2 4579169250: ordinary branch recovery resumes only its retained successful create receipt before accounting readiness, with no additional POST or budget reset. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. A1-14: exact agreement provenance before create/recovery and binding before custody release.",
+      "current_sha256": "228162aedd92f5e836a78c02cfaf299adf519f416de03fffbc28534b3df78173",
+      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. PR83 P2 4579169250: ordinary branch recovery resumes only its retained successful create receipt before accounting readiness, with no additional POST or budget reset. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. A1-14: exact agreement provenance before create/recovery and binding before custody release. P0-18: preserve the central lease token in nested disposition context and release it on success or failure. P0-18 lease wiring: preserve the token in nested disposition context and release it on success and failure. P2 4675535056: route initial disposition through heartbeat-aware release, stop every acquired heartbeat on release, and detach its standard streams.",
       "prior_current_sha256": [
         "e433601d7419c25fb3f1626d6ce02c4d1f44e239ebc9e8fb140053cd3df89d92",
         "499a3a5554f18efd034982a01b22ef0de1966e47f7ba40a2b3343710fd7dafec",
         "48463f1ceeed48257d7b8e311c479b52d77e2f77006d105a241cd704b97d3d70",
         "50e37f7c2106d0521d2a3bbec27c622da3c9dbf6be405a1ea8ed7ec3b8b844ff",
-        "9213f272a518fc2d2dd0e7938f373b83da588f92415f05c6d1ee0c9c9eaf65a0"
+        "9213f272a518fc2d2dd0e7938f373b83da588f92415f05c6d1ee0c9c9eaf65a0",
+        "909d7412f5387239ccdc5b7f94cd3e918124384c8a67e10e9161b109934e1483",
+        "b21811c87b3e690f526c7e5ff44ce76a1af054fe4f4b616cacc634486ee4f66e",
+        "21a78e7c2011066374a2a7436d8178f4908789ec1831eb206e90d9f6008c78e1",
+        "4c0c6f42f08cd563f6f7a6e21e8ab62853efe1f8573a93b60f5b88f0ad6ec459"
       ]
     },
     {
@@ -204,8 +225,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "14ab179359b40de0c5157eb95e53a1fa2fbfb19792f34d65038234902944202c",
-  "wiring_delta_sha256": "ff454a128ba4546b263de617831d6ba77950791f6284e2ba5303c69e8e192569",
+  "current_wiring_sha256": "7da9777f33b11986cd854055efbd86c9a24c7ccc0dab775df88e7e5b15f5a524",
+  "wiring_delta_sha256": "b250d6ffeed1363baa3c1b011230ee18b5f483b6da81e1376d699bc84c66e969",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -221,7 +242,15 @@
     "e681aa7beee41d650161f31e19d57f6bff8d3fe1936646758d7afb8b3d241f79",
     "307148416d0f32a35451b7cab78a458359404a71a383c9160a13af75ed28b8ed",
     "e94e5b84b7a3d76a16b737adcbe5cc1a4b24972fa936148a7d5b83e3367c9fcb",
-    "4fe142f9f029c2644cab02b610c4f2e51e479e993ea3b5d9d95c3c2f2765a5ff"
+    "4fe142f9f029c2644cab02b610c4f2e51e479e993ea3b5d9d95c3c2f2765a5ff",
+    "49a57251107b67bede3c321ba8f0977064ca2438e39c294761a6bd1be85c3b19",
+    "b257ca45d92fa708da700dcfdd763469e185cc65588e7875355222f0224a3f59",
+    "90ebf094acf3ad6269c5c71ef33c3803f6948b03ccfa76455dbad84b356f8e51",
+    "48f64aa342542a5a52bba1b5b2320178014b3e54e7b4d98d29da8a7456b0b617",
+    "4a6a8c4c1ddeeb3b9100656af909033c7e95a4b88ffd0039f2bee69692342819",
+    "1d1822a4a5148ba1759162f3ae43488f9e16c520a4b9cfec8e77ace93cfa6b84",
+    "4aad76188452009366b8d020c16962107cce6e0845d8faf0d59c9c802dfe4829",
+    "6fda219d07f88ff13662328fe9291f10c666457abf97e011fe19884834acf941"
   ],
   "prior_closure_sha256": [
     "eb63c4c6194499f435827ed2542bd1fef5e0b4e3451b6a2cfe78acab50625499",
@@ -239,16 +268,24 @@
     "8c39fff8cfb7bd0db043f40d9040011f3a98abbd2824b890616c47959155f565",
     "bb895774bcc844182e151161d95ecd9eeddfcea464f1a2a7b5cbbbba7f96a9c4",
     "8d588fb53a1017584e4b07d0d4123097f9019db54eac605387e712b56c371bb8",
-    "afcc058dbd5deccbb4e946eaa71aad432e974260cec116f9a34a10b859a89a66"
+    "afcc058dbd5deccbb4e946eaa71aad432e974260cec116f9a34a10b859a89a66",
+    "3a889045ae07d23951920a37a1558506b52c986de886a509236e1eb2ebe9c808",
+    "106fcea0190e76f32e2a9e3d2b12f7ec7d09628077246f332c337045de6db84e",
+    "efb152cce94becc3a63a2a26b040d2518f4179365cb2c969ea6eaece2bc3e901",
+    "d20aa514352e676b339564dca300684b756787690fe6aa4dce581fbae7544451",
+    "008307f344f6d843e2f4f4eff4388f8b55d390e270b5025533bf25221ec19b91",
+    "9e167ec5a75128aab501c76d85263f587f9c3846726bf60177c9274a82e5cf14",
+    "b96ac893d9cfe05cf22d0ffc9cd17b15b7691442ae4ca399f42d76c909585e58",
+    "75e8c24af4fa06d09631aa22e95335235df7eb14e3d60bf4f47f8c33a18494f8"
   ],
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "3a64736a2c5c87c1b2b95446fe02f837c4baa28529c3a8bc81cae458803bc39b"
+      "sha256": "ff6bcd53d80e849fe8fc9ab9d9770810ae2d01dc4977a0900f01be680bf13c96"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "3b4ae0fbda850b93a75a63d4b2a54a046b9237ba83f70fc26bc593be69fbd93a"
+      "sha256": "8a204ce934a8181c8e669108d2d350d59ae13181d2ad44fa3b306a27984c723c"
     }
   ]
 }

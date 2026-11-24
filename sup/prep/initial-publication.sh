@@ -47,7 +47,7 @@ initial_pr_disposition() { # Own post-create disposition and any actual repair w
   # EXIT executes after function-local variables are unwound. Keep the actual
   # lease/accounting context visible to the existing EXIT cleanup; restore the
   # caller's exact values (including unset variables) only on a normal return.
-  local -a context_names=(CLAIM_GENERATION _initial_disposition_pr REPAIR_ATTEMPT
+  local -a context_names=(CLAIM_GENERATION CLAIM_TOKEN _initial_disposition_pr REPAIR_ATTEMPT
     REPAIR_ATTEMPT_PR REPAIR_STEP REPAIR_WRITER_UNCERTAIN REPAIR_GUIDANCE_CAPTURE
     REPAIR_GUIDANCE_SHA REPAIR_GUIDANCE_FILE_SHA REPAIR_GUIDANCE_PATH FIX_REPO)
   local -a context_values=() context_set=()
@@ -55,7 +55,9 @@ initial_pr_disposition() { # Own post-create disposition and any actual repair w
     if [[ -v $name ]]; then context_values+=("${!name}"); context_set+=(1)
     else context_values+=(""); context_set+=(0); fi
   done
-  CLAIM_GENERATION=""; _initial_disposition_pr=$pr
+  CLAIM_GENERATION=""
+  CLAIM_TOKEN=""
+  _initial_disposition_pr=$pr
   REPAIR_ATTEMPT=""; REPAIR_ATTEMPT_PR=""; REPAIR_STEP=0; REPAIR_WRITER_UNCERTAIN=1
   REPAIR_GUIDANCE_CAPTURE=""; REPAIR_GUIDANCE_SHA=""; REPAIR_GUIDANCE_FILE_SHA=""; REPAIR_GUIDANCE_PATH=""
   FIX_REPO="$W/repo"
@@ -68,9 +70,7 @@ initial_pr_disposition() { # Own post-create disposition and any actual repair w
     # Metadata/review alone has no attempt. Complete under this exact lease.
     repair_round_complete || rc=1
     # This bounded handoff propagates uncertain release instead of masking it.
-    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-      $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release '$pr' sknana '$$' '$CLAIM_GENERATION'" || rc=1
-    else bash "$D/sup/claim.sh" release "$pr" khalidWorks $$ "$CLAIM_GENERATION" || rc=1; fi
+    release_pr "$pr" || rc=1
   else rc=$?; fi
   for ((i=0; i<${#context_names[@]}; i++)); do
     name=${context_names[i]}

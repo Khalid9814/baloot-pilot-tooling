@@ -99,7 +99,8 @@ class LandingSizeMigration(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'worker certificate provenance bytes changed'):
                 size_inventory.check_tools(root, tools, repository, LANDING_TRANSITION_BASE,
                     size_guard.git, size_guard.candidate_bytes, sealed, size_guard.count,
-                    size_guard.BYTE_LIMIT, transition_base=LANDING_TRANSITION_BASE)
+                    size_guard.BYTE_LIMIT, transition_base=LANDING_TRANSITION_BASE,
+                    trusted_base=LANDING_TRANSITION_BASE)
 
     def test_environment_does_not_enable_migration_in_check(self):
         root = Path(__file__).resolve().parents[2]

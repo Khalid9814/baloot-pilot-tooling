@@ -53,6 +53,15 @@ class ReportsMethods:
         self._test_api.shutil.copy2(self._test_api.SUP/'run-landed.py',self.stage/'baloot-autopilot3/sup/run-landed.py')
         self._test_api.shutil.copy2(self._test_api.SUP/'landing.py',self.stage/'baloot-autopilot3/sup/landing.py')
         self._test_api.shutil.copytree(self._test_api.SUP/'landing_parts',self.stage/'baloot-autopilot3/sup/landing_parts')
+        from sup.tests.support.landing.bundle_fixture import populate_complete_landing_bundle
+        populate_complete_landing_bundle(
+            self.stage,
+            self._test_api.SUP,
+            self._test_api.SUP.parent / 'companion',
+            self._test_api.land.REQUIRED,
+            self._test_api.land._landing_assembly.TOOLING_CLOSURE,
+            self._test_api.shutil.copy2,
+        )
         old,live=self.install();oldlauncher=self.deployment/'generations'/old/'baloot-autopilot3/sup/run-landed.py'
         (self.stage/'baloot-autopilot3/prep.sh').write_text('new generation\n')
         self._test_api.land.activate(self.stage,self._test_api.receipt(self.stage),self.deployment,self.tree,self.base,self.base,sync_queue=self.sync)
@@ -113,6 +122,20 @@ class ReportsMethods:
         self._test_api.land.finish_bootstrap(self.deployment,live)  # restart is idempotent
 
     def test_every_declared_companion_missing_is_refused_before_imports(self):
+        def replace_closure_declaration(source, declaration):
+            start = source.index('TOOLING_CLOSURE = (')
+            end = source.index('\n\n\nclass _CompanionBundle:', start)
+            return source[:start] + declaration + source[end:]
+
+        from sup.tests.support.landing.bundle_fixture import populate_complete_landing_bundle
+        populate_complete_landing_bundle(
+            self.stage,
+            self._test_api.SUP,
+            self._test_api.SUP.parent / 'companion',
+            self._test_api.land.REQUIRED,
+            self._test_api.land._landing_assembly.TOOLING_CLOSURE,
+            self._test_api.shutil.copy2,
+        )
         tools=self.stage/'codex-tasks/devtools'
         for name in self._test_api.land.REQUIRED:(tools/name).write_text('')
         for name in self._test_api.land.REQUIRED:
@@ -120,10 +143,91 @@ class ReportsMethods:
             with self.subTest(name=name),self.assertRaisesRegex(ValueError,'missing devtools companion: '+name.replace('.','\\.')):
                 self._test_api.land.check_companions(self.stage)
             path.write_text('')
+        member = self._test_api.land._landing_assembly.TOOLING_CLOSURE[1]
+        path = self.stage / member
+        member_bytes = path.read_bytes()
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, 'tooling dependency closure missing'):
+            self._test_api.land._landing_assembly.check_companion_bundle(
+                self.stage,
+                members=self._test_api.land._landing_assembly.TOOLING_CLOSURE,
+            )
+        path.symlink_to(self._test_api.SUP.parent / 'companion' / member.removeprefix('codex-tasks/'))
+        with self.assertRaisesRegex(ValueError, 'tooling dependency closure invalid type'):
+            self._test_api.land._landing_assembly.check_companion_bundle(
+                self.stage,
+                members=self._test_api.land._landing_assembly.TOOLING_CLOSURE,
+            )
+        path.unlink()
+        path.write_bytes(member_bytes)
+        assembly = self.stage / 'baloot-autopilot3/sup/landing_parts/assembly.py'
+        original = assembly.read_text()
+        cases = (
+            ('missing', replace_closure_declaration(original, 'NOT_THE_CLOSURE = ()'), 'declaration missing'),
+            ('duplicate', original + '\nTOOLING_CLOSURE = ()\n', 'declaration duplicated'),
+            ('invalid', replace_closure_declaration(original, 'TOOLING_CLOSURE = 42'), 'declaration invalid'),
+        )
+        for label, source, refusal in cases:
+            with self.subTest(label=label):
+                assembly.write_text(source)
+                with self.assertRaisesRegex(ValueError, refusal):
+                    self._test_api.land.check_companions(self.stage)
+        trusted = self._test_api.land._landing_assembly.TOOLING_CLOSURE
+        (tools / 'extra.py').write_text('')
+        declarations = (
+            (trusted[:-1], 'differs from trusted closure'),
+            ((*trusted, 'codex-tasks/devtools/extra.py'), 'differs from trusted closure'),
+            ((*trusted[:-1], '../x'), 'invalid path'),
+            ((*trusted[:-1], '/absolute/member'), 'invalid path'),
+        )
+        for members, refusal in declarations:
+            with self.subTest(member=members[-1]):
+                assembly.write_text(replace_closure_declaration(
+                    original, 'TOOLING_CLOSURE = ' + repr(members)
+                ))
+                with self.assertRaisesRegex(ValueError, refusal):
+                    self._test_api.land.check_companions(self.stage)
+        assembly.write_text(original)
+        (tools / 'syntax_error.py').write_text('def broken(:\n    pass\n')
+        with self._test_api.patch.object(self._test_api.land._landing_assembly, 'check_companion_bundle'):
+            with self.assertRaisesRegex(
+                ValueError,
+                r'candidate companion syntax error: syntax_error.py:1: invalid syntax',
+            ):
+                self._test_api.land.check_companions(self.stage)
+        (tools / 'syntax_error.py').unlink()
+        (tools / 'unavailable.py').write_text('import pilot_missing_closure_probe\n')
+        with self._test_api.patch.object(self._test_api.land._landing_assembly, 'check_companion_bundle'):
+            with self.assertRaisesRegex(ValueError, 'missing import pilot_missing_closure_probe'):
+                self._test_api.land.check_companions(self.stage)
+        (tools / 'unavailable.py').unlink()
+        (tools / 'gate_speed.py').write_text('def client_or_docs_only():\n    return True\n')
+        sup = self.stage / 'baloot-autopilot3/sup'
+        for name in ('test-isolated.sh', 'test-network-filter.py'):
+            self._test_api.shutil.copy2(self._test_api.SUP / name, sup / name)
+        with self.assertRaisesRegex(ValueError, 'tooling API contract failed: gate_speed.area_skip'):
+            self._test_api.land.check_companions(self.stage)
+        required = tools / self._test_api.land.REQUIRED[0]
+        required.unlink()
+        with self._test_api.patch.object(
+            self._test_api.land._landing_assembly,
+            'check_companion_bundle',
+        ) as check:
+            with self.assertRaisesRegex(ValueError, 'missing devtools companion'):
+                self._test_api.land.check_companions(self.stage)
+            check.assert_not_called()
 
     def test_candidate_import_cannot_write_outside_private_test_state(self):
+        from sup.tests.support.landing.bundle_fixture import populate_complete_landing_bundle
+        populate_complete_landing_bundle(
+            self.stage,
+            self._test_api.SUP,
+            self._test_api.SUP.parent / 'companion',
+            self._test_api.land.REQUIRED,
+            self._test_api.land._landing_assembly.TOOLING_CLOSURE,
+            self._test_api.shutil.copy2,
+        )
         tools=self.stage/'codex-tasks/devtools'
-        for name in self._test_api.land.REQUIRED:(tools/name).write_text('')
         (tools/'helper.py').write_text('# valid fixture companion\n')
         marker=self.stage/'baloot-autopilot3/UNLANDED-WRITE'
         (tools/'gate.py').write_text('from pathlib import Path\nPath('+repr(str(marker))+').write_text("unsafe import")\n')

@@ -155,7 +155,7 @@ def check(root, base, migration=False, git_root=None, *, tools_root=None):
     if tools_root is not None:
         try:
             generated=check_tools(root,Path(tools_root),repository,base,git,candidate_bytes,sealed,count,BYTE_LIMIT,
-                                  transition_base=LANDING_TRANSITION_BASE)
+                                  transition_base=LANDING_TRANSITION_BASE,trusted_base=base)
             if generated:report.append(dict(generated,path='@tools/'+generated['path'],generated=True))
         except (OSError,ValueError,subprocess.CalledProcessError) as error:
             errors.append('shipped tools: '+str(error))

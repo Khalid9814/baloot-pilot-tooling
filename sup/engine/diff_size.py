@@ -212,56 +212,37 @@ def _export_ignored_paths(repository, candidate, paths):
 
 
 def _added_logic(repository, base, candidate, expected):
-    raw = _git(
-        repository,
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-renames",
-        "--no-color",
-        "--unified=0",
-        str(base),
-        str(candidate),
-    )
-    current_path = None
-    in_hunk = False
-    observed = {}
     production = 0
-    for line in raw.splitlines():
-        if line.startswith(b"diff --git "):
-            current_path = None
-            in_hunk = False
-            continue
-        if not in_hunk and line.startswith(b"+++ "):
-            if line == b"+++ /dev/null":
-                current_path = None
+    for path, (expected_added, _) in expected.items():
+        pathspec = f":(literal){path}"
+        raw = _git(
+            repository,
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--no-color",
+            "--unified=0",
+            str(base),
+            str(candidate),
+            "--",
+            pathspec,
+        )
+        in_hunk = False
+        observed_added = 0
+        for line in raw.splitlines():
+            if line.startswith(b"@@ "):
+                in_hunk = True
                 continue
-            prefix = b"+++ b/"
-            if not line.startswith(prefix):
-                raise MeasurementError("malformed unified diff path")
-            try:
-                current_path = line[len(prefix):].decode("utf-8", errors="strict")
-            except UnicodeDecodeError as exc:
-                raise MeasurementError("malformed unified diff path") from exc
-            if current_path.startswith('"') or "\n" in current_path:
-                raise MeasurementError("quoted or malformed unified diff path")
-            observed.setdefault(current_path, 0)
-            continue
-        if line.startswith(b"@@ "):
-            in_hunk = True
-            continue
-        if in_hunk and line.startswith(b"+"):
-            if current_path is None:
-                raise MeasurementError("added line has no candidate path")
-            observed[current_path] += 1
-            classification = classify_path(current_path)
-            if classification == "production":
+            if not in_hunk or not line.startswith(b"+"):
+                continue
+            observed_added += 1
+            if classify_path(path) == "production":
                 content = line[1:].strip()
-                if content and not content.startswith(_comment_marker(current_path)):
+                if content and not content.startswith(_comment_marker(path)):
                     production += 1
-    expected_added = {path: added for path, (added, _) in expected.items() if added}
-    if {path: count for path, count in observed.items() if count} != expected_added:
-        raise MeasurementError("unified diff paths disagree with numstat output")
+        if observed_added != expected_added:
+            raise MeasurementError("unified diff additions disagree with numstat output")
     return production
 
 

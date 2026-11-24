@@ -336,6 +336,45 @@ class DiffSize(unittest.TestCase):
         self.assertEqual(result["total_added_lines"], 1)
         self.assertEqual(result["failures"], [])
 
+    def test_literal_paths_match_numstat_for_new_task_and_repair(self):
+        production_paths = (
+            "docs/with space.txt",
+            "docs/with\ttab.txt",
+            "sup/engine/عربي.py",
+            'sup/engine/quote"name.py',
+            "sup/engine/back\\slash.py",
+        )
+        test_paths = (
+            "sup/tests/with space.txt",
+            "sup/tests/with\ttab.txt",
+            "sup/tests/عربي.py",
+            'sup/tests/quote"name.py',
+            "sup/tests/back\\slash.py",
+        )
+        initial = {path: "value = 1\n" for path in production_paths}
+        initial.update({path: "test case\n" for path in test_paths})
+        new_task = self.candidate(initial)
+        new_task_result = diff_size.measure_diff(self.repo, self.base, new_task)
+        self.assertEqual(new_task_result["production_added_logic"], 3)
+        self.assertEqual(new_task_result["test_added_lines"], 5)
+        self.assertEqual(new_task_result["total_added_lines"], 10)
+
+        repair_head = self.git("rev-parse", "HEAD")
+        for path in (*production_paths, *test_paths):
+            target = self.repo / path
+            with target.open("a", encoding="utf-8") as output:
+                output.write("value = 2\n" if path in production_paths else "test repair\n")
+        repair = self.commit()
+        repair_result = diff_size.measure_diff(self.repo, repair_head, repair)
+        whole_pr_result = diff_size.measure_diff(self.repo, self.base, repair)
+        self.assertEqual(repair_result["production_added_logic"], 3)
+        self.assertEqual(repair_result["test_added_lines"], 5)
+        self.assertEqual(repair_result["total_added_lines"], 10)
+        self.assertEqual(whole_pr_result["production_added_logic"], 6)
+        self.assertEqual(whole_pr_result["test_added_lines"], 10)
+        self.assertEqual(whole_pr_result["total_added_lines"], 20)
+        self.assertEqual(whole_pr_result["failures"], [])
+
     def test_zero_additions_and_binary_change(self):
         empty = self.measure({})
         self.assertEqual(empty["total_added_lines"], 0)

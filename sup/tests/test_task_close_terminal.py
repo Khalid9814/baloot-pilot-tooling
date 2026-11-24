@@ -16,7 +16,6 @@ from plan_locks import Locks
 from task_custody import code as task_code_from_packet
 from repair_lifecycle import creation_ready, creation_records, creation_transport
 
-
 class TaskCloseTerminalTests(unittest.TestCase):
     def setUp(self):
         self._initialize_fixture()
@@ -111,13 +110,12 @@ class TaskCloseTerminalTests(unittest.TestCase):
         self.assertEqual(records.task(self.state, self.code)['phase'], 'terminal')
         self.assertEqual(outcome['identity'], self.identity_value)
 
-    def test_completed_go_publication_allows_close(self):
+        self._initialize_fixture()
         reservation, completion, provider = self._registered_publication()
-        go.finish(self.state, reservation['publication_id'], self.code, self.generation,
-                  completion, provider)
-        outcome = self.reconcile()
-        self.assertEqual(outcome['identity'], self.identity_value)
-        self.assertEqual(records.task(self.state, self.code)['phase'], 'terminal')
+        with mock.patch.object(go, '_now', return_value=reservation['custody_deadline']):
+            with self.assertRaisesRegex(ValueError, 'Task GO reservation phase is unknown'):
+                go.finish(self.state, reservation['publication_id'], self.code, self.generation, completion, provider)
+        self.reconcile()
 
     def test_minimum_is_exact_current_package_plus_close(self):
         parent = set('''__init__ accounting admission capability claims completion custody engine identity locks

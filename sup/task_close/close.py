@@ -92,6 +92,8 @@ def _require_publications_complete(state, code, generation):
                 reservation.get('generation') != generation or
                 reservation.get('publication_id') != publication_id):
             raise ValueError('Task GO publication identity differs; custody retained')
+        if reservation.get('phase') == 'expired':
+            continue
         completion_path = records.member(
             state, '.task-close/worker-completions/' + publication_id + '.json')
         completion = records.load(completion_path)

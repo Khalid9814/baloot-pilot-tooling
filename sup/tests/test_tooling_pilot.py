@@ -1,10 +1,12 @@
 """Tooling pilot slot: pause, idle and claim-failure paths never touch work."""
+import json
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from sup.engine.diff_size import measure_diff
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'sup/engine/tooling-pilot.sh'
@@ -65,6 +67,7 @@ if [[ "$1" == clone ]]; then
   dest="${@: -1}"
   if [ "${TEST_REAL_CLONE:-}" = yes ]; then
     "$REAL_GIT" clone -q --depth 200 "file://$TEST_ORIGIN" "$dest" || exit $?
+    "$REAL_GIT" -C "$dest" update-ref refs/remotes/origin/main HEAD || exit $?
     if "$REAL_GIT" -C "$dest" cat-file -e 0c06debbdf31e8d3bd2101eaeb433303917978d8^{commit} 2>/dev/null; then
       echo "anchor unexpectedly present in shallow clone" >> "$TEST_CALLS"
       exit 77
@@ -80,6 +83,7 @@ if [[ "$1" == clone ]]; then
   echo seed > b.txt
   "$REAL_GIT" add b.txt
   "$REAL_GIT" commit -qm seed
+  "$REAL_GIT" update-ref refs/remotes/origin/main HEAD
   exit 0
 fi
 if [[ "$1" == fetch ]]; then
@@ -160,6 +164,17 @@ case "$TEST_ACTION" in
   rename) mv b.txt a2.txt ;;
   cache) mkdir -p x/__pycache__; echo x > x/__pycache__/m.cpython-312.pyc ;;
   normal) echo x > normal.txt ;;
+  two_lines)
+    mkdir -p docs
+    printf 'one\ntwo\n' > docs/extra.txt
+    ;;
+  too_many_production)
+    mkdir -p sup/engine
+    for i in $(seq 1 401)
+    do
+      printf 'value_%s = %s\n' "$i" "$i"
+    done > sup/engine/logic.py
+    ;;
   commit) echo changed > b.txt; git add b.txt; git commit -qm agent; echo a > a.txt ;;
   branch) git checkout -q -b other; echo a > a.txt ;;
   binary) printf 'a\\0b' > a.txt ;;
@@ -201,6 +216,44 @@ esac
         self.assertFalse(any(c.startswith('codex') for c in self.calls_made()))
         self.assertFalse(any('issue edit' in c for c in self.calls_made()))
         self.assertIn('idle', self.log.read_text())
+
+    def test_needsfix_entry_refuses_under_cap_repair_when_whole_pr_exceeds_cap(self):
+        from sup.tests.test_tooling_needsfix_repair import NeedsFixRepair
+
+        fixture = NeedsFixRepair('test_repair_round_pushes_same_branch_and_completes_once')
+        fixture.setUp()
+        try:
+            base = fixture.sha
+            fixture.git(['-C', str(fixture.seed), 'branch', '-M', 'main'])
+            fixture.git(['-C', str(fixture.seed), 'push', '-q', 'origin', 'main'])
+            logic = fixture.seed / 'sup' / 'engine' / 'logic.py'
+            logic.parent.mkdir(parents=True)
+            logic.write_text(''.join(f'value_{i} = {i}\n' for i in range(401)))
+            fixture.git(['-C', str(fixture.seed), 'add', 'sup/engine/logic.py'])
+            subprocess.run(
+                [shutil.which('git'), '-C', str(fixture.seed), 'commit', '-qm', 'oversized PR'],
+                env=dict(os.environ, GIT_AUTHOR_DATE='2026-11-18T12:01:00Z',
+                         GIT_COMMITTER_DATE='2026-11-18T12:01:00Z'),
+                check=True,
+            )
+            fixture.sha = fixture.git(['-C', str(fixture.seed), 'rev-parse', 'HEAD']).stdout.strip()
+            fixture.record = fixture.state / 'needs-fix' / f'{fixture.pr}-{fixture.sha}.json'
+            fixture.git(['-C', str(fixture.seed), 'push', '-q', '--force', 'origin',
+                          f'HEAD:refs/heads/{fixture.branch}'])
+            fixture.git(['--git-dir', str(fixture.origin), 'update-ref',
+                          f'refs/pull/{fixture.pr}/head', fixture.sha])
+            fixture.meta = fixture.metadata()
+            fixture.sequence = [fixture.meta] * 4
+            fixture.write_github()
+            fixture.write_record()
+            fixture.env['TEST_SHA'] = fixture.sha
+            result = fixture.run_repair()
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr + fixture.log.read_text())
+            message = result.stderr + fixture.log.read_text()
+            self.assertIn('production: 401 (limit 400)', message)
+            fixture.assert_no_external_repair_mutations()
+        finally:
+            fixture.doCleanups()
 
     def test_failed_claim_does_not_start_work_or_mark_failure(self):
         result = self.run_slot(TEST_ISSUE='7', TEST_EDIT_RC='1')
@@ -366,6 +419,48 @@ esac
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'binary')
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('binary file in the change', self.log.read_text())
+
+    def test_override_cannot_raise_owner_caps(self):
+        allowed = '## Allowed files\n- `sup/engine/logic.py`\n'
+        result = self.run_change(
+            allowed,
+            'too_many_production',
+            PILOT_MAX_DIFF_LINES='1499',
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('production: 401 (limit 400)', self.log.read_text())
+        repository = next((self.state.parent / 'runs').glob('issue-*/repo'))
+        git = shutil.which('git')
+        base = subprocess.run(
+            [git, '-C', str(repository), 'rev-parse', 'HEAD^{tree}'],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        candidate = subprocess.run(
+            [git, '-C', str(repository), 'write-tree'],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        measured = measure_diff(repository, base, candidate)
+        self.assertEqual(measured['production_added_logic'], 401)
+        self.assertEqual(measured['total_added_lines'], 401)
+        self.assertEqual(measured['failures'], ['production: 401 (limit 400)'])
+        row_path, = (self.state / 'task-results').glob('*.json')
+        row = json.loads(row_path.read_text())
+        self.assertEqual(row['changed_lines'], measured['total_added_lines'])
+        self.assertEqual(row['reason'], 'gate_failed')
+
+    def test_lower_override_refuses_candidate(self):
+        result = self.run_change(
+            '## Allowed files\n- `docs/extra.txt`\n',
+            'two_lines',
+            PILOT_MAX_DIFF_LINES='1',
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('total override: 2 (limit 1)', self.log.read_text())
+        self.assertFalse(any('git push' in call for call in self.calls_made()))
 
     def test_lingering_agent_process_is_killed_before_the_gate(self):
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'linger')

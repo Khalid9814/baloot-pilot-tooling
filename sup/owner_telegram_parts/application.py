@@ -2,6 +2,115 @@
 
 
 class ApplicationMethods:
+    def apply_github_approval(self, data, q, fields):
+        import fcntl
+        import re
+        import subprocess
+        import time
+        import decision_inventory
+        import owner_requests
+
+        refused = self._owner_api.Refused
+        pending = q.get('pending')
+        if not isinstance(pending, dict) or pending.get('answer') != 'اعتمد':
+            raise refused('GitHub approval requires the exact affirmative button')
+        key = q.get('key')
+        key_match = re.fullmatch(r'ghask-([1-9][0-9]*)-([0-9a-f]{12})-attempt-([1-9][0-9]*)', key or '')
+        if not key_match or int(key_match[1]) != fields['pr'] or key_match[2] != fields['head_prefix']:
+            raise refused('invalid GitHub approval key')
+        receipt = q.get('receipt')
+        reference = receipt.get('reference') if isinstance(receipt, dict) else None
+        ref_match = re.fullmatch(r'ledger:(20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z)#L([1-9][0-9]*)', reference or '')
+        if not ref_match:
+            raise refused('invalid GitHub approval receipt reference')
+        if self._owner_api.os.environ.get('REBASED_FROM'):
+            raise refused(
+                'REBASED_FROM carry-forward is disabled (lesson 216); '
+                'a fresh owner chat approval is required'
+            )
+        repository = getattr(self, 'github_repository', self._owner_api.Path('/home/khalid/work/baloot-platform'))
+        merge_lock = (self.state.parent/'.baloot.lock').open('a')
+        deadline = time.monotonic()+600
+        while True:
+            try:
+                fcntl.flock(merge_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    merge_lock.close()
+                    raise refused('merge slot busy; approval was not recorded')
+                time.sleep(0.1)
+        request_api = self._owner_api
+        try:
+            requests = owner_requests.Requests(self.state, time.time())
+            with requests.transaction():
+                active = requests.load().get('active')
+                attempt = int(key_match[3])
+                expected_key = f"ghask-{fields['pr']}-{fields['head_prefix']}-attempt-{attempt}"
+                if (not active or active.get('kind') != 'GITHUB-APPROVAL' or
+                    active.get('pr') != fields['pr'] or active.get('attempt') != attempt or
+                    active.get('delivery', {}).get('key') != key or key != expected_key):
+                    raise refused('invalid GitHub approval key')
+                run = lambda args: subprocess.run(args, cwd=repository, capture_output=True,
+                                                   timeout=60, check=False)
+                view = run([
+                    'gh', 'pr', 'view', str(fields['pr']), '--json', 'headRefOid',
+                    '-q', '.headRefOid',
+                ])
+                if view.returncode:
+                    raise refused('GitHub approval current-head check failed')
+                head = view.stdout.decode().strip()
+                if not re.fullmatch('[0-9a-f]{40}', head) or head[:12] != fields['head_prefix']:
+                    raise refused('GitHub approval head changed')
+                for args in (['git', 'fetch', 'origin', 'main'],
+                             ['git', 'fetch', 'origin', f'pull/{fields["pr"]}/head:pr/{fields["pr"]}']):
+                    result = run(args)
+                    if result.returncode:
+                        raise refused('GitHub approval fetch failed')
+                fetched = run(['git', 'rev-parse', f'pr/{fields["pr"]}'])
+                if fetched.returncode or fetched.stdout.decode().strip() != head:
+                    raise refused('fetched head differs')
+                ancestor = run(['git', 'merge-base', '--is-ancestor', 'origin/main', f'pr/{fields["pr"]}'])
+                if ancestor.returncode:
+                    raise refused(
+                        'head is behind origin/main: sync the PR with main first, then ask '
+                        'the owner on the new head; refusing'
+                    )
+                diff = run(['git', 'diff', '--full-index', f'origin/main...pr/{fields["pr"]}', '--', '.github'])
+                if diff.returncode:
+                    raise refused('GitHub approval diff check failed')
+                digest = request_api.hashlib.sha256(diff.stdout).hexdigest()
+                if digest[:12] != fields['diff_prefix'] or active.get('head') != head or active.get('diff') != digest:
+                    raise refused('GitHub approval active reservation changed')
+                env = dict(request_api.os.environ, LEDGER=str(self.ledger),
+                           OWNER_CHAIN=str(self.chain), OWNER_CHAIN_PLAN=str(self.plan),
+                           OWNER_CHAIN_CHECKPOINT=str(self.checkpoint_path()))
+                checker = subprocess.run(['bash', str(request_api.SUP/'ledger-approval-check.sh'),
+                                          str(fields['pr']), head, digest, ref_match[1]],
+                                         env=env, capture_output=True, timeout=60, check=False)
+                if checker.returncode:
+                    raise refused('ledger approval check failed; refusing')
+                marker = self.state/f'owner-approved-github-{fields["pr"]}'
+                script = ('import os\nimport shutil\nimport sys\nimport tempfile\n'
+                          'from datetime import datetime, timezone\nfrom pathlib import Path\n'
+                          'p = Path(sys.argv[1])\nvalue = sys.argv[2].encode()\n'
+                          'backup = p.with_name(p.name + ".prev-" + datetime.now(timezone.utc).strftime("%m%d%H%M"))\n'
+                          'if p.exists():\n    shutil.copy2(p, backup)\n'
+                          'fd, name = tempfile.mkstemp(dir=p.parent)\n'
+                          'os.write(fd, value)\nos.fsync(fd)\nos.close(fd)\nos.replace(name, p)')
+                with request_api.locked(self.state/'.claimlock.mutex'):
+                    status = decision_inventory.run_mutation(
+                        self.state, [request_api.sys.executable, '-c', script, str(marker),
+                                     f'{digest} ledger:{ref_match[1]} {head}'], locked=True)
+                if status:
+                    raise refused('GitHub approval marker publication failed')
+        finally:
+            fcntl.flock(merge_lock, fcntl.LOCK_UN)
+            merge_lock.close()
+        q['application'] = 'github-approved'
+        self.save(data)
+        self.audit('github-approval-applied', pr=fields['pr'], line=receipt.get('line'))
+
     def command(self, args, **kwargs):
         env = dict(self._owner_api.os.environ, OWNER_CHAIN_PLAN=str(self.plan),
                    OWNER_CHAIN_CHECKPOINT=str(self.checkpoint_path()))

@@ -122,6 +122,17 @@ class ScopeFixture(unittest.TestCase):
         self.assertFalse(result['all'], result)
         self.assertEqual(result['modules'], [])
 
+    def test_markdown_fixture_selects_all(self):
+        head = self.changed({'sup/tests/fixture.md': 'fixture notes\n'})
+        self.assert_full(self.select(head))
+
+    def test_each_changed_path_needs_its_own_test_reference(self):
+        head = self.changed({
+            'sup/app/literal.py': 'VALUE = 2\n',
+            'sup/app/unused.py': 'VALUE = 1\n',
+        })
+        self.assert_full(self.select(head))
+
     def test_git_failure_runs_all(self):
         result = SCOPE.select(self.root, 'missing-base', 'HEAD')
         self.assert_full(result)
@@ -202,6 +213,20 @@ class RealCheckoutScope(unittest.TestCase):
 
 
 class ShardedRunner(unittest.TestCase):
+    def test_runner_library_admissions_cover_json_and_subprocess(self):
+        source_lines = RUNNER_PATH.read_text().splitlines()
+        admissions = [line for line in source_lines
+                      if 'LIBRARY_ADMISSION:' in line]
+        self.assertTrue(any('subprocess@Python 3.12' in line
+                            for line in admissions))
+        self.assertTrue(any('json@Python 3.12' in line for line in admissions))
+        self.assertIn(
+            '#   Python 3.12 subprocess documentation (2026-11-24) | '
+            'sup/ci/run_unittests.py', source_lines)
+        self.assertIn(
+            '#   Python 3.12 json documentation (2026-11-24) | '
+            'sup/ci/run_unittests.py', source_lines)
+
     def test_scoped_modules_distribute_across_more_shards_than_modules(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

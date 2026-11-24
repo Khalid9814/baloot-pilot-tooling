@@ -147,16 +147,20 @@ def select_paths(root, changed):
         for path in loaded:
             candidates.add(path)
             owner.setdefault(path, set()).add(module)
-    patterns = sorted({term for path in relevant
-                       for term in (path, Path(path).name)})
-    matches = git_grep(root, patterns, candidates)
     selected = set()
     for path in relevant:
-        selected.update(owner.get(path, ()))
+        path_modules = set(owner.get(path, ()))
         if path.startswith('sup/tests/test_') and path.endswith('.py'):
-            selected.add(Path(path).stem)
+            path_modules.add(Path(path).stem)
+        patterns = sorted({path, Path(path).name})
+        matches = git_grep(root, patterns, candidates)
         for match in matches:
-            selected.update(owner.get(match, ()))
+            path_modules.update(owner.get(match, ()))
+        if not path_modules:
+            return {'all': True, 'modules': modules,
+                    'reason': 'changed source has no test reference',
+                    'changed': changed}
+        selected.update(path_modules)
     if not selected:
         return {'all': True, 'modules': modules,
                 'reason': 'changed source has no test reference', 'changed': changed}
@@ -173,7 +177,8 @@ def select(root, base, head):
         if not changed:
             return {'all': False, 'modules': [], 'reason': 'no changed paths',
                     'changed': []}
-        if all(path.endswith('.md') for path in changed):
+        if all(path.endswith('.md') and not must_run_all(path)
+               for path in changed):
             return {'all': False, 'modules': [],
                     'reason': 'documentation-only changes', 'changed': changed}
         # --no-renames reports additions/deletions as paths. Compare both trees

@@ -14,6 +14,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT/'sup'))
 
 # LIBRARY_ADMISSION: parsing | re@Python 3.12 | re.fullmatch | Python 3.12 re documentation | sup/ci/run_unittests.py
+# LIBRARY_ADMISSION: process runner | subprocess@Python 3.12 | subprocess.run |
+#   Python 3.12 subprocess documentation (2026-11-24) | sup/ci/run_unittests.py
+# LIBRARY_ADMISSION: JSON parsing | json@Python 3.12 | json.loads |
+#   Python 3.12 json documentation (2026-11-24) | sup/ci/run_unittests.py
 
 
 class ImmediateResult(unittest.TextTestResult):

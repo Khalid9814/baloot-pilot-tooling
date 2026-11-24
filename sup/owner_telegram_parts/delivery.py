@@ -2,7 +2,9 @@
 
 
 class DeliveryMethods:
-    def ask(self, key, question, *, context=None):
+    def ask(self, key, question, *, context=None, attempt=1):
+        if type(attempt) is not int or attempt < 1:
+            raise self._owner_api.Refused('invalid owner ask attempt')
         self._owner_api.safe_fields(key, question, 'اعتمد')
         if len(question.encode('utf-16-le'))//2 > 3900: raise self._owner_api.Refused('question too long for Telegram and receipt')
         from owner_telegram_parts.selection_context import validate, serialized, digest, messages
@@ -29,14 +31,17 @@ class DeliveryMethods:
         with self._owner_api.locked(self.state/'.owner-telegram.lock'):
             data = self.load()
             qid = self._owner_api.hashlib.sha256(key.encode()).hexdigest()
+            storage_id = qid if attempt == 1 else f'{qid}:attempt:{attempt}'
             qhash = self._owner_api.hashlib.sha256(question.encode()).hexdigest()
-            q = data['questions'].get(qid)
+            q = data['questions'].get(storage_id)
             if q:
                 if q['key'] != key or q['question_sha256'] != qhash or q['question'] != question:
                     raise self._owner_api.Refused('question id already binds different exact bytes; use a fresh key')
                 if q.get('context_sha256') != context_sha or q.get('context') != context:
                     raise self._owner_api.Refused('question id already binds different candidate context; reconcile delivery')
                 if q['status'] in ('sent', 'recording', 'answered'): return q
+                if q['status'] in ('sending', 'uncertain'):
+                    raise self._owner_api.Refused('delivery failed/uncertain; automatic resend disabled')
                 raise self._owner_api.Refused('delivery blocked after failed/uncertain attempt; operator reconciliation required')
             q = dict(id=qid, key=key, question=question, question_sha256=qhash,
                      nonce=self._owner_api.secrets.token_hex(16), chat_id=self.chat, status='sending')
@@ -45,7 +50,7 @@ class DeliveryMethods:
                          context_messages=messages(context))
                 q['context_payload_sha256'] = digest(serialized(q['context_messages']))
             if scope_incident: q['scope_incident_sha256'] = scope_incident
-            data['questions'][qid] = q; self.save(data)  # durable intent BEFORE sending
+            data['questions'][storage_id] = q; self.save(data)  # durable intent BEFORE sending
             try:
                 # Same durable intent covers both sends. An uncertain explanation
                 # or question send blocks automatic replay, as before.

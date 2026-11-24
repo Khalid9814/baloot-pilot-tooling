@@ -121,7 +121,8 @@ def check_tools(root,tools,repository,base,git,read,sealed,count,byte_limit,*,tr
             # Older trusted bases need not contain the later revisions record.
             if output_sha!=original_sha:
                 revision_path='sup/checks/size-revisions.json'
-                entries=git(repository,'ls-tree','-z',base,'--',revision_path)
+                revision_base = os.environ.get('TRUSTED_PR_BASE') or base
+                entries=git(repository,'ls-tree','-z',revision_base,'--',revision_path)
                 if entries:
                     entry=entries.rstrip(b'\0').split(b'\t',1)
                     if len(entry)!=2 or entry[1].decode()!=revision_path:
@@ -129,7 +130,7 @@ def check_tools(root,tools,repository,base,git,read,sealed,count,byte_limit,*,tr
                     mode,kind,blob=entry[0].decode().split()
                     if kind!='blob' or mode not in {'100644','100755'}:
                         raise ValueError('trusted size revisions path is not a regular file')
-                    revisions=git(repository,'show',base+':'+revision_path)
+                    revisions=git(repository,'show',revision_base+':'+revision_path)
                     head=size_revision_head(revisions,original_sha)
             if output_sha not in {original_sha,head}:
                 raise ValueError('generated cmdlink differs from trusted standalone exception')

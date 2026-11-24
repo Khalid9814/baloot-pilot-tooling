@@ -94,6 +94,11 @@ tg(){
 
 def install(case):
     fixture=parent.InitialPublication();fixture.setUp();case.addCleanup(fixture.doCleanups)
+    import sys
+    sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'sup'))
+    import decision_inventory
+    from pr_lifecycle import save
+    save(fixture.state/'decision-inventory.json',decision_inventory.snapshot_locked(fixture.state))
     fixture.prelude=fixture.prelude.replace('\ngh(){','\nfixture_initial_gh(){').replace('\npython3(){','\nfixture_initial_python(){')
     fixture.functions+='\n'+SHELL+'\n'+function('mark_prepared')+'\n'+function('published_head_matches')
     directory=fixture.root/'disposition-bin';directory.mkdir()

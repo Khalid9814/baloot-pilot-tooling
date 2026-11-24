@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '3a889045ae07d23951920a37a1558506b52c986de886a509236e1eb2ebe9c808':
+++    if hashlib.sha256(manifest_raw).hexdigest() != 'c0157f1abd909e6b98b3c1cf3a40317faed9de3238c98ba8905d1e067e362ecc':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -255,9 +255,11 @@
 ++        mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 1
 ++        rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 1
 ++      fi
-@@ -310 +527,10 @@
+@@ -310 +527,2 @@
 -@@ -11 +11 @@
-+@@ -9,0 +10,8 @@
++@@ -10,2 +10,10 @@
++-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+@@ -311,0 +530,9 @@
 ++  if [ "$op" = ask-scope ]; then
 ++    local encoded
 ++    encoded=$(printf '%s' "$sig" | base64 | tr -d '\n') || return 1
@@ -266,15 +268,38 @@
 ++    else printf '%s' "$encoded" | python3 "$D/sup/prep/scope_delivery.py" "$S" "$pr"; fi
 ++    return
 ++  fi
-+@@ -11 +19 @@
-@@ -313 +539,25 @@
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+@@ -313 +540,51 @@
 -@@ -32 +32 @@
 +@@ -15 +23 @@
 +-  local pr=${fixpr:-${adopt:-}}
 ++  local pr=${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
-+@@ -20,2 +28,9 @@
++@@ -16,0 +25 @@
+++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
++@@ -18,4 +27,28 @@
++-  local -a args=(--state "$S" --pr "$pr" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --generation "${CLAIM_GENERATION:-}")
++-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then args=(--state "$KW_S" --pr "$pr" --host sknana --pid $$ --generation "${CLAIM_GENERATION:-}" --ssh "$KW_SSH"); fi
 +-  local expected_head=""
 +-  if [ "$1" = git ] && [ "${2:-}" = push ] && [ -n "${br:-}" ]; then expected_head=$(git rev-parse "origin/$br") || return 1
+++  local -a args=(
+++    --state "$S"
+++    --pr "$pr"
+++    --host "${BALOOT_HOST:-khalidWorks}"
+++    --pid $$
+++    --generation "${CLAIM_GENERATION:-}"
+++    --lease-token
+++  )
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    args=(
+++      --state "$KW_S"
+++      --pr "$pr"
+++      --host sknana
+++      --pid $$
+++      --generation "${CLAIM_GENERATION:-}"
+++      --ssh "$KW_SSH"
+++      --lease-token
+++    )
+++  fi
 ++  local expected_head="" push_branch upstream result_head
 ++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
 ++    push_branch=${br:-}
@@ -284,17 +309,208 @@
 ++      [ "$upstream" = "refs/remotes/origin/$push_branch" ] || return 1
 ++    fi
 ++    expected_head=$(git rev-parse --verify "refs/remotes/origin/$push_branch^{commit}") || return 1
-+@@ -24 +39,4 @@
++@@ -24,2 +57,5 @@
 +-  if [ "$1" = git ] && [ "${2:-}" = push ]; then args+=(--result-head "$(git rev-parse HEAD)"); fi
++-  python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
 ++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
 ++    result_head=$(git rev-parse --verify 'HEAD^{commit}') || return 1
 ++    args+=(--result-head "$result_head")
 ++  fi
-+@@ -28 +46 @@
+++  CLAIM_TOKEN="$CLAIM_TOKEN" python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
++@@ -28 +64 @@
 +-  local pr=${1:-${fixpr:-${adopt:-}}}
 ++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
-+@@ -32 +50 @@
-@@ -316 +566 @@
++@@ -31,3 +67,9 @@
++-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+@@ -315,2 +592,13 @@
+-+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
 -@@ -40 +40 @@
-+@@ -40,2 +58,2 @@
-@@ -318,2 +568,4 @@
++-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
+++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    local remote_check
+++    remote_check="bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$'"
+++    remote_check+=" '$CLAIM_GENERATION' lease"
+++    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_check"
+++  else
+++    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION" lease
+++  fi
++@@ -35,0 +78 @@
+++  # Legacy claim-repair-v1 callers outside prep remain on the 18b allowlist.
++@@ -40,5 +83,39 @@
+@@ -318,2 +606,3 @@
+-+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
+-@@ -44 +44 @@
++-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
++-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
++-}
+@@ -321,2 +610,46 @@
+-+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
+-@@ -50 +50 @@
+++    local remote_claim
+++    remote_claim="bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-leased-v1 '$1' sknana '$$'"
+++    remote_claim+=" '$boot' '$created'"
+++    CLAIM_LEASE_RESULT=$($KW_SSH "$remote_claim") || return 1
+++  else
+++    CLAIM_LEASE_RESULT=$(bash "$D/sup/claim.sh" claim-repair-leased-v1 "$1" khalidWorks $$) || return 1
+++  fi
+++  local -a lease_values
+++  local lease_lines
+++  lease_lines=$(printf '%s' "$CLAIM_LEASE_RESULT" | python3 -c '
+++import json
+++import sys
+++record=json.load(sys.stdin)
+++print(record["holder"]["claim_generation"])
+++print(record["token"])
+++') || return 1
+++  mapfile -t lease_values <<< "$lease_lines"
+++  [ "${#lease_values[@]}" = 2 ] || return 1
+++  CLAIM_GENERATION=${lease_values[0]}
+++  CLAIM_TOKEN=${lease_values[1]}
+++  unset CLAIM_LEASE_RESULT
+++  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]] && [[ "$CLAIM_TOKEN" =~ ^[0-9a-f]{32}$ ]] || return 1
+++  if ! claim_fence "$1"; then
+++    release_pr "$1"
+++    return 1
+++  fi
+++}
+++release_pr() {
+++  [ -n "${1:-}" ] || return 0
+++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    local remote_release
+++    remote_release="bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$"
+++    remote_release+=" ${CLAIM_GENERATION:-} lease"
+++    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_release" 2>/dev/null
+++  else
+++    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}" lease
+++  fi
+++}
++@@ -47 +124,3 @@
++-  local snapshot rc
+++  local snapshot baseline rc receipt
+++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
+++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
++@@ -49,2 +128,17 @@
++-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
+@@ -324,2 +657,20 @@
+-+import base64, fcntl, hashlib, json, sys
+-@@ -54 +54 @@
+++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
+++  if ! python3 "$D/sup/claim_snapshot.py" baseline "$S" "$1" > "$baseline"; then
+++    rm -f "$snapshot" "$baseline"; return 1
+++  fi
+++  if ! $KW_SSH "python3 '${KW_S%/baloot-state}/sup/claim_snapshot.py' central-snapshot '$KW_S' '$1'" > "$snapshot"; then
+++    rm -f "$snapshot" "$baseline"; return 1
+++  fi
+++  if ! claim_fence "$1"; then
+++    rm -f "$snapshot" "$baseline"; echo 'claim no longer held' >&2; return 1
+++  fi
+++  rm -f -- "$S/.claim-refresh-receipt-$1.json" || { rm -f "$snapshot" "$baseline"; return 1; }
+++  if ! python3 "$D/sup/claim_snapshot.py" install-if-current "$snapshot" "$S" "$1" "$baseline" "$CLAIM_GENERATION"; then
+++    rm -f "$snapshot" "$baseline"; return 1
+++  fi
+++  receipt="$S/.claim-refresh-receipt-$1.json"
+++  if ! python3 - "$receipt" "$snapshot" "$baseline" "$1" "$CLAIM_GENERATION" <<'PYRECEIPT'
+++import json,re,sys
++@@ -52,24 +145,0 @@
++-root, pr = Path(sys.argv[1]), sys.argv[2]
++-def scan():
+@@ -327,2 +678,22 @@
+-+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
+-@@ -77,3 +77,5 @@
++-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
++-             f"ESCALATE-{pr}"]
++-    names += sorted(p.name for p in root.glob(f"guidance-used-{pr}-*.md"))
++-    result = {}
++-    for name in names:
++-        path = root / name
++-        if path.is_symlink():
++-            raise ValueError("symlink state")
++-        try:
++-            before = path.stat()
++-        except FileNotFoundError:
++-            result[name] = None
++-            continue
++-        data = path.read_bytes()
++-        after = path.stat()
++-        if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
++-            raise ValueError("state moved during read")
++-        result[name] = dict(data=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest(), mtime_ns=after.st_mtime_ns)
++-    if not result[f"evidence-{pr}.md"] or not result[f"evidence-{pr}.md"]["data"]:
++-        raise ValueError("required authoritative evidence missing")
++-    return result
++@@ -77,12 +147,55 @@
+@@ -332,6 +703,7 @@
+-+    with (root/".claimlock.mutex").open("a") as lock:
+-+        fcntl.flock(lock,fcntl.LOCK_EX)
+-+        records = scan()
+-+        if records != scan():
+-+            raise ValueError("state revision changed during snapshot")
+-@@ -87,45 +89 @@
++-    payload = json.dumps(records, sort_keys=True).encode()
++-    print(json.dumps(dict(pr=pr, sha256=hashlib.sha256(payload).hexdigest(), records=records)))
++-except (OSError, ValueError) as error:
++-    print(f"authoritative state unavailable: {error}", file=sys.stderr)
++-    sys.exit(1)
++-PYSNAPSHOT
++-  then rm -f "$snapshot"; return 1; fi
+@@ -340 +712,56 @@
+--from pathlib import Path
+++    row=json.loads(Path(sys.argv[1]).read_bytes())
+++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
+++    baseline=json.loads(Path(sys.argv[3]).read_bytes())
+++    if row.get('pr')!=sys.argv[4] or row.get('generation')!=sys.argv[5]:
+++        raise ValueError('claim refresh receipt generation mismatch')
+++    if (row.get('central_revision')!=snapshot.get('sha256') or
+++            row.get('baseline_revision')!=baseline.get('revision') or
+++            not isinstance(row.get('installed_revision'),str) or
+++            not re.fullmatch(r'[0-9a-f]{64}',row['installed_revision'])):
+++        raise ValueError('claim refresh receipt mismatch')
+++except FileNotFoundError:
+++    raise SystemExit('claim refresh receipt missing')
+++except (OSError,ValueError,TypeError) as error:
+++    print(error,file=sys.stderr);raise SystemExit(1)
+++PYRECEIPT
+++  then rm -f "$snapshot" "$baseline"; return 1; fi
+++  rc=$?; rm -f "$snapshot" "$baseline"; return "$rc"
+++}
+++# Lesson 209: archive and verify admission on khalidWorks before implementation; preserve append-only records.
+++
+++repair_rpc() { # Payload bytes are hex: never interpolate JSON prose into remote shell.
+++  local op=$1 pr=$2 payload; shift 2
+++  payload=$(python3 - "$@" <<'PYREPAIRRPC'
+++import json,sys
+++row=dict(item.split('=',1) for item in sys.argv[1:])
+++if 'ordinal' in row:row['ordinal']=int(row['ordinal'])
+++print(json.dumps(row,sort_keys=True,separators=(',',':')).encode().hex())
+++PYREPAIRRPC
+++  ) || return 1
+++  lifecycle "$op" "$pr" "$payload"
+++}
+++repair_count_current() {
+++  local row
+++  row=$(repair_rpc round-view "$1") || return 1
+++  python3 -c 'import json,sys;print(json.load(sys.stdin)["round_receipt"]["count"])' <<< "$row"
+++}
+++repair_checkpoint() { # Central immutable incident and identical compatibility projection.
+++  local pr=$1 kind=$2 evidence=$3 signature head row
+++  head=${_evidence_head:-}
+++  [ -n "$head" ] || head=$(git -C "${W:-.}/repo" rev-parse HEAD) || return 1
+++  signature=$(python3 "$D/sup/nochange_preflight.py" signature "$evidence" --head "$head") || return 1
+++  [[ "$signature" =~ ^[0-9a-f]{64}$ ]] || return 1
+++  REPAIR_CHECKPOINT_OUTCOME=unverified
+++  row=$(repair_rpc checkpoint "$pr" "kind=$kind" "inputs_sha256=$signature") || return 1
+++  REPAIR_CHECKPOINT_OUTCOME=$(python3 -c 'import json,sys;print(json.load(sys.stdin)["round_receipt"]["outcome"])' <<< "$row") || return 1
+++  case "$REPAIR_CHECKPOINT_OUTCOME" in stopped|same-authorized-checkpoint) ;; *) return 1 ;; esac
+++  repair_checkpoint_project "$pr" "$row"
+++}
+++
+++repair_checkpoint_project() {
+++  local pr=$1 row=$2
+++  [ "$(python3 -c 'import json,sys;print(int(json.load(sys.stdin)["stopped"]))' <<< "$row")" = 1 ] || return 0
+++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
+++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
+++import json,sys
++@@ -90,45 +203,93 @@
+@@ -383 +810,96 @@

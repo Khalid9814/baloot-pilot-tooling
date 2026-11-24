@@ -15,11 +15,18 @@ S=${BALOOT_STATE:-/home/khalid/work/baloot-autopilot3/baloot-state}
 op=${1:?op}; pr=${2:?pr}
 [[ "$pr" =~ ^[0-9]+$ ]] || exit 2
 L="$S/claimlock-$pr"
+_claim_sup=$(dirname "$0")
 exec 7>"$S/.claimlock.mutex"
 # Admission is a capacity probe. An active publisher owns this mutex until
 # mutation completes; a competing claim must defer without waiting on it.
-if [ "$op" = claim ] || [ "$op" = claim-repair-v1 ] || [ "$op" = adopt-accounting ] || [ "$op" = credit-rounds ]; then flock -n 7 || exit 1
-else flock -w 30 7 || exit 1; fi
+case "$op" in
+  claim|claim-repair-v1|claim-repair-leased-v1|adopt-accounting|credit-rounds)
+    flock -n 7 || exit 1
+    ;;
+  *)
+    flock -w 30 7 || exit 1
+    ;;
+esac
 stale() {
   python3 - "$S" "$pr" "$(dirname "$0")" <<'DEAD'
 import sys
@@ -75,11 +82,14 @@ PUBLICATION
   fi
 fi
 case "$op" in
-  claim|claim-repair-v1|adopt-accounting|credit-rounds)
+  claim|claim-repair-v1|claim-repair-leased-v1|adopt-accounting|credit-rounds)
     host=${3:?host}; pid=${4:?pid}
     [[ "$pid" =~ ^[1-9][0-9]*$ ]] && [[ "$host" = khalidWorks || "$host" = sknana ]] || exit 2
-    { [ "$op" = claim ] || [ "$op" = claim-repair-v1 ]; } || [ "$host" = khalidWorks ] || exit 2
-    if [ "$op" = claim ] || [ "$op" = claim-repair-v1 ]; then
+    case "$op" in
+      claim|claim-repair-v1|claim-repair-leased-v1) ;;
+      *) [ "$host" = khalidWorks ] || exit 2 ;;
+    esac
+    if [ "$op" = claim ] || [ "$op" = claim-repair-v1 ] || [ "$op" = claim-repair-leased-v1 ]; then
     python3 - "$S" "$pr" "$(dirname "$0")" "$op" <<'CHECK' || exit 1
 import sys
 sys.path.insert(0,sys.argv[3])
@@ -101,12 +111,19 @@ if host=='sknana':
     if not boot or not created or not math.isfinite(float(created)) or float(created)<=0:raise ValueError('remote process start identity required')
     save(root/'identity.json',dict(pid=int(pid),boot=boot,created=float(created),observed=time.time()),durable=True)
 LEASE
-      _purpose=repair; { [ "$op" = claim ] || [ "$op" = claim-repair-v1 ]; } || _purpose=$op
+      _purpose=repair
+      case "$op" in
+        claim|claim-repair-v1|claim-repair-leased-v1) ;;
+        *) _purpose=$op ;;
+      esac
       if printf '%s\n' "$_purpose" > "$L/purpose" && printf '%s %s\n' "$host" "$pid" > "$L/holder" &&
           [ "$(cat "$L/holder")" = "$host $pid" ] &&
           { [ "$host" != khalidWorks ] || local_identity save "$pid"; } &&
-          { { [ "$op" != claim ] && [ "$op" != claim-repair-v1 ]; } || { date +%s > "$S/lastclaim-$pr.tmp" && mv "$S/lastclaim-$pr.tmp" "$S/lastclaim-$pr"; }; }; then
-        if [ "$op" = claim-repair-v1 ]; then
+          { case "$op" in
+            claim|claim-repair-v1|claim-repair-leased-v1) true ;;
+            *) date +%s > "$S/lastclaim-$pr.tmp" && mv "$S/lastclaim-$pr.tmp" "$S/lastclaim-$pr" ;;
+          esac; }; then
+        if [ "$op" = claim-repair-v1 ] || [ "$op" = claim-repair-leased-v1 ]; then
           python3 - "$S" "$pr" "$(dirname "$0")" "$host" "$pid" "$(cat "$L/generation")" <<'PROTOCOL' || { rm -rf -- "$L"; exit 1; }
 import sys
 from pathlib import Path
@@ -118,6 +135,29 @@ lease=lease_identity(state,pr,dict(host=host,pid=pid,generation=generation))
 save(Path(state)/f'claimlock-{pr}'/'repair-protocol.json',dict(protocol=REPAIR_PROTOCOL,lease=lease),durable=True)
 PROTOCOL
         fi
+        if [ "$op" = claim-repair-leased-v1 ]; then
+          if ! generation=$(cat "$L/generation"); then
+            rm -rf -- "$L"
+            exit 1
+          fi
+          python3 - "$S" "$pr" "$_claim_sup" "$host" "$pid" "$generation" <<'LEASE_ACQUIRE'
+import json,sys
+sys.path.insert(0,sys.argv[3])
+import claim_snapshot
+from repair_lifecycle.records import lease_identity
+state,pr,host,pid,generation=sys.argv[1],int(sys.argv[2]),sys.argv[4],int(sys.argv[5]),sys.argv[6]
+ident=lease_identity(state,pr,dict(host=host,pid=pid,generation=generation))['identity']
+holder=dict(host=host,pid=pid,boot_id=ident['boot'],start_time=ident['created'],claim_generation=generation)
+result=claim_snapshot.acquire_locked(state,pr,holder)
+print(json.dumps(dict(holder=holder,token=result['token']),separators=(',',':')))
+LEASE_ACQUIRE
+          acquire_status=$?
+          if [ "$acquire_status" != 0 ]; then
+            rm -rf -- "$L"
+            exit 1
+          fi
+          exit 0
+        fi
         cat "$L/generation"; exit 0
       fi
       # Still under the mutex: this is precisely the reservation we created.
@@ -128,12 +168,26 @@ PROTOCOL
     host=${3:?host}; pid=${4:?pid}; generation=${5:?generation}
     [ "$(cat "$L/holder" 2>/dev/null)" = "$host $pid" ] && [ "$(cat "$L/generation" 2>/dev/null)" = "$generation" ] || exit 1
     [ "$(cat "$L/purpose" 2>/dev/null || echo repair)" = repair ] || exit 1
+    lease_token=""
+    [ "${6:-}" != lease ] || lease_token=$(cat)
     python3 - "$S" "$pr" "$(dirname "$0")" "$host" "$pid" "$generation" <<'FENCE'
 import sys
 sys.path.insert(0,sys.argv[3])
 from pr_lifecycle import apply_locked
 apply_locked(sys.argv[1],int(sys.argv[2]),'check',lease=dict(host=sys.argv[4],pid=int(sys.argv[5]),generation=sys.argv[6]))
 FENCE
+    if [ "${6:-}" = lease ]; then
+      CLAIM_TOKEN="$lease_token" python3 - "$S" "$pr" "$(dirname "$0")" "$host" "$pid" "$generation" <<'LEASE_CHECK'
+import os,sys
+sys.path.insert(0,sys.argv[3])
+import claim_snapshot
+from repair_lifecycle.records import lease_identity
+state,pr,host,pid,generation=sys.argv[1],int(sys.argv[2]),sys.argv[4],int(sys.argv[5]),sys.argv[6]
+ident=lease_identity(state,pr,dict(host=host,pid=pid,generation=generation))['identity']
+holder=dict(host=host,pid=pid,boot_id=ident['boot'],start_time=ident['created'],claim_generation=generation)
+claim_snapshot.validate_locked(state,pr,holder,os.environ.get('CLAIM_TOKEN',''))
+LEASE_CHECK
+    fi
     exit $? ;;
   # Supervisor 2026-11-07 (root fix, #1558 double claim): a release only removes the lock its OWN holder took.
   release)
@@ -143,6 +197,23 @@ FENCE
     if [ -n "$host" ] && [ -n "$pid" ]; then
       [ "${h:-} ${p:-}" = "$host $pid" ] || exit 0
       [ -n "$generation" ] && [ "$(cat "$L/generation" 2>/dev/null)" = "$generation" ] || exit 0
+      if [ "${6:-}" = lease ]; then
+        lease_token=$(cat)
+        CLAIM_TOKEN="$lease_token" python3 - "$S" "$pr" "$_claim_sup" "$host" "$pid" "$generation" <<'LEASE_RELEASE'
+import os,sys
+sys.path.insert(0,sys.argv[3])
+import claim_snapshot
+from repair_lifecycle.records import lease_identity
+state,pr,host,pid,generation=sys.argv[1],int(sys.argv[2]),sys.argv[4],int(sys.argv[5]),sys.argv[6]
+ident=lease_identity(state,pr,dict(host=host,pid=pid,generation=generation))['identity']
+holder=dict(host=host,pid=pid,boot_id=ident['boot'],start_time=ident['created'],claim_generation=generation)
+claim_snapshot.release_locked(state,pr,holder,os.environ.get('CLAIM_TOKEN',''))
+LEASE_RELEASE
+        release_status=$?
+        if [ "$release_status" != 0 ]; then
+          exit 1
+        fi
+      fi
     elif ! stale; then
       exit 0
     fi

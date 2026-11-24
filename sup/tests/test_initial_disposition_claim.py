@@ -2,6 +2,7 @@
 import json
 import shlex
 import unittest
+from pathlib import Path
 from sup.tests import initial_disposition_fixture as f
 from sup.tests import repair_creation_fixture as creation
 from sup.tests import repair_credit_fixture as credit
@@ -176,6 +177,9 @@ command bash "$D/sup/claim.sh" release 7 khalidWorks $$ "$CLAIM_GENERATION"
     def test_remote_size_projection_uses_central_lease_and_never_local_grant(self):
         c=self.case;result=f.publish(c);self.assertEqual(result.returncode,0,result.stderr)
         credit.install(c.root);worker=c.root/'worker-state';worker.mkdir()
+        source=Path(__file__).resolve().parents[2]/'sup'
+        (c.root/'sup'/'claim_snapshot.py').symlink_to(source/'claim_snapshot.py')
+        (c.root/'sup'/'decision_inventory.py').symlink_to(source/'decision_inventory.py')
         ssh=c.root/'fixture-ssh';ssh.write_text('#!/bin/sh\nexport BALOOT_STATE="$KW_S"\nexec bash -c "$1"\n');ssh.chmod(0o755)
         c.env.update(KW_S=str(c.state),KW_SSH=str(ssh),DISPOSITION_FAULT='size')
         script='W='+shlex.quote(str(c.run))+'\nS='+shlex.quote(str(worker))+r'''

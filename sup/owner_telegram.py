@@ -289,6 +289,7 @@ def main():
     p.add_argument('--config', type=Path, default=CONFIG)
     sub = p.add_subparsers(dest='command', required=True)
     ask = sub.add_parser('ask'); ask.add_argument('key'); ask.add_argument('question')
+    ask.add_argument('--attempt', default='1')
     poll = sub.add_parser('poll'); poll.add_argument('--once', action='store_true')
     mode = sub.add_parser('mode'); mode.add_argument('value', choices=['both', 'telegram-only'])
     retry = sub.add_parser('retry-release', help='operator only; quiesce original unhold first; requires unchanged held labels')
@@ -297,7 +298,9 @@ def main():
     bridge = Bridge(a.state, a.ledger, a.chain, a.plan, a.config)
     try:
         if a.command == 'ask':
-            q = bridge.ask(a.key, a.question)
+            if not re.fullmatch(r'[1-9][0-9]*', a.attempt):
+                raise Refused('invalid owner ask attempt')
+            q = bridge.ask(a.key, a.question, attempt=int(a.attempt))
             print(json.dumps(dict(question_id=q['id'], message_id=q['message_id']), sort_keys=True))
         elif a.command == 'retry-release':
             bridge.retry_release(a.pr, a.grant)

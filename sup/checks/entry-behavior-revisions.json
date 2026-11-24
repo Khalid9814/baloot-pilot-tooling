@@ -10,8 +10,8 @@
     "entry": "sup/owner_telegram.py",
     "class_name": "Bridge",
     "original_sha256": "d431d25d30e0de4c23f7840fc5d4eb53a7f1c67dd0aaa3e2cfe5d5436aa2bcc1",
-    "adapted_sha256": "c0293e872e8742e618d874373e69eba061b16b82a6cc76c2c9ea7e6db3b5cb4e",
-    "reason": "Issue #131 A3-21: add the fixed unhold release state target to the public bridge entry."
+    "adapted_sha256": "5440902b54565297e50a44914b2123b0b2a005276a28a38d96d8326d85e571fa",
+    "reason": "Issue #131 A3-21: add the fixed unhold release state target to the public bridge entry. Issue #437: add optional validated attempt metadata to the public ask CLI."
   },
   {
     "entry": "sup/tests/test_owner_telegram.py",

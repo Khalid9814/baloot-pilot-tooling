@@ -132,7 +132,9 @@ log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit
         calls=f.calls('gh');self.assertEqual([c['provider_head'] for c in calls if c['args'][:1]==['api']],
                                            [f.h1,f.h2,f.h2,f.h2])
         self.assertEqual(sum(c['args'][:2]==['pr','edit'] for c in calls),1)
-        self.assertTrue(all(c['mutex_held'] for c in calls))
+        publication=[c for c in calls if c['args'][:2]==['pr','edit']]
+        self.assertTrue(all(c['lifecycle_locked'] and c['publication_exists']
+                            and c['publication_identity_live'] for c in publication))
 
     def test_MUTATION_PUBLISHED_HEAD_MATCH_DROPPED_refuses_H3_before_body_patch(self):
         f=self.fixture();pending=b'bytes staged for H2\x00\n'

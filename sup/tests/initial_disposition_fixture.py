@@ -1,27 +1,33 @@
 """Offline parent/PR transport adapter; claims, RPCs and publishing fences are real."""
 import json
 import os
+from pathlib import Path
 import shlex
 import sys
 from sup.tests import test_repair12_u4 as parent
 from sup.tests.test_polish3_b1_prep import function
+from sup.tests.support.initial_custody import probe_same_pr_custody
 
 GH = r'''import fcntl,json,os,sys
 from pathlib import Path
+sys.path.insert(0,os.environ['PILOT_TEST_ROOT'])
+from sup.tests.support.initial_custody import probe_same_pr_custody
 root=Path(os.environ['CREATION_FIXTURE_ROOT']);args=sys.argv[1:]
 if os.environ.get('DISPOSITION_STAGE')!='1':
     os.execv(str(root/'creation-bin/gh'),[str(root/'creation-bin/gh'),*args])
 config=json.loads((root/'provider-config.json').read_text());state=Path(config['state'])
 claim=state/'claimlock-7'
-with (state/'.claimlock.mutex').open('a') as lock:
-    try:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);mutex_locked=False
-        fcntl.flock(lock,fcntl.LOCK_UN)
-    except BlockingIOError:mutex_locked=True
-entry=dict(args=args,mutex_locked=mutex_locked,generation=(claim/'generation').read_text().strip(),
-           identity=json.loads((claim/'identity.json').read_text()),
-           protocol=json.loads((claim/'repair-protocol.json').read_text()),
-           publisher=(state/'publication-7.json').exists())
+custody=probe_same_pr_custody(state,7)
+entry=dict(
+    args=args,
+    mutex_locked=custody['global_mutex_locked'],
+    generation=custody['generation'],
+    identity=custody['identity'],
+    protocol=custody['protocol'],
+    publication_exists=custody['publication_exists'],
+    lifecycle_locked=custody['lifecycle_locked'],
+    publication_identity_live=custody['publication_identity_live'],
+)
 with (root/'disposition-calls.jsonl').open('a') as stream:stream.write(json.dumps(entry)+'\n')
 row=json.loads((root/'provider-pr.json').read_text())
 if args==['api','repos/Khalid9814/baloot-platform/pulls/7']:print(json.dumps(row))
@@ -92,7 +98,8 @@ def install(case):
     fixture.functions+='\n'+SHELL+'\n'+function('mark_prepared')+'\n'+function('published_head_matches')
     directory=fixture.root/'disposition-bin';directory.mkdir()
     script=directory/'gh';script.write_text('#!'+sys.executable+'\n'+GH);script.chmod(0o755)
-    fixture.env.update(PATH=str(directory)+':'+fixture.env['PATH'],FIXTURE_PID=str(os.getpid()))
+    fixture.env.update(PATH=str(directory)+':'+fixture.env['PATH'],FIXTURE_PID=str(os.getpid()),
+                       PILOT_TEST_ROOT=str(Path(__file__).resolve().parents[2]))
     return fixture
 
 

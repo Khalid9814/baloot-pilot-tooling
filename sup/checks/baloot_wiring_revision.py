@@ -2,12 +2,10 @@
 # LIBRARY_ADMISSION: hashing | Python 3.12 stdlib hashlib | hashlib.sha256(raw).hexdigest() |
 #   Python 3.12 Library Reference, hashlib, checked 2026-11-24 | sup/checks/baloot_wiring_revision.py
 # LIBRARY_ADMISSION: JSON parsing | Python 3.12 stdlib json |
-#   json.loads(raw); validate shapes before use and preserve RecursionError refusal | |
-#   
+#   json.loads(raw); validate shapes before use and preserve RecursionError refusal |
 #   Python 3.12 Library Reference, json, checked 2026-11-24 | sup/checks/baloot_wiring_revision.py
 # LIBRARY_ADMISSION: bounded paths and file reads | Python 3.12 stdlib pathlib |
-#   Path, is_symlink, is_file, stat, read_bytes; retain 262144-byte bound | |
-#   
+#   Path, is_symlink, is_file, stat, read_bytes; retain 262144-byte bound |
 #   Python 3.12 Library Reference, pathlib, checked 2026-11-24 | sup/checks/baloot_wiring_revision.py
 import hashlib
 import json

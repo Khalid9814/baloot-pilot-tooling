@@ -1,10 +1,12 @@
-"""Run every enforcement test, printing failures immediately and tracing stalls."""
+"""Run enforcement tests, optionally selecting whole modules for one CI shard."""
 import faulthandler
+import os
 from pathlib import Path
 import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+TEST_ROOT = ROOT/'sup/tests'
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT/'sup'))
 
@@ -32,8 +34,78 @@ class ImmediateResult(unittest.TextTestResult):
             self.stream.writeln(self._exc_info_to_string(err, subtest))
 
 
+def parse_shard(value):
+    """Return the one-based shard and count, rejecting every malformed value."""
+    if value is None:
+        return None
+    parts = value.split('/')
+    if len(parts) != 2 or not all(part.isascii() and part.isdigit() for part in parts):
+        raise ValueError('PILOT_TEST_SHARD must be formatted as <i>/<n>')
+    index, count = (int(part) for part in parts)
+    if count < 1 or count > 16 or index < 1 or index > count:
+        raise ValueError('PILOT_TEST_SHARD requires 1 <= i <= n <= 16')
+    return index, count
+
+
+def flatten(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from flatten(item)
+        else:
+            yield item
+
+
+def discover_test_modules(root=TEST_ROOT):
+    """Discover tests and group complete modules to preserve unittest fixtures."""
+    discovered = unittest.defaultTestLoader.discover(str(root), 'test_*.py')
+    modules = {}
+    for test in flatten(discovered):
+        module = test.__class__.__module__
+        modules.setdefault(module, unittest.TestSuite()).addTest(test)
+    return modules
+
+
+def partition_modules(modules, count):
+    """Greedily balance modules by source bytes, with stable name tie breaks."""
+    shards = [[] for _ in range(count)]
+    loads = [0 for _ in range(count)]
+    weighted = []
+    for module in sorted(modules):
+        source = Path(sys.modules[module].__file__)
+        weighted.append((source.stat().st_size, module))
+    for weight, module in sorted(weighted, key=lambda item: (-item[0], item[1])):
+        target = min(range(count), key=lambda shard: (loads[shard], shard))
+        shards[target].append(module)
+        loads[target] += weight
+    return tuple(tuple(sorted(shard)) for shard in shards)
+
+
+def select_modules(modules, value):
+    selection = parse_shard(value)
+    names = sorted(modules)
+    if selection is None:
+        return names
+    index, count = selection
+    return list(partition_modules(modules, count)[index-1])
+
+
+def main():
+    try:
+        selection = parse_shard(os.environ.get('PILOT_TEST_SHARD'))
+    except ValueError as error:
+        print(f'run_unittests: {error}', file=sys.stderr)
+        return 2
+    modules = discover_test_modules()
+    selected = select_modules(modules, os.environ.get('PILOT_TEST_SHARD'))
+    label = 'all' if selection is None else f'{selection[0]}/{selection[1]}'
+    print(f'PILOT_TEST_SHARD={label} modules={len(selected)}: {", ".join(selected)}', flush=True)
+    suite = unittest.TestSuite()
+    for module in selected:
+        suite.addTests(modules[module])
+    result = unittest.TextTestRunner(verbosity=2, resultclass=ImmediateResult).run(suite)
+    return int(not result.wasSuccessful())
+
+
 if __name__ == '__main__':
     faulthandler.enable()
-    suite = unittest.defaultTestLoader.discover(str(ROOT/'sup/tests'), 'test_*.py')
-    result = unittest.TextTestRunner(verbosity=2, resultclass=ImmediateResult).run(suite)
-    raise SystemExit(not result.wasSuccessful())
+    raise SystemExit(main())

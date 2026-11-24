@@ -20,16 +20,20 @@ concurrency:
 jobs:
   qualification:
     name: Pilot selftest and E2E
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     if: ${{ github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification' && github.event.pull_request.state == 'open' && !github.event.pull_request.draft && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
     # Owner decision 2026-11-20: candidate qualification runs on Ubicloud standard runners (Ubuntu 22.04 image,
     # 2 vCPU) to cut cost; the job holds no secret. publish-gate below stays on a GitHub-hosted runner because it
     # mints the pilot-gate App token.
     runs-on: ubicloud-standard-2-ubuntu-2204 # Pin modern runtimes; retain nested namespace enforcement.
     timeout-minutes: 55
-    # One hosted qualification at a time per PR, never cancelled (owner decision 2026-11-20 replaces the
-    # repository-wide group of F-1 so different PRs qualify in parallel).
+    # One hosted qualification per PR and shard at a time, never cancelled (owner decision 2026-11-20 replaces
+    # the repository-wide group of F-1; owner decision 21 runs the four shards of one PR in parallel).
     concurrency:
-      group: pilot-qualification-hosted-${{ github.event.pull_request.number }}
+      group: pilot-qualification-hosted-${{ github.event.pull_request.number }}-shard-${{ matrix.shard }}
       cancel-in-progress: false
     env:
       PYTHONDONTWRITEBYTECODE: '1'
@@ -94,6 +98,8 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/pilot-logs/provision.log"
 
       - name: Run complete selftest
+        env:
+          PILOT_TEST_SHARD: ${{ matrix.shard }}/4
         shell: bash
         run: |
           set -euo pipefail
@@ -103,7 +109,7 @@ jobs:
           timeout --signal=TERM --kill-after=15s 45m bash "$PILOT_TREE/sup/selftest.sh" 2>&1 | tee "$RUNNER_TEMP/pilot-logs/selftest.log"
 
       - name: Run connected E2E scenario
-        if: ${{ !cancelled() && steps.provision.outcome == 'success' }}
+        if: ${{ matrix.shard == 1 && !cancelled() && steps.provision.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -117,7 +123,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: pilot-qualification-${{ github.run_id }}-${{ github.run_attempt }}
+          name: pilot-qualification-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/pilot-logs
           if-no-files-found: error
           retention-days: 14

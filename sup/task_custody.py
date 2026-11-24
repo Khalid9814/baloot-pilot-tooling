@@ -64,6 +64,13 @@ def reconcile(state,sid,effects):
     state=Path(state)
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX);path=state/'task-leases'/(sid+'.json');row=json.loads(path.read_text())
+        # Terminal close owns this Task from its durable intent through completion.
+        # A legacy sweep must leave both the intent and its Task for close.reconcile.
+        barrier=state/'.task-close'/'by-task'/(sid+'-'+row.get('generation','')+'.json')
+        terminal_close = barrier.exists() or (
+            row.get('phase') == 'terminal' and 'terminal_event' in row)
+        if terminal_close:
+            return False
         if row['phase'] in ('released','recovered','terminal-held') or not dead(state,row['host'],row['identity']):return False
     # Remote census is observation, never custody of the global claim mutex.
     terminal=terminal_pr(row) if row.get('pr') else None

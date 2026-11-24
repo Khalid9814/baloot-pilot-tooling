@@ -22,9 +22,27 @@ lifecycle() { # Authoritative host; each operation takes the central claim mutex
 lease_publish() { # Execute the mutation while the central claim mutex stays held.
   local pr=${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
   if [ -z "$pr" ]; then "$@"; return; fi
+  [ -n "${CLAIM_TOKEN:-}" ] || return 1
   if [ "$1" = gh ]; then shift; set -- bash -c 'gh "$@"' _ "$@"; fi
-  local -a args=(--state "$S" --pr "$pr" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --generation "${CLAIM_GENERATION:-}")
-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then args=(--state "$KW_S" --pr "$pr" --host sknana --pid $$ --generation "${CLAIM_GENERATION:-}" --ssh "$KW_SSH"); fi
+  local -a args=(
+    --state "$S"
+    --pr "$pr"
+    --host "${BALOOT_HOST:-khalidWorks}"
+    --pid $$
+    --generation "${CLAIM_GENERATION:-}"
+    --lease-token
+  )
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    args=(
+      --state "$KW_S"
+      --pr "$pr"
+      --host sknana
+      --pid $$
+      --generation "${CLAIM_GENERATION:-}"
+      --ssh "$KW_SSH"
+      --lease-token
+    )
+  fi
   local expected_head="" push_branch upstream result_head
   if [ "$1" = git ] && [ "${2:-}" = push ]; then
     push_branch=${br:-}
@@ -40,26 +58,79 @@ lease_publish() { # Execute the mutation while the central claim mutex stays hel
     result_head=$(git rev-parse --verify 'HEAD^{commit}') || return 1
     args+=(--result-head "$result_head")
   fi
-  python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
+  CLAIM_TOKEN="$CLAIM_TOKEN" python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
 }
 claim_fence() {
   local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
   [ -n "$pr" ] || return 0
   [ -n "${CLAIM_GENERATION:-}" ] || return 1
+  [ -n "${CLAIM_TOKEN:-}" ] || return 1
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
+    local remote_check
+    remote_check="bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$'"
+    remote_check+=" '$CLAIM_GENERATION' lease"
+    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_check"
+  else
+    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION" lease
+  fi
 }
 claim_pr() {
+  # Legacy claim-repair-v1 callers outside prep remain on the 18b allowlist.
   local boot created
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     boot=$(cat /proc/sys/kernel/random/boot_id) || return 1
     created=$(python3 -c 'import psutil,sys;print(psutil.Process(int(sys.argv[1])).create_time())' $$) || return 1
-    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-v1 '$1' sknana '$$' '$boot' '$created'") || return 1
-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim-repair-v1 "$1" khalidWorks $$) || return 1; fi
-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
+    local remote_claim
+    remote_claim="bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-leased-v1 '$1' sknana '$$'"
+    remote_claim+=" '$boot' '$created'"
+    CLAIM_LEASE_RESULT=$($KW_SSH "$remote_claim") || return 1
+  else
+    CLAIM_LEASE_RESULT=$(bash "$D/sup/claim.sh" claim-repair-leased-v1 "$1" khalidWorks $$) || return 1
+  fi
+  local -a lease_values
+  local lease_lines
+  lease_lines=$(printf '%s' "$CLAIM_LEASE_RESULT" | python3 -c '
+import json
+import sys
+record=json.load(sys.stdin)
+print(record["holder"]["claim_generation"])
+print(record["token"])
+') || return 1
+  mapfile -t lease_values <<< "$lease_lines"
+  [ "${#lease_values[@]}" = 2 ] || return 1
+  CLAIM_GENERATION=${lease_values[0]}
+  CLAIM_TOKEN=${lease_values[1]}
+  unset CLAIM_LEASE_RESULT
+  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]] && [[ "$CLAIM_TOKEN" =~ ^[0-9a-f]{32}$ ]] || return 1
+  if ! claim_fence "$1"; then
+    release_pr "$1"
+    return 1
+  fi
 }
-release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
+release_pr() {
+  [ -n "${1:-}" ] || return 0
+  [ -n "${CLAIM_TOKEN:-}" ] || return 1
+  local release_status=0
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    local remote_release
+    remote_release="bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$"
+    remote_release+=" ${CLAIM_GENERATION:-} lease"
+    if printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_release" 2>/dev/null; then
+      :
+    else
+      release_status=$?
+    fi
+  else
+    local -a release_args=(release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}" lease)
+    if printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" "${release_args[@]}"; then
+      :
+    else
+      release_status=$?
+    fi
+  fi
+  [ "$release_status" = 0 ] || return "$release_status"
+  return 0
+}
 
 refresh_claim_state() { # Never start a remote writer from partial/failed state reads.
   local snapshot baseline rc receipt

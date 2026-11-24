@@ -1,6 +1,7 @@
 """Owner decision 14 tooling-pilot diff measurement contracts."""
 
 import shutil
+import os
 import subprocess
 import tempfile
 import unittest
@@ -16,7 +17,7 @@ class DiffSize(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.temp)
         self.repo = self.temp / "repo"
         self.repo.mkdir()
-        self.git("init", "-q")
+        self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "test")
         self.git("config", "user.email", "test@example.invalid")
         self.base = self.commit()
@@ -122,6 +123,36 @@ class DiffSize(unittest.TestCase):
             any("docs/lines.txt has 601 lines (limit 600)" in item for item in failing["failures"])
         )
 
+    def test_export_ignore_exempts_only_the_touched_file_cap(self):
+        result = self.measure(
+            {
+                ".gitattributes": "docs/large.txt export-ignore\n",
+                "docs/large.txt": self.raw_lines(601),
+            }
+        )
+        self.assertEqual(result["touched_file_lines"]["docs/large.txt"], 601)
+        self.assertEqual(result["total_added_lines"], 602)
+        self.assertEqual(result["failures"], [])
+
+    def test_oversized_touched_file_without_export_ignore_fails(self):
+        result = self.measure({"docs/large.txt": self.raw_lines(601)})
+        self.assertTrue(
+            any("docs/large.txt has 601 lines (limit 600)" in item for item in result["failures"])
+        )
+
+    def test_check_attr_failure_refuses_measurement(self):
+        self.candidate({"docs/large.txt": self.raw_lines(2)})
+        original = diff_size.subprocess.run
+
+        def fail_check_attr(command, **kwargs):
+            if "check-attr" in command:
+                return subprocess.CompletedProcess(command, 1, b"", b"check-attr failed")
+            return original(command, **kwargs)
+
+        with mock.patch.object(diff_size.subprocess, "run", side_effect=fail_check_attr):
+            with self.assertRaisesRegex(diff_size.MeasurementError, "git measurement failed"):
+                diff_size.measure_diff(self.repo, self.base, self.git("rev-parse", "HEAD^{tree}"))
+
     def test_test_classification_uses_path(self):
         result = self.measure({"sup/tests/ordinary_name.py": self.lines(3)})
         self.assertEqual(result["test_added_lines"], 3)
@@ -129,6 +160,7 @@ class DiffSize(unittest.TestCase):
 
     def test_tracked_checkout_paths_have_only_code_or_explicit_non_code_class(self):
         checkout = Path(__file__).resolve().parents[2]
+        repository = Path(os.environ.get("PILOT_SIZE_GIT_ROOT", checkout))
         self.assertEqual(
             diff_size.NON_CODE_SUFFIXES,
             frozenset(
@@ -152,7 +184,7 @@ class DiffSize(unittest.TestCase):
             ),
         )
         listing = subprocess.run(
-            [shutil.which("git"), "-C", str(checkout), "ls-files", "--stage", "-z"],
+            [shutil.which("git"), "-C", str(repository), "ls-files", "--stage", "-z"],
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -199,7 +231,7 @@ class DiffSize(unittest.TestCase):
                         stderr=subprocess.PIPE,
                     ).stdout.decode().strip()
 
-                git("init", "-q")
+                git("init", "-q", "-b", "main")
                 git("config", "user.name", "test")
                 git("config", "user.email", "test@example.invalid")
                 git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "base", "--allow-empty")

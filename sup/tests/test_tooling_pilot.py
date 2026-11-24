@@ -164,7 +164,10 @@ case "$TEST_ACTION" in
   rename) mv b.txt a2.txt ;;
   cache) mkdir -p x/__pycache__; echo x > x/__pycache__/m.cpython-312.pyc ;;
   normal) echo x > normal.txt ;;
-  two_lines) mkdir -p docs; printf 'one\ntwo\n' > docs/extra.txt ;;
+  two_lines)
+    mkdir -p docs
+    printf 'one\ntwo\n' > docs/extra.txt
+    ;;
   too_many_production)
     mkdir -p sup/engine
     for i in $(seq 1 401)
@@ -213,6 +216,43 @@ esac
         self.assertFalse(any(c.startswith('codex') for c in self.calls_made()))
         self.assertFalse(any('issue edit' in c for c in self.calls_made()))
         self.assertIn('idle', self.log.read_text())
+
+    def test_needsfix_entry_refuses_under_cap_repair_when_whole_pr_exceeds_cap(self):
+        from sup.tests.test_tooling_needsfix_repair import NeedsFixRepair
+
+        fixture = NeedsFixRepair('test_repair_round_pushes_same_branch_and_completes_once')
+        fixture.setUp()
+        try:
+            base = fixture.sha
+            fixture.git(['-C', str(fixture.seed), 'push', '-q', 'origin', 'main'])
+            logic = fixture.seed / 'sup' / 'engine' / 'logic.py'
+            logic.parent.mkdir(parents=True)
+            logic.write_text(''.join(f'value_{i} = {i}\n' for i in range(401)))
+            fixture.git(['-C', str(fixture.seed), 'add', 'sup/engine/logic.py'])
+            subprocess.run(
+                [shutil.which('git'), '-C', str(fixture.seed), 'commit', '-qm', 'oversized PR'],
+                env=dict(os.environ, GIT_AUTHOR_DATE='2026-11-18T12:01:00Z',
+                         GIT_COMMITTER_DATE='2026-11-18T12:01:00Z'),
+                check=True,
+            )
+            fixture.sha = fixture.git(['-C', str(fixture.seed), 'rev-parse', 'HEAD']).stdout.strip()
+            fixture.record = fixture.state / 'needs-fix' / f'{fixture.pr}-{fixture.sha}.json'
+            fixture.git(['-C', str(fixture.seed), 'push', '-q', '--force', 'origin',
+                          f'HEAD:refs/heads/{fixture.branch}'])
+            fixture.git(['--git-dir', str(fixture.origin), 'update-ref',
+                          f'refs/pull/{fixture.pr}/head', fixture.sha])
+            fixture.meta = fixture.metadata()
+            fixture.sequence = [fixture.meta] * 4
+            fixture.write_github()
+            fixture.write_record()
+            fixture.env['TEST_SHA'] = fixture.sha
+            result = fixture.run_repair()
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr + fixture.log.read_text())
+            message = result.stderr + fixture.log.read_text()
+            self.assertIn('production: 401 (limit 400)', message)
+            fixture.assert_no_external_repair_mutations()
+        finally:
+            fixture.doCleanups()
 
     def test_failed_claim_does_not_start_work_or_mark_failure(self):
         result = self.run_slot(TEST_ISSUE='7', TEST_EDIT_RC='1')

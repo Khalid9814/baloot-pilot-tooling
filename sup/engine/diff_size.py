@@ -72,11 +72,12 @@ class MeasurementError(ValueError):
     """Git did not provide a complete, well-formed text diff measurement."""
 
 
-def _git(repository, *args):
+def _git(repository, *args, input_data=None):
     command = ["git", "-C", str(repository), *GIT_CONFIG, *args]
     result = subprocess.run(
         command,
         check=False,
+        input=input_data,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -92,6 +93,32 @@ def merge_base(repository, candidate, base_ref):
     if not re.fullmatch(r"[0-9a-f]{40}", value):
         raise MeasurementError("malformed git merge-base output")
     return value
+
+
+def repair_base(repository, candidate, metadata_path):
+    """Resolve a needs-fix PR base from its recorded target branch."""
+    metadata = json.loads(pathlib.Path(metadata_path).read_text(encoding="utf-8"))
+    base_ref = metadata.get("baseRefName")
+    if (
+        not isinstance(base_ref, str)
+        or not re.fullmatch(r"[A-Za-z0-9._/-]+", base_ref)
+        or ".." in base_ref.split("/")
+    ):
+        raise MeasurementError("PR base branch unavailable")
+    ref_path = f"refs/remotes/origin/{base_ref}"
+    try:
+        _git(repository, "fetch", "--no-tags", "origin", f"+refs/heads/{base_ref}:{ref_path}")
+        _git(repository, "rev-parse", "--verify", f"{ref_path}^{{commit}}")
+    except MeasurementError:
+        if not _git(repository, "rev-parse", "--is-shallow-repository").strip() == b"true":
+            try:
+                _git(repository, "rev-parse", f"{candidate}^")
+            except MeasurementError:
+                return "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+        raise MeasurementError("PR base branch unavailable")
+    if _git(repository, "rev-parse", "--is-shallow-repository").strip() == b"true":
+        _git(repository, "fetch", "--no-tags", "--unshallow", "origin", base_ref)
+    return merge_base(repository, candidate, ref_path)
 
 
 def _numstat(repository, base, candidate):
@@ -161,6 +188,29 @@ def _candidate_blobs(repository, candidate):
     return blobs
 
 
+def _export_ignored_paths(repository, candidate, paths):
+    raw = _git(
+        repository,
+        "check-attr",
+        "-z",
+        f"--source={candidate}",
+        "export-ignore",
+        "--stdin",
+        input_data=b"".join(path.encode("utf-8") + b"\0" for path in paths),
+    )
+    fields = raw.split(b"\0")
+    if not fields or fields.pop() != b"" or len(fields) != len(paths) * 3:
+        raise MeasurementError("malformed git check-attr output")
+    rows = zip(paths, fields[::3], fields[1::3], fields[2::3], strict=True)
+    rows = list(rows)
+    if any(path.encode("utf-8") != observed or attribute != b"export-ignore"
+           for path, observed, attribute, _ in rows):
+        raise MeasurementError("git check-attr paths disagree with candidate")
+    if any(value not in (b"set", b"unset", b"unspecified") for _, _, _, value in rows):
+        raise MeasurementError("malformed git check-attr value")
+    return {path for path, _, _, value in rows if value == b"set"}
+
+
 def _added_logic(repository, base, candidate, expected):
     raw = _git(
         repository,
@@ -228,6 +278,7 @@ def measure_diff(repository, base, candidate):
     )
     production_lines = _added_logic(root, base, candidate, counts)
     blobs = _candidate_blobs(root, candidate)
+    ignored_paths = _export_ignored_paths(root, candidate, sorted(counts))
     touched_sizes = {}
     for path in counts:
         if counts[path][0] and path not in blobs:
@@ -248,7 +299,10 @@ def measure_diff(repository, base, candidate):
     ):
         if not passes:
             failures.append(f"{name}: {measured} (limit {limit})")
-    oversized = sorted(path for path, size in touched_sizes.items() if size > 600)
+    oversized = sorted(
+        path for path, size in touched_sizes.items()
+        if size > 600 and path not in ignored_paths
+    )
     if oversized:
         failures.append(
             "touched file: "
@@ -285,6 +339,16 @@ def write_task_result(path, elapsed, changed, added, file_count, outcome, reason
 
 def main(argv=None):
     arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] == "repair-base":
+        if len(arguments) != 4:
+            print("usage: diff_size.py repair-base REPOSITORY CANDIDATE METADATA", file=sys.stderr)
+            return 2
+        try:
+            print(repair_base(*arguments[1:]))
+        except (OSError, ValueError, MeasurementError) as exc:
+            print(f"PR base resolution refused: {exc}", file=sys.stderr)
+            return 1
+        return 0
     if arguments and arguments[0] == "merge-base":
         if len(arguments) != 4:
             print("usage: diff_size.py merge-base REPOSITORY CANDIDATE BASE_REF", file=sys.stderr)

@@ -160,15 +160,9 @@ if [ "$status" -eq 0 ]; then
   repair_identity_check "$RUN/identity-before.json" || repair_refuse 2 "PR identity changed before plan"
   hgit checkout -q -b "$BRANCH" "$REPAIR_SHA" || repair_refuse 2 "cannot check out existing PR head"
   BASE=$REPAIR_SHA
-  hgit fetch --no-tags origin main:refs/remotes/origin/main \
-    || repair_refuse 2 "PR base branch fetch failed"
-  if [ "$(hgit rev-parse --is-shallow-repository)" = true ]; then
-    hgit fetch --no-tags --unshallow origin main \
-      || repair_refuse 2 "PR base history fetch failed"
-  fi
-  CAP_BASE=$(python3 -I -B "$ENGINE/sup/engine/diff_size.py" merge-base \
-    "$PWD" "$REPAIR_SHA" refs/remotes/origin/main) \
-    || repair_refuse 2 "PR base merge-base unavailable"
+  CAP_BASE=$(python3 -I -B "$ENGINE/sup/engine/diff_size.py" repair-base \
+    "$PWD" "$REPAIR_SHA" "$RUNS/needs-fix-$REPAIR_PR-meta.json") \
+    || repair_refuse 2 "PR base unavailable"
 else
 ensure_labels
 ISSUE=$(next_issue) || { log "issue query failed"; ISSUE=""; exit 0; }

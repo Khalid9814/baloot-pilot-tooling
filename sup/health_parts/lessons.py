@@ -1,4 +1,5 @@
 """Plan chooser lessons; explicit call-time context preserves public dependency seams."""
+# LIBRARY_ADMISSION: read-only journal health validation | Python@3.12 stdlib | fcntl.flock, pathlib.Path via helper | Python 3.12 pathlib/fcntl (2026-11-24) | sup/health_parts/lessons.py
 
 
 def bad_lessons(_module_context, /, text):
@@ -15,12 +16,36 @@ def bad_lessons(_module_context, /, text):
 
 
 def lessons_alerts(_module_context, /, path):
+    from lessons.recovery import INSTALLER_INTENT, JournalRefusal, validate_pending_locked
+    import fcntl
+
     try:
         text = _module_context['Path'](path).read_text(encoding="utf-8")
     except OSError as e:
         return {"lessons-text": ("CRIT", f"standing lessons unreadable: {e}")}
     bad = _module_context['bad_lessons'](text)
-    shadow = _module_context['lesson_index_alerts'](_module_context['Path'](path).parent)
+    rules = _module_context['Path'](path).parent
+    journal_alert = {}
+    lock_path = rules / 'standing-lessons.md.lock'
+    try:
+        with lock_path.open('rb') as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            try:
+                result = validate_pending_locked(rules)
+                if isinstance(result, JournalRefusal):
+                    journal_alert = {'lessons-journal-recovery': (
+                        'CRIT', 'lesson journal recovery refused; intent retained')}
+                elif result is not INSTALLER_INTENT:
+                    journal_alert = {}
+            except JournalRefusal:
+                journal_alert = {'lessons-journal-recovery': (
+                    'CRIT', 'lesson journal recovery refused; intent retained')}
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+    except (OSError, BlockingIOError):
+        pass
+    shadow = _module_context['lesson_index_alerts'](rules)
+    shadow.update(journal_alert)
     if not bad:
         return shadow
     return {**shadow, "lessons-text": ("CRIT", f"{len(bad)} standing lesson(s) have no real text (numeric-only or < 40 chars): "

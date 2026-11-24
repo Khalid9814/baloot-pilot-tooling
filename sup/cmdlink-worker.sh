@@ -27,7 +27,7 @@ valid_task() { [[ "$1" =~ ^[a-z0-9][a-z0-9.-]{0,120}$ ]]; }
 # Runtime state is deliberately outside this code inventory.
 # BEGIN cmdlink sync payload
 _cmdlink_payload="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cmdlink/sync-payload.sh"
-[ "$(sha256sum "$_cmdlink_payload" | cut -d' ' -f1)" = "812b0dbbcb7a811ae00041c386d20e5df73832f80bebf1008c3275114c367feb" ] || { echo 'cmdlink payload identity mismatch' >&2; exit 1; }
+[ "$(sha256sum "$_cmdlink_payload" | cut -d' ' -f1)" = "80746632bf90a4aa90495409783271ca5e15c0eafd35239b6ff3d16edd6e23f6" ] || { echo 'cmdlink payload identity mismatch' >&2; exit 1; }
 . "$_cmdlink_payload"
 unset _cmdlink_payload
 # END cmdlink sync payload

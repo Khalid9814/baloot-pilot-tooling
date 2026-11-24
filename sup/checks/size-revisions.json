@@ -40,6 +40,14 @@
       "to_sha256": "4b47180590b1715852c0bbb6a68ff27a9a18e43f9e2faffbbf6452f61a18c690",
       "reason": "Accept the exact legacy and wrapped worker include stanzas and set the pack launcher from the pinned generation in the dispatcher.",
       "parent_row": "issue-392-cmdlink-deployment-launcher"
+    },
+    {
+      "id": "issue-444-lesson-recovery-pack",
+      "target": "sknana-tools/cmdlink.sh",
+      "from_sha256": "4b47180590b1715852c0bbb6a68ff27a9a18e43f9e2faffbbf6452f61a18c690",
+      "to_sha256": "4e888af9138690e356b02b53e53333a2e431bd10791d01e771a0c8c194c40782",
+      "reason": "Run validated non-landed lesson journal recovery before periodic code capture.",
+      "parent_row": "issue-392-cmdlink-pack-launcher-pin"
     }
   ]
 }

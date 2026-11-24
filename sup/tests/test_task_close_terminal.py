@@ -246,6 +246,22 @@ worker_transport_recovery'''.split())
         retry_sync.assert_called_once_with(projection.parent)
         self.assertIn('projection', records.load(records.journal_path(self.state, key))['steps'])
 
+    def test_mismatching_bound_projection_refuses_and_retains_custody(self):
+        projection = self.state / 'task-leases' / (self.code + '.md')
+        projection.write_bytes(b'foreign projection bytes\n')
+        before = projection.read_bytes()
+        wake_calls = []
+
+        with self.assertRaisesRegex(
+                ValueError, '^bound Task claim projection differs; custody retained$'):
+            self.reconcile(wake_calls.append)
+
+        self.assertTrue(projection.is_file())
+        self.assertEqual(projection.read_bytes(), before)
+        completions = self.state / '.task-close' / 'completions'
+        self.assertFalse(completions.exists())
+        self.assertEqual(wake_calls, [])
+
     def test_crash_after_each_effect_converges_once(self):
         self.lock(self.code, 'shared/file.py', self.number)
         wake_calls = []

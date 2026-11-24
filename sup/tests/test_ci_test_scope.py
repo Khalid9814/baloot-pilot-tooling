@@ -9,6 +9,7 @@ import contextlib
 import io
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -207,11 +208,21 @@ class ScopeMutations(unittest.TestCase):
 
 class RealCheckoutScope(unittest.TestCase):
     def test_plan_live_inputs_selects_current_census_modules(self):
+        git_root = Path(os.environ.get('PILOT_SIZE_GIT_ROOT', ROOT)).resolve()
+        checkout = subprocess.run(
+            ['git', '-C', str(git_root), 'rev-parse', '--show-toplevel'],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(
+            checkout.returncode, 0,
+            f'Git metadata required at PILOT_SIZE_GIT_ROOT/repository root '
+            f'{git_root}: {checkout.stderr.strip()}',
+        )
         path = 'sup/' + 'plan_' + 'live_inputs.py'
-        result = SCOPE.select_paths(ROOT, [path])
+        result = SCOPE.select_paths(git_root, [path])
         all_modules = {SCOPE.module_name(test_path)
-                       for test_path in SCOPE.test_files(ROOT)}
-        census = SCOPE.census(ROOT, SCOPE.test_files(ROOT))
+                       for test_path in SCOPE.test_files(git_root)}
+        census = SCOPE.census(git_root, SCOPE.test_files(git_root))
         importing_modules = {
             module for module, loaded in census.items()
             if path in loaded

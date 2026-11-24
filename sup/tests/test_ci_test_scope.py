@@ -45,6 +45,7 @@ class ScopeFixture(unittest.TestCase):
         self.write('sup/app/helper.py', 'VALUE = 1\n')
         self.write('sup/app/literal.py', 'VALUE = 1\n')
         self.write('sup/app/indirect.py', 'VALUE = 1\n')
+        self.write('sup/app/unused.py', 'VALUE = 0\n')
         self.base = self.commit('fixture base')
 
     def tearDown(self):

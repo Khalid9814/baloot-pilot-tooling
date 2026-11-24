@@ -36,11 +36,18 @@ PACKER = read_cmdlink(SUP / 'cmdlink-worker.sh').split(
 
 
 class P051(unittest.TestCase):
+    def add_recovery_package(self, root):
+        package = Path(root) / 'pilot/sup/lessons'
+        package.mkdir(parents=True, exist_ok=True)
+        (package / '__init__.py').write_bytes((SUP / 'lessons/__init__.py').read_bytes())
+        (package / 'recovery.py').write_bytes((SUP / 'lessons/recovery.py').read_bytes())
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.script, self.source, self.queue = writer_fixture.LessonAppend().fixture(self.root)
+        self.add_recovery_package(self.root)
         self.rules = self.source.parent
         self.pending = self.rules / '.standing-lessons.pending'
         self.index_path = self.rules / li.FILES[0]
@@ -200,6 +207,7 @@ class P051(unittest.TestCase):
                 root = self.root / ('phase-' + str(len(list(self.root.iterdir()))))
                 root.mkdir()
                 _script, source, queue = writer_fixture.LessonAppend().fixture(root)
+                self.add_recovery_package(root)
                 rules = source.parent
                 record = self.reviewed_update_record(rules)
                 pending = rules / '.standing-lessons.pending'
@@ -300,6 +308,19 @@ class P051(unittest.TestCase):
             self.run_pack()
         self.assertTrue(target.is_symlink())
 
+    def test_pending_journal_without_lock_is_critical(self):
+        self.pack_fixture()
+        pending = self.rules / '.standing-lessons.pending'
+        pending.write_text('{}')
+        lock = self.rules / 'standing-lessons.md.lock'
+        lock.unlink()
+
+        alerts = health_invariants.lessons_alerts(self.rules / 'standing-lessons.md')
+
+        self.assertEqual(alerts['lessons-journal-recovery'], (
+            'CRIT', 'lesson journal recovery refused; intent retained'))
+        self.assertNotEqual(alerts.get('lessons-index-shadow', ('',))[0], 'CRIT')
+
     def test_MUTATION_INSTALLER_PENDING_PRESERVED(self):
         self.pack_fixture()
         target = self.rules / '.standing-lessons.pending'
@@ -325,14 +346,19 @@ class P051(unittest.TestCase):
             recovery.recover_pending_locked(self.rules, self.queue)
         self.assertEqual(self.source.read_bytes(), before)
         self.assertTrue(self.pending.exists())
+        unrelated_cwd = self.root / 'unrelated-cwd'
+        unrelated_cwd.mkdir()
         result = subprocess.run(['bash', str(self.script), '--recover-pending'],
-                                capture_output=True, text=True, timeout=15)
+                                capture_output=True, text=True, timeout=15,
+                                cwd=unrelated_cwd)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(recovery.INVALID_TRANSACTION, result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
         result = subprocess.run(['bash', str(self.script), writer_fixture.TEXT],
                                 capture_output=True, text=True, timeout=15)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(recovery.INVALID_TRANSACTION, result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
 
     def test_all_writer_entries_refuse_installer_owned_pending_marker(self):
         marker = json.dumps({'operation': 'ap3-sync', 'manifest_sha256': 'b' * 64})
@@ -348,6 +374,7 @@ class P051(unittest.TestCase):
                                         capture_output=True, text=True, timeout=15)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(recovery.INVALID_TRANSACTION, result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
                 self.assertEqual(self.pending.read_text(), marker)
 
     def test_MUTATION_READ_ONLY_VALIDATOR(self):

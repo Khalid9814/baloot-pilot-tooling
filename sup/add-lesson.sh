@@ -9,7 +9,8 @@ esac
 # Usage: sup/add-lesson.sh "<lesson text without number>"
 # Metadata JSON is an index, or {"index": ..., "core": ..., "routing": ...}.
 # Metadata-only update: sup/add-lesson.sh --update-index <json> <author> <reviewer>
-# LIBRARY_ADMISSION: fixed CLI and lock | Bash@5 | positional checks, flock fd 9 | Bash Reference positional parameters/conditional (2026-11-24) | sup/add-lesson.sh
+# LIBRARY_ADMISSION: fixed CLI and lock | Bash@5 | positional checks, flock fd 9 |
+# Bash Reference positional parameters/conditional (2026-11-24) | sup/add-lesson.sh
 set -euo pipefail
 if [ -n "${AP3_LANDED_GENERATION:-}" ]; then
   echo 'REFUSE: lessons are qualified source; update a candidate and land the reviewed generation with sup/land.sh' >&2
@@ -17,11 +18,17 @@ if [ -n "${AP3_LANDED_GENERATION:-}" ]; then
 fi
 D=/home/khalid/work/baloot-autopilot3; F=$D/rules/standing-lessons.md
 if [ "${1:-}" = --recover-pending ]; then
-  [ $# -eq 1 ] || { echo 'usage: add-lesson.sh --recover-pending' >&2; exit 2; }
+  if [ $# -ne 1 ]; then
+    echo 'usage: add-lesson.sh --recover-pending' >&2
+    exit 2
+  fi
   exec 9> "$F.lock"
-  flock -w 30 9 || { echo "lesson append busy; nothing changed" >&2; exit 1; }
-  PYTHONPATH="$D/sup:$PWD/sup" python3 -B -m lessons.recovery "$D/rules" /home/khalid/work/codex-tasks/sknana-cmd
-  exit $?
+  if ! flock -w 30 9; then
+    echo "lesson append busy; nothing changed" >&2
+    exit 1
+  fi
+  PYTHONPATH="$D/sup" python3 -B -m lessons.recovery "$D/rules" /home/khalid/work/codex-tasks/sknana-cmd
+  exit
 fi
 operation=append; metadata=; author=; reviewer=; txt=${1:?lesson text}
 if [ "$txt" = --update-index ]; then
@@ -104,13 +111,15 @@ def identity(record):
     return hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
 
 def finish(record):
+    from lessons.recovery import INSTALLER_INTENT, JournalRefusal, recover_pending_locked
     try:
-        from lessons.recovery import INSTALLER_INTENT, recover_pending_locked
-    except ModuleNotFoundError:
-        from sup.lessons.recovery import INSTALLER_INTENT, recover_pending_locked
-    result = recover_pending_locked(source.parent, queue)
+        result = recover_pending_locked(source.parent, queue)
+    except JournalRefusal as error:
+        print('REFUSE: ' + str(error), file=sys.stderr)
+        sys.exit(1)
     if result is INSTALLER_INTENT:
-        raise ValueError('invalid lesson transaction; retain intent and reconcile')
+        print('REFUSE: invalid lesson transaction; retain intent and reconcile', file=sys.stderr)
+        sys.exit(1)
     op = record.get('operation', 'append')
     print('lesson ' + str(record['number']) + ' ' +
           ('added' if op == 'append' else 'metadata updated') + '; ap3-sync queued')

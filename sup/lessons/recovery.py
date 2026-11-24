@@ -1,7 +1,13 @@
 """Validate and recover the durable standing lesson publication journal.
 
-LIBRARY_ADMISSION: journal recovery I/O and locking | Python@3.12 stdlib | pathlib.Path, os.open, os.replace, fcntl.flock, tempfile.mkstemp, os.fsync | Python 3.12 Library Reference pathlib/os/fcntl/tempfile, checked 2026-11-24 | sup/lessons/recovery.py
-LIBRARY_ADMISSION: journal parsing and identity | Python@3.12 stdlib + lesson_index | json.loads(object_pairs_hook), hashlib.sha256, json.dumps(sort_keys=True) | Python 3.12 Library Reference json/hashlib and sup/lesson_index.py, checked 2026-11-24 | sup/lessons/recovery.py
+# LIBRARY_ADMISSION: journal recovery I/O and locking | Python@3.12 stdlib |
+# pathlib.Path, os.open, os.replace, fcntl.flock, tempfile.mkstemp, os.fsync |
+# Python 3.12 Library Reference pathlib/os/fcntl/tempfile, checked 2026-11-24 |
+# sup/lessons/recovery.py
+# LIBRARY_ADMISSION: journal parsing and identity | Python@3.12 stdlib + lesson_index |
+# json.loads(object_pairs_hook), hashlib.sha256, json.dumps(sort_keys=True) |
+# Python 3.12 Library Reference json/hashlib and sup/lesson_index.py,
+# checked 2026-11-24 | sup/lessons/recovery.py
 """
 
 import errno
@@ -297,12 +303,16 @@ def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 2:
         raise SystemExit('usage: recovery.py <rules> <queue>')
-    result = _recover_locked(args[0], args[1])
-    if result is INSTALLER_INTENT:
-        raise JournalRefusal(INVALID_TRANSACTION)
-    if result is True:
-        print('lesson publication recovered; ap3-sync queued')
-    return 0
+    try:
+        result = _recover_locked(args[0], args[1])
+        if result is INSTALLER_INTENT:
+            raise JournalRefusal(INVALID_TRANSACTION)
+        if result is True:
+            print('lesson publication recovered; ap3-sync queued')
+        return 0
+    except JournalRefusal as error:
+        print('REFUSE: ' + str(error), file=sys.stderr)
+        return 1
 
 
 if __name__ == '__main__':

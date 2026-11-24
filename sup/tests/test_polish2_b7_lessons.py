@@ -4,6 +4,7 @@ import json
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -18,6 +19,7 @@ class Lessons(unittest.TestCase):
         (root/'rules/standing-lessons.md').write_text('1. An earlier lesson with sufficient detail to be valid.\n')
         (root/'sup/lesson_inventory.py').write_bytes((Path(__file__).resolve().parents[1]/'lesson_inventory.py').read_bytes())
         (root/'sup/lesson_index.py').write_bytes((Path(__file__).resolve().parents[1]/'lesson_index.py').read_bytes())
+        shutil.copytree(Path(__file__).resolve().parents[1]/'lessons', root/'sup/lessons')
         for name, value in zip(li.FILES, (li.bootstrap((root/'rules/standing-lessons.md').read_text()), li.empty_core(), li.empty_routing())):
             (root/'rules'/name).write_text(json.dumps(value))
         script=root/'add-lesson.sh';script.write_text((ROOT/'sup/add-lesson.sh').read_text().replace(

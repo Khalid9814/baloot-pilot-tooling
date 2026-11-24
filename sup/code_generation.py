@@ -165,7 +165,10 @@ def verify_generation(root,path,generation,commit,manifest_sha256=None,*,require
 
 
 def materialize(root,contents,commit,modes=None,types=None):
-    # LIBRARY_ADMISSION: runtime lock target creation and file-type validation | Python@3.12 stdlib | os.open(O_CREAT|O_EXCL|O_NOFOLLOW), Path.mkdir, Path.lstat, stat.S_ISREG | Python 3.12 Library Reference os/pathlib/stat, checked 2026-11-24 | sup/code_generation.py
+    # LIBRARY_ADMISSION: runtime lock target creation and file-type validation |
+    # Python@3.12 stdlib | os.open(O_CREAT|O_EXCL|O_NOFOLLOW), Path.mkdir,
+    # Path.lstat, stat.S_ISREG | Python 3.12 Library Reference os/pathlib/stat,
+    # checked 2026-11-24 | sup/code_generation.py
     import base64
     import stat
     root=Path(root)
@@ -185,7 +188,8 @@ def materialize(root,contents,commit,modes=None,types=None):
         raise ValueError('symlink lesson runtime lock target')
     if not stat.S_ISREG(target.st_mode):
         raise ValueError('non-regular lesson runtime lock target')
-    base=root/'codex-tasks/.ap3-generations';base.mkdir(parents=True,exist_ok=True)
+    base = root / 'codex-tasks/.ap3-generations'
+    base.mkdir(parents=True, exist_ok=True)
     if base.is_symlink():raise ValueError('symlink generation directory')
     if not re.fullmatch('[0-9a-f]{40}',commit):raise ValueError('full source commit required')
     identity=generation_identity(contents,commit,modes,types);dest=base/identity

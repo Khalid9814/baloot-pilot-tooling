@@ -1,5 +1,7 @@
 """Plan chooser lessons; explicit call-time context preserves public dependency seams."""
-# LIBRARY_ADMISSION: read-only journal health validation | Python@3.12 stdlib | fcntl.flock, pathlib.Path via helper | Python 3.12 pathlib/fcntl (2026-11-24) | sup/health_parts/lessons.py
+# LIBRARY_ADMISSION: read-only journal health validation | Python@3.12 stdlib |
+# fcntl.flock, pathlib.Path via helper | Python 3.12 pathlib/fcntl (2026-11-24) |
+# sup/health_parts/lessons.py
 
 
 def bad_lessons(_module_context, /, text):
@@ -16,7 +18,7 @@ def bad_lessons(_module_context, /, text):
 
 
 def lessons_alerts(_module_context, /, path):
-    from lessons.recovery import INSTALLER_INTENT, JournalRefusal, validate_pending_locked
+    from lessons.recovery import JournalRefusal, validate_pending_locked
     import fcntl
 
     try:
@@ -35,15 +37,16 @@ def lessons_alerts(_module_context, /, path):
                 if isinstance(result, JournalRefusal):
                     journal_alert = {'lessons-journal-recovery': (
                         'CRIT', 'lesson journal recovery refused; intent retained')}
-                elif result is not INSTALLER_INTENT:
-                    journal_alert = {}
             except JournalRefusal:
                 journal_alert = {'lessons-journal-recovery': (
                     'CRIT', 'lesson journal recovery refused; intent retained')}
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
-    except (OSError, BlockingIOError):
-        pass
+    except (OSError, BlockingIOError) as error:
+        pending = rules / '.standing-lessons.pending'
+        if isinstance(error, OSError) and (pending.exists() or pending.is_symlink()):
+            journal_alert = {'lessons-journal-recovery': (
+                'CRIT', 'lesson journal recovery refused; intent retained')}
     shadow = _module_context['lesson_index_alerts'](rules)
     shadow.update(journal_alert)
     if not bad:

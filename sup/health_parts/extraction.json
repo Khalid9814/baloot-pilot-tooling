@@ -146,8 +146,8 @@
       "header": "def lessons_alerts(path):\n",
       "body_sha256": "0458a0a9b21a7a5e4fd7744d5c72d95e6bc421b76650fbf7531854bd94bd4c7b",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])",
-      "behavior_body_sha256": "e486e0693273c5f473859f3db9ece3bc26d1f0a2ebbf67e0b083ac5bc6ce632b",
-      "behavior_reason": "P0-51: classify invalid central writer journals as CRIT while preserving installer intent and existing shadow/text alerts."
+      "behavior_body_sha256": "470a994de8c0c8bbf093396f7736fe47fa73d8a12fadc723e3896925b7b56b94",
+      "behavior_reason": "P0-51: invalid journals raise CRIT; preserve installer intent and current alerts."
     },
     {
       "name": "lesson_index_alerts",

@@ -83,6 +83,8 @@ class Fixture:
         self.real_git=shutil.which('git')
         if not self.real_git:raise AssertionError('real Git prerequisite missing')
         credit.install(self.root)
+        shutil.copyfile(SUP/'claim_snapshot.py',self.root/'sup/claim_snapshot.py')
+        shutil.copyfile(SUP/'decision_inventory.py',self.root/'sup/decision_inventory.py')
         (self.root/'sup/prep').mkdir()
         shutil.copyfile(SUP/'prep/claims.sh',self.root/'sup/prep/claims.sh')
         self.work=self.root/'work';self.repo=self.work/'repo';self.repo.mkdir(parents=True)
@@ -112,12 +114,26 @@ class Fixture:
         for name,source in [('gh',GH),('git',GIT)]:
             path=directory/name;path.write_text('#!'+sys.executable+'\n'+source);path.chmod(0o755)
         credit.adopt(self.root,0)
+        sys.path.insert(0,str(SUP))
+        import decision_inventory
+        from pr_lifecycle import save
+        save(self.state/'decision-inventory.json',decision_inventory.snapshot_locked(self.state))
 
     def git(self,*args,cwd=None):
         return subprocess.check_output([self.real_git,*args],cwd=cwd or self.repo,
                                        env=self.env,text=True,stderr=subprocess.PIPE).strip()
 
     def remote_head(self):return self.git('--git-dir',str(self.remote),'rev-parse','refs/heads/'+BRANCH)
+
+    def claim_leased(self):
+        result=subprocess.run(
+            ['bash',str(self.root/'sup/claim.sh'),'claim-repair-leased-v1','7',
+             'khalidWorks',str(os.getpid())],
+            env=credit.environment(self.state),capture_output=True,text=True,timeout=40,
+        )
+        if result.returncode:
+            raise AssertionError('actual fixture lease refused: '+result.stderr)
+        return json.loads(result.stdout)
 
     def advance_provider(self):
         other=self.root/'competitor';self.git('clone','-q','--branch',BRANCH,str(self.remote),str(other),cwd=self.root)
@@ -129,7 +145,8 @@ class Fixture:
         return head
 
     def call(self,*,operation='push',explicit_branch=False,wrong_generation=False,foreign=None):
-        setup='CLAIM_GENERATION='+shlex.quote(foreign['generation']) if foreign else 'claim_pr 7 || exit 94'
+        setup=('CLAIM_GENERATION='+shlex.quote(foreign['holder']['claim_generation'])+
+               '\nCLAIM_TOKEN='+shlex.quote(foreign['token'])) if foreign else 'claim_pr 7 || exit 94'
         command='lease_publish git push -q origin HEAD' if operation=='push' else 'lease_publish gh pr edit 7 -R "$R" --body-file "$ROOT/body.md"'
         script=r'''
 set -uo pipefail

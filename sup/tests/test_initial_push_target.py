@@ -101,7 +101,9 @@ log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit
         self.assertEqual((f.state/'claimlock-7/generation').read_bytes(),(f.root/'claim-reached/generation').read_bytes())
 
     def test_foreign_actual_holder_claim_refuses_without_deleting_claim(self):
-        f=self.fixture();lease=credit.claim(f.root);self.assertEqual(lease['pid'],os.getpid())
+        f=self.fixture()
+        lease=f.claim_leased()
+        self.assertEqual(lease['holder']['pid'],os.getpid())
         before=f.claim_bytes();result=f.call(foreign=lease)
         self.assertNotEqual(result.returncode,0);self.reached(f)
         self.assertIn('stale central repair lease',result.stderr)
@@ -307,6 +309,7 @@ log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit
         root=Path(tempfile.mkdtemp());self.addCleanup(lambda: __import__('shutil').rmtree(root))
         script='''D=$SUP; S=$ROOT/state; KW_S=$ROOT/state; W=$ROOT/work; R=fixture; BALOOT_HOST=sknana
 fixpr=""; adopt=""; _review_pr=7; CLAIM_GENERATION=0123456789abcdef0123456789abcdef
+CLAIM_TOKEN=0123456789abcdef0123456789abcdef
 KW_SSH(){ printf '%s\\n' "$*"; }
 KW_SSH=KW_SSH
 python3(){ printf '%s ' "$@"; }

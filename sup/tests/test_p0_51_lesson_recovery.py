@@ -321,6 +321,34 @@ class P051(unittest.TestCase):
             'CRIT', 'lesson journal recovery refused; intent retained'))
         self.assertNotEqual(alerts.get('lessons-index-shadow', ('',))[0], 'CRIT')
 
+    def test_missing_jsonschema_without_pending_keeps_text_findings(self):
+        self.pack_fixture()
+        source = self.rules / 'standing-lessons.md'
+        source.write_text(source.read_text() + '999. short (2026-11-24)\n')
+        original_import = __import__
+
+        def import_without_jsonschema(name, *args, **kwargs):
+            if name == 'jsonschema':
+                raise ModuleNotFoundError("No module named 'jsonschema'")
+            return original_import(name, *args, **kwargs)
+
+        with patch.dict(sys.modules):
+            sys.modules.pop('lesson_index', None)
+            sys.modules.pop('lesson_select', None)
+            with patch('builtins.__import__', side_effect=import_without_jsonschema):
+                alerts = health_invariants.lessons_alerts(source)
+                pending = self.rules / '.standing-lessons.pending'
+                pending.write_text('{}')
+                retained = pending.read_bytes()
+                pending_alerts = health_invariants.lessons_alerts(source)
+
+        self.assertEqual(alerts['lessons-index-shadow'][0], 'WARN')
+        self.assertEqual(alerts['lessons-text'][0], 'CRIT')
+        self.assertNotIn('lessons-journal-recovery', alerts)
+        self.assertEqual(pending_alerts['lessons-journal-recovery'], (
+            'CRIT', 'lesson journal recovery refused; intent retained'))
+        self.assertEqual(pending.read_bytes(), retained)
+
     def test_MUTATION_INSTALLER_PENDING_PRESERVED(self):
         self.pack_fixture()
         target = self.rules / '.standing-lessons.pending'

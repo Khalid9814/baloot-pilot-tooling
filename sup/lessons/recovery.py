@@ -83,7 +83,7 @@ def _transaction(path):
         return None
     try:
         record = _load(pending)
-    except (OSError, UnicodeError, ValueError, RecursionError) as error:
+    except (OSError, UnicodeError, ValueError, RecursionError, ModuleNotFoundError) as error:
         raise JournalRefusal(INVALID_TRANSACTION) from error
     if _installer_intent(record):
         return INSTALLER_INTENT
@@ -214,7 +214,6 @@ def _prepare(record, source):
 
 def validate_pending_locked(rules):
     """Read and validate a pending writer journal without publishing anything."""
-    from lesson_index import FILES
     rules = Path(rules)
     source = rules / 'standing-lessons.md'
     transaction = _transaction(source)

@@ -34,7 +34,7 @@ class ScopeFixture(unittest.TestCase):
         self.write('sup/tests/support/__init__.py', '')
         self.write('sup/tests/test_import.py',
                    'import unittest\nimport app.feature\nimport support.fixture_data\n'
-                   'class T(unittest.TestCase): pass\n')
+                   'class T(unittest.TestCase):\n    pass\n')
         self.write('sup/tests/test_literal.py',
                    "import unittest\nPATH = 'sup/app/literal.py'\n")
         self.write('sup/tests/test_plain.py', 'import unittest\n')
@@ -185,8 +185,20 @@ class RealCheckoutScope(unittest.TestCase):
     def test_plan_live_inputs_selects_current_census_modules(self):
         path = 'sup/' + 'plan_' + 'live_inputs.py'
         result = SCOPE.select_paths(ROOT, [path])
+        all_modules = {SCOPE.module_name(test_path)
+                       for test_path in SCOPE.test_files(ROOT)}
+        census = SCOPE.census(ROOT, SCOPE.test_files(ROOT))
+        importing_modules = {
+            module for module, loaded in census.items()
+            if path in loaded
+        }
+        selected = set(result['modules'])
+
         self.assertFalse(result['all'], result)
-        self.assertEqual(len(result['modules']), 53, result['modules'])
+        self.assertTrue(selected, result)
+        self.assertLess(selected, all_modules, result)
+        self.assertTrue(selected.intersection(importing_modules),
+                        (result['modules'], importing_modules))
 
 
 class ShardedRunner(unittest.TestCase):

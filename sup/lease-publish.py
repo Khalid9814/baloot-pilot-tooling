@@ -84,7 +84,14 @@ def target(a, after=False, code=0, timeout=None):
             timeout=timeout,
         )
     )
-    actual = row.get("head", {}).get("sha") if row.get("state") == "open" else None
+    if not isinstance(row, dict) or type(row.get("state")) is not str:
+        raise ValueError("publication head observation invalid")
+    head = row.get("head")
+    if row["state"] == "open" and (
+        not isinstance(head, dict) or not isinstance(head.get("sha"), str)
+    ):
+        raise ValueError("publication head observation invalid")
+    actual = head["sha"] if row["state"] == "open" else None
     result = getattr(a, "result_head", None)
     wanted = (result or expected) if after and code == 0 else expected
     if actual != wanted and not (after and code and result and actual == result):
@@ -121,7 +128,9 @@ def remove_owned(path, saved):
         record = json.loads(path.read_text())
     except FileNotFoundError:
         raise ValueError("publication custody missing")
-    if record.get("identity") != saved:
+    if not isinstance(record, dict) or set(record) != {"host", "generation", "identity"}:
+        raise ValueError("publication custody corrupt")
+    if record["identity"] != saved:
         raise ValueError("publication custody changed")
     path.unlink()
 
@@ -145,10 +154,24 @@ def locked_custody(a, deadline):
     child = None
     saved = None
     from pr_lifecycle import publication_retired
+    token = getattr(a, "lease_token_value", "")
 
     lock = mutex(state, deadline)
     try:
         apply_locked(state, a.pr, "check", lease=lease)
+        if getattr(a, "lease_token", False):
+            from claim_snapshot import validate_locked
+            from repair_lifecycle.records import lease_identity
+
+            identity_record = lease_identity(state, a.pr, lease)["identity"]
+            holder = dict(
+                host=a.host,
+                pid=a.pid,
+                boot_id=identity_record["boot"],
+                start_time=identity_record["created"],
+                claim_generation=a.generation,
+            )
+            validate_locked(state, a.pr, holder, token)
         target(a, timeout=max(0.01, min(CENTRAL_LOOKUP_TIMEOUT, deadline - time.monotonic())))
         if path.exists():
             if not publication_retired(state, a.pr):
@@ -156,6 +179,14 @@ def locked_custody(a, deadline):
             path.unlink()
         if a.hold:
             saved = json.loads(a.publisher)
+            if (
+                not isinstance(saved, dict)
+                or set(saved) != {"pid", "boot", "created", "observed"}
+                or type(saved.get("pid")) is not int
+                or not isinstance(saved.get("boot"), str)
+                or type(saved.get("created")) not in (int, float)
+            ):
+                raise ValueError("publication receipt invalid")
         else:
             child = publisher(a.command)
             saved = identity(child.pid)
@@ -237,6 +268,8 @@ def remote(a, deadline):
             "--publisher",
             json.dumps(identity(child.pid), separators=(",", ":")),
         ]
+        if getattr(a, "lease_token", False):
+            argv.append("--lease-token")
         if a.expected_head:
             argv += ["--expected-head", a.expected_head]
         if a.result_head:
@@ -245,6 +278,9 @@ def remote(a, deadline):
         server = subprocess.Popen(
             [*ssh, shlex.join(argv)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, start_new_session=True
         )
+        if getattr(a, "lease_token", False):
+            server.stdin.write(a.lease_token_value + "\n")
+            server.stdin.flush()
         remaining = max(0, deadline - time.monotonic())
         admission_wait = min(remaining, CENTRAL_LOOKUP_TIMEOUT + GRANT_STARTUP_OVERHEAD)
         ready, _, _ = select.select([server.stdout], [], [], admission_wait)
@@ -311,6 +347,7 @@ def main():
     p.add_argument("--host", required=True)
     p.add_argument("--pid", required=True, type=int)
     p.add_argument("--generation", required=True)
+    p.add_argument("--lease-token", action="store_true")
     p.add_argument("--ssh")
     p.add_argument("--hold", action="store_true")
     p.add_argument("--publisher")
@@ -322,8 +359,22 @@ def main():
         a.command = a.command[1:]
     deadline = time.monotonic() + a.budget_seconds
     try:
+        a.lease_token_value = os.environ.get("CLAIM_TOKEN", "") if a.lease_token else ""
+        if a.lease_token and not a.lease_token_value:
+            a.lease_token_value = sys.stdin.readline().rstrip("\n")
+        if a.lease_token and not a.lease_token_value:
+            raise ValueError("claim lease token required")
         return remote(a, deadline) if a.ssh else locked(a, deadline)
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError, psutil.Error) as exc:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        RecursionError,
+        subprocess.SubprocessError,
+        psutil.Error,
+    ) as exc:
         print(str(exc), file=sys.stderr)
         return 1
 

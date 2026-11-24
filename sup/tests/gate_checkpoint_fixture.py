@@ -15,11 +15,12 @@ def shell_initialize(pr):
     """Bash's actual PID owns the private, explicitly adopted claim."""
     return '''
 export BALOOT_STATE="$S" BALOOT_HOST=khalidWorks BALOOT2_SHADOW=0
-CLAIM_GENERATION=$(python3 - "$D" "$S" "'''+str(pr)+'''" $$ <<'PRIVATECLAIM'
+CLAIM_LEASE=$(python3 - "$D" "$S" "'''+str(pr)+'''" $$ <<'PRIVATECLAIM'
 import hashlib,json,os,subprocess,sys
 from pathlib import Path
 sup=Path(sys.argv[1])/'sup';sys.path.insert(0,str(sup))
 from repair_lifecycle.records import legacy_inventory
+import decision_inventory
 state=Path(sys.argv[2]);pr=int(sys.argv[3]);pid=int(sys.argv[4])
 request=dict(schema='repair-maintenance/v1',operation='adopt',repo='Khalid9814/baloot-platform',pr=pr,
     reason='Explicit private fixture zero-history baseline',sources={'fixture':hashlib.sha256(b'private fixture baseline').hexdigest()},
@@ -27,11 +28,30 @@ request=dict(schema='repair-maintenance/v1',operation='adopt',repo='Khalid9814/b
 proof=state/('fixture-adoption-'+str(pr)+'.json');raw=(json.dumps(request,sort_keys=True)+'\\n').encode();proof.write_bytes(raw)
 result=subprocess.run([sys.executable,str(sup/'pr_lifecycle.py'),'--maintenance',str(state),str(pr),'adopt',str(proof),hashlib.sha256(raw).hexdigest()],capture_output=True,text=True,timeout=20)
 if result.returncode:raise AssertionError('private adoption refused: '+result.stderr)
-result=subprocess.run(['bash',str(sup/'claim.sh'),'claim-repair-v1',str(pr),'khalidWorks',str(pid)],capture_output=True,text=True,timeout=20)
+decision_inventory.publish_current(state)
+result=subprocess.run(
+    ['bash',str(sup/'claim.sh'),'claim-repair-leased-v1',str(pr),'khalidWorks',str(pid)],
+    capture_output=True,
+    text=True,
+    timeout=20,
+)
 if result.returncode:raise AssertionError('private actual claim refused: '+result.stderr)
 print(result.stdout.strip())
 PRIVATECLAIM
 ) || exit 91
+CLAIM_VALUES=$(python3 - "$CLAIM_LEASE" <<'PYLEASE'
+import json
+import sys
+lease=json.loads(sys.argv[1])
+print(lease["holder"]["claim_generation"])
+print(lease["token"])
+PYLEASE
+) || exit 91
+mapfile -t _claim_values <<< "$CLAIM_VALUES"
+CLAIM_GENERATION=${_claim_values[0]}
+CLAIM_TOKEN=${_claim_values[1]}
+unset CLAIM_VALUES _claim_values
+unset CLAIM_LEASE
 '''
 
 

@@ -41,7 +41,11 @@ class DeliveryMethods:
                     raise self._owner_api.Refused('question id already binds different candidate context; reconcile delivery')
                 if q['status'] in ('sent', 'recording', 'answered'): return q
                 if q['status'] in ('sending', 'uncertain'):
-                    raise self._owner_api.Refused('delivery failed/uncertain; automatic resend disabled')
+                    if attempt > 1:
+                        raise self._owner_api.Refused('delivery failed/uncertain; automatic resend disabled')
+                    raise self._owner_api.Refused(
+                        'delivery blocked after failed/uncertain attempt; operator reconciliation required'
+                    )
                 raise self._owner_api.Refused('delivery blocked after failed/uncertain attempt; operator reconciliation required')
             q = dict(id=qid, key=key, question=question, question_sha256=qhash,
                      nonce=self._owner_api.secrets.token_hex(16), chat_id=self.chat, status='sending')
@@ -50,7 +54,8 @@ class DeliveryMethods:
                          context_messages=messages(context))
                 q['context_payload_sha256'] = digest(serialized(q['context_messages']))
             if scope_incident: q['scope_incident_sha256'] = scope_incident
-            data['questions'][storage_id] = q; self.save(data)  # durable intent BEFORE sending
+            data['questions'][storage_id] = q
+            self.save(data)  # durable intent BEFORE sending
             try:
                 # Same durable intent covers both sends. An uncertain explanation
                 # or question send blocks automatic replay, as before.

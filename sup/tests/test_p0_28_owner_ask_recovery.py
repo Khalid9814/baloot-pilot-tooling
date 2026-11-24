@@ -388,6 +388,47 @@ class OwnerAskRecovery(OwnerAskBase, delivery_fixtures.OwnerDeliveryBoundary):
         self.assertEqual(delivery["ask"]["status"], "sent")
         self.assertTrue(delivery["woken"])
 
+    def test_renewal_refusal_is_recorded_for_sending_or_uncertain_attempt_two_row(self):
+        from owner_delivery.ask import RENEWAL_REFUSAL, UNCERTAIN
+
+        for status in ("sending", "uncertain"):
+            with self.subTest(status=status), self.fresh_case() as case:
+                case.publish()
+                with patch("owner_requests.time.time", side_effect=lambda: case.q.now), patch(
+                    "owner_requests.subprocess.run", side_effect=case.delivered
+                ):
+                    self.assertEqual(case.watchdog(), 0)
+                    case.q.now += TTL
+                    case.q._reserve(case.r, "MERGE-APPROVAL", [case.r])
+                    with defer_delivery():
+                        publish_question(
+                            case.root / "outbox",
+                            "Question",
+                            "base-key",
+                            ["fixture-wake"],
+                            state=case.state,
+                        )
+
+                key, question = canonical(case.q.load()["active"])
+                qid = hashlib.sha256(key.encode()).hexdigest()
+                state_path = case.state / "owner-telegram-state.json"
+                stored = json.loads(state_path.read_text())
+                stored["questions"][f"{qid}:attempt:2"] = dict(
+                    id=qid,
+                    key=key,
+                    question=question,
+                    question_sha256=hashlib.sha256(question.encode()).hexdigest(),
+                    nonce="c" * 32,
+                    chat_id=123,
+                    status=status,
+                )
+                state_path.write_text(json.dumps(stored))
+
+                self.assertEqual(case.watchdog(), 1)
+                ask = case.q.load()["active"]["delivery"]["ask"]
+                self.assertEqual(ask["status"], UNCERTAIN)
+                self.assertEqual(ask["detail"], RENEWAL_REFUSAL)
+
     def test_reconcile_attempt_two_does_not_accept_attempt_one_receipt(self):
         self.publish()
         with patch("owner_requests.time.time", side_effect=lambda: self.q.now), patch(

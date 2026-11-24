@@ -5,8 +5,14 @@
     "module": "sup/owner_telegram_parts/delivery.py",
     "name": "ask",
     "original_sha256": "2171c4f070b5c91af39679e152850a62122295c69e1044a11b4fa5535c727823",
-    "adapted_sha256": "6d8fc40556dc2adc71b62417284a717f5c8d7e48fca814960034d1e26a5a00c8",
-    "reason": "Issue #2 A1-15: disclose exact hash-bound A/B candidates and differences before canonical selection buttons; persist context, payload digest and confirmed message IDs; fail closed on incomplete/uncertain context delivery. Issue #437: index each renewed owner ask by reservation attempt while preserving canonical question bytes and attempt-one storage."
+    "adapted_sha256": "b2586c4513f382a80fc16f533caa4d9a05d65c2ec28ee5a85a038d9e81d7785d",
+    "reason": "Issue #437 indexes attempts; #443 preserves attempt-one refusal wording and gates renewed refusal text.",
+    "history": [
+      {
+        "adapted_sha256": "6d8fc40556dc2adc71b62417284a717f5c8d7e48fca814960034d1e26a5a00c8",
+        "reason": "Issue #2 context delivery and #437 attempt-indexed behavior before #443 refusal compatibility."
+      }
+    ]
   },
   {
     "entry": "sup/tests/e2e/run.py",

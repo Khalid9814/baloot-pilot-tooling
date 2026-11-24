@@ -228,6 +228,24 @@ worker_transport_recovery'''.split())
         self.assertFalse(reminder.exists())
         self.assertIn('locks', records.load(records.journal_path(self.state, key))['steps'])
 
+    def test_projection_directory_sync_retried_when_projection_is_absent(self):
+        projection = self.state / 'task-leases' / (self.code + '.md')
+        sync = close._sync_projection_root
+        with mock.patch.object(close, '_sync_projection_root',
+                               side_effect=OSError('injected projection fsync crash')):
+            with self.assertRaisesRegex(OSError, 'projection fsync crash'):
+                self.reconcile()
+        self.assertFalse(projection.exists())
+        barrier = records.member(
+            self.state, '.task-close/by-task/' + self.code + '-' + self.generation + '.json')
+        key = records.load(barrier)['event_id']
+        journal = records.load(records.journal_path(self.state, key))
+        self.assertNotIn('projection', journal['steps'])
+        with mock.patch.object(close, '_sync_projection_root', wraps=sync) as retry_sync:
+            self.reconcile()
+        retry_sync.assert_called_once_with(projection.parent)
+        self.assertIn('projection', records.load(records.journal_path(self.state, key))['steps'])
+
     def test_crash_after_each_effect_converges_once(self):
         self.lock(self.code, 'shared/file.py', self.number)
         wake_calls = []

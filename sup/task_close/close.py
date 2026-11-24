@@ -47,6 +47,14 @@ def _sync_lock_root(root):
         os.close(fd)
 
 
+def _sync_projection_root(root):
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _release_locks(code, number, admission):
     root = _lock_root()
     locks = Locks(root, time.time(), [], lambda _: 'OPEN', lambda _: True)
@@ -99,11 +107,8 @@ def _resume(state, event_row, journal, wake, admission):
             if projection.read_text() != row['packet']:
                 raise ValueError('bound Task claim projection differs; custody retained')
             projection.unlink()
-            fd = os.open(projection.parent, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
+        # A retry must sync even if the unlink survived but the receipt did not.
+        _sync_projection_root(projection.parent)
         journal['steps'].append('projection')
         records.save(journal_path, journal)
     if 'locks' not in journal['steps']:

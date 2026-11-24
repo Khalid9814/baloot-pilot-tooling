@@ -6,7 +6,7 @@
 #           DRAFT pull request that closes the issue.
 # INPUTS    PILOT_PROFILE (profiles/<name>.env via sup/engine/pilot-profile.sh),
 #           PILOT_CODEX_TIMEOUT (seconds, default 5400), PILOT_MIN_MEM_MB
-#           (default 3072), PILOT_MAX_DIFF_LINES (default 800), PILOT_CODEX_MODEL
+#           (default 3072), optional PILOT_MAX_DIFF_LINES (total cap, max 1499), PILOT_CODEX_MODEL
 #           (default: the owner-approved model; other model families are refused). Needs gh and
 #           codex logged in, git, python3, flock, timeout.
 # OUTPUTS   Labels on the issue (pilot:working -> pilot:prepared | pilot:failed),
@@ -34,7 +34,6 @@ CODEX_TIMEOUT=${PILOT_CODEX_TIMEOUT:-5400}
 # Owner decision 2026-11-16: only the owner-approved model family may run.
 CODEX_MODEL=${PILOT_CODEX_MODEL:-gpt-6-luna}
 MIN_MEM_MB=${PILOT_MIN_MEM_MB:-3072}
-MAX_DIFF=${PILOT_MAX_DIFF_LINES:-800}
 L_READY=pilot:ready L_NEEDS_FIX=pilot:needs-fix L_WORKING=pilot:working L_PREPARED=pilot:prepared L_FAILED=pilot:failed
 
 mkdir -p "$STATE" "$RUNS" "$(dirname "$LOG")" || exit 2
@@ -71,18 +70,20 @@ still_ready() {
 }
 
 ISSUE="" RUN="" FAIL_REASON=""
-PHASE=setup LINES=0 FILE_COUNT=0 RESULT_WRITTEN=0 RESULT_REASON=""
+PHASE=setup LINES=0 CHANGED_LINES=0 FILE_COUNT=0 RESULT_WRITTEN=0 RESULT_REASON=""
 emit_result() {
   [ -z "${REPAIR_PR:-}" ] && [ -n "$ISSUE" ] && [ "$RESULT_WRITTEN" -eq 0 ] || return 0
   RESULT_WRITTEN=1
-  local outcome=$1 reason=${2:-} pr=${3:-} elapsed=$SECONDS
+  local outcome=$1 reason=${2:-} pr=${3:-} elapsed=$SECONDS f=$STATE/task-results/$ISSUE-${STAMP:-unknown}.json
   mkdir -p "$STATE/task-results" 2>/dev/null || true
-  python3 -I -B - "$STATE/task-results/$ISSUE-${STAMP:-unknown}.json" "$elapsed" "$LINES" "$FILE_COUNT" "$outcome" "$reason" "$pr" <<'PY' 2>/dev/null || log "task result write failed"
-import json, os, pathlib, sys
-path=pathlib.Path(sys.argv[1]); row={'elapsed_seconds':int(sys.argv[2]),'changed_lines':int(sys.argv[3]),'file_count':int(sys.argv[4]),'outcome':sys.argv[5]}
-if sys.argv[6]: row['reason']=sys.argv[6]
-if sys.argv[7]: row['pr_url']=sys.argv[7]
-fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+  python3 -I -B - "$f" "$elapsed" "$CHANGED_LINES" "$LINES" \
+    "$FILE_COUNT" "$outcome" "$reason" "$pr" <<'PY' || log "task result write failed"
+import json, os, sys
+row={'elapsed_seconds':int(sys.argv[2]),'changed_lines':int(sys.argv[3]),
+     'added_lines':int(sys.argv[4]),'file_count':int(sys.argv[5]),'outcome':sys.argv[6]}
+if sys.argv[7]: row['reason']=sys.argv[7]
+if sys.argv[8]: row['pr_url']=sys.argv[8]
+fd=os.open(sys.argv[1],os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
 with os.fdopen(fd,'w',encoding='utf-8') as out: json.dump(row,out,separators=(',',':')); out.write('\n')
 PY
 }
@@ -360,8 +361,7 @@ Your working tree is a $(if [ -n "$REPAIR_PR" ]; then printf 'existing PR branch
 Rules (read AGENTS.md in the repository first; it is binding):
 - Make the smallest complete change that resolves the issue, with tests.
 - One kind of change only: extraction, tooling, or intentional behaviour change.
-- Keep the total diff under $MAX_DIFF changed lines. If the issue needs more, implement
-  the first independent part only and say so in your final message.
+- Owner caps: prod <=400; tests <=800; total <1500; files <=600; PILOT_MAX_DIFF_LINES only lowers total.
 - Never touch .github/, secrets, sup/tests/runtime-entry-inventory.json or any frozen
   text-debt file listed in sup/checks/other-text-debt.json.
 - New Python/shell modules go in a sup/ subpackage, not directly in sup/ or the root.
@@ -469,15 +469,15 @@ if [ "$policy_rc" -ne 0 ]; then
   [ "$policy_rc" -eq 10 ] && task_fail "touched a protected path"
   task_fail "$reason"
 fi
-CHANGED=$(tr '\0' '\n' < "$CHANGED_FILE")
-LINES=$(hgit -c diff.renames=false diff --no-renames --numstat "$BASE" "$CHECKED_TREE" | awk '$1=="-" {b=1} {a+=$1; d+=$2} END {if (b) print "binary"; else print a+d+0}')
-FILE_COUNT=$(python3 -I -B - "$CHANGED_FILE" <<'PY'
-import pathlib,sys
-print(len([p for p in pathlib.Path(sys.argv[1]).read_bytes().split(b'\0') if p]))
-PY
-)
-[ "$LINES" != binary ] || { LINES=0; task_fail "binary file in the change"; }
-[ "$LINES" -le "$MAX_DIFF" ] || task_fail "diff has $LINES changed lines (limit $MAX_DIFF)"
+MEASUREMENT=$(python3 -I -B "$ENGINE/sup/engine/diff_size.py" \
+  "$PWD" "$BASE" "$CHECKED_TREE" "${PILOT_MAX_DIFF_LINES:-}" 2>&1) \
+  || task_fail "diff size measurement failed: $MEASUREMENT"
+IFS=$'\t' read -r LINES CHANGED_LINES FILE_COUNT PRODUCTION_LINES TEST_LINES CAP_FAILURES LARGEST_FILE \
+  <<< "$MEASUREMENT"
+if [ -n "$CAP_FAILURES" ] && [ "$CAP_FAILURES" != - ]; then
+  task_fail "diff size caps exceeded (production: $PRODUCTION_LINES/400; tests: $TEST_LINES/800; \
+total: $LINES/<1500; largest touched file: $LARGEST_FILE/600; failed: $CAP_FAILURES)"
+fi
 hgit diff --check "$BASE" "$CHECKED_TREE" > "$RUN/gate-check.txt" 2>&1 || task_fail "whitespace errors (git diff --check)"
 GATE=$RUN/gate.txt; : > "$GATE"
 while IFS= read -r file; do
@@ -489,7 +489,7 @@ while IFS= read -r file; do
     *.py) python3 -I -B -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$syntax_file" >> "$GATE" 2>&1 || task_fail "python syntax: $file" ;;
     *.json) python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$syntax_file" >> "$GATE" 2>&1 || task_fail "invalid json: $file" ;;
   esac
-done <<< "$CHANGED"
+done < <(tr '\0' '\n' < "$CHANGED_FILE")
 # Commit exactly the checked tree: no second add, and the commit's tree and
 # parent must match what the policy saw.
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
@@ -583,7 +583,7 @@ PY
   printf '%s\n' '```'
   echo
   echo "## Local gate"
-  echo "- changed lines: $LINES (limit $MAX_DIFF)"
+  echo "- add $LINES; prod $PRODUCTION_LINES/400; tests $TEST_LINES/800; file $LARGEST_FILE/600; total <1500"
   echo "- syntax, git diff --check, size guard: pass"
   echo "- unit tests: not run on the host (agent code); hosted qualification runs them isolated"
   echo "- hosted pilot-qualification: not run (supervisor starts it)"

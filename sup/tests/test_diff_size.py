@@ -1,0 +1,211 @@
+"""Owner decision 14 tooling-pilot diff measurement contracts."""
+
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from sup.engine import diff_size
+
+
+class DiffSize(unittest.TestCase):
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.temp)
+        self.repo = self.temp / "repo"
+        self.repo.mkdir()
+        self.git("init", "-q")
+        self.git("config", "user.name", "test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.base = self.commit()
+
+    def git(self, *args):
+        return subprocess.run(
+            [shutil.which("git"), "-C", str(self.repo), *args],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ).stdout.decode().strip()
+
+    def commit(self):
+        self.git("add", "--all")
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "snapshot", "--allow-empty")
+        return self.git("rev-parse", "HEAD^{tree}")
+
+    def candidate(self, files):
+        for path, content in files.items():
+            target = self.repo / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        return self.commit()
+
+    def measure(self, files):
+        candidate = self.candidate(files)
+        return diff_size.measure_diff(self.repo, self.base, candidate)
+
+    @staticmethod
+    def lines(count, prefix="item"):
+        return "".join(f"{prefix}_{index} = {index}\n" for index in range(count))
+
+    @staticmethod
+    def raw_lines(count):
+        return "".join(f"test line {index}\n" for index in range(count))
+
+    def test_production_cap_boundary(self):
+        passing = self.measure({"sup/engine/sample.py": self.lines(400)})
+        self.assertEqual(passing["production_added_logic"], 400)
+        self.assertEqual(passing["failures"], [])
+        failing = self.measure({"sup/engine/sample.py": self.lines(401)})
+        self.assertIn("production: 401 (limit 400)", failing["failures"])
+
+    def test_test_cap_boundary_and_issue_439_shape(self):
+        passing = self.measure(
+            {
+                "sup/tests/a.dat": self.raw_lines(400),
+                "sup/tests/b.dat": self.raw_lines(400),
+            }
+        )
+        self.assertEqual(passing["test_added_lines"], 800)
+        self.assertEqual(passing["failures"], [])
+        issue_439 = self.measure(
+            {
+                "sup/engine/logic.py": self.lines(350),
+                "sup/tests/a.dat": self.raw_lines(500),
+                "sup/tests/b.dat": self.raw_lines(500),
+            }
+        )
+        self.assertEqual(
+            (issue_439["production_added_logic"], issue_439["test_added_lines"],
+             issue_439["total_added_lines"]),
+            (350, 1000, 1350),
+        )
+        self.assertIn("tests: 1000 (limit 800)", issue_439["failures"])
+        self.assertEqual(len(issue_439["failures"]), 1)
+        failing = self.measure(
+            {
+                "sup/tests/a.dat": self.raw_lines(401),
+                "sup/tests/b.dat": self.raw_lines(400),
+            }
+        )
+        self.assertIn("tests: 801 (limit 800)", failing["failures"])
+
+    def test_total_cap_boundary(self):
+        passing = self.measure(
+            {
+                "sup/engine/logic.py": self.lines(399),
+                "sup/tests/a.dat": self.raw_lines(400),
+                "sup/tests/b.dat": self.raw_lines(400),
+                "docs/extra.dat": self.raw_lines(300),
+            }
+        )
+        self.assertEqual(passing["total_added_lines"], 1499)
+        self.assertEqual(passing["failures"], [])
+        failing = self.measure(
+            {
+                "sup/engine/logic.py": self.lines(399),
+                "sup/tests/a.dat": self.raw_lines(400),
+                "sup/tests/b.dat": self.raw_lines(400),
+                "docs/extra.dat": self.raw_lines(301),
+            }
+        )
+        self.assertEqual(failing["total_added_lines"], 1500)
+        self.assertIn("total: 1500 (limit 1499)", failing["failures"])
+
+    def test_touched_file_cap_boundary(self):
+        passing = self.measure({"docs/lines.dat": self.raw_lines(600)})
+        self.assertEqual(passing["touched_file_lines"]["docs/lines.dat"], 600)
+        self.assertEqual(passing["failures"], [])
+        failing = self.measure({"docs/lines.dat": self.raw_lines(601)})
+        self.assertTrue(
+            any("docs/lines.dat has 601 lines (limit 600)" in item for item in failing["failures"])
+        )
+
+    def test_test_classification_uses_path(self):
+        result = self.measure({"sup/tests/ordinary_name.py": self.lines(3)})
+        self.assertEqual(result["test_added_lines"], 3)
+        self.assertEqual(result["production_added_logic"], 0)
+
+    def test_diff_command_forces_no_renames(self):
+        self.candidate({"old.txt": "old\n"})
+        rename_base = self.git("rev-parse", "HEAD^{tree}")
+        self.git("rm", "old.txt")
+        target = self.repo / "new.txt"
+        target.write_text("old\n", encoding="utf-8")
+        candidate = self.commit()
+        original = diff_size.subprocess.run
+        commands = []
+
+        def record(command, **kwargs):
+            commands.append(command)
+            return original(command, **kwargs)
+
+        with mock.patch.object(diff_size.subprocess, "run", side_effect=record):
+            diff_size.measure_diff(self.repo, self.base, candidate)
+        diffs = [command for command in commands if "diff" in command]
+        self.assertTrue(diffs)
+        for command in diffs:
+            self.assertIn("--no-renames", command)
+            self.assertIn("--no-ext-diff", command)
+            self.assertIn("--no-textconv", command)
+        result = diff_size.measure_diff(self.repo, rename_base, candidate)
+        self.assertEqual((result["total_added_lines"], result["file_count"]), (1, 2))
+
+    def test_deletions_do_not_count_as_additions(self):
+        self.candidate({"gone.txt": self.raw_lines(25)})
+        old_base = self.git("rev-parse", "HEAD^{tree}")
+        self.git("rm", "gone.txt")
+        candidate = self.commit()
+        result = diff_size.measure_diff(self.repo, old_base, candidate)
+        self.assertEqual((result["total_added_lines"], result["file_count"]), (0, 1))
+        self.assertEqual(result["total_changed_lines"], 25)
+        self.assertEqual(result["failures"], [])
+
+    def test_new_and_deleted_files_have_candidate_size_semantics(self):
+        result = self.measure({"new.txt": "one\ntwo\n"})
+        self.assertEqual(result["touched_file_lines"]["new.txt"], 2)
+        base = self.git("rev-parse", "HEAD^{tree}")
+        self.git("rm", "new.txt")
+        candidate = self.commit()
+        deleted = diff_size.measure_diff(self.repo, base, candidate)
+        self.assertEqual(deleted["touched_file_lines"], {})
+
+    def test_comments_blank_lines_and_non_source_files(self):
+        result = self.measure(
+            {
+                "sup/engine/sample.py": "#!/usr/bin/env python3\n\n# comment\nvalue = 1\n",
+                "sup/engine/run.sh": "#!/bin/sh\n# comment\necho ok\n",
+                "docs/readme.md": "# heading\n\nbody\n",
+            }
+        )
+        self.assertEqual(result["production_added_logic"], 2)
+        self.assertEqual(result["total_added_lines"], 10)
+
+    def test_added_content_starting_with_plus_is_measured(self):
+        result = self.measure({"docs/data.txt": "+++ added content\n"})
+        self.assertEqual(result["total_added_lines"], 1)
+        self.assertEqual(result["failures"], [])
+
+    def test_zero_additions_and_binary_change(self):
+        empty = self.measure({})
+        self.assertEqual(empty["total_added_lines"], 0)
+        self.assertEqual(empty["failures"], [])
+        binary = self.repo / "binary.dat"
+        binary.write_bytes(b"before\x00after\n")
+        candidate = self.commit()
+        with self.assertRaisesRegex(diff_size.MeasurementError, "binary file"):
+            diff_size.measure_diff(self.repo, self.base, candidate)
+
+    def test_malformed_git_output_fails_closed(self):
+        with mock.patch.object(diff_size, "_git", return_value=b"broken\0"):
+            with self.assertRaisesRegex(diff_size.MeasurementError, "numstat"):
+                diff_size._numstat(self.repo, self.base, self.base)
+
+    def test_module_reports_independent_test_cap_failure(self):
+        result = self.measure({"sup/tests/a.dat": self.raw_lines(801)})
+        self.assertIn("tests: 801 (limit 800)", result["failures"])
+
+
+if __name__ == "__main__":
+    unittest.main()

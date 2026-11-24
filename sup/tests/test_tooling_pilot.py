@@ -1,4 +1,5 @@
 """Tooling pilot slot: pause, idle and claim-failure paths never touch work."""
+import json
 import os
 import shutil
 import subprocess
@@ -160,6 +161,13 @@ case "$TEST_ACTION" in
   rename) mv b.txt a2.txt ;;
   cache) mkdir -p x/__pycache__; echo x > x/__pycache__/m.cpython-312.pyc ;;
   normal) echo x > normal.txt ;;
+  too_many_production)
+    mkdir -p sup/engine
+    for i in $(seq 1 401)
+    do
+      printf 'value_%s = %s\n' "$i" "$i"
+    done > sup/engine/logic.py
+    ;;
   commit) echo changed > b.txt; git add b.txt; git commit -qm agent; echo a > a.txt ;;
   branch) git checkout -q -b other; echo a > a.txt ;;
   binary) printf 'a\\0b' > a.txt ;;
@@ -366,6 +374,39 @@ esac
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'binary')
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('binary file in the change', self.log.read_text())
+
+    def test_override_cannot_raise_owner_caps(self):
+        allowed = '## Allowed files\n- `sup/engine/logic.py`\n'
+        result = self.run_change(
+            allowed,
+            'too_many_production',
+            PILOT_MAX_DIFF_LINES='1499',
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('production: 401 (limit 400)', self.log.read_text())
+        repository = next((self.state.parent / 'runs').glob('issue-*/repo'))
+        git = shutil.which('git')
+        base = subprocess.run(
+            [git, '-C', str(repository), 'rev-parse', 'HEAD^{tree}'],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        candidate = subprocess.run(
+            [git, '-C', str(repository), 'write-tree'],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        from sup.engine.diff_size import measure_diff
+        measured = measure_diff(repository, base, candidate)
+        self.assertEqual(measured['production_added_logic'], 401)
+        self.assertEqual(measured['total_added_lines'], 401)
+        self.assertEqual(measured['failures'], ['production: 401 (limit 400)'])
+        row_path, = (self.state / 'task-results').glob('*.json')
+        row = json.loads(row_path.read_text())
+        self.assertEqual(row['changed_lines'], measured['total_added_lines'])
+        self.assertEqual(row['reason'], 'gate_failed')
 
     def test_lingering_agent_process_is_killed_before_the_gate(self):
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'linger')

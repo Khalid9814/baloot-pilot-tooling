@@ -130,10 +130,11 @@ generation = sys.argv[4]
 path = state / f"publication-{pr}.json"
 if path.exists():
     record = json.loads(path.read_text())
+    if not isinstance(record, dict):
+        raise SystemExit("publication custody mismatch")
     identity = record.get("identity")
     if (
-        not isinstance(record, dict)
-        or record.get("host") != host
+        record.get("host") != host
         or record.get("generation") != generation
         or not isinstance(identity, dict)
         or set(identity) != {"pid", "boot", "created", "observed"}
@@ -143,6 +144,7 @@ if path.exists():
     ):
         raise SystemExit("publication custody mismatch")
     if host == "sknana":
+        sys.path.insert(0, sys.argv[5])
         from pr_lifecycle import remote_dead
 
         snapshot = json.loads((state / "sknana-working.json").read_text())

@@ -15,13 +15,14 @@ from contextlib import redirect_stderr
 from unittest.mock import patch
 
 from sup.tests import gate_checkpoint_fixture
+from sup.tests.support.initial_publication_heartbeat import ClaimRefreshBehavior
 
 ROOT = Path(__file__).resolve().parents[2]
 SUP = ROOT / "sup"
 CLAIM = SUP / "claim.sh"
 
 
-class ClaimLeaseAdoption(unittest.TestCase):
+class ClaimLeaseAdoption(ClaimRefreshBehavior, unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -34,7 +35,6 @@ class ClaimLeaseAdoption(unittest.TestCase):
     def adopt(self):
         sys.path.insert(0, str(SUP))
         from repair_lifecycle.records import legacy_inventory
-
         request = dict(
             schema="repair-maintenance/v1",
             operation="adopt",
@@ -68,7 +68,6 @@ class ClaimLeaseAdoption(unittest.TestCase):
         sys.path.insert(0, str(SUP))
         import decision_inventory
         from pr_lifecycle import save
-
         save(self.state / "decision-inventory.json", decision_inventory.snapshot_locked(self.state))
 
     def claim(self):
@@ -101,7 +100,6 @@ class ClaimLeaseAdoption(unittest.TestCase):
 
     def refuse_lifecycle(self, refusal, *, lease):
         import shutil
-
         shutil.rmtree(self.state / "claimlock-7", ignore_errors=True)
         for path in (self.state / ".claim-lease-7.json", self.state / ".owner-consume-7.json"):
             path.unlink(missing_ok=True)
@@ -201,7 +199,6 @@ class ClaimLeaseAdoption(unittest.TestCase):
         row = self.claimed_row()
         sys.path.insert(0, str(SUP))
         import claim_snapshot
-
         holder = dict(row["holder"])
         record_path = self.state / ".claim-lease-7.json"
         original = json.loads(record_path.read_text())
@@ -396,11 +393,6 @@ release_pr 7 || exit 13
         claims = (SUP / "prep/claims.sh").read_text()
         self.assertGreaterEqual(claims.count('[ -n "${CLAIM_TOKEN:-}" ] || return 1'), 3)
 
-    def test_MUTATION_SKIP_ADOPT_REFRESH(self):
-        source = (SUP / "prep/select-work.sh").read_text()
-        self.assertIn('if [ -n "$adopt" ] && [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then', source)
-        self.assertIn('if ! refresh_claim_state "$adopt"; then', source)
-
     def test_MUTATION_SKIP_PUBLISH_VALIDATE(self):
         result = self.claim()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -408,7 +400,6 @@ release_pr 7 || exit 13
         marker = self.root / "writer-marker"
         sys.path.insert(0, str(SUP))
         import decision_inventory
-
         decision_inventory.publish_current(
             self.state,
             lambda: (self.state / "packet-amendment-7.json").write_text('{"amendment":"after fence"}\n'),

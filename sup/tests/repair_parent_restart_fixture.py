@@ -85,7 +85,7 @@ def finish(test,process):
 
 def recover(case, *, now=1061):
     script=prelude(case)+'''
-SLOT=1;fixpr="";adopt="";release_pr(){ :; }
+SLOT=1;fixpr="";adopt=""
 '''+(SUP/'prep/recover-publication.sh').read_text()+'\necho no-recoverable-job\n'
     env=dict(case.env,FIXTURE_NOW=str(now),FAULT='none')
     env.pop('CREATION_FIXTURE_FAULT',None)

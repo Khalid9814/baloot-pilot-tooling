@@ -34,6 +34,27 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
 - **No model names** in commits, PR titles or bodies, or code comments.
 - **Size policy:** 600 physical lines and 256 KiB per first-party file (S12).
   Recorded exceptions may not grow.
+- **Per-PR caps (owner decision 14, 2026-11-23):** at most 400 nonblank,
+  noncomment added production lines; at most 800 raw added test lines (new
+  test files count); fewer than 1,500 added lines in total; every touched file
+  at most 600 lines. A change that cannot fit is split into PRs that each land
+  alone with all checks green.
+- **Normal formatting (owner decision 14):** added or changed code has one
+  statement per line, lines of at most 120 characters, no semicolon-joined
+  statements and no compound one-liners (`if x: y`). Caps are measured on
+  that formatting; packing code to fit a cap is a cap violation. These caps
+  apply to every open PR and every new spec. `pr-size.py` still enforces its
+  own older changed-line limits until it is updated.
+- **Library first (owner decision 11, 2026-11-22):** use the standard library
+  or an admitted library for generic logic (parsing, validation, schemas,
+  process handling). Record each use as a five-field `LIBRARY_ADMISSION` line
+  (need, library and version, API, documentation receipt, calling file).
+  Hand-written generic logic needs a recorded `LIBRARY_ADMISSION: exception`
+  approved by a non-author; the exception states why each candidate library
+  does not cover the need, cites the specification, and lists the edge-case
+  and bypass tests. A missing library is a `DEPENDENCY_REQUEST`, never a
+  hand-written substitute. A missing or untrue admission is P1 in verifier,
+  security or privacy paths and P2 elsewhere.
 - **Behaviour-preserving changes stay behaviour-preserving.** Classify each PR
   as extraction, tooling, or intentional behaviour change; never mix them.
   Record defects found during an extraction and fix them in their own PR.
@@ -47,15 +68,28 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
   `sup/tests/e2e/run.sh`.
 - Size guard: `python3 -B sup/checks/size_guard.py` with the arguments in
   `STRUCTURE.md`.
+- CI scope (owner decisions 13b and 15, 2026-11-22/23): the required PR check
+  is to run only the tests related to the changed files, selected by import
+  depth 1; the full selftest and complete E2E run daily at 02:00 Asia/Riyadh,
+  and a nightly failure opens a `nightly-red` issue without stopping merges.
+  There is no post-merge CI. Until the CI-SCOPE work lands, the required check
+  still runs the full suite.
 
 ## 4. Review and merge
 
 - Each PR gets two independent reviews on its final commit (owner, 2026-11-16).
   Do not merge until both report no blocking finding on the exact head and
-  required checks pass. Blocking: P0, P1, or a P2 that is security-related or
-  dangerous (fail-open in a gate, verifier, monitoring or authority path; hidden
-  information; data loss; stale-action acceptance) or of uncertain impact. Any
-  other P2 is recorded as a follow-up and the PR may merge.
+  required checks pass. Blocking: every P0, P1 and P2 finding (correctness,
+  safety, security, scope, verification; owner, 2026-11-21). Cosmetic P3
+  findings never open a new round; record them or fix them inline.
+- Reviews run on Sonnet and are batched, so one reviewer covers several specs
+  or PRs in a pass (owner, 2026-11-21).
+- Specs get one independent review each (owner decision 12, 2026-11-22). A P0
+  or P1 means re-spec; if only P2/P3 findings remain, the spec is filed with
+  the corrections embedded before `## Allowed files`. Implementation review
+  stays fully strict.
+- Never edit an existing test's expected value or message to match changed
+  behaviour; a changed refusal on today's code is a regression to fix.
 - Re-read head, base, checks and reviews immediately before an expected-head
   merge.
 

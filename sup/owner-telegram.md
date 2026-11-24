@@ -172,6 +172,16 @@ resumes its five saved rounds, including with `--retry`; it cannot start round 6
 
 ## Runtime configuration
 
+### Opt-in owner-request delivery
+
+Opt in only after the canonical owner-ask runtime entry is installed: create the
+regular marker `<state>/owner-ask.enabled` in the pilot's `baloot-state` directory.
+Remove that marker to return new GITHUB-APPROVAL and MERGE-APPROVAL requests to
+the legacy supervisor wake. A request keeps the channel selected on its first
+dispatch, even if the marker changes while delivery is pending. OWN-RULESET-PRE
+continues to use the legacy wake. For MERGE-APPROVAL the canonical Arabic bytes
+are `تدمج #N head=<h12>؟`; the immutable key binds the full head.
+
 The operator provisions `/home/khalid/.config/baloot-autopilot/telegram.env`
 as a regular, non-symlink file owned by the service UID with mode **600**. It
 contains only `TELEGRAM_BOT_TOKEN=...` and `TELEGRAM_CHAT_ID=<positive owner user

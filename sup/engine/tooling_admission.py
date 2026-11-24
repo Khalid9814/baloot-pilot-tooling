@@ -1,0 +1,381 @@
+"""Library admission validation and publication helpers for the tooling pilot."""
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from markdown_it import MarkdownIt
+
+MAX_ITEMS = 50
+MAX_ADMISSION_SECTION = 10000
+ADMISSION_KEY = 'library_admission'
+LIBRARY_ROW_FIELDS = (
+    'need', 'stdlib or admitted module path / distribution@version', 'exact API',
+    'documentation receipt: source, version, date', 'calling file',
+)
+LIBRARY_PROVIDER_GUIDANCE = 'Dotted module paths are accepted for stdlib and admitted imports.'
+EXCEPTION_ROW_FIELDS = (
+    'exception', 'need', 'why each candidate library does not cover it',
+    'cited spec', 'edge-case + bypass tests',
+)
+NONE_ROW_FIELDS = ('none', 'specific reason no generic logic is added')
+LIBRARY_ROW_EXAMPLE = (
+    'Plan | json | json.loads | Python 3.12.16 Library Reference, json, '
+    'checked 2026-11-23 | sup/engine/tooling_pilot.py'
+)
+EXCEPTION_ROW_EXAMPLE = (
+    'exception | parse this fixed format | candidate libraries lack the required '
+    'recovery behavior | SPEC-1 section 2 | malformed input and bypass tests'
+)
+BOOTSTRAP_LIBRARIES = {
+    'PyYAML': '6.0.1',
+    'jsonschema': '4.10.3',
+    'pyparsing': '3.1.1',
+    'psutil': '5.9.8',
+    'markdown-it-py': '3.0.0',
+    'attrs': '23.2.0',
+    'pyrsistent': '0.20.0',
+    'mdurl': '0.1.2',
+}
+ADMITTED_IMPORT_ALIASES = {'PyYAML': 'yaml', 'markdown-it-py': 'markdown_it'}
+
+
+def _provider_admitted(provider):
+    if '@' in provider:
+        if provider.count('@') != 1:
+            return False
+        distribution, version = provider.split('@', 1)
+        return bool(version) and admitted_libraries().get(distribution) == version
+    parts = provider.split('.')
+    if not parts or any(not part.isidentifier() for part in parts):
+        return False
+    top_level = parts[0]
+    if top_level in sys.stdlib_module_names:
+        return True
+    libraries = admitted_libraries()
+    imports = {}
+    for distribution in libraries:
+        names = (distribution, ADMITTED_IMPORT_ALIASES.get(distribution))
+        for name in names:
+            imports[name] = distribution
+    return imports.get(top_level) in libraries
+
+
+def _neutralize(value, limit):
+    text = ' '.join(str(value).split())
+    text = text.replace('`', "'")[:limit]
+    closing = re.compile(
+        r'(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b\W*'
+        r'((([\w.-]+/[\w.-]+)?\s*(#|gh-)\d)|(https?://)?(www\.)?github\.com/|@)')
+    text = closing.sub(lambda m: m.group(0).replace(' ', '\u200b', 1), text)
+    text = re.sub(r'#(?=\d)', '#\u200b', text)
+    text = re.sub(r'(?i)\b(gh)-(?=\d)', lambda m: m.group(1) + '\u200b-', text)
+    text = re.sub(r'(?i)(github)\.com', lambda m: m.group(1) + '\u200b.com', text)
+    text = re.sub(r'(?<![\w])@(?=[\w])', '@\u200b', text)
+    return text
+
+
+def _parse_admission(rows):
+    """Return neutralized canonical rows and validate their stored form."""
+    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ITEMS:
+        raise ValueError('plan library admission malformed')
+    result = []
+    has_exception = False
+    for row in rows:
+        if (not isinstance(row, str) or len(row) > 300
+                or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in row)
+                or '`' in row):
+            raise ValueError('plan library admission malformed')
+        clean = _neutralize(row, 300)
+        if (len(clean) > 300
+                or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in clean)
+                or '`' in clean):
+            raise ValueError('plan library admission malformed')
+        fields = [part.strip() for part in clean.split('|')]
+        kind = fields[0].casefold() if fields else ''
+        if len(fields) == len(NONE_ROW_FIELDS) and kind == 'none' and fields[1]:
+            if len(rows) != 1:
+                raise ValueError('plan library admission malformed')
+        elif len(fields) == len(EXCEPTION_ROW_FIELDS) and kind == 'exception' and all(fields):
+            has_exception = True
+        elif len(fields) == len(LIBRARY_ROW_FIELDS) and all(fields):
+            provider = fields[1]
+            if not _provider_admitted(provider):
+                raise _unadmitted(provider, fields[0])
+        else:
+            raise ValueError('plan library admission malformed')
+        result.append(clean)
+    try:
+        _validate_admission_section_size(result, has_exception)
+    except ValueError as error:
+        raise ValueError('plan library admission malformed') from error
+    return result, has_exception
+
+
+def validate_admission(rows):
+    return _parse_admission(rows)[0]
+
+
+def canonical_admission(rows):
+    """Parse, neutralize, and validate the one form used by every stage."""
+    return validate_admission(rows)
+
+
+def validate_repair_body(body, rows):
+    rows = canonical_admission(rows)
+    found = _admission_rows(body)
+    if found != rows:
+        raise ValueError('plan library admission malformed')
+
+
+def _unadmitted(provider, need):
+    request = _neutralize(f'{provider} | {_neutralize(need, 120)} | missing from admitted lock', 120)
+    return ValueError('plan library not admitted\nDEPENDENCY_REQUEST: ' + request)
+
+
+def admitted_libraries():
+    path = Path(__file__).resolve().parents[1] / 'ci' / 'admitted-libraries.json'
+    if not path.exists():
+        return BOOTSTRAP_LIBRARIES
+    data = json.loads(path.read_text(encoding='utf-8'))
+    return data if isinstance(data, dict) else {}
+
+
+def admission_action(argv):
+    action = argv[2]
+    if action == 'schema':
+        print(planner_schema())
+        return 0
+    source = Path(argv[3])
+    plan = {}
+    if action in ('prompt', 'label'):
+        plan = json.loads(source.read_text(encoding='utf-8'))
+    elif action == 'body':
+        plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
+    elif action == 'repair-request':
+        result = subprocess.run(
+            ['gh', 'pr', 'view', argv[3], '-R', argv[4], '--json', 'body', '--jq', '.body'],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        if result.returncode:
+            raise ValueError('cannot read repair admission')
+        source = Path(argv[5])
+        source.write_text(result.stdout, encoding='utf-8')
+        found = _admission_rows(result.stdout)
+        if not found:
+            raise ValueError('plan library admission malformed')
+        request = source.with_name('plan-request.md')
+        with request.open('a', encoding='utf-8') as output:
+            output.write('\nCarried LIBRARY_ADMISSION entries:\n')
+            output.write('\n'.join(found))
+            output.write('\n')
+        return 0
+    elif action == 'repair-label':
+        args = [
+            'gh', 'pr', 'edit', argv[3], '-R', argv[4],
+            '--remove-label', argv[5],
+        ]
+        if argv[6]:
+            args.extend(['--add-label', argv[6]])
+        result = subprocess.run(
+            args,
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if result.returncode:
+            raise ValueError('library exception label update failed')
+        return 0
+    elif action == 'publish':
+        body = source.read_text(encoding='utf-8')
+        plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
+        rows, has_exception = _parse_admission(plan['library_admission'])
+        final_text = _compose_admission_body(
+            body, rows, has_exception, 'PR library admission missing')
+        final_body = source.with_name('pr-body.final.md')
+        final_body.write_text(final_text, encoding='utf-8')
+        args = [
+            'gh', 'pr', 'create', '-R', os.environ['REPO'], '--draft', '--base', 'main',
+            '--head', os.environ['BRANCH'], '--title',
+            f"pilot: {os.environ['TITLE']} (#{os.environ['ISSUE']})",
+            '--body-file', str(final_body),
+        ]
+        if os.environ.get('LIB_LABEL'):
+            args.extend(['--label', os.environ['LIB_LABEL']])
+        result = subprocess.run(
+            args,
+            cwd=source.parent,
+            check=False,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        if result.returncode:
+            raise ValueError('pull request creation failed')
+        print(result.stdout.strip())
+        return 0
+    rows = plan.get('library_admission', []) if isinstance(plan, dict) else []
+    has_exception = False
+    if action in ('prompt', 'body', 'label'):
+        rows, has_exception = _parse_admission(rows)
+    if action == 'prompt':
+        print('\n## Frozen LIBRARY_ADMISSION\n' + '\n'.join(rows))
+        print('\nUse CPython 3.12.16 stdlib or an admitted library. Missing packages require DEPENDENCY_REQUEST.')
+        if has_exception:
+            print('Exceptions require non-author approval before merge.')
+    elif action == 'body':
+        body = source.read_text(encoding='utf-8')
+        plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
+        rows, has_exception = _parse_admission(plan['library_admission'])
+        print(_compose_admission_body(
+            body, rows, has_exception, 'PR library admission missing'))
+    elif action == 'label':
+        if has_exception:
+            label = 'pilot:library-exception'
+            repository = argv[4]
+            created = subprocess.run(
+                ['gh', 'label', 'create', label, '-R', repository, '--color', '5319e7'],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            if created.returncode:
+                viewed = subprocess.run(
+                    ['gh', 'label', 'list', '-R', repository, '--search', label,
+                     '--json', 'name', '--jq', '.[].name', '--limit', '1000'],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    check=False,
+                )
+                if viewed.returncode or label not in viewed.stdout.splitlines():
+                    raise ValueError('library exception label unavailable')
+            print(label)
+    elif action == 'repair':
+        found = _admission_rows(source.read_text(encoding='utf-8'))
+        if len(argv) > 4:
+            plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
+            expected, _ = _parse_admission(plan.get('library_admission'))
+            if found != expected:
+                raise ValueError('plan library admission malformed')
+        elif not found:
+            raise ValueError('plan library admission malformed')
+        print('\nCarried LIBRARY_ADMISSION entries:\n' + '\n'.join(found))
+    else:
+        raise ValueError('unknown admission action')
+    return 0
+
+
+def _admission_headings(tokens):
+    return [index for index, token in enumerate(tokens)
+            if token.type == 'heading_open' and token.tag == 'h2'
+            and token.level == 0
+            and index + 2 < len(tokens)
+            and tokens[index + 1].type == 'inline'
+            and ''.join(child.content for child in (tokens[index + 1].children or [])
+                        if child.type in ('text', 'code_inline')) == 'LIBRARY_ADMISSION'
+            and tokens[index + 2].type == 'heading_close']
+
+
+def _admission_rows(body):
+    tokens = MarkdownIt('commonmark').parse(body)
+    headings = _admission_headings(tokens)
+    if len(headings) != 1:
+        return []
+    start = headings[0] + 3
+    while start < len(tokens) and tokens[start].type == 'blank_line':
+        start += 1
+    if start >= len(tokens) or tokens[start].type != 'fence':
+        return []
+    if tokens[start].info.strip() != 'text':
+        return []
+    try:
+        return validate_admission(tokens[start].content.rstrip('\n').split('\n'))
+    except ValueError:
+        return []
+
+
+def _has_admission_section(body):
+    tokens = MarkdownIt('commonmark').parse(body)
+    return bool(_admission_headings(tokens))
+
+
+def _separate_admission_section(body, section):
+    parser = MarkdownIt('commonmark')
+    tokens = parser.parse(body)
+    trailing = next((token for token in reversed(tokens)
+                     if token.type not in ('paragraph_close', 'heading_close', 'blank_line')),
+                    None)
+    normalized = re.sub(r'\r\n?|\n', '\n', body)
+    lines = normalized.split('\n')
+    if trailing is not None and trailing.type == 'fence' and trailing.map:
+        last_line = lines[trailing.map[1] - 1]
+        closing = re.match(r' {0,3}(`+|~+)[ \t]*$', last_line)
+        if (closing is None or closing.group(1)[0] != trailing.markup[0]
+                or len(closing.group(1)) < len(trailing.markup)):
+            body = body.rstrip('\r\n') + '\n' + trailing.markup + '\n'
+    elif trailing is not None and trailing.type == 'html_block':
+        content = trailing.content
+        if content.lstrip().startswith('<!--') and '-->' not in content:
+            body = body.rstrip('\r\n') + '\n-->\n\n'
+        else:
+            body = body.rstrip('\r\n') + '\n\n'
+    separator = '' if body.endswith(('\n', '\r')) else '\n'
+    final = body + separator + section
+    if _admission_rows(final) == []:
+        raise ValueError('PR library admission missing')
+    return final
+
+
+def _compose_admission_body(body, rows, has_exception=False,
+                            error='plan library admission malformed'):
+    _validate_admission_section_size(rows, has_exception, error)
+    if _has_admission_section(body):
+        final = body
+    else:
+        section = _render_admission_section(rows, has_exception)
+        if _admission_rows(section) != rows:
+            raise ValueError(error)
+        final = _separate_admission_section(body, section)
+    tokens = MarkdownIt('commonmark').parse(final)
+    if len(_admission_headings(tokens)) != 1 or _admission_rows(final) != rows:
+        raise ValueError(error)
+    return final
+
+
+def _render_admission_section(rows, has_exception=False):
+    section = '\n## LIBRARY_ADMISSION\n```text\n' + '\n'.join(rows) + '\n```\n'
+    if has_exception:
+        section += '\nLIBRARY_ADMISSION_REVIEW: REQUIRED\n'
+    return section
+
+
+def _validate_admission_section_size(
+        rows, has_exception=False, error='plan library admission malformed'):
+    size = len(_render_admission_section(rows, has_exception))
+    if size > MAX_ADMISSION_SECTION:
+        raise ValueError(error)
+    return size
+
+
+def planner_schema():
+    library_format = ' | '.join(f'<{field}>' for field in LIBRARY_ROW_FIELDS)
+    exception_format = EXCEPTION_ROW_FIELDS[0] + ' | ' + ' | '.join(
+        f'<{field}>' for field in EXCEPTION_ROW_FIELDS[1:])
+    none_format = NONE_ROW_FIELDS[0] + ' | ' + ' | '.join(
+        f'<{field}>' for field in NONE_ROW_FIELDS[1:])
+    return (
+        f'Return plan keys files, approach, reuse, tests, and the exact lowercase '
+        f'JSON key "{ADMISSION_KEY}" as a nonempty '
+        'array of strings. Each row must use one format below, with fields in order:\n'
+        f'- Library row: {library_format}\n'
+        f'  Provider: {LIBRARY_PROVIDER_GUIDANCE}\n'
+        f'  Example: {LIBRARY_ROW_EXAMPLE}\n'
+        f'- Exception row: {exception_format}\n'
+        f'  Example: {EXCEPTION_ROW_EXAMPLE}\n'
+        f'- Sole no-generic-logic row: {none_format}\n'
+        '  Example: none | no generic logic is added'
+    )

@@ -35,6 +35,13 @@ class ToolingPilot(unittest.TestCase):
         gh.write_text('''#!/bin/bash
 echo "gh $*" >> "$TEST_CALLS"
 case "$*" in
+  "label create"*)
+    exit "${TEST_LABEL_CREATE_RC:-0}"
+    ;;
+  "label list"*)
+    printf "%s" "${TEST_LABEL_SEARCH_OUTPUT:-}"
+    exit "${TEST_LABEL_SEARCH_RC:-0}"
+    ;;
   "pr create"*)
     while [ "$#" -gt 0 ]; do
       if [ "$1" = --body-file ]; then shift; cat "$1" >> "$TEST_CALLS"; fi
@@ -126,7 +133,15 @@ if [[ "$5" == read-only ]]; then
   elif [ -n "$TEST_PLAN" ]; then printf '%s' "$TEST_PLAN" > "$out"
   else
     allowed=$(printf '%s\n' "$request" | tr -d '\r' | awk '/^## Allowed files$/{found=1;next} found && /^- `/{sub(/^- `/, "");sub(/`.*/, "");print;exit}')
-    printf '{"files":["%s"],"approach":"two phases","reuse":"existing gate and label helpers","tests":["existing tooling pilot tests"]}' "$allowed" > "$out"
+    cat > "$out" <<JSON
+{
+  "files": ["$allowed"],
+  "approach": "two phases",
+  "reuse": "existing gate and label helpers",
+  "tests": ["existing tooling pilot tests"],
+  "library_admission": ["none | no generic logic is added"]
+}
+JSON
   fi
   case "$TEST_PLAN_ACTION" in
     write) echo planner > "$repo/planner-output.txt" ;;

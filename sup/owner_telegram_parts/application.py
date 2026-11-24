@@ -44,15 +44,25 @@ class ApplicationMethods:
         try:
             requests = owner_requests.Requests(self.state, time.time())
             with requests.transaction():
-                active = requests.load().get('active')
+                try:
+                    request_data = requests.load()
+                except ValueError as error:
+                    raise refused('invalid GitHub approval key') from error
+                active = request_data.get('active')
+                delivery = active.get('delivery') if isinstance(active, dict) else None
                 attempt = int(key_match[3])
                 expected_key = f"ghask-{fields['pr']}-{fields['head_prefix']}-attempt-{attempt}"
-                if (not active or active.get('kind') != 'GITHUB-APPROVAL' or
+                if (not active or not isinstance(delivery, dict) or
+                    active.get('kind') != 'GITHUB-APPROVAL' or
                     active.get('pr') != fields['pr'] or active.get('attempt') != attempt or
-                    active.get('delivery', {}).get('key') != key or key != expected_key):
+                    delivery.get('key') != key or key != expected_key):
                     raise refused('invalid GitHub approval key')
-                run = lambda args: subprocess.run(args, cwd=repository, capture_output=True,
-                                                   timeout=60, check=False)
+
+                def run(args):
+                    return subprocess.run(
+                        args, cwd=repository, capture_output=True, timeout=60, check=False
+                    )
+
                 view = run([
                     'gh', 'pr', 'view', str(fields['pr']), '--json', 'headRefOid',
                     '-q', '.headRefOid',

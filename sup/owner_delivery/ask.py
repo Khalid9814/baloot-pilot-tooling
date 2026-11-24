@@ -26,6 +26,7 @@ def validate(delivery, invalid):
     if (
         not isinstance(ask, dict) or ask.get("channel") != "ask"
         or type(ask.get("attempts")) is not int or not 0 <= ask["attempts"] <= 3
+        or "attempt" in ask and (type(ask["attempt"]) is not int or ask["attempt"] < 1)
         or ask.get("status") not in statuses
         or "detail" in ask and not isinstance(ask["detail"], str)
         or ask.get("status") in ("inflight", "sent", "uncertain", FAILED, UNCERTAIN) and ask["attempts"] < 1
@@ -77,7 +78,7 @@ def script_path():
     return Path(__file__).resolve().parents[1] / "owner-ask.sh"
 
 
-def _bridge(q, key, question, stdout=None):
+def _bridge(q, key, question, stdout=None, attempt=1):
     path = q.root / "owner-telegram-state.json"
     if path.is_symlink():
         return ("uncertain", None)
@@ -100,7 +101,8 @@ def _bridge(q, key, question, stdout=None):
     if not isinstance(questions, dict):
         return ("uncertain", None)
     qid = hashlib.sha256(key.encode("utf-8")).hexdigest()
-    row = questions.get(qid)
+    storage_id = qid if attempt == 1 else f"{qid}:attempt:{attempt}"
+    row = questions.get(storage_id)
     if row is None:
         return ("missing", None)
     if not isinstance(row, dict):
@@ -130,12 +132,16 @@ def _bridge(q, key, question, stdout=None):
 
 def prepare(q, data, delivery, active):
     key, question = canonical(active)
+    attempt = active.get("attempt", 1)
+    if type(attempt) is not int or attempt < 1:
+        raise ValueError("invalid owner ask attempt")
     if delivery.get("marker") is not None:
         Path(delivery["marker"]).touch()
     ask = delivery.setdefault("ask", dict(channel="ask", attempts=0, status="failed"))
     ask["channel"] = "ask"
     ask["attempts"] += 1
     ask["status"] = "inflight"
+    ask["attempt"] = attempt
     ask.pop("receipt", None)
     ask.pop("detail", None)
     delivery["channel"] = "ask"
@@ -143,11 +149,14 @@ def prepare(q, data, delivery, active):
     delivery["ask_question"] = question
     q.save(data)
     script = script_path()
-    return (["bash", str(script), key, question], dict(os.environ, OWNER_APPROVAL_STATE=str(q.root)), key, question)
+    command = ["bash", str(script), key, question]
+    if attempt != 1:
+        command.extend(("--attempt", str(attempt)))
+    return (command, dict(os.environ, OWNER_APPROVAL_STATE=str(q.root)), key, question, attempt)
 
 
-def finish(q, delivery, key, question, stdout, returncode, error=None):
-    state, receipt = _bridge(q, key, question, stdout)
+def finish(q, delivery, key, question, attempt, stdout, returncode, error=None):
+    state, receipt = _bridge(q, key, question, stdout, attempt)
     ask = delivery["ask"]
     if state == "success":
         ask.update(status="sent", receipt=receipt)
@@ -168,8 +177,8 @@ def finish(q, delivery, key, question, stdout, returncode, error=None):
 
 def reconcile(q, delivery):
     key, question = (delivery["key"], delivery["ask_question"])
-    state, receipt = _bridge(q, key, question)
     ask = delivery["ask"]
+    state, receipt = _bridge(q, key, question, attempt=ask.get("attempt", 1))
     if state == "success":
         ask.update(status="sent", receipt=receipt)
         delivery["woken"] = True
@@ -325,13 +334,17 @@ def deliver_if_ask(q, revalidate=True, repo="/home/khalid/work/baloot-platform")
                 return 1
             try:
                 key, question = canonical(active)
-                if active.get("attempt", 1) > 1 and _bridge(q, key, question)[0] != "missing":
+                attempt = active.get("attempt", 1)
+                if type(attempt) is not int or attempt < 1:
+                    raise ValueError("invalid owner ask attempt")
+                if attempt > 1 and _bridge(q, key, question, attempt=attempt)[0] == "uncertain":
                     ask = delivery.setdefault("ask", dict(channel="ask", attempts=0, status="failed"))
                     ask.update(channel="ask", attempts=max(1, ask.get("attempts", 0) + 1), status=UNCERTAIN)
                     ask["detail"] = RENEWAL_REFUSAL
                     delivery["channel"] = "ask"
                     delivery["key"] = key
                     delivery["ask_question"] = question
+                    delivery["ask"]["attempt"] = attempt
                     q.save(data)
                     alert(q, UNCERTAIN)
                     return 1
@@ -397,6 +410,7 @@ def deliver_if_ask(q, revalidate=True, repo="/home/khalid/work/baloot-platform")
                 current_delivery,
                 call[2],
                 call[3],
+                call[4],
                 result[0] if result else None,
                 result[1] if result else None,
                 error,

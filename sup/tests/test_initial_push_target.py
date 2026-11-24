@@ -101,7 +101,9 @@ log(){ :; }; publication_gate(){ return 0; }; gh(){ echo forbidden-provider-edit
         self.assertEqual((f.state/'claimlock-7/generation').read_bytes(),(f.root/'claim-reached/generation').read_bytes())
 
     def test_foreign_actual_holder_claim_refuses_without_deleting_claim(self):
-        f=self.fixture();lease=f.claim_leased();self.assertEqual(lease['holder']['pid'],os.getpid())
+        f=self.fixture()
+        lease=f.claim_leased()
+        self.assertEqual(lease['holder']['pid'],os.getpid())
         before=f.claim_bytes();result=f.call(foreign=lease)
         self.assertNotEqual(result.returncode,0);self.reached(f)
         self.assertIn('stale central repair lease',result.stderr)

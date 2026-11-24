@@ -1,4 +1,10 @@
 """Tests for the low-cost change-scoped unittest selector."""
+# LIBRARY_ADMISSION: fixture git commands | subprocess@Python 3.12 | subprocess.run |
+#   Python 3.12 Library Reference subprocess, checked 2026-11-24 | sup/tests/test_ci_test_scope.py
+# LIBRARY_ADMISSION: selector responses | json@Python 3.12 | json.dumps, json.loads |
+#   Python 3.12 Library Reference json, checked 2026-11-24 | sup/tests/test_ci_test_scope.py
+# LIBRARY_ADMISSION: temporary fixtures | tempfile@Python 3.12, pathlib@Python 3.12 | TemporaryDirectory, Path |
+#   Python 3.12 Library Reference tempfile and pathlib, checked 2026-11-24 | sup/tests/test_ci_test_scope.py
 import contextlib
 import io
 import importlib.util

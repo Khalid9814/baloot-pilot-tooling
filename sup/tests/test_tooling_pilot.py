@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from sup.engine.diff_size import measure_diff
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'sup/engine/tooling-pilot.sh'
@@ -66,6 +67,7 @@ if [[ "$1" == clone ]]; then
   dest="${@: -1}"
   if [ "${TEST_REAL_CLONE:-}" = yes ]; then
     "$REAL_GIT" clone -q --depth 200 "file://$TEST_ORIGIN" "$dest" || exit $?
+    "$REAL_GIT" -C "$dest" update-ref refs/remotes/origin/main HEAD || exit $?
     if "$REAL_GIT" -C "$dest" cat-file -e 0c06debbdf31e8d3bd2101eaeb433303917978d8^{commit} 2>/dev/null; then
       echo "anchor unexpectedly present in shallow clone" >> "$TEST_CALLS"
       exit 77
@@ -81,6 +83,7 @@ if [[ "$1" == clone ]]; then
   echo seed > b.txt
   "$REAL_GIT" add b.txt
   "$REAL_GIT" commit -qm seed
+  "$REAL_GIT" update-ref refs/remotes/origin/main HEAD
   exit 0
 fi
 if [[ "$1" == fetch ]]; then
@@ -161,6 +164,7 @@ case "$TEST_ACTION" in
   rename) mv b.txt a2.txt ;;
   cache) mkdir -p x/__pycache__; echo x > x/__pycache__/m.cpython-312.pyc ;;
   normal) echo x > normal.txt ;;
+  two_lines) mkdir -p docs; printf 'one\ntwo\n' > docs/extra.txt ;;
   too_many_production)
     mkdir -p sup/engine
     for i in $(seq 1 401)
@@ -398,7 +402,6 @@ esac
             capture_output=True,
             text=True,
         ).stdout.strip()
-        from sup.engine.diff_size import measure_diff
         measured = measure_diff(repository, base, candidate)
         self.assertEqual(measured['production_added_logic'], 401)
         self.assertEqual(measured['total_added_lines'], 401)
@@ -407,6 +410,16 @@ esac
         row = json.loads(row_path.read_text())
         self.assertEqual(row['changed_lines'], measured['total_added_lines'])
         self.assertEqual(row['reason'], 'gate_failed')
+
+    def test_lower_override_refuses_candidate(self):
+        result = self.run_change(
+            '## Allowed files\n- `docs/extra.txt`\n',
+            'two_lines',
+            PILOT_MAX_DIFF_LINES='1',
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('total override: 2 (limit 1)', self.log.read_text())
+        self.assertFalse(any('git push' in call for call in self.calls_made()))
 
     def test_lingering_agent_process_is_killed_before_the_gate(self):
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'linger')

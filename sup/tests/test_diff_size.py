@@ -129,21 +129,106 @@ class DiffSize(unittest.TestCase):
 
     def test_tracked_checkout_paths_have_only_code_or_explicit_non_code_class(self):
         checkout = Path(__file__).resolve().parents[2]
+        self.assertEqual(
+            diff_size.NON_CODE_SUFFIXES,
+            frozenset(
+                {
+                    ".before",
+                    ".diff",
+                    ".env",
+                    ".in",
+                    ".json",
+                    ".log",
+                    ".md",
+                    ".patch",
+                    ".restore",
+                    ".service",
+                    ".timer",
+                    ".tsv",
+                    ".txt",
+                    ".yaml",
+                    ".yml",
+                }
+            ),
+        )
         listing = subprocess.run(
-            [shutil.which("git"), "-C", str(checkout), "ls-files", "-z"],
+            [shutil.which("git"), "-C", str(checkout), "ls-files", "--stage", "-z"],
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         ).stdout
-        paths = [path.decode("utf-8") for path in listing.split(b"\0") if path]
-        for path in paths:
-            if path.startswith("sup/tests/"):
+        allowlist = {"sup/baloot/history/entry-before-pr83-split-claim.sh.txt"}
+        non_code_paths = set()
+        for record in listing.split(b"\0"):
+            if not record:
                 continue
+            metadata, path_bytes = record.split(b"\t", 1)
+            mode = metadata.split()[0].decode("ascii")
+            path = path_bytes.decode("utf-8")
+            if diff_size.classify_path(path) != "non-code":
+                continue
+            non_code_paths.add(path)
             with self.subTest(path=path):
-                self.assertIn(
-                    diff_size.classify_path(path),
-                    {"production", "non-code"},
-                )
+                self.assertEqual(mode, "100644")
+                if path not in allowlist:
+                    self.assertFalse((checkout / path).read_bytes().startswith(b"#!"))
+        self.assertLessEqual(allowlist, non_code_paths)
+
+    def test_repair_caps_measure_whole_pr_against_base(self):
+        cases = (
+            ("production", {"sup/engine/logic.py": self.lines(350)},
+             {"sup/engine/repair.py": self.lines(100)}, "production: 450 (limit 400)"),
+            ("tests", {"sup/tests/existing.txt": self.raw_lines(750)},
+             {"sup/tests/repair.txt": self.raw_lines(100)}, "tests: 850 (limit 800)"),
+            ("total", {"docs/existing.txt": self.raw_lines(1400)},
+             {"docs/repair.txt": self.raw_lines(100)}, "total: 1500 (limit 1499)"),
+            ("largest file", {"docs/large.txt": self.raw_lines(601)},
+             {"docs/repair.txt": self.raw_lines(100)},
+             "docs/large.txt has 601 lines (limit 600)"),
+        )
+        for name, existing, repair, expected in cases:
+            with self.subTest(cap=name):
+                repository = self.temp / name.replace(" ", "-")
+                repository.mkdir()
+
+                def git(*args):
+                    return subprocess.run(
+                        [shutil.which("git"), "-C", str(repository), *args],
+                        check=True,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                    ).stdout.decode().strip()
+
+                git("init", "-q")
+                git("config", "user.name", "test")
+                git("config", "user.email", "test@example.invalid")
+                git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "base", "--allow-empty")
+                pr_base = git("rev-parse", "HEAD")
+                git("checkout", "-q", "-b", "pr")
+                for path, content in existing.items():
+                    target = repository / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(content, encoding="utf-8")
+                git("add", "--all")
+                git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "existing PR")
+                repair_head = git("rev-parse", "HEAD")
+                for path, content in repair.items():
+                    target = repository / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if target.exists():
+                        with target.open("a", encoding="utf-8") as output:
+                            output.write(content)
+                    else:
+                        target.write_text(content, encoding="utf-8")
+                git("add", "--all")
+                git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "repair")
+                candidate = git("rev-parse", "HEAD")
+                own_delta = diff_size.measure_diff(repository, repair_head, candidate)
+                aggregate_base = diff_size.merge_base(repository, candidate, "refs/heads/main")
+                self.assertEqual(aggregate_base, pr_base)
+                aggregate = diff_size.measure_diff(repository, aggregate_base, candidate)
+                self.assertEqual(own_delta["failures"], [])
+                self.assertTrue(any(expected in failure for failure in aggregate["failures"]))
 
     def test_extensionless_executables_are_production(self):
         for path in (

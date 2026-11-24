@@ -4,6 +4,7 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -15,7 +16,6 @@ NON_CODE_SUFFIXES = frozenset(
         ".before",
         ".diff",
         ".env",
-        ".gz",
         ".in",
         ".json",
         ".log",
@@ -84,6 +84,14 @@ def _git(repository, *args):
         detail = result.stderr.decode("utf-8", errors="replace").strip()
         raise MeasurementError(f"git measurement failed: {detail or result.returncode}")
     return result.stdout
+
+
+def merge_base(repository, candidate, base_ref):
+    """Resolve the common ancestor for aggregate PR measurements."""
+    value = _git(repository, "merge-base", str(candidate), str(base_ref)).decode("ascii").strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", value):
+        raise MeasurementError("malformed git merge-base output")
+    return value
 
 
 def _numstat(repository, base, candidate):
@@ -277,6 +285,16 @@ def write_task_result(path, elapsed, changed, added, file_count, outcome, reason
 
 def main(argv=None):
     arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] == "merge-base":
+        if len(arguments) != 4:
+            print("usage: diff_size.py merge-base REPOSITORY CANDIDATE BASE_REF", file=sys.stderr)
+            return 2
+        try:
+            print(merge_base(*arguments[1:]))
+        except (OSError, MeasurementError) as exc:
+            print(f"git merge-base refused: {exc}", file=sys.stderr)
+            return 1
+        return 0
     if arguments and arguments[0] == "task-result":
         if len(arguments) != 9:
             print(

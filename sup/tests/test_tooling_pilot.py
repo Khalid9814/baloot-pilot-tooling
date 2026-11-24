@@ -224,6 +224,7 @@ esac
         fixture.setUp()
         try:
             base = fixture.sha
+            fixture.git(['-C', str(fixture.seed), 'branch', '-M', 'main'])
             fixture.git(['-C', str(fixture.seed), 'push', '-q', 'origin', 'main'])
             logic = fixture.seed / 'sup' / 'engine' / 'logic.py'
             logic.parent.mkdir(parents=True)

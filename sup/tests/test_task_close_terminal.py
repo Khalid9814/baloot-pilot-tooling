@@ -13,11 +13,15 @@ SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 from task_close import close, records, source_profile, source_profiles
 from plan_locks import Locks
+from task_custody import code as task_code_from_packet
 from repair_lifecycle import creation_ready, creation_records, creation_transport
 
 
 class TaskCloseTerminalTests(unittest.TestCase):
     def setUp(self):
+        self._initialize_fixture()
+
+    def _initialize_fixture(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
@@ -27,7 +31,7 @@ class TaskCloseTerminalTests(unittest.TestCase):
         self.code = 'A6-21'
         self.generation = 'a' * 32
         self.number = 17
-        self.packet = '# TASK\n'
+        self.packet = '# TASK\nTASK_CODE: A6-21\n'
         body = {'schema': 'task-source-profile/v2', 'files': {}, 'modes': {}, 'types': {}}
         digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         self.profile = dict(body, digest=digest)
@@ -129,8 +133,8 @@ worker_transport_recovery'''.split())
                 close.reconcile(Path('/unused'), '/unused', 0)
 
     def test_reconcile_completes_shared_lock_task_and_admits_dependent(self):
-        plan_slice_id = self.code
-        self.assertEqual(plan_slice_id, self.lease['task_code'])
+        plan_slice_id = task_code_from_packet(self.packet)
+        self.assertEqual(plan_slice_id, self.code)
         self.lock(self.code, 'shared/file.py', self.number)
         self.lock('FOREIGN', 'foreign/file.py', 31)
         shared = self.tasks / 'locks' / (hashlib.sha256(b'shared/file.py').hexdigest() + '.json')
@@ -154,8 +158,30 @@ worker_transport_recovery'''.split())
         self.assertEqual(foreign.read_bytes(), foreign_before)
         self.assertTrue((self.state / '.task-close' / 'completions' / (outcome['event_id'] + '.json')).is_file())
         self.assertEqual(records.task(self.state, self.code)['phase'], 'terminal')
-        self.assertNotIn('shared/file.py', [row['path'] for _, row in Locks(
-            self.tasks / 'locks', time.time(), [], lambda _: 'OPEN', lambda _: True).records()])
+        dependent = Locks(self.tasks / 'locks', int(time.time()) + 1, [], lambda _: 'OPEN', lambda _: True)
+        self.assertEqual(dependent.acquire(plan_slice_id, ['shared/file.py']),
+                         [dependent.path('shared/file.py')])
+        acquired = {row['path']: row for _, row in dependent.records()}
+        self.assertEqual(acquired['shared/file.py']['slice_id'], self.code)
+
+    def test_foreign_same_slice_lock_refuses_without_mutating_any_row(self):
+        self.lock(self.code, 'shared/file.py', self.number)
+        self.lock(self.code, 'other/shared.py')
+        root = self.tasks / 'locks'
+        foreign = root / (hashlib.sha256(b'other/shared.py').hexdigest() + '.json')
+        foreign_row = json.loads(foreign.read_bytes())
+        foreign_row['pr'] = self.number + 1
+        foreign.write_text(json.dumps(foreign_row))
+        reminder = foreign.with_suffix('.reminder')
+        reminder.write_bytes(b'foreign reminder')
+        before = {path: path.read_bytes() for path in root.iterdir() if path.is_file()}
+
+        with self.assertRaisesRegex(ValueError, '^foreign Task lock holds custody'):
+            self.reconcile()
+
+        after = {path: path.read_bytes() for path in root.iterdir() if path.is_file()}
+        self.assertEqual(after, before)
+        self.assertFalse((self.state / '.task-close' / 'completions').exists())
 
     def test_unrelated_corrupt_lock_row_refuses_without_release(self):
         self.lock(self.code, 'shared/file.py', self.number)
@@ -247,14 +273,14 @@ worker_transport_recovery'''.split())
                 projection_crash['armed'] = False
                 raise RuntimeError('crash after projection retirement')
 
-        # A fresh Task fixture exercises the projection boundary before completion.
-        self.setUp()
+        # A fresh fixture exercises the projection boundary before completion.
+        self._initialize_fixture()
         with mock.patch.object(Path, 'unlink', stop_after_projection):
             with self.assertRaisesRegex(RuntimeError, 'projection retirement'):
                 self.reconcile()
         self.reconcile()
 
-        self.setUp()
+        self._initialize_fixture()
         completion_crash = {'armed': True}
 
         def stop_after_completion(path, row):
@@ -268,7 +294,7 @@ worker_transport_recovery'''.split())
                 self.reconcile()
         self.reconcile()
 
-        self.setUp()
+        self._initialize_fixture()
         wake_calls = []
         wake_receipt_crash = {'armed': True}
 
@@ -323,8 +349,78 @@ worker_transport_recovery'''.split())
         with self.assertRaisesRegex(ValueError, 'agreement-admitted Task lock'):
             self.reconcile()
         self.assertEqual(selected.read_bytes(), before)
+
+        # A legacy unbound row holds custody until the existing recovery path.
+        self._initialize_fixture()
+        self.lock(self.code, 'shared/file.py')
+        selected = self.tasks / 'locks' / (hashlib.sha256(b'shared/file.py').hexdigest() + '.json')
+        before = selected.read_bytes()
+        with self.assertRaisesRegex(ValueError, '^unbound Task lock holds custody'):
+            self.reconcile()
+        self.assertEqual(selected.read_bytes(), before)
+        self.assertFalse((self.state / '.task-close' / 'completions').exists())
+
+        # A malformed row anywhere in the inventory blocks exact release.
+        self._initialize_fixture()
+        self.lock(self.code, 'shared/file.py', self.number)
+        selected = self.tasks / 'locks' / (hashlib.sha256(b'shared/file.py').hexdigest() + '.json')
+        before = selected.read_bytes()
+        malformed = self.tasks / 'locks' / 'malformed.json'
+        malformed.write_bytes(b'{broken')
+        with self.assertRaises((ValueError, json.JSONDecodeError)):
+            self.reconcile()
+        self.assertEqual(selected.read_bytes(), before)
+        self.assertEqual(malformed.read_bytes(), b'{broken')
+        self.assertFalse((self.state / '.task-close' / 'completions').exists())
+
+        # A pre-PR legacy row without the current pr field also blocks release.
+        self._initialize_fixture()
+        self.lock(self.code, 'shared/file.py', self.number)
+        selected = self.tasks / 'locks' / (hashlib.sha256(b'shared/file.py').hexdigest() + '.json')
+        before = selected.read_bytes()
+        legacy_path = self.tasks / 'locks' / (hashlib.sha256(b'legacy/file.py').hexdigest() + '.json')
+        legacy_row = {'path': 'legacy/file.py', 'slice_id': self.code,
+                      'acquired': '2026-11-24T00:00:00Z'}
+        legacy_path.write_text(json.dumps(legacy_row))
+        with self.assertRaisesRegex(ValueError, 'unparseable lock'):
+            self.reconcile()
+        self.assertEqual(selected.read_bytes(), before)
+        self.assertEqual(json.loads(legacy_path.read_bytes()), legacy_row)
+        self.assertFalse((self.state / '.task-close' / 'completions').exists())
+
+        # A receipt for another generation cannot establish ownership.
+        self._initialize_fixture()
+        self.lock(self.code, 'shared/file.py', self.number)
+        selected = self.tasks / 'locks' / (hashlib.sha256(b'shared/file.py').hexdigest() + '.json')
+        before = selected.read_bytes()
+        request = {'repo': records.REPO, 'task_code': self.code,
+                   'task_generation': 'f' * 32, 'packet_sha256': records.packet(self.lease),
+                   'branch': self.lease['branch'], 'head': self.pr['head']['sha'], 'base': 'main'}
+        intent = {'phase': 'verified', 'request': {'fixture': True}, 'creation_receipt': 'receipt'}
+        records.save(self.state / 'pr-creations' / (self.code + '-' + self.generation + '.json'), intent)
+        with mock.patch.object(creation_records, 'request', return_value=request), \
+                mock.patch.object(creation_records, 'validate'), \
+                mock.patch.object(creation_ready, 'receipt', return_value='receipt'), \
+                mock.patch.object(creation_transport, 'verify', return_value=self.number):
+            with self.assertRaisesRegex(ValueError, 'retained Task creation receipt differs'):
+                close.identity.binding(self.state, self.lease, self.observed)
+        self.assertEqual(selected.read_bytes(), before)
+
+        # A lock attributed to a newer/different task slice stays untouched.
+        self._initialize_fixture()
+        self.lock('OTHER', 'shared/file.py', self.number)
+        selected = self.tasks / 'locks' / (hashlib.sha256(b'shared/file.py').hexdigest() + '.json')
+        before = selected.read_bytes()
+        self.reconcile()
+        self.assertEqual(selected.read_bytes(), before)
+        self.assertTrue((self.state / '.task-close' / 'completions' /
+                         (close._event_id(self.identity_value) + '.json')).is_file())
+
+        self._initialize_fixture()
+        self.lock(self.code, 'shared/file.py', self.number)
+        selected = self.tasks / 'locks' / (hashlib.sha256(b'shared/file.py').hexdigest() + '.json')
+        before = selected.read_bytes()
         self.admission = {'kind': 'retained-task-creation-v1', 'pr': self.number}
-        self.lock('OTHER', 'foreign/file.py', 31)
         self.reconcile()
         self.assertEqual(selected.exists(), False)
 

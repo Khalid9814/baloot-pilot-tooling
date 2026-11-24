@@ -107,6 +107,8 @@ def _resume(state, event_row, journal, wake, admission):
         journal['steps'].append('projection')
         records.save(journal_path, journal)
     if 'locks' not in journal['steps']:
+        # Locks.transaction may wait up to 2 seconds while the Task mutex is held;
+        # timeout refusal is fail-closed, so custody remains for retry/recovery.
         _release_locks(code, identity_value['pr'], admission)
         journal['steps'].append('locks')
         records.save(journal_path, journal)

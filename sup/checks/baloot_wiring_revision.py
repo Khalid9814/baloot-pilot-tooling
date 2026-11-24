@@ -1,4 +1,14 @@
 """Closed current revisions over the untouched S2 byte certificate."""
+# LIBRARY_ADMISSION: hashing | Python 3.12 stdlib hashlib | hashlib.sha256(raw).hexdigest() |
+#   Python 3.12 Library Reference, hashlib, checked 2026-11-24 | sup/checks/baloot_wiring_revision.py
+# LIBRARY_ADMISSION: JSON parsing | Python 3.12 stdlib json |
+#   json.loads(raw); validate shapes before use and preserve RecursionError refusal | |
+#   
+#   Python 3.12 Library Reference, json, checked 2026-11-24 | sup/checks/baloot_wiring_revision.py
+# LIBRARY_ADMISSION: bounded paths and file reads | Python 3.12 stdlib pathlib |
+#   Path, is_symlink, is_file, stat, read_bytes; retain 262144-byte bound | |
+#   
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-24 | sup/checks/baloot_wiring_revision.py
 import hashlib
 import json
 import re
@@ -316,22 +326,23 @@ def verify_current_wiring(root, certificate):
                          if policy=='review' else None)
         expected_history = (legacy_history if policy=='review' and parent is None and
                             name in REVIEW_MEMBERS else
+                            keyed_history if policy=='review' else
                             ROLLOUT_HISTORY if policy=='rollout' else
                             SOURCES_HISTORY if policy=='sources' else
                             LEDGER_HISTORY if policy=='ledger' else
                             LEDGER_COMPLETE_HISTORY if policy=='review_batch_ledger_complete' else None)
-        if policy=='review' and parent is not None:
-            expected_history = keyed_history
         if (policy=='review_batch_ledger_complete' and
                 isinstance(record['history_sha256'],str) and
                 re.fullmatch('[0-9a-f]{64}',record['history_sha256'])):
             keyed_history=('sup/baloot/history/review-batch-ledger-complete-'+
                            record['history_sha256']+'.txt')
-        if policy=='review' and parent is None and name in CHAINED_REVIEW_MEMBERS:
-            expected_history = keyed_history
+        keyed_only = name in CHAINED_REVIEW_MEMBERS
+        legacy_only = name in REVIEW_MEMBERS and parent is None
         if (history_path!=expected_history and
                 not (policy=='review_batch_ledger_complete' and keyed_history is not None and
                      history_path==keyed_history)):
+            raise ValueError('invalid declared revision history reference')
+        if policy=='review' and (keyed_only or not legacy_only) and history_path!=keyed_history:
             raise ValueError('invalid declared revision history reference')
         if policy=='external':
             if name!='gate-summary.sh' or record['history_path'] is not None or record['history_sha256'] is not None or set(declaration):
@@ -352,7 +363,8 @@ def verify_current_wiring(root, certificate):
             raw_history=history.read_bytes()
             if digest(raw_history)!=record['history_sha256'] or record['history_sha256']!=source:
                 raise ValueError('declared revision history missing or changed')
-            if digest((root/name).read_bytes())!=destination:raise ValueError('declared revision hash mismatch')
+            if (tips.get(name)==ident and digest((root/name).read_bytes())!=destination):
+                raise ValueError('declared revision hash mismatch')
             if name.startswith('sup/baloot/'):
                 if name not in {r['path'] for r in certificate['ranges']}:
                     raise ValueError('review projection is not an extracted stage')

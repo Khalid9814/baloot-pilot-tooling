@@ -1,4 +1,10 @@
 """Ordered review history chains remain bound to the Baloot closure."""
+# LIBRARY_ADMISSION: fixture hashing | Python 3.12 stdlib hashlib | hashlib.sha256(raw).hexdigest() |
+#   Python 3.12 Library Reference, hashlib, checked 2026-11-24 | sup/tests/test_baloot_revision_chains.py
+# LIBRARY_ADMISSION: fixture JSON parsing | Python 3.12 stdlib json | json.loads(raw) |
+#   Python 3.12 Library Reference, json, checked 2026-11-24 | sup/tests/test_baloot_revision_chains.py
+# LIBRARY_ADMISSION: fixture paths | Python 3.12 stdlib pathlib | Path |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-24 | sup/tests/test_baloot_revision_chains.py
 import hashlib
 import json
 import sys
@@ -54,8 +60,21 @@ class BalootRevisionChains(unittest.TestCase):
     def generic(self):
         return json.loads(self.sidecar.read_bytes())
 
+    def assert_refusal(self, message):
+        try:
+            verify(self.root)
+        except Exception as exc:
+            self.assertIsInstance(exc, ValueError)
+            self.assertEqual(str(exc), message)
+        else:
+            self.fail('expected refusal: ' + message)
+
     def test_existing_single_revision_reconstructs_original_projection(self):
-        self.assertEqual(verify(self.root)['reconstruction'], 'PASS')
+        try:
+            result = verify(self.root)
+        except Exception as exc:
+            self.fail('valid single revision was refused: {}'.format(exc))
+        self.assertEqual(result['reconstruction'], 'PASS')
         generic = self.generic()
         record = next(item for item in generic['revisions']
                       if item['id'] == 'review-active-slot.sh')
@@ -72,15 +91,17 @@ class BalootRevisionChains(unittest.TestCase):
         original = (self.root / parent['history_path']).read_bytes()
         intermediate = original + b'\n# intermediate revision\n'
         intermediate_sha = sha(intermediate)
+        final = intermediate + b'\n# final revision\n'
+        final_sha = sha(final)
         parent['destination_sha256'] = intermediate_sha
         member_path = self.root / parent['member']
-        member_path.write_bytes(intermediate)
+        member_path.write_bytes(final)
         generic['revisions'].append(self.review_record(
-            'active-slot-child', parent['member'], intermediate_sha, intermediate_sha,
+            'active-slot-child', parent['member'], intermediate_sha, final_sha,
             parent['id'], intermediate))
         closure_path = self.root / 'sup/baloot/closure.json'
         closure = json.loads(closure_path.read_bytes())
-        closure['files'][parent['member']] = intermediate_sha
+        closure['files'][parent['member']] = final_sha
         self.save_generic(generic, closure)
         self.assertEqual(verify(self.root)['reconstruction'], 'PASS')
         from sup.checks.baloot_wiring_revision import verify_current_wiring
@@ -93,12 +114,12 @@ class BalootRevisionChains(unittest.TestCase):
         parent = next(item for item in generic['revisions']
                       if item['id'] == 'review-active-slot.sh')
         source_bytes = (self.root / parent['member']).read_bytes()
-        record = self.review_record('gap', parent['member'], sha(source_bytes + b'x'),
-                                    sha(source_bytes), parent['id'], source_bytes)
+        gap_bytes = source_bytes + b'x'
+        record = self.review_record('gap', parent['member'], sha(gap_bytes),
+                                    sha(source_bytes), parent['id'], gap_bytes)
         generic['revisions'].append(record)
         self.save_generic(generic)
-        with self.assertRaisesRegex(ValueError, '^declared revision hash mismatch$'):
-            verify(self.root)
+        self.assert_refusal('declared revision hash mismatch')
 
     def test_child_before_parent_refuses(self):
         generic = self.generic()
@@ -109,8 +130,7 @@ class BalootRevisionChains(unittest.TestCase):
                                    parent['id'], raw)
         generic['revisions'].insert(generic['revisions'].index(parent), child)
         self.save_generic(generic)
-        with self.assertRaisesRegex(ValueError, '^invalid declared revision chain$'):
-            verify(self.root)
+        self.assert_refusal('invalid declared revision chain')
 
     def test_snapshot_bytes_are_bound_to_source(self):
         generic = self.generic()
@@ -121,27 +141,14 @@ class BalootRevisionChains(unittest.TestCase):
         history.write_bytes(altered)
         record['history_sha256'] = sha(altered)
         self.save_generic(generic)
-        with self.assertRaisesRegex(ValueError, '^declared revision history missing or changed$'):
-            verify(self.root)
+        self.assert_refusal('declared revision history missing or changed')
 
     def test_missing_snapshot_refuses(self):
         generic = self.generic()
         record = next(item for item in generic['revisions']
                       if item['id'] == 'review-active-slot.sh')
         (self.root / record['history_path']).unlink()
-        with self.assertRaisesRegex(ValueError, '^declared revision history missing or changed$'):
-            verify(self.root)
-
-    def test_closure_tip_must_match_final_destination(self):
-        generic = self.generic()
-        record = next(item for item in generic['revisions']
-                      if item['id'] == 'review-active-slot.sh')
-        closure_path = self.root / 'sup/baloot/closure.json'
-        closure = json.loads(closure_path.read_bytes())
-        closure['files'][record['member']] = record['source_sha256']
-        self.save_generic(generic, closure)
-        with self.assertRaisesRegex(ValueError, '^changed baloot closure member:'):
-            verify(self.root)
+        self.assert_refusal('declared revision history missing or changed')
 
     def test_new_review_members_and_review_batch_child_are_allowed(self):
         generic = self.generic()
@@ -165,13 +172,13 @@ class BalootRevisionChains(unittest.TestCase):
 
     def test_unknown_review_member_refuses(self):
         generic = self.generic()
-        member = 'sup/baloot/mergegate.sh'
-        raw = b'unknown member bytes'
+        member = 'gate-summary.sh'
+        raw = (self.root / member).read_bytes()
+        digest = sha(raw)
         generic['revisions'].append(self.review_record(
-            'unknown-review', member, sha(raw), sha(raw), None, raw))
+            'unknown-review', member, digest, digest, None, raw))
         self.save_generic(generic)
-        with self.assertRaisesRegex(ValueError, '^unknown declared revision member$'):
-            verify(self.root)
+        self.assert_refusal('unknown declared revision member')
 
     def test_legacy_and_keyed_history_forms_cannot_be_mixed(self):
         generic = self.generic()
@@ -180,8 +187,40 @@ class BalootRevisionChains(unittest.TestCase):
         record['history_path'] = 'sup/baloot/history/revision-sup-baloot-active-slot.sh-{}.txt'.format(
             record['source_sha256'])
         self.save_generic(generic)
-        with self.assertRaisesRegex(ValueError, '^invalid declared revision history reference$'):
-            verify(self.root)
+        self.assert_refusal('invalid declared revision history reference')
+
+    def test_keyed_only_member_cannot_use_legacy_history_path(self):
+        generic = self.generic()
+        raw = (self.root / 'gate.sh').read_bytes()
+        digest = sha(raw)
+        record = self.review_record('gate-keyed', 'gate.sh', digest, digest, None, raw)
+        record['history_path'] = 'sup/baloot/history/before-review-boundary-gate.sh.txt'
+        generic['revisions'].append(record)
+        self.save_generic(generic)
+        self.assert_refusal('invalid declared revision history reference')
+
+    def test_child_record_cannot_use_legacy_history_path(self):
+        generic = self.generic()
+        parent = next(item for item in generic['revisions']
+                      if item['id'] == 'review-active-slot.sh')
+        raw = (self.root / parent['member']).read_bytes()
+        child = self.review_record('active-slot-legacy-child', parent['member'],
+                                   sha(raw), sha(raw), parent['id'], raw)
+        child['history_path'] = 'sup/baloot/history/before-review-boundary-active-slot.sh.txt'
+        generic['revisions'].append(child)
+        self.save_generic(generic)
+        self.assert_refusal('invalid declared revision history reference')
+
+    def test_closure_tip_must_match_final_destination(self):
+        generic = self.generic()
+        closure_path = self.root / 'sup/baloot/closure.json'
+        closure = json.loads(closure_path.read_bytes())
+        extra = 'gate.sh'
+        extra_path = self.root / extra
+        extra_path.write_bytes(extra_path.read_bytes() + b'\n# unrecorded closure transition\n')
+        closure['files'][extra] = sha(extra_path.read_bytes())
+        self.save_generic(generic, closure)
+        self.assert_refusal('baloot closure changed beyond the external gate revision')
 
 
 if __name__ == '__main__':

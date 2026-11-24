@@ -1,4 +1,5 @@
 """Bounded planning artifact validation for the tooling pilot."""
+import importlib.util
 import json
 import re
 import sys
@@ -11,6 +12,14 @@ MAX_FIELD = 240
 MAX_RENDERED = 4000
 MAX_NEEDS_FIX_BYTES = 65536
 MAX_NEEDS_FIX_TEXT_BYTES = 4000
+_admission_spec = importlib.util.spec_from_file_location(
+    'tooling_admission', Path(__file__).with_name('tooling_admission.py'))
+_admission = importlib.util.module_from_spec(_admission_spec)
+_admission_spec.loader.exec_module(_admission)
+admitted_libraries = _admission.admitted_libraries
+admission_action = _admission.admission_action
+validate_admission = _admission.validate_admission
+_render_admission_section = _admission._render_admission_section
 
 
 def allowed_paths(text):
@@ -383,6 +392,9 @@ def validate_needs_fix_scope(paths, issue_body):
 def normalize(value, allowed):
     if not isinstance(value, dict):
         raise ValueError('plan must be a JSON object')
+    if 'library_admission' not in value:
+        raise ValueError('plan library admission missing')
+    admission = validate_admission(value['library_admission'])
     files = value.get('files')
     tests = value.get('tests')
     if not isinstance(files, list) or not files or len(files) > MAX_ITEMS:
@@ -391,7 +403,8 @@ def normalize(value, allowed):
         raise ValueError('tests must be a nonempty list of at most 50 items')
     clean_files = []
     for path in files:
-        if not isinstance(path, str) or not path or path.startswith('/') or '\\' in path or re.match(r'^[A-Za-z]:', path):
+        if (not isinstance(path, str) or not path or path.startswith('/') or '\\' in path
+                or re.match(r'^[A-Za-z]:', path)):
             raise ValueError('unsafe plan path')
         parts = path.split('/')
         if any(part in ('', '.', '..') for part in parts):
@@ -407,7 +420,8 @@ def normalize(value, allowed):
     if any(not isinstance(item, str) or not item.strip() for item in tests):
         raise ValueError('tests must contain nonempty strings')
     result = {'files': clean_files, 'approach': neutralize(value['approach']),
-              'reuse': neutralize(value['reuse']), 'tests': [neutralize(x) for x in tests]}
+              'reuse': neutralize(value['reuse']), 'tests': [neutralize(x) for x in tests],
+              'library_admission': admission}
     rendered = render(result)
     if len(rendered) > MAX_RENDERED:
         raise ValueError('normalized plan exceeds 4000 characters')
@@ -439,11 +453,24 @@ def read_plan(path):
 
 def main(argv):
     try:
+        if len(argv) > 2 and argv[1] == 'admission':
+            return admission_action(argv)
         issue, raw, output = map(Path, argv[1:4])
         plan = normalize(read_plan(raw), allowed_paths(issue.read_text(encoding='utf-8')))
+        repair_body = output.with_name('repair-body.md')
+        if repair_body.exists():
+            _admission.validate_repair_body(
+                repair_body.read_text(encoding='utf-8'), plan['library_admission'])
         output.write_text(json.dumps(plan, ensure_ascii=False), encoding='utf-8')
     except (OSError, UnicodeError, ValueError, RecursionError) as exc:
-        print(neutralize(str(exc))[:500], file=sys.stderr)
+        message = str(exc)
+        if message.startswith('plan library not admitted\nDEPENDENCY_REQUEST: '):
+            print('plan library not admitted', file=sys.stderr)
+            request = message.split('\n', 1)[1].split(': ', 1)[1]
+            bounded = _neutralize(request, 120).encode('utf-8')[:450].decode('utf-8', 'ignore')
+            print('DEPENDENCY_REQUEST: ' + bounded, file=sys.stderr)
+        else:
+            print(neutralize(message)[:500], file=sys.stderr)
         return 1
     return 0
 

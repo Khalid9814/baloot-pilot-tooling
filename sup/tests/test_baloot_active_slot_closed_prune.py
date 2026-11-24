@@ -58,9 +58,15 @@ class ClosedSlotPruneTests(unittest.TestCase):
                 os.environ.get("ACTIVE_SLOT_SOURCE", str(SUP / "baloot" / "active-slot.sh"))
             )
             runner = (
-                'S="$TEST_STATE"; D="$TEST_D"; R=fixture/repo; GOAL=1; merged=0; '
-                'log() { printf "%s\\n" "$*"; }; '
-                'source "$ACTIVE_SLOT_SOURCE"'
+                'S="$TEST_STATE"\n'
+                'D="$TEST_D"\n'
+                'R=fixture/repo\n'
+                'GOAL=1\n'
+                'merged=0\n'
+                'log() {\n'
+                '  printf "%s\\n" "$*"\n'
+                '}\n'
+                'source "$ACTIVE_SLOT_SOURCE"\n'
             )
             env = dict(os.environ)
             env.pop("PYTHONPATH", None)

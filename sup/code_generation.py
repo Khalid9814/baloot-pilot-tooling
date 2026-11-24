@@ -166,7 +166,13 @@ def verify_generation(root,path,generation,commit,manifest_sha256=None,*,require
 
 def materialize(root,contents,commit,modes=None,types=None):
     import base64
-    root=Path(root);base=root/'codex-tasks/.ap3-generations';base.mkdir(parents=True,exist_ok=True)
+    root=Path(root)
+    lock=root/'baloot-autopilot3/rules/standing-lessons.md.lock'
+    lock.parent.mkdir(parents=True,exist_ok=True)
+    if lock.is_symlink():raise ValueError('unsafe lesson runtime lock target')
+    if lock.exists() and not lock.is_file():raise ValueError('unsafe lesson runtime lock target')
+    if not lock.exists():lock.touch()
+    base=root/'codex-tasks/.ap3-generations';base.mkdir(parents=True,exist_ok=True)
     if base.is_symlink():raise ValueError('symlink generation directory')
     if not re.fullmatch('[0-9a-f]{40}',commit):raise ValueError('full source commit required')
     identity=generation_identity(contents,commit,modes,types);dest=base/identity

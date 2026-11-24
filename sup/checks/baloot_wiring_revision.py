@@ -316,6 +316,8 @@ def verify_current_wiring(root, certificate):
         if (pinned != source or
                 (name not in before['files'] and parent is None and policy!='helper')):
             raise ValueError('declared revision hash mismatch')
+        if name in current and current[name] != source:
+            raise ValueError('invalid declared revision chain')
         declaration=record['declaration']
         if not isinstance(declaration,dict):raise ValueError('invalid declared revision record')
         history_path=record['history_path']

@@ -111,15 +111,41 @@ class BalootRevisionChains(unittest.TestCase):
 
     def test_source_link_gap_refuses(self):
         generic = self.generic()
-        parent = next(item for item in generic['revisions']
-                      if item['id'] == 'review-active-slot.sh')
-        source_bytes = (self.root / parent['member']).read_bytes()
-        gap_bytes = source_bytes + b'x'
-        record = self.review_record('gap', parent['member'], sha(gap_bytes),
-                                    sha(source_bytes), parent['id'], gap_bytes)
+        member = 'gate.sh'
+        source_bytes = b'valid but unpinned source snapshot\n'
+        destination_bytes = (self.root / member).read_bytes() + b'\nroot revision\n'
+        record = self.review_record('gap', member, sha(source_bytes),
+                                    sha(destination_bytes), None, source_bytes)
+        (self.root / member).write_bytes(destination_bytes)
+        closure_path = self.root / 'sup/baloot/closure.json'
+        closure = json.loads(closure_path.read_bytes())
+        closure['files'][member] = sha(destination_bytes)
         generic['revisions'].append(record)
-        self.save_generic(generic)
+        self.save_generic(generic, closure)
         self.assert_refusal('declared revision hash mismatch')
+
+    def test_stale_parent_fork_refuses(self):
+        generic = self.generic()
+        member = 'gate.sh'
+        original = (self.root / member).read_bytes()
+        original_sha = sha(original)
+        middle = original + b'\nfirst child\n'
+        middle_sha = sha(middle)
+        final = original + b'\nsecond child\n'
+        final_sha = sha(final)
+        parent = self.review_record('fork-parent', member, original_sha,
+                                    original_sha, None, original)
+        first = self.review_record('fork-first-child', member, original_sha,
+                                   middle_sha, 'fork-parent', original)
+        second = self.review_record('fork-second-child', member, original_sha,
+                                    final_sha, 'fork-parent', original)
+        generic['revisions'].extend((parent, first, second))
+        (self.root / member).write_bytes(final)
+        closure_path = self.root / 'sup/baloot/closure.json'
+        closure = json.loads(closure_path.read_bytes())
+        closure['files'][member] = final_sha
+        self.save_generic(generic, closure)
+        self.assert_refusal('invalid declared revision chain')
 
     def test_child_before_parent_refuses(self):
         generic = self.generic()

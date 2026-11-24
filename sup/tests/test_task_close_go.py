@@ -329,22 +329,25 @@ class TaskCloseGoTests(unittest.TestCase):
 
     def test_missing_listed_producer_module_refuses_capture_inventory(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary)
-            for directory,minimum in source_profile._MINIMUM.items():
-                target=root/directory
+            root = Path(temporary)
+            for directory, minimum in source_profile._MINIMUM.items():
+                target = root / directory
                 target.mkdir(parents=True)
-                suffix='.sh' if directory in ('sup/prep','sup/cloud_review') else '.py'
+                suffix = '.sh' if directory in ('sup/prep', 'sup/cloud_review') else '.py'
                 for name in minimum:
-                    if directory=='sup/task_close' and name=='go': continue
-                    (target/(name+suffix)).touch()
+                    if (directory == 'sup/task_close' and
+                            name == 'worker_transport_recovery'):
+                        continue
+                    (target / (name + suffix)).touch()
             for name in source_profile._FIXED:
-                path=root/name
-                path.parent.mkdir(parents=True,exist_ok=True)
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
-            (root/'sup').mkdir(exist_ok=True)
+            (root / 'sup').mkdir(exist_ok=True)
             with self.assertRaises(source_profile.Held) as caught:
                 source_profile._members(root)
-        self.assertEqual(str(caught.exception),'required producer modules missing: sup/task_close')
+        self.assertEqual(str(caught.exception),
+                         'required producer modules missing: sup/task_close')
 
     def test_source_profile_drops_missing_legacy_fixed_member_and_inventories_go(self):
         self.assertNotIn('sup/task-publish.py',source_profile._FIXED)

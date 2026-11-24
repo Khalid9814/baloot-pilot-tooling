@@ -1,9 +1,12 @@
 """Idempotent central reconciliation of an exactly observed terminal Task PR."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import time
 
+from plan_evidence import TASKS
+from plan_locks import Locks
 from . import identity, records, source_profiles
 
 
@@ -32,11 +35,48 @@ def _same_task(row, identity_value):
             row.get('pr') in (None, identity_value['pr']))
 
 
-def _resume(state, event_row, journal, wake):
+def _lock_root():
+    return Path(os.environ.get('PILOT_EVIDENCE_TASKS', str(TASKS))) / 'locks'
+
+
+def _sync_lock_root(root):
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _release_locks(code, number, admission):
+    root = _lock_root()
+    locks = Locks(root, time.time(), [], lambda _: 'OPEN', lambda _: True)
+    with locks.transaction():
+        inventory = locks.records()
+        same_slice = [(path, row) for path, row in inventory if row['slice_id'] == code]
+        candidates = [(path, row) for path, row in same_slice if row['pr'] == number]
+        unbound = [(path, row) for path, row in same_slice if row['pr'] is None]
+        if unbound:
+            raise ValueError('unbound Task lock holds custody; existing recovery required')
+        if admission.get('kind') != 'retained-task-creation-v1':
+            if candidates:
+                raise ValueError('agreement-admitted Task lock requires existing recovery')
+            _sync_lock_root(root)
+            return
+        if any(row['pr'] != number for _, row in same_slice):
+            raise ValueError('foreign Task lock holds custody; existing recovery required')
+        for path, _ in candidates:
+            path.with_suffix('.reminder').unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
+        # Retry also syncs the directory if a previous run died after unlink.
+        _sync_lock_root(root)
+
+
+def _resume(state, event_row, journal, wake, admission):
     identity_value = event_row['identity']
-    code, generation, key = (identity_value['task_code'], identity_value['generation'],
-                             event_row['id'])
-    barrier, _, journal_path = _paths(state, code, generation, key)
+    code = identity_value['task_code']
+    generation = identity_value['generation']
+    key = event_row['id']
+    _, _, journal_path = _paths(state, code, generation, key)
     row = records.task(state, code)
     if not _same_task(row, identity_value):
         raise ValueError('terminal Task generation differs; custody retained')
@@ -45,7 +85,8 @@ def _resume(state, event_row, journal, wake):
                    identity=identity_value, source_profile_ref=row['source_profile_ref'])
     if 'task' not in journal['steps']:
         terminal = dict(row, phase='terminal', terminal=True, terminal_event=key,
-                        terminal_state=identity_value['terminal'], terminal_merge_sha=identity_value['merge_sha'])
+                        terminal_state=identity_value['terminal'],
+                        terminal_merge_sha=identity_value['merge_sha'])
         records.save(records.member(state, 'task-leases/' + code + '.json'), terminal)
         journal['steps'].append('task')
         records.save(journal_path, journal)
@@ -58,22 +99,15 @@ def _resume(state, event_row, journal, wake):
             if projection.read_text() != row['packet']:
                 raise ValueError('bound Task claim projection differs; custody retained')
             projection.unlink()
-            fd = __import__('os').open(projection.parent, __import__('os').O_RDONLY | __import__('os').O_DIRECTORY)
+            fd = os.open(projection.parent, os.O_RDONLY | os.O_DIRECTORY)
             try:
-                __import__('os').fsync(fd)
+                os.fsync(fd)
             finally:
-                __import__('os').close(fd)
+                os.close(fd)
         journal['steps'].append('projection')
         records.save(journal_path, journal)
     if 'locks' not in journal['steps']:
-        from plan_locks import Locks
-        lock_dir = Path(state) / 'locks'
-        if lock_dir.exists():
-            locks = Locks(lock_dir, time.time(), [], lambda _: 'OPEN', lambda _: True)
-            owned = [record for _, record in locks.records()
-                     if record['slice_id'] == code and record['pr'] == identity_value['pr']]
-            if owned:
-                raise ValueError('task-generation lock recovery unavailable; custody retained')
+        _release_locks(code, identity_value['pr'], admission)
         journal['steps'].append('locks')
         records.save(journal_path, journal)
     if 'completion' not in journal['steps']:
@@ -103,8 +137,6 @@ def reconcile(state, repo, pr, wake=None):
     except Exception as exc:
         raise ValueError('terminal remote observation uncertain; custody retained') from exc
     with records.locked(state):
-        # A task code is learned from the canonical admission records, not from
-        # the provider response. Only the matching bound task may proceed.
         matches = []
         provider = observed['pr']
         for path in (Path(state) / 'task-leases').glob('*.json'):
@@ -116,14 +148,17 @@ def reconcile(state, repo, pr, wake=None):
             raise ValueError('exact retained terminal Task binding required')
         first = matches[0]
         key_hint = records.load(records.member(
-            state, '.task-close/by-task/' + records.sid(first['task_code']) + '-' + first['generation'] + '.json'))
+            state, '.task-close/by-task/' + records.sid(first['task_code']) + '-' +
+            first['generation'] + '.json'))
         if key_hint is None:
             row = records.current(state, first['task_code'], first['generation'])
         else:
             row = records.task(state, first['task_code'])
+        admission = identity.binding(state, row, observed)
         identity_value = identity.identify(state, row, observed)
         key = _event_id(identity_value)
-        barrier, event_path, journal_path = _paths(state, row['task_code'], row['generation'], key)
+        barrier, event_path, journal_path = _paths(
+            state, row['task_code'], row['generation'], key)
         if barrier.exists():
             saved_barrier = records.load(barrier)
             if saved_barrier != {'event_id': key, 'identity': identity_value}:
@@ -136,7 +171,8 @@ def reconcile(state, repo, pr, wake=None):
             if row.get('source_profile_ref') is None:
                 raise ValueError('immutable Task source profile reference required')
             source_profiles.load(state, row)
-            event_row = dict(schema='task-terminal-event/v1', id=key, identity=identity_value,
+            event_row = dict(schema='task-terminal-event/v1', id=key,
+                             identity=identity_value,
                              source_profile_ref=row['source_profile_ref'])
             existing = records.load(event_path)
             if existing is not None and existing != event_row:
@@ -146,4 +182,4 @@ def reconcile(state, repo, pr, wake=None):
             journal = dict(event_id=key, steps=[])
             records.save(journal_path, journal)
             records.save(barrier, {'event_id': key, 'identity': identity_value})
-        return _resume(state, event_row, journal, wake)
+        return _resume(state, event_row, journal, wake, admission)

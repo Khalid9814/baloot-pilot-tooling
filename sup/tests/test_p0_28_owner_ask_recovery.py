@@ -84,21 +84,20 @@ class OwnerAskBase:
     def delivered(self, command, result=0, state="sent", stdout=True, **kwargs):
         self.probe_locks()
         key, question = command[2:4]
+        attempt = int(command[command.index("--attempt") + 1]) if "--attempt" in command else 1
         qid = hashlib.sha256(key.encode()).hexdigest()
         qhash = hashlib.sha256(question.encode()).hexdigest()
+        storage_id = qid if attempt == 1 else f"{qid}:attempt:{attempt}"
         if state:
-            (self.state / "owner-telegram-state.json").write_text(
-                json.dumps(
-                    {
-                        "questions": {
-                            qid: dict(
-                                id=qid, key=key, question=question, question_sha256=qhash, status=state, message_id=91
-                            )
-                        }
-                    }
-                )
+            path = self.state / "owner-telegram-state.json"
+            stored = json.loads(path.read_text()) if path.exists() else {"questions": {}}
+            message_id = 90 + attempt
+            stored["questions"][storage_id] = dict(
+                id=qid, key=key, question=question, question_sha256=qhash,
+                status=state, message_id=message_id
             )
-        payload = json.dumps(dict(question_id=qid, message_id=91)).encode() if stdout else b""
+            (self.state / "owner-telegram-state.json").write_text(json.dumps(stored))
+        payload = json.dumps(dict(question_id=qid, message_id=90 + attempt)).encode() if stdout else b""
         return SimpleNamespace(returncode=result, stdout=payload)
 
     def mark_inflight(self):
@@ -361,7 +360,7 @@ class OwnerAskRecovery(OwnerAskBase, delivery_fixtures.OwnerDeliveryBoundary):
         self.assertEqual(result, [1])
         self.assertEqual(self.q.load()["active"]["delivery"]["ask"]["status"], "failed")
 
-    def test_renewed_reservation_refuses_prior_bridge_row_without_sending(self):
+    def test_renewed_reservation_sends_fresh_and_retains_prior_bridge_row(self):
         self.publish()
         with patch("owner_requests.time.time", side_effect=lambda: self.q.now), patch(
             "owner_requests.subprocess.run", side_effect=self.delivered
@@ -373,11 +372,84 @@ class OwnerAskRecovery(OwnerAskBase, delivery_fixtures.OwnerDeliveryBoundary):
             self.q._reserve(self.r, "MERGE-APPROVAL", [self.r])
             with defer_delivery():
                 publish_question(self.root / "outbox", "Question", "base-key", ["fixture-wake"], state=self.state)
-            self.assertEqual(self.watchdog(), 1)
-        send.assert_called_once()
-        self.assertEqual(bridge_path.read_bytes(), prior)
+            self.assertEqual(self.watchdog(), 0)
+        self.assertEqual(send.call_count, 2)
+        renewed = json.loads(bridge_path.read_text())
+        original = json.loads(prior)
+        key, _ = canonical(self.q.load()["active"])
+        qid = hashlib.sha256(key.encode()).hexdigest()
+        self.assertEqual(renewed["questions"][qid], original["questions"][qid])
+        self.assertIn(f"{qid}:attempt:2", renewed["questions"])
+        self.assertNotEqual(
+            renewed["questions"][qid]["message_id"],
+            renewed["questions"][f"{qid}:attempt:2"]["message_id"],
+        )
         delivery = self.q.load()["active"]["delivery"]
-        self.assertEqual(delivery["ask"]["status"], "owner-ask delivery uncertain; reconciliation required")
-        self.assertEqual(delivery["ask"]["detail"], "renewed reservation cannot reuse prior Bridge receipt")
-        self.assertNotIn("receipt", delivery["ask"])
-        self.assertFalse(delivery["woken"])
+        self.assertEqual(delivery["ask"]["status"], "sent")
+        self.assertTrue(delivery["woken"])
+
+    def test_renewal_refusal_is_recorded_for_sending_or_uncertain_attempt_two_row(self):
+        from owner_delivery.ask import RENEWAL_REFUSAL, UNCERTAIN
+
+        for status in ("sending", "uncertain"):
+            with self.subTest(status=status), self.fresh_case() as case:
+                case.publish()
+                with patch("owner_requests.time.time", side_effect=lambda: case.q.now), patch(
+                    "owner_requests.subprocess.run", side_effect=case.delivered
+                ):
+                    self.assertEqual(case.watchdog(), 0)
+                    case.q.now += TTL
+                    case.q._reserve(case.r, "MERGE-APPROVAL", [case.r])
+                    with defer_delivery():
+                        publish_question(
+                            case.root / "outbox",
+                            "Question",
+                            "base-key",
+                            ["fixture-wake"],
+                            state=case.state,
+                        )
+
+                key, question = canonical(case.q.load()["active"])
+                qid = hashlib.sha256(key.encode()).hexdigest()
+                state_path = case.state / "owner-telegram-state.json"
+                stored = json.loads(state_path.read_text())
+                stored["questions"][f"{qid}:attempt:2"] = dict(
+                    id=qid,
+                    key=key,
+                    question=question,
+                    question_sha256=hashlib.sha256(question.encode()).hexdigest(),
+                    nonce="c" * 32,
+                    chat_id=123,
+                    status=status,
+                )
+                state_path.write_text(json.dumps(stored))
+
+                self.assertEqual(case.watchdog(), 1)
+                ask = case.q.load()["active"]["delivery"]["ask"]
+                self.assertEqual(ask["status"], UNCERTAIN)
+                self.assertEqual(ask["detail"], RENEWAL_REFUSAL)
+
+    def test_reconcile_attempt_two_does_not_accept_attempt_one_receipt(self):
+        self.publish()
+        with patch("owner_requests.time.time", side_effect=lambda: self.q.now), patch(
+            "owner_requests.subprocess.run", side_effect=self.delivered
+        ):
+            self.assertEqual(self.watchdog(), 0)
+            self.q.now += TTL
+            self.q._reserve(self.r, "MERGE-APPROVAL", [self.r])
+            with defer_delivery():
+                publish_question(
+                    self.root / "outbox", "Question", "base-key", ["fixture-wake"], state=self.state
+                )
+        data = self.q.load()
+        active = data["active"]
+        delivery = active["delivery"]
+        key, question = canonical(active)
+        delivery.update(channel="ask", key=key, ask_question=question)
+        delivery["ask"] = dict(channel="ask", attempts=1, attempt=2, status="inflight")
+        self.q.save(data)
+
+        self.assertEqual(self.watchdog(), 1)
+        recovered = self.q.load()["active"]["delivery"]["ask"]
+        self.assertEqual(recovered["status"], "failed")
+        self.assertNotIn("receipt", recovered)

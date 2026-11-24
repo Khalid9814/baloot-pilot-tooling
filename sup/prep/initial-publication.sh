@@ -70,14 +70,7 @@ initial_pr_disposition() { # Own post-create disposition and any actual repair w
     # Metadata/review alone has no attempt. Complete under this exact lease.
     repair_round_complete || rc=1
     # This bounded handoff propagates uncertain release instead of masking it.
-    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-      local remote_release
-      remote_release="bash '${KW_S%/baloot-state}/sup/claim.sh' release '$pr' sknana '$$'"
-      remote_release+=" '$CLAIM_GENERATION' lease"
-      printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_release" || rc=1
-    else
-      printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" release "$pr" khalidWorks $$ "$CLAIM_GENERATION" lease || rc=1
-    fi
+    release_pr "$pr" || rc=1
   else rc=$?; fi
   for ((i=0; i<${#context_names[@]}; i++)); do
     name=${context_names[i]}

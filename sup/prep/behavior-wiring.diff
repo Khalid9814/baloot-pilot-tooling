@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '008307f344f6d843e2f4f4eff4388f8b55d390e270b5025533bf25221ec19b91':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '2855e3e65ecf3b03e98020e8775eecc8f328b24d3a21ced45a9f56bbff168c61':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -342,14 +342,14 @@
 ++  fi
 +@@ -35,0 +83 @@
 ++  # Legacy claim-repair-v1 callers outside prep remain on the 18b allowlist.
-+@@ -40,5 +88,81 @@
++@@ -40,5 +88,91 @@
 @@ -318,2 +611,3 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 +-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 +-}
-@@ -321,2 +615,88 @@
+@@ -321,2 +615,98 @@
 -+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
 ++    local remote_claim
@@ -378,8 +378,18 @@
 ++  CLAIM_HEARTBEAT_STOP="$S/.claim-heartbeat-$1-$CLAIM_GENERATION.stop"
 ++  rm -f -- "$CLAIM_HEARTBEAT_FILE" "$CLAIM_HEARTBEAT_STOP" || { release_pr "$1"; return 1; }
 ++  (
+++    _heartbeat_sleep_pid=""
+++    stop_heartbeat_sleep() {
+++      [ -z "$_heartbeat_sleep_pid" ] || kill "$_heartbeat_sleep_pid" 2>/dev/null || true
+++      [ -z "$_heartbeat_sleep_pid" ] || wait "$_heartbeat_sleep_pid" 2>/dev/null || true
+++      exit 0
+++    }
+++    trap stop_heartbeat_sleep TERM
 ++    while true; do
-++      sleep "${CLAIM_HEARTBEAT_SECONDS:-30}"
+++      command sleep "${CLAIM_HEARTBEAT_SECONDS:-30}" &
+++      _heartbeat_sleep_pid=$!
+++      wait "$_heartbeat_sleep_pid" || true
+++      _heartbeat_sleep_pid=""
 ++      [ ! -e "$CLAIM_HEARTBEAT_STOP" ] || exit 0
 ++      if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
 ++        remote_renew="bash '${KW_S%/baloot-state}/sup/claim.sh' renew '$1' sknana '$$' '$CLAIM_GENERATION'"
@@ -394,7 +404,7 @@
 ++        }
 ++      fi
 ++    done
-++  ) &
+++  ) >/dev/null 2>&1 &
 ++  CLAIM_HEARTBEAT_PID=$!
 ++  if ! claim_fence "$1"; then
 ++    release_pr "$1"
@@ -433,14 +443,14 @@
 ++  [ "$release_status" = 0 ] || return "$release_status"
 ++  return "$heartbeat_status"
 ++}
-+@@ -47 +171,3 @@
++@@ -47 +181,3 @@
 +-  local snapshot rc
 ++  local snapshot baseline rc receipt
 ++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
 ++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
-+@@ -49,2 +175,17 @@
++@@ -49,2 +185,17 @@
 +-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +704,20 @@
+@@ -324,2 +714,20 @@
 -+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
 ++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
@@ -460,10 +470,10 @@
 ++  receipt="$S/.claim-refresh-receipt-$1.json"
 ++  if ! python3 - "$receipt" "$snapshot" "$baseline" "$1" "$CLAIM_GENERATION" <<'PYRECEIPT'
 ++import json,re,sys
-+@@ -52,24 +192,0 @@
++@@ -52,24 +202,0 @@
 +-root, pr = Path(sys.argv[1]), sys.argv[2]
 +-def scan():
-@@ -327,2 +725,22 @@
+@@ -327,2 +735,22 @@
 -+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
@@ -487,14 +497,4 @@
 +-    if not result[f"evidence-{pr}.md"] or not result[f"evidence-{pr}.md"]["data"]:
 +-        raise ValueError("required authoritative evidence missing")
 +-    return result
-+@@ -77,12 +194,55 @@
-@@ -332,6 +750,7 @@
--+    with (root/".claimlock.mutex").open("a") as lock:
--+        fcntl.flock(lock,fcntl.LOCK_EX)
--+        records = scan()
--+        if records != scan():
--+            raise ValueError("state revision changed during snapshot")
--@@ -87,45 +89 @@
-+-    payload = json.dumps(records, sort_keys=True).encode()
-+-    print(json.dumps(dict(pr=pr, sha256=hashlib.sha256(payload).hexdigest(), records=records)))
-+-except (OSError, ValueError) as error:
++@@ -77,12 +204,55 @@

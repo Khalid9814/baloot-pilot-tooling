@@ -20,7 +20,7 @@ class PrepBehavior(unittest.TestCase):
             gen=code_generation.materialize(root,contents,'a'*40)
             claims=(gen/'baloot-autopilot3/sup/prep/claims.sh').read_text()
             script='''D="$GEN/baloot-autopilot3"; BALOOT_HOST=sknana; KW_S=/central/baloot-state
-KW_SSH=printf; CLAIM_GENERATION=abc
+KW_SSH=printf; CLAIM_GENERATION=abc; CLAIM_TOKEN=abc
 '''+claims+'''\nlifecycle ask-continue 7
 lifecycle signature 7 sig
 claim_fence 7

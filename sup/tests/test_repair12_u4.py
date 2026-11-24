@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,6 +12,7 @@ from unittest.mock import patch
 from sup.tests import test_agreement_producer as pf
 from sup.tests import test_plan_remedy as rf
 from sup.tests.test_polish3_b1_prep import function
+from sup.tests.support.initial_publication_heartbeat import InitialPublicationHeartbeat
 import agreement_producer as ap
 import packet_agreement as pa
 import task_custody as custody
@@ -182,7 +184,7 @@ class TraceSyntax(unittest.TestCase):
         self.assertEqual(open_result('1.0 openat(AT_FDCWD, "/x", O_RDONLY) = 3</x>(deleted)'),(3,'/x'))
 
 
-class InitialPublication(unittest.TestCase):
+class InitialPublication(InitialPublicationHeartbeat, unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name);self.state=self.root/'baloot-state'
@@ -210,6 +212,10 @@ class InitialPublication(unittest.TestCase):
         self.values={k:'' for k in custody.INITIAL_FIELDS}
         self.values.update(W=str(self.run),SLOT='1',PLAN_NEXT='S1',TASK_BASE_BRANCH='main',TASK_WORK_BRANCH='codex/s1',TASK_LEASE_RECORD=json.dumps(self.lease))
         self.job=custody.initial_save(self.state,self.values)
+        sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'sup'))
+        import decision_inventory
+        from pr_lifecycle import save
+        save(self.state/'decision-inventory.json',decision_inventory.snapshot_locked(self.state))
         (self.repo/'x').write_text('implemented')
         from sup.tests import repair_creation_fixture
         provider_env=repair_creation_fixture.install(self.root,self.state,repo=self.repo,run=self.run)
@@ -260,6 +266,7 @@ gh(){
 }
 '''
         self.functions='\n'.join(function(n) for n in ('repair_create_pr','repair_creation_ready','initial_pr_matches','la_publish','initial_publish'))
+        self.functions+='\n'+function('release_pr')+'\n'
         # Keep the real release body; its task_lease transport above retains the
         # deterministic clock and fault adapter while still invoking the CLI.
         release=(Path(__file__).resolve().parents[2]/'sup/prep/packet-reservation.sh').read_text()

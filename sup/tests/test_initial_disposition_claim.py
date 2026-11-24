@@ -6,6 +6,7 @@ from pathlib import Path
 from sup.tests import initial_disposition_fixture as f
 from sup.tests import repair_creation_fixture as creation
 from sup.tests import repair_credit_fixture as credit
+from sup.tests.test_polish3_b1_prep import function
 
 
 class InitialDisposition(unittest.TestCase):
@@ -167,6 +168,7 @@ command bash "$D/sup/claim.sh" release 7 khalidWorks $$ "$CLAIM_GENERATION"
         # This fixture's adopted-existing route has no create receipt and uses
         # its original model adapter; the production disposition still claims.
         c.functions=c.functions.split('\n'+f.SHELL,1)[0]
+        c.functions+='\n'+function('release_pr')+'\n'
         c.prelude=c.prelude.replace('fixture_initial_gh(){','gh(){').replace('fixture_initial_python(){','python3(){')
         result=c.publish()
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)

@@ -111,8 +111,18 @@ print(record["token"])
   CLAIM_HEARTBEAT_STOP="$S/.claim-heartbeat-$1-$CLAIM_GENERATION.stop"
   rm -f -- "$CLAIM_HEARTBEAT_FILE" "$CLAIM_HEARTBEAT_STOP" || { release_pr "$1"; return 1; }
   (
+    _heartbeat_sleep_pid=""
+    stop_heartbeat_sleep() {
+      [ -z "$_heartbeat_sleep_pid" ] || kill "$_heartbeat_sleep_pid" 2>/dev/null || true
+      [ -z "$_heartbeat_sleep_pid" ] || wait "$_heartbeat_sleep_pid" 2>/dev/null || true
+      exit 0
+    }
+    trap stop_heartbeat_sleep TERM
     while true; do
-      sleep "${CLAIM_HEARTBEAT_SECONDS:-30}"
+      command sleep "${CLAIM_HEARTBEAT_SECONDS:-30}" &
+      _heartbeat_sleep_pid=$!
+      wait "$_heartbeat_sleep_pid" || true
+      _heartbeat_sleep_pid=""
       [ ! -e "$CLAIM_HEARTBEAT_STOP" ] || exit 0
       if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
         remote_renew="bash '${KW_S%/baloot-state}/sup/claim.sh' renew '$1' sknana '$$' '$CLAIM_GENERATION'"
@@ -127,7 +137,7 @@ print(record["token"])
         }
       fi
     done
-  ) &
+  ) >/dev/null 2>&1 &
   CLAIM_HEARTBEAT_PID=$!
   if ! claim_fence "$1"; then
     release_pr "$1"

@@ -207,6 +207,81 @@ def real_env(_module_context, /, a):
         env.point_answer=env.completion.point_answer;env.ready_for_owner=env.completion.ready_for_owner;env.freeze_exception=env.completion.freeze_exception
         last=env.completion.deciding('LR130-REAUDIT-3');env.round3_failed=bool(last and last['outcome']=='FAIL')
         env.started|={s['slice_id'] for s in a.plan_obj['slices'] if any('('+s['slice_id']+')' in p['title'] for p in prs)}
+    if (getattr(a, 'cmd', None) == 'choose' and getattr(a, 'slice_id', None) and
+            not getattr(a, 'prs_json', None) and not getattr(a, 'merged_json', None)):
+        lease_root = state / 'task-leases'
+        blocked = set()
+        try:
+            from task_close import close as task_close
+            from task_close import records as task_records
+            if lease_root.exists() and (lease_root.is_symlink() or not lease_root.is_dir()):
+                raise ValueError('unsafe Task lease inventory')
+            leases = sorted(lease_root.glob('*.json')) if lease_root.exists() else []
+            for lease_path in leases:
+                row = task_records.load(lease_path)
+                if (not isinstance(row, dict) or not isinstance(row.get('task_code'), str) or
+                        lease_path.name != row['task_code'] + '.json'):
+                    raise ValueError('malformed Task lease inventory')
+                number = row.get('pr')
+                if type(number) is not int or number <= 0:
+                    continue
+                code = row['task_code']
+                try:
+                    barrier = task_records.load(task_records.member(
+                        state, '.task-close/by-task/' + task_records.sid(code) + '-' +
+                        str(row.get('generation')) + '.json'))
+                    if row.get('terminal') and isinstance(barrier, dict):
+                        event_id = barrier.get('event_id')
+                        journal = task_records.load(task_records.journal_path(state, event_id))
+                        steps = journal.get('steps') if isinstance(journal, dict) else None
+                        if (journal.get('event_id') == event_id and isinstance(steps, list) and
+                                set(('task', 'projection', 'locks', 'completion', 'wake')) <= set(steps)):
+                            continue
+                except (ValueError, KeyError, TypeError, OSError):
+                    blocked.add(code)
+                    continue
+                if number in {item['number'] for item in _module_context['norm_open'](prs)}:
+                    continue
+                try:
+                    provider_row = _module_context['json'].loads(_module_context['gh'](
+                        state, ['api', f"repos/{_module_context['REPO']}/pulls/{number}"]))
+                    if not isinstance(provider_row, dict):
+                        raise ValueError('Task PR observation malformed')
+                except (_module_context['Fatal'], ValueError, KeyError, TypeError, OSError,
+                        _module_context['subprocess'].SubprocessError):
+                    blocked.add(code)
+                    continue
+                if provider_row.get('state') == 'open' or provider_row.get('merged') is True:
+                    continue
+                if provider_row.get('state') != 'closed':
+                    blocked.add(code)
+                    continue
+                try:
+                    task_close.reconcile(state, repo, number, wake=lambda _event: None)
+                except (ValueError, OSError, KeyError, TypeError,
+                        _module_context['subprocess'].SubprocessError):
+                    blocked.add(code)
+        except _module_context['Fatal']:
+            raise
+        except (ValueError, KeyError, TypeError, OSError, _module_context['subprocess'].SubprocessError,
+                ImportError) as error:
+            raise _module_context['Fatal'](
+                'terminal Task reconciliation unavailable; selection refused') from error
+        dependencies = {}
+        for slice_ in a.plan_obj['slices']:
+            dependencies[slice_['slice_id']] = set(
+                dep for key in ('depends_on', 'depends_on_resolved')
+                for dep in (slice_.get(key) or []) if isinstance(dep, str))
+        affected = set(blocked)
+        changed = True
+        while changed:
+            changed = False
+            for sid, deps in dependencies.items():
+                if sid not in affected and deps & affected:
+                    affected.add(sid)
+                    changed = True
+        env.terminal_problem = lambda sid: (
+            'terminal Task close uncertain; custody retained' if sid in affected else None)
     # Select the full verifier first, including the strict Provider backend.
     backend=env.agreement
     def checked_agreement(slice_,path,base):

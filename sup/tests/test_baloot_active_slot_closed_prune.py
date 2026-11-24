@@ -7,6 +7,9 @@ import sys
 import tempfile
 import unittest
 
+# LIBRARY_ADMISSION: temporary fixture tree | tempfile@Python 3.12 | tempfile.TemporaryDirectory | Python 3.12 Library Reference tempfile, checked 2026-11-24 | sup/tests/test_baloot_active_slot_closed_prune.py
+# LIBRARY_ADMISSION: fixture paths | pathlib@Python 3.12 | pathlib.Path | Python 3.12 Library Reference pathlib, checked 2026-11-24 | sup/tests/test_baloot_active_slot_closed_prune.py
+# LIBRARY_ADMISSION: running the shell fragment | subprocess@Python 3.12 | subprocess.run | Python 3.12 Library Reference subprocess, checked 2026-11-24 | sup/tests/test_baloot_active_slot_closed_prune.py
 
 SUP = Path(__file__).resolve().parents[1]
 ROOT = SUP.parent

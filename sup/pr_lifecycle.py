@@ -82,6 +82,38 @@ def claim_mutex(state, *, blocking=True):
         if fd>=0:os.close(fd)
 
 
+@contextmanager
+def pr_lifecycle_lock(state,pr,deadline=None):
+    """Serialize one PR before any caller enters the shared claim mutex."""
+    state = Path(state)
+    key = str(pr)
+    if not re.fullmatch(r'[1-9][0-9]*', key):
+        raise ValueError('invalid lifecycle PR')
+    path=state/f'.pr-lifecycle-{key}.mutex'
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    except OSError as exc:
+        raise ValueError(f'cannot open PR lifecycle lock: {exc}') from exc
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('regular PR lifecycle lock required')
+        with os.fdopen(fd,'a') as lock:
+            fd=-1
+            while True:
+                try:
+                    flags=fcntl.LOCK_EX|(fcntl.LOCK_NB if deadline is not None else 0)
+                    fcntl.flock(lock, flags)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise ValueError('publication lifecycle lock busy')
+                    time.sleep(min(.05,max(0,deadline-time.monotonic())))
+            yield lock
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def recover_install_set(state):
     """Recover one validated state generation without replaying over later writes."""
     import hashlib
@@ -496,8 +528,10 @@ def transact(state,pr,op,**args):
     if op=='round-regated':
         from repair_lifecycle.regate import observe
         args['_head_observation']=observe(pr)  # Network is outside the shared claim mutex.
-    with (state/'.claimlock.mutex').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX);return apply_locked(state,pr,op,**args)
+    with pr_lifecycle_lock(state,pr):
+        with (state/'.claimlock.mutex').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return apply_locked(state, pr, op, **args)
 def remote_dead(snapshot,saved,now=None):
     now=time.time() if now is None else now
     try:

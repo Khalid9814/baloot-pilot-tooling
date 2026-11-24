@@ -9,6 +9,10 @@ class NeedsFixRepair(unittest.TestCase):
     pr = 42
     issue = 203
     branch = 'pilot/issue-203-20261118T120000Z'
+    admission = (
+        'Repair | json | json.loads | Python 3.12.16 Library Reference, json, '
+        'checked 2026-11-23 | sup/engine/tooling_pilot.py'
+    )
     def setUp(self):
         from sup.tests.test_tooling_pilot import ToolingPilot
         ToolingPilot.setUp(self)
@@ -35,6 +39,10 @@ class NeedsFixRepair(unittest.TestCase):
         self.git(['--git-dir', str(self.origin), 'update-ref', f'refs/pull/{self.pr}/head', self.sha])
         self.snapshot = (f'# Repair issue\n\n## Allowed files\n- `allowed.txt`\n'
                          '- `old.txt`\n- `new.txt`\n').encode()
+        self.pr_body = (
+            '## Summary\nRepair the requested change.\n\n'
+            '## LIBRARY_ADMISSION\n```text\n' + self.admission + '\n```\n'
+        )
         (self.state / 'issues').mkdir(parents=True)
         (self.state / 'issues' / f'{self.issue}.md').write_bytes(self.snapshot)
         (self.state / 'needs-fix').mkdir()
@@ -75,18 +83,30 @@ case "$1 $2" in
       printf '[{"number":%s,"headRefOid":"%s","labels":[{"name":"pilot:needs-fix"}]}]' "$TEST_PR" "$TEST_SHA"
     else printf '[]'; fi ;;
   "pr view")
-    n=$(cat "$TEST_PR_VIEW_COUNT" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$TEST_PR_VIEW_COUNT"
-    "$REAL_PYTHON" - "$TEST_SEQUENCE_FILE" "$n" "$TEST_SESSION_FILE" "$TEST_PR_VIEW_STATES" <<'PY'
+    if [[ "$*" == *"--json body"* ]]; then
+      body_view=body
+      n=1
+    else
+      body_view=identity
+      n=$(cat "$TEST_PR_VIEW_COUNT" 2>/dev/null || echo 0)
+      n=$((n+1))
+      echo "$n" > "$TEST_PR_VIEW_COUNT"
+    fi
+    "$REAL_PYTHON" - "$TEST_SEQUENCE_FILE" "$n" "$TEST_SESSION_FILE" "$TEST_PR_VIEW_STATES" \
+      "$body_view" <<'PY'
 import json, pathlib, subprocess, sys
 seq=json.loads(pathlib.Path(sys.argv[1]).read_text()); i=int(sys.argv[2])-1
 row=seq[min(i,len(seq)-1)]
-if len(sys.argv)>3:
+if len(sys.argv) > 3 and sys.argv[5] == 'identity':
     sid=pathlib.Path(sys.argv[3]); value='missing'
     if sid.exists() and int(sys.argv[2]) >= 4:
         try: value=subprocess.check_output([sys.argv[4],'-o','stat=','-s',sid.read_text().strip()],text=True).strip() or 'dead'
         except Exception: value='dead'
     with open(pathlib.Path(sys.argv[1]).with_name('view-states'), 'a') as f: f.write(value+'\n')
-print(json.dumps(row))
+if len(sys.argv) > 5 and sys.argv[5] == 'body':
+    print(row.get('body', ''))
+else:
+    print(json.dumps(row))
 PY
     ;;
   "pr edit"*) echo "label $(date +%s%N) $*" >> "$TEST_ORDER" ;;
@@ -112,7 +132,9 @@ if [[ " $* " == *" read-only "* ]]; then
   printf 'plan-count=%s\n' "$(cat "$TEST_COUNT_FILE" 2>/dev/null || echo missing)" >> "$TEST_PHASES"
   [ "${TEST_PLAN_FAIL:-}" != yes ] || exit 8
   path=$(printf '%s\\n' "$request" | sed -n 's/^- `\\([^`]*\\)`$/\\1/p' | head -1)
-  printf '{"files":["%s"],"approach":"repair","reuse":"none","tests":["unit"]}' "$path" > "$out"
+  cat > "$out" <<JSON
+{"files":["$path"],"approach":"repair","reuse":"none","tests":["unit"],"library_admission":["$TEST_ADMISSION"]}
+JSON
   exit 0
 fi
 [ "${TEST_WRITER_FAIL:-}" != yes ] || exit 9
@@ -136,6 +158,7 @@ exit 0
         self.session_file = self.tmp / 'writer-session'
         self.env.update(TEST_REPO='example/repo', TEST_ORIGIN=str(self.origin), TEST_ENGINE=str(Path(__file__).resolve().parents[2]),
                         TEST_PR=str(self.pr), TEST_SHA=self.sha,
+                        TEST_ADMISSION=self.admission,
                         TEST_META_FILE=str(self.meta_file), TEST_SEQUENCE_FILE=str(self.sequence_file),
                         TEST_PR_VIEW_COUNT=str(self.tmp / 'view-count'),
                         TEST_SESSION_FILE=str(self.session_file), TEST_PR_VIEW_STATES=shutil.which('ps'),
@@ -154,7 +177,8 @@ exit 0
                'headRepositoryOwner': {'login': 'example'},
                'headRepository': {'nameWithOwner': 'example/repo'},
                'closingIssuesReferences': [{'number': self.issue}],
-               'labels': [{'name': 'pilot:needs-fix'}]}
+               'labels': [{'name': 'pilot:needs-fix'}],
+               'body': self.pr_body}
         row.update(changes)
         return row
     def write_record(self, **changes):
@@ -206,8 +230,28 @@ exit 0
         edits = [c for c in self.calls_made() if 'pr edit' in c]
         self.assertEqual(len(edits), 1); self.assertIn('--remove-label pilot:needs-fix', edits[0])
         self.assertTrue(edits[0].endswith('--remove-label pilot:needs-fix'))
+        self.assertNotIn('--add-label pilot:library-exception', edits[0])
         self.assertNotIn('issue edit', ' '.join(self.calls_made()))
         self.assertFalse(any('pr create' in c for c in self.calls_made()))
+
+    def test_repair_shell_applies_exception_label(self):
+        exception = (
+            'exception | generic need | admitted candidates do not cover this need | '
+            'issue 432 | empty input and bypass cases'
+        )
+        self.pr_body = (
+            '## Summary\nRepair the requested change.\n\n'
+            '## LIBRARY_ADMISSION\n```text\n' + exception + '\n```\n'
+        )
+        self.meta = self.metadata()
+        self.sequence = [self.meta] * 4
+        self.write_github()
+        result = self.run_repair(TEST_ADMISSION=exception)
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
+        edits = [call for call in self.calls_made() if call.startswith('gh pr edit ')]
+        self.assertEqual(len(edits), 1, edits)
+        self.assertIn('--remove-label pilot:needs-fix', edits[0])
+        self.assertIn('--add-label pilot:library-exception', edits[0])
     def test_writer_kills_session_before_post_writer_head_recheck(self):
         result = self.run_repair()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -216,7 +260,8 @@ exit 0
     def test_three_identity_rechecks_are_present_on_success(self):
         result = self.run_repair()
         self.assertEqual(result.returncode, 0, result.stderr)
-        calls = [c for c in self.calls_made() if c.startswith('gh pr view')]
+        calls = [c for c in self.calls_made()
+                 if c.startswith('gh pr view') and '--json body' not in c]
         self.assertEqual(len(calls), 4, calls)
     def test_repair_refuses_fetched_head_mismatch(self):
         self.git(['-C', str(self.seed), 'config', 'user.name', 'seed'])
@@ -249,6 +294,18 @@ exit 0
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertFalse((self.state / f'fixcount-{self.pr}').exists())
         self.assertFalse(any(c.startswith('codex ') for c in self.calls_made()))
+    def test_repair_refuses_missing_or_altered_frozen_admission(self):
+        self.meta = self.metadata(body=(
+            '## LIBRARY_ADMISSION\n```text\n'
+            'Repair | json | json.loads | altered receipt | sup/engine/tooling_pilot.py\n'
+            '```\n'
+        ))
+        self.sequence = [self.meta] * 4
+        self.write_github()
+        result = self.run_repair()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        refusal = (self.state / f'needs-fix-repair-refusal-{self.pr}.txt').read_text()
+        self.assertIn('plan library admission malformed', refusal)
     def test_repair_refuses_head_moved_between_plan_and_writer(self):
         self.sequence = [self.meta, self.meta, self.metadata(headRefOid='b' * 40)]
         self.write_github(); result = self.run_repair()

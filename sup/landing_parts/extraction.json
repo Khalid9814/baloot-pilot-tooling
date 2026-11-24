@@ -138,8 +138,8 @@
       "header": "def check_companions(root, evidence=None):\n",
       "body_sha256": "d2028153fb662d02f1038604ed1a37a8082b9e33e0e7d43d14d7732b8936530c",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='root'), arg(arg='evidence')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])",
-      "behavior_body_sha256": "5994bc8906aec4654f3126017902b1c8ce2e2b54cb64ce112531f55ceb99f186",
-      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment."
+      "behavior_body_sha256": "4a62bb8363177f8afb29744ddfe8ae85a249591e07fc1342f3f0eaf56beb817f",
+      "behavior_reason": "Derive production isolation inputs from the invoking account or authenticated wrapper context when constructing the child environment. The candidate tooling closure must match the trusted assembly declaration and remain inside the candidate root."
     },
     {
       "name": "expected_policy",

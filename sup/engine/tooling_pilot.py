@@ -1,8 +1,10 @@
 """Bounded planning artifact validation for the tooling pilot."""
+import importlib.util
 import json
 import re
 import sys
 from pathlib import Path
+from markdown_it import MarkdownIt
 
 MAX_PLAN_BYTES = 65536
 MAX_ITEMS = 50
@@ -10,34 +12,103 @@ MAX_FIELD = 240
 MAX_RENDERED = 4000
 MAX_NEEDS_FIX_BYTES = 65536
 MAX_NEEDS_FIX_TEXT_BYTES = 4000
+_admission_spec = importlib.util.spec_from_file_location(
+    'tooling_admission', Path(__file__).with_name('tooling_admission.py'))
+_admission = importlib.util.module_from_spec(_admission_spec)
+_admission_spec.loader.exec_module(_admission)
+admitted_libraries = _admission.admitted_libraries
+admission_action = _admission.admission_action
+validate_admission = _admission.validate_admission
+_render_admission_section = _admission._render_admission_section
 
 
 def allowed_paths(text):
+    md = MarkdownIt('commonmark')
+    tokens = md.parse(text)
+    # markdown-it-py 3.0.0 normalizes only CRLF, CR, and LF as line breaks.
+    # Keep token.map lookups on that same line model; splitlines() below is
+    # deliberately retained only for the historical ambiguity scan.
+    source_lines = re.sub(r'\r\n?|\n', '\n', text).split('\n')
     lines = text.splitlines()
-    strict = [i for i, line in enumerate(lines) if line == '## Allowed files']
-    if not strict:
-        raise ValueError('allowed-files section missing')
-    if len(strict) != 1:
-        raise ValueError('allowed-files section not parseable')
-
     def label(line):
         core = re.sub(r'[\s_-]+', ' ', line.strip().strip('>#*_: \t')).lower()
         return re.fullmatch(r'allowed files?', core) is not None
 
-    if any(label(line) for i, line in enumerate(lines) if i != strict[0]):
+    headings = [token for token in tokens if token.type == 'heading_open'
+                and token.tag == 'h2' and token.map
+                and token.map[1] == token.map[0] + 1
+                and source_lines[token.map[0]] == '## Allowed files']
+    if not headings:
+        raise ValueError('allowed-files section missing')
+    if len(headings) != 1:
         raise ValueError('allowed-files section not parseable')
-    allowed = []
-    for line in lines[strict[0] + 1:]:
+    heading_line = headings[0].map[0]
+    ambiguous = sum(label(line) for line in lines) != 1
+    if ambiguous:
+        raise ValueError('allowed-files section not parseable')
+
+    heading_close = next(i for i, token in enumerate(tokens)
+                         if token.type == 'heading_close' and token.tag == 'h2'
+                         and i > tokens.index(headings[0]))
+    first_line = heading_line + 1
+    while first_line < len(source_lines) and not source_lines[first_line].strip():
+        first_line += 1
+    first_list = heading_close + 1
+    if first_list >= len(tokens) or tokens[first_list].type != 'bullet_list_open':
+        raise ValueError('allowed-files section not parseable')
+
+    # The legacy scanner treats every source line after the heading
+    # independently: blank lines are skipped, a non-bullet line ends the
+    # section, and a bullet-looking line must be a complete allowed-path item.
+    # Use token maps to confirm that a bullet-looking line is a top-level list
+    # item, while retaining the legacy start test for the stop/refuse boundary.
+    item_lines = {token.map[0] for token in tokens
+                  if token.type == 'list_item_open' and token.map and token.level == 1}
+    scan_lines = []
+    for line_number in range(first_line, len(source_lines)):
+        line = source_lines[line_number]
         if not line.strip():
             continue
         if not re.match(r'\s*[-*]\s', line):
+            if line.strip() == '`':
+                raise ValueError('allowed-files section not parseable')
             break
-        match = re.fullmatch(r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', line)
-        if not match:
+        if line_number not in item_lines:
             raise ValueError('allowed-files section not parseable')
-        allowed.append(match.group(1))
-    if not allowed:
+        scan_lines.append(line_number)
+    if not scan_lines:
         raise ValueError('allowed-files section not parseable')
+    item_tokens = {token.map[0]: i for i, token in enumerate(tokens)
+                   if token.type == 'list_item_open' and token.map and token.level == 1}
+    allowed = []
+    for item_line in scan_lines:
+        idx = item_tokens[item_line]
+        item = tokens[idx]
+        if item.level != 1 or item.markup not in ('-', '*'):
+            raise ValueError('allowed-files section not parseable')
+        if (idx + 2 >= len(tokens) or tokens[idx + 1].type != 'paragraph_open'
+                or tokens[idx + 2].type != 'inline'):
+            raise ValueError('allowed-files section not parseable')
+        inline = tokens[idx + 2]
+        if not inline.map or inline.map[0] != item_line:
+            raise ValueError('allowed-files section not parseable')
+        line = source_lines[item_line]
+        legacy_lines = line.splitlines()
+        if legacy_lines != [line] or not re.match(r'\s*[-*]\s', legacy_lines[0]):
+            raise ValueError('allowed-files section not parseable')
+        if not line.startswith(item.markup):
+            raise ValueError('allowed-files section not parseable')
+        children = inline.children or []
+        if not children or children[0].type != 'code_inline':
+            raise ValueError('allowed-files section not parseable')
+        code = children[0]
+        if not code.content or '\n' in code.content:
+            raise ValueError('allowed-files section not parseable')
+        legacy_item = re.fullmatch(
+            r'\s*[-*]\s+`([^`\n]+)`(\s+\([^()\n]*\))?\s*', legacy_lines[0])
+        if legacy_item is None or legacy_item.group(1) != code.content:
+            raise ValueError('allowed-files section not parseable')
+        allowed.append(legacy_item.group(1))
     return allowed
 
 
@@ -321,6 +392,9 @@ def validate_needs_fix_scope(paths, issue_body):
 def normalize(value, allowed):
     if not isinstance(value, dict):
         raise ValueError('plan must be a JSON object')
+    if 'library_admission' not in value:
+        raise ValueError('plan library admission missing')
+    admission = validate_admission(value['library_admission'])
     files = value.get('files')
     tests = value.get('tests')
     if not isinstance(files, list) or not files or len(files) > MAX_ITEMS:
@@ -329,7 +403,8 @@ def normalize(value, allowed):
         raise ValueError('tests must be a nonempty list of at most 50 items')
     clean_files = []
     for path in files:
-        if not isinstance(path, str) or not path or path.startswith('/') or '\\' in path or re.match(r'^[A-Za-z]:', path):
+        if (not isinstance(path, str) or not path or path.startswith('/') or '\\' in path
+                or re.match(r'^[A-Za-z]:', path)):
             raise ValueError('unsafe plan path')
         parts = path.split('/')
         if any(part in ('', '.', '..') for part in parts):
@@ -345,7 +420,8 @@ def normalize(value, allowed):
     if any(not isinstance(item, str) or not item.strip() for item in tests):
         raise ValueError('tests must contain nonempty strings')
     result = {'files': clean_files, 'approach': neutralize(value['approach']),
-              'reuse': neutralize(value['reuse']), 'tests': [neutralize(x) for x in tests]}
+              'reuse': neutralize(value['reuse']), 'tests': [neutralize(x) for x in tests],
+              'library_admission': admission}
     rendered = render(result)
     if len(rendered) > MAX_RENDERED:
         raise ValueError('normalized plan exceeds 4000 characters')
@@ -377,11 +453,24 @@ def read_plan(path):
 
 def main(argv):
     try:
+        if len(argv) > 2 and argv[1] == 'admission':
+            return admission_action(argv)
         issue, raw, output = map(Path, argv[1:4])
         plan = normalize(read_plan(raw), allowed_paths(issue.read_text(encoding='utf-8')))
+        repair_body = output.with_name('repair-body.md')
+        if repair_body.exists():
+            _admission.validate_repair_body(
+                repair_body.read_text(encoding='utf-8'), plan['library_admission'])
         output.write_text(json.dumps(plan, ensure_ascii=False), encoding='utf-8')
     except (OSError, UnicodeError, ValueError, RecursionError) as exc:
-        print(neutralize(str(exc))[:500], file=sys.stderr)
+        message = str(exc)
+        if message.startswith('plan library not admitted\nDEPENDENCY_REQUEST: '):
+            print('plan library not admitted', file=sys.stderr)
+            request = message.split('\n', 1)[1].split(': ', 1)[1]
+            bounded = _neutralize(request, 120).encode('utf-8')[:450].decode('utf-8', 'ignore')
+            print('DEPENDENCY_REQUEST: ' + bounded, file=sys.stderr)
+        else:
+            print(neutralize(message)[:500], file=sys.stderr)
         return 1
     return 0
 

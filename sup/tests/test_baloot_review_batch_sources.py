@@ -4,7 +4,15 @@ import json
 from pathlib import Path
 import unittest
 from sup.tests import test_baloot_current_wiring as original
-from sup.checks.baloot_wiring_revision import CLOSURE_HISTORY, LEDGER_HISTORY, SOURCES_HISTORY, verify_review_batch_ledger, verify_review_batch_sources
+from sup.checks.baloot_wiring_revision import (
+    CLOSURE_HISTORY,
+    LEDGER_HISTORY,
+    SOURCES_HISTORY,
+    verify_current_wiring,
+    verify_review_batch_ledger,
+    verify_review_batch_sources,
+    verify_review_batch_ledger_complete,
+)
 from sup.checks.verify_baloot_extraction import verify
 
 sha=lambda raw:hashlib.sha256(raw).hexdigest()
@@ -176,6 +184,35 @@ class ReviewBatchSources(original.CurrentBalootWiring):
         closure=json.loads((self.root/CLOSURE_HISTORY).read_bytes())
         self.assertEqual(sha((self.root/SOURCES_HISTORY).read_bytes()),closure['files']['sup/review-batch.sh'])
 
+    def test_sources_parent_chain_allows_later_shell_revision(self):
+        self.declare()
+        boundary=self.row()['review_batch_sources']
+        source=self.root/'sup/review-batch.sh'
+        source.write_bytes(source.read_bytes()+b'child')
+        verify_review_batch_sources(self.root,boundary,json.loads((self.root/CLOSURE_HISTORY).read_bytes()),False)
+        with self.assertRaisesRegex(ValueError,'changed beyond exact review source retention'):
+            verify_review_batch_sources(self.root,boundary,json.loads((self.root/CLOSURE_HISTORY).read_bytes()),True)
+
+    def test_sources_helper_live_bytes_skipped_when_child_follows(self):
+        self.declare()
+        row=self.row()
+        generic=original.generic_row(row)
+        parent=next(record for record in generic['revisions'] if record['id']=='sources-helper')
+        helper=self.root/'sup/review_batch/sources.py'
+        helper.write_bytes(helper.read_bytes()+b'child')
+        child_sha=sha(helper.read_bytes())
+        generic['revisions'].append({'id':'sources-helper-child','policy':'helper',
+            'member':'sup/review_batch/sources.py','source_sha256':parent['destination_sha256'],
+            'destination_sha256':child_sha,'reason':'later helper revision','parent':'sources-helper',
+            'history_path':None,'history_sha256':None,'declaration':{}})
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
+        closure['files']['sup/review_batch/sources.py']=child_sha
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        self._save_generic_and_repin(generic)
+        cert=json.loads((self.root/'sup/baloot/extraction.json').read_bytes())
+        verify_current_wiring(self.root,cert)
+
 
 class ReviewBatchLedger(original.CurrentBalootWiring):
     def _before_ledger(self):
@@ -206,11 +243,94 @@ class ReviewBatchLedger(original.CurrentBalootWiring):
         with self.assertRaisesRegex(ValueError,'invalid review batch ledger helper'):
             verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
 
+    def test_ledger_complete_child_accepts_existing_findings_pin(self):
+        row,before=self._before_ledger()
+        raw=(self.root/'sup/review-batch.sh').read_bytes()
+        history=self.root/'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
+        history.write_bytes(raw)
+        ledger=self.root/'sup/review_batch/ledger.py'
+        ledger.write_bytes(b'ledger child\n')
+        boundary={'schema':'baloot-review-batch-ledger-complete/v1','reason':'dormant test',
+            'member':{'path':'sup/review-batch.sh','historical_sha256':sha(raw),'current_sha256':sha(raw)},
+            'helpers':[row['review_batch_ledger']['helper'],
+                       {'path':'sup/review_batch/ledger.py','sha256':sha(ledger.read_bytes())}]}
+        verify_review_batch_ledger_complete(self.root,boundary,before)
+        self.assertEqual(before['files']['sup/review_batch/findings.py'],boundary['helpers'][0]['sha256'])
+
+    def test_ledger_complete_child_rejects_findings_pin_mismatch(self):
+        row,before=self._before_ledger()
+        raw=(self.root/'sup/review-batch.sh').read_bytes()
+        history=self.root/'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
+        history.write_bytes(raw)
+        ledger=self.root/'sup/review_batch/ledger.py'
+        ledger.write_bytes(b'ledger child\n')
+        boundary={'schema':'baloot-review-batch-ledger-complete/v1','reason':'dormant test',
+            'member':{'path':'sup/review-batch.sh','historical_sha256':sha(raw),'current_sha256':sha(raw)},
+            'helpers':[{'path':'sup/review_batch/findings.py','sha256':'0'*64},
+                       {'path':'sup/review_batch/ledger.py','sha256':sha(ledger.read_bytes())}]}
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger complete helper'):
+            verify_review_batch_ledger_complete(self.root,boundary,before)
+
+    def test_ledger_complete_helper_live_check_uses_each_path_tip(self):
+        row,before=self._before_ledger()
+        raw=(self.root/'sup/review-batch.sh').read_bytes()
+        (self.root/'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt').write_bytes(raw)
+        ledger=self.root/'sup/review_batch/ledger.py'
+        ledger.write_bytes(b'ledger child\n')
+        boundary={'schema':'baloot-review-batch-ledger-complete/v1','reason':'dormant test',
+            'member':{'path':'sup/review-batch.sh','historical_sha256':sha(raw),'current_sha256':sha(raw)},
+            'helpers':[row['review_batch_ledger']['helper'],
+                       {'path':'sup/review_batch/ledger.py','sha256':sha(ledger.read_bytes())}]}
+        findings=self.root/'sup/review_batch/findings.py'
+        findings.write_bytes(findings.read_bytes()+b'child')
+        verify_review_batch_ledger_complete(
+            self.root,boundary,before,True,{'sup/review_batch/findings.py':False})
+
+    def test_ledger_complete_child_refuses_duplicate_ledger_pin(self):
+        row,before=self._before_ledger()
+        raw=(self.root/'sup/review-batch.sh').read_bytes()
+        history=self.root/'sup/baloot/history/before-review-findings-ledger-review-batch.sh.txt'
+        history.write_bytes(raw)
+        ledger=self.root/'sup/review_batch/ledger.py'
+        ledger.write_bytes(b'ledger child\n')
+        boundary={'schema':'baloot-review-batch-ledger-complete/v1','reason':'dormant test',
+            'member':{'path':'sup/review-batch.sh','historical_sha256':sha(raw),'current_sha256':sha(raw)},
+            'helpers':[row['review_batch_ledger']['helper'],
+                       {'path':'sup/review_batch/ledger.py','sha256':sha(ledger.read_bytes())}]}
+        before['files']['sup/review_batch/ledger.py']=sha(ledger.read_bytes())
+        with self.assertRaisesRegex(ValueError,'invalid review batch ledger complete helper'):
+            verify_review_batch_ledger_complete(self.root,boundary,before)
+
     def test_verify_review_batch_ledger_runs_on_the_declared_tree(self):
         row,before=self._before_ledger()
         verify_review_batch_ledger(self.root,row['review_batch_ledger'],before)
         self.assertEqual(before['files']['sup/review_batch/findings.py'],
                          row['review_batch_ledger']['helper']['sha256'])
+
+    def test_ledger_parent_chain_allows_later_shell_revision(self):
+        row,before=self._before_ledger()
+        boundary=row['review_batch_ledger']
+        (self.root/'sup/review-batch.sh').write_bytes(
+            (self.root/'sup/review-batch.sh').read_bytes()+b'child')
+        verify_review_batch_ledger(self.root,boundary,before,False)
+        with self.assertRaisesRegex(ValueError,'changed beyond exact review batch ledger delta'):
+            verify_review_batch_ledger(self.root,boundary,self._before_ledger()[1],True)
+
+    def test_ledger_helper_live_bytes_skipped_when_child_follows(self):
+        row=self.with_ledger_complete()
+        helper=self.root/'sup/review_batch/findings.py'
+        helper.write_bytes(helper.read_bytes()+b'child')
+        child_sha=sha(helper.read_bytes())
+        findings=next(item for item in row['review_batch_ledger_complete']['helpers']
+                      if item['path']=='sup/review_batch/findings.py')
+        findings['sha256']=child_sha
+        closure_path=self.root/'sup/baloot/closure.json'
+        closure=json.loads(closure_path.read_bytes())
+        closure['files']['sup/review_batch/findings.py']=child_sha
+        closure_path.write_text(json.dumps(closure,indent=2)+'\n')
+        self._save_generic_and_repin(original.generic_row(row))
+        cert=json.loads((self.root/'sup/baloot/extraction.json').read_bytes())
+        verify_current_wiring(self.root,cert)
 
     def test_exact_delta_rejects_tampered_review_batch_script(self):
         path=self.root/'sup/review-batch.sh'

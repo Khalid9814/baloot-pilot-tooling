@@ -34,8 +34,9 @@ class InitialDisposition(unittest.TestCase):
         self.assertIn('autopilot:prepared',mutations[0]['args'])
         self.assertEqual(mutations[1]['args'][-2:],['--body','@codex review'])
         for row in mutations:
-            self.assertTrue(row['publisher'])
-            self.assertTrue(row['mutex_locked'])
+            self.assertTrue(row['publication_exists'])
+            self.assertTrue(row['lifecycle_locked'])
+            self.assertTrue(row['publication_identity_live'])
             self.assertEqual(row['generation'],(c.run/'handoff-generation').read_text().strip())
             self.assertEqual(row['protocol']['lease']['generation'],row['generation'])
             self.assertEqual(row['protocol']['lease']['identity']['pid'],row['identity']['pid'])
@@ -229,7 +230,9 @@ exit "$rc"
         attempts=[x for x in f.calls(c) if x['args'][:2]==['pr','edit']]
         self.assertEqual(len(attempts),1)
         self.assertIn('autopilot:prepared',attempts[0]['args'])
-        self.assertTrue(attempts[0]['publisher']);self.assertTrue(attempts[0]['mutex_locked'])
+        self.assertTrue(attempts[0]['publication_exists'])
+        self.assertTrue(attempts[0]['lifecycle_locked'])
+        self.assertTrue(attempts[0]['publication_identity_live'])
         self.assertFalse(any(x['args'][:2]==['pr','comment'] for x in f.calls(c)))
         self.assertFalse(list(c.state.glob('botreq-*')))
         self.assertFalse((c.state/'claimlock-7').exists())

@@ -24,6 +24,30 @@
       "to_sha256": "4bf8f7ffe516692239836592d447917930d43f7333cbc9c4741f27b46b583bd2",
       "reason": "Take the isolation network filter from the trusted generation and keep the nested isolation context.",
       "parent_row": "issue-392-cmdlink-isolated-preflight"
+    },
+    {
+      "id": "issue-392-cmdlink-deployment-launcher",
+      "target": "sknana-tools/cmdlink.sh",
+      "from_sha256": "4bf8f7ffe516692239836592d447917930d43f7333cbc9c4741f27b46b583bd2",
+      "to_sha256": "0e44875ecbe68aca1733754648fb24a226cbe60983381f39a59dc901c01b64b6",
+      "reason": "Select the trusted launcher from the active deployment generation and stage the trusted network filter for nested isolation.",
+      "parent_row": "issue-392-cmdlink-trusted-network-filter"
+    },
+    {
+      "id": "issue-392-cmdlink-pack-launcher-pin",
+      "target": "sknana-tools/cmdlink.sh",
+      "from_sha256": "0e44875ecbe68aca1733754648fb24a226cbe60983381f39a59dc901c01b64b6",
+      "to_sha256": "4b47180590b1715852c0bbb6a68ff27a9a18e43f9e2faffbbf6452f61a18c690",
+      "reason": "Accept the exact legacy and wrapped worker include stanzas and set the pack launcher from the pinned generation in the dispatcher.",
+      "parent_row": "issue-392-cmdlink-deployment-launcher"
+    },
+    {
+      "id": "issue-444-lesson-recovery-pack",
+      "target": "sknana-tools/cmdlink.sh",
+      "from_sha256": "4b47180590b1715852c0bbb6a68ff27a9a18e43f9e2faffbbf6452f61a18c690",
+      "to_sha256": "4e888af9138690e356b02b53e53333a2e431bd10791d01e771a0c8c194c40782",
+      "reason": "Run validated non-landed lesson journal recovery before periodic code capture.",
+      "parent_row": "issue-392-cmdlink-pack-launcher-pin"
     }
   ]
 }

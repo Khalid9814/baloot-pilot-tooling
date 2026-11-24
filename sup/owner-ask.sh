@@ -6,6 +6,12 @@ case "$(readlink -f "${BASH_SOURCE[0]}")" in
 esac
 # Supervisor sends exact canonical question bytes; KEY is the durable question id.
 set -euo pipefail
-[ $# -eq 2 ] || { echo "usage: $0 KEY 'canonical question'" >&2; exit 2; }
+if [ $# -ne 2 ] && { [ $# -ne 4 ] || [ "${3:-}" != "--attempt" ]; }; then
+  echo "usage: $0 KEY 'canonical question' [--attempt N]" >&2
+  exit 2
+fi
 D=$(cd "$(dirname "$0")/.." && pwd)
-exec python3 "$D/sup/owner_telegram.py" ask "$1" "$2"
+if [ $# -eq 2 ]; then
+  exec python3 "$D/sup/owner_telegram.py" ask "$1" "$2"
+fi
+exec python3 "$D/sup/owner_telegram.py" ask "$1" "$2" --attempt "$4"

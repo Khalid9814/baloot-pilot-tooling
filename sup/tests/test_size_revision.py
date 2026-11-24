@@ -24,27 +24,37 @@ class SizeRevision(unittest.TestCase):
     @staticmethod
     def digest(raw):return hashlib.sha256(raw).hexdigest()
 
-    def inspect(self,output,trusted_rows=None,*,path_state='file',candidate_rows=None):
+    def inspect(self,output,trusted_rows=None,*,path_state='file',candidate_rows=None,
+                trusted_base=None,base_rows=None):
         self.target.write_bytes(output)
         if candidate_rows is not None:
             candidate=self.root/self.revision_path
             candidate.parent.mkdir(parents=True,exist_ok=True)
             candidate.write_text(json.dumps(candidate_rows))
-        trusted=json.dumps(trusted_rows if trusted_rows is not None else self.rows).encode()
+        selected_base=None
         def git(_repo,*args):
+            nonlocal selected_base
             if args[0]=='cat-file':return self.original
             if args[0]=='show' and args[1].endswith('sup/cmdlink/extraction.json'):return self.certificate
-            if args[:3]==('ls-tree','-z','trusted'):
+            if args[:2]==('ls-tree','-z'):
+                selected_base=args[2]
                 if path_state=='error':raise RuntimeError('Git tree lookup failed')
                 if path_state=='absent':return b''
                 mode='120000' if path_state=='symlink' else '100644'
                 return f'{mode} blob deadbeef\t{self.revision_path}\0'.encode()
-            if args[0]=='show' and args[1].endswith(self.revision_path):return trusted
+            if args[0]=='show' and args[1].endswith(self.revision_path):
+                if trusted_base is None:
+                    selected=base_rows if base_rows is not None else trusted_rows
+                else:
+                    selected=trusted_rows if selected_base==trusted_base else base_rows
+                if selected is None:
+                    selected=self.rows
+                return json.dumps(selected).encode()
             raise AssertionError(args)
         with patch('cmdlink.source.read_cmdlink',return_value=output.decode()):
             return check_tools(self.root,self.tools,self.root,'trusted',git,
                 lambda root,name: (root/name).read_bytes() if (root/name).is_file() else None,
-                {},lambda raw:len(raw.splitlines()),262144)
+                {},lambda raw:len(raw.splitlines()),262144,trusted_base=trusted_base)
 
     def row(self,**changes):
         row=dict(id='r1',target='sknana-tools/cmdlink.sh',from_sha256=self.digest(self.original),
@@ -60,6 +70,30 @@ class SizeRevision(unittest.TestCase):
 
     def test_exact_trusted_chain_head_passes(self):
         self.assertEqual(self.inspect(self.changed,self.row())['sha256'],self.digest(self.changed))
+
+    def test_explicit_trusted_base_chain_is_used_over_unrelated_base(self):
+        with patch.dict('os.environ', {'TRUSTED_PR_BASE':'ambient-real-looking-sha'}):
+            self.assertEqual(self.inspect(self.changed,self.row(),trusted_base='explicit-trusted')['sha256'],
+                             self.digest(self.changed))
+
+    def test_base_is_used_when_trusted_base_is_not_passed(self):
+        with patch.dict('os.environ', {'TRUSTED_PR_BASE':'ambient-real-looking-sha'}):
+            self.assertEqual(self.inspect(self.changed,self.rows,base_rows=self.row())['sha256'],
+                             self.digest(self.changed))
+
+    def test_explicit_trusted_base_rejects_chain_available_only_at_base(self):
+        with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):
+            self.inspect(self.changed,self.rows,base_rows=self.row(),trusted_base='explicit-trusted')
+
+    def test_MUTATION_CHAIN_PREFIX_is_checked_by_check_tools(self):
+        rows=self.row()
+        rows['revisions'][0]['from_sha256']='0'*64
+        with self.assertRaisesRegex(ValueError,'invalid trusted size revision chain'):
+            self.inspect(self.changed,rows,trusted_base='trusted')
+
+    def test_MUTATION_CHAIN_TIP_is_checked_by_check_tools(self):
+        with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):
+            self.inspect(b'other',self.row(),trusted_base='trusted')
 
     def test_MUTATION_UNRECORDED_SIZE_REVISION(self):
         with self.assertRaisesRegex(ValueError,'generated cmdlink differs'):self.inspect(self.changed)

@@ -16,7 +16,21 @@ class NeedsFixIntake(unittest.TestCase):
         needle = '  normal) echo x > normal.txt ;;'; self.assertIn(needle, source)
         codex.write_text(source.replace(needle, needle + "\n  export_ignore_big) printf 'big.txt export-ignore\\n' > .gitattributes; yes x | head -n 601 > big.txt ;;"))
         self.listing = []; self.write_github()
-        result = ToolingPilot.run_slot(self, TEST_ISSUE='7', TEST_ACTION='export_ignore_big', TEST_ISSUE_BODY='## Allowed files\n- `.gitattributes`\n- `big.txt`\n', TEST_PLAN='{"files":[".gitattributes","big.txt"],"approach":"two phases","reuse":"existing gate and label helpers","tests":["existing tooling pilot tests"]}')
+        result = ToolingPilot.run_slot(
+            self,
+            TEST_ISSUE='7',
+            TEST_ACTION='export_ignore_big',
+            TEST_ISSUE_BODY=(
+                '## Allowed files\n- `.gitattributes`\n- `big.txt`\n'
+            ),
+            TEST_PLAN=json.dumps({
+                'files': ['.gitattributes', 'big.txt'],
+                'approach': 'two phases',
+                'reuse': 'existing gate and label helpers',
+                'tests': ['existing tooling pilot tests'],
+                'library_admission': ['none | no generic logic is added'],
+            }),
+        )
         self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
         path = next((self.state.parent / 'runs').glob('issue-7-*')) / 'checked-tree' / 'big.txt'
         self.assertEqual(len(path.read_text().splitlines()), 601)

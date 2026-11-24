@@ -243,6 +243,32 @@ class GitHubApplierTests(unittest.TestCase):
         import decision_inventory
         self.assertTrue(decision_inventory.verified(self.state, marker.name))
 
+    def test_read_only_source_checkout_still_publishes_approval(self):
+        self.setUpRepo()
+        fields, q, digest = self.seedApproval()
+        self.addCleanup(self.make_repo_writable)
+        for path in sorted(self.repo.rglob('*'), key=lambda item: len(item.parts), reverse=True):
+            mode = path.stat().st_mode
+            path.chmod(mode & ~0o222)
+        self.repo.chmod(self.repo.stat().st_mode & ~0o222)
+
+        with patch.dict(os.environ, self.environment):
+            self.bridge.apply_github_approval({}, q, fields)
+
+        marker = self.state/'owner-approved-github-7'
+        self.assertEqual(
+            marker.read_text(),
+            f'{digest} ledger:2026-11-24T12:00:00Z {self.head}',
+        )
+
+    def make_repo_writable(self):
+        if not self.repo.exists():
+            return
+        for path in self.repo.rglob('*'):
+            mode = path.stat().st_mode
+            path.chmod(mode | (0o700 if path.is_dir() else 0o600))
+        self.repo.chmod(self.repo.stat().st_mode | 0o700)
+
     def test_force_pushed_head_accepts_fresh_approval_and_refuses_stale_one(self):
         self.setUpRepo()
         old_fields, old_q, _ = self.seedApproval()

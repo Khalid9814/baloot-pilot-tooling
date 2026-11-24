@@ -5,6 +5,7 @@ LIBRARY_ADMISSION: process | subprocess@3.12 | run(argv, timeout) | Py3.12 subpr
 LIBRARY_ADMISSION: lock | fcntl@3.12 | flock, monotonic, sleep | Py3.12 fcntl/time docs 2026-11-24 | application.py
 LIBRARY_ADMISSION: atomic | decision_inventory@repo | run_mutation | decision_inventory.py 2026-11-24 | application.py
 LIBRARY_ADMISSION: request JSON | owner_requests@current | Requests.load | owner_requests.py 2026-11-24 | application.py
+LIBRARY_ADMISSION: paths | pathlib@3.12 | Path.resolve/mkdir/write_text | pathlib docs 2026-11-24 | application.py
 """
 
 
@@ -82,6 +83,42 @@ class ApplicationMethods:
                         args, cwd=repository, capture_output=True, timeout=60, check=False
                     )
 
+                runtime_root = self._owner_api.Path(
+                    self._owner_api.os.environ.get('BALOOT_LOCK_ROOT', self.state.parent)
+                )
+                git_dir = runtime_root/'github-approval-git'
+                if git_dir.is_symlink():
+                    raise refused('GitHub approval fetch failed')
+                git_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+                source_objects = run(['git', 'rev-parse', '--git-path', 'objects'])
+                remote = run(['git', 'remote', 'get-url', 'origin'])
+                if source_objects.returncode or remote.returncode:
+                    raise refused('GitHub approval fetch failed')
+                source_objects_path = (
+                    self._owner_api.Path(repository)/source_objects.stdout.decode().strip()
+                )
+                if not source_objects_path.is_absolute():
+                    source_objects_path = self._owner_api.Path(repository)/source_objects_path
+                source_objects_path = source_objects_path.resolve()
+                alternates = git_dir/'objects'/'info'/'alternates'
+                alternates.parent.mkdir(parents=True, exist_ok=True)
+                alternates.write_text(str(source_objects_path)+'\n')
+                initialized = run(['git', '--git-dir='+str(git_dir), 'rev-parse', '--git-dir'])
+                if initialized.returncode:
+                    result = run(['git', 'init', '--bare', '--quiet', str(git_dir)])
+                    if result.returncode:
+                        raise refused('GitHub approval fetch failed')
+                    alternates.write_text(str(source_objects_path)+'\n')
+                config = run([
+                    'git', '--git-dir='+str(git_dir), 'config', 'remote.origin.url',
+                    remote.stdout.decode().strip(),
+                ])
+                if config.returncode:
+                    raise refused('GitHub approval fetch failed')
+
+                def run_git(args):
+                    return run(['git', '--git-dir='+str(git_dir), *args])
+
                 view = run([
                     'gh', 'pr', 'view', str(fields['pr']), '--json', 'headRefOid',
                     '-q', '.headRefOid',
@@ -92,22 +129,27 @@ class ApplicationMethods:
                 if not re.fullmatch('[0-9a-f]{40}', head) or head[:12] != fields['head_prefix']:
                     raise refused('GitHub approval head changed')
                 pull_ref = f"refs/owner-approval/pr-{fields['pr']}/head"
-                for args in (['git', 'fetch', 'origin', 'main'],
-                             ['git', 'fetch', 'origin',
+                for args in (['fetch', 'origin', '+refs/heads/main:refs/remotes/origin/main'],
+                             ['fetch', 'origin',
                               f'+refs/pull/{fields["pr"]}/head:{pull_ref}']):
-                    result = run(args)
+                    result = run_git(args)
                     if result.returncode:
                         raise refused('GitHub approval fetch failed')
-                fetched = run(['git', 'rev-parse', pull_ref])
+                fetched = run_git(['rev-parse', pull_ref])
                 if fetched.returncode or fetched.stdout.decode().strip() != head:
                     raise refused('fetched head differs')
-                ancestor = run(['git', 'merge-base', '--is-ancestor', 'origin/main', pull_ref])
+                ancestor = run_git([
+                    'merge-base', '--is-ancestor', 'refs/remotes/origin/main', pull_ref,
+                ])
                 if ancestor.returncode:
                     raise refused(
                         'head is behind origin/main: sync the PR with main first, then ask '
                         'the owner on the new head; refusing'
                     )
-                diff = run(['git', 'diff', '--full-index', f'origin/main...{pull_ref}', '--', '.github'])
+                diff = run_git([
+                    'diff', '--full-index', f'refs/remotes/origin/main...{pull_ref}',
+                    '--', '.github',
+                ])
                 if diff.returncode:
                     raise refused('GitHub approval diff check failed')
                 digest = request_api.hashlib.sha256(diff.stdout).hexdigest()

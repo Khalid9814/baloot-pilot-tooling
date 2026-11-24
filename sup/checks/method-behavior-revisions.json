@@ -463,5 +463,14 @@
     "original_sha256": "355cd560d95cb1347ae56455ef3b535ea2b97429b3b3f8303f98732365fe51b0",
     "adapted_sha256": "6cd2477d6b27c9611eaf1874c3d784c18595fbafc26263f319051e4916062e41",
     "reason": "Issue #392: stage the complete candidate companion bundle before activation so the pre-activation check can run; assertions unchanged."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/application.py",
+    "name": "apply_github_approval",
+    "original_sha256": "0282a5ba00d423c2fb75316b641764a7322f2ac9374b7fd9e675117a6eaaf695",
+    "adapted_sha256": "9bb690fe0aad850440104f11e15075968d62447d96278f1d2c7f99a98fcc4871",
+    "reason": "Issue #451: keep Git fetch metadata under the owner service writable runtime root while reading source objects through an alternate."
   }
 ]

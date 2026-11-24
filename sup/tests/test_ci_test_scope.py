@@ -36,7 +36,8 @@ class ScopeFixture(unittest.TestCase):
                    'import unittest\nimport app.feature\nimport support.fixture_data\n'
                    'class T(unittest.TestCase):\n    pass\n')
         self.write('sup/tests/test_literal.py',
-                   "import unittest\nPATH = 'sup/app/literal.py'\n")
+                   "import unittest\nPATH = 'sup/app/literal.py'\n"
+                   "RULES = 'rules/standing-lessons.md'\n")
         self.write('sup/tests/test_plain.py', 'import unittest\n')
         self.write('sup/tests/support/fixture_data.py', 'VALUE = 1\n')
         self.write('sup/app/__init__.py', '')
@@ -46,6 +47,7 @@ class ScopeFixture(unittest.TestCase):
         self.write('sup/app/literal.py', 'VALUE = 1\n')
         self.write('sup/app/indirect.py', 'VALUE = 1\n')
         self.write('sup/app/unused.py', 'VALUE = 0\n')
+        self.write('rules/standing-lessons.md', 'standing rules\n')
         self.base = self.commit('fixture base')
 
     def tearDown(self):
@@ -126,6 +128,10 @@ class ScopeFixture(unittest.TestCase):
     def test_markdown_fixture_selects_all(self):
         head = self.changed({'sup/tests/fixture.md': 'fixture notes\n'})
         self.assert_full(self.select(head))
+
+    def test_referenced_operational_markdown_selects_referencing_test(self):
+        head = self.changed({'rules/standing-lessons.md': 'updated rules\n'})
+        self.assert_scoped(self.select(head), {'test_literal'})
 
     def test_each_changed_path_needs_its_own_test_reference(self):
         head = self.changed({

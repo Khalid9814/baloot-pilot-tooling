@@ -125,6 +125,11 @@ def must_run_all(path):
         word in name for word in ('closure', 'extraction', 'seal', 'manifest'))
 
 
+def is_documentation(path):
+    return path.endswith('.md') and (
+        path.startswith('docs/') or '/' not in path)
+
+
 def select_paths(root, changed):
     """Select modules for an already computed list of repository paths."""
     modules = [module_name(path) for path in test_files(root)]
@@ -132,7 +137,7 @@ def select_paths(root, changed):
         return {'all': True, 'modules': modules,
                 'reason': 'protected CI, fixture, or manifest path changed',
                 'changed': changed}
-    relevant = [path for path in changed if not path.endswith('.md')]
+    relevant = [path for path in changed if not is_documentation(path)]
     if not relevant:
         return {'all': False, 'modules': [],
                 'reason': 'documentation-only changes', 'changed': changed}
@@ -177,7 +182,7 @@ def select(root, base, head):
         if not changed:
             return {'all': False, 'modules': [], 'reason': 'no changed paths',
                     'changed': []}
-        if all(path.endswith('.md') and not must_run_all(path)
+        if all(is_documentation(path) and not must_run_all(path)
                for path in changed):
             return {'all': False, 'modules': [],
                     'reason': 'documentation-only changes', 'changed': changed}

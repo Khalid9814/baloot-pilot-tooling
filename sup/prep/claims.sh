@@ -65,13 +65,18 @@ claim_fence() {
   [ -n "$pr" ] || return 0
   [ -n "${CLAIM_GENERATION:-}" ] || return 1
   [ -n "${CLAIM_TOKEN:-}" ] || return 1
+  [ ! -e "$S/.claim-heartbeat-$pr-$CLAIM_GENERATION.failed" ] || return 1
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-    local remote_check
+    local remote_check remote_renew
     remote_check="bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$'"
     remote_check+=" '$CLAIM_GENERATION' lease"
-    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_check"
+    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_check" || return 1
+    remote_renew="bash '${KW_S%/baloot-state}/sup/claim.sh' renew '$pr' sknana '$$'"
+    remote_renew+=" '$CLAIM_GENERATION'"
+    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_renew"
   else
-    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION" lease
+    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION" lease || return 1
+    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" renew "$pr" khalidWorks $$ "$CLAIM_GENERATION"
   fi
 }
 claim_pr() {
@@ -102,6 +107,28 @@ print(record["token"])
   CLAIM_TOKEN=${lease_values[1]}
   unset CLAIM_LEASE_RESULT
   [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]] && [[ "$CLAIM_TOKEN" =~ ^[0-9a-f]{32}$ ]] || return 1
+  CLAIM_HEARTBEAT_FILE="$S/.claim-heartbeat-$1-$CLAIM_GENERATION.failed"
+  CLAIM_HEARTBEAT_STOP="$S/.claim-heartbeat-$1-$CLAIM_GENERATION.stop"
+  rm -f -- "$CLAIM_HEARTBEAT_FILE" "$CLAIM_HEARTBEAT_STOP" || { release_pr "$1"; return 1; }
+  (
+    while true; do
+      sleep "${CLAIM_HEARTBEAT_SECONDS:-30}"
+      [ ! -e "$CLAIM_HEARTBEAT_STOP" ] || exit 0
+      if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+        remote_renew="bash '${KW_S%/baloot-state}/sup/claim.sh' renew '$1' sknana '$$' '$CLAIM_GENERATION'"
+        printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_renew" || {
+          printf 'renewal failed\n' > "$CLAIM_HEARTBEAT_FILE"
+          exit 1
+        }
+      else
+        printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" renew "$1" khalidWorks $$ "$CLAIM_GENERATION" || {
+          printf 'renewal failed\n' > "$CLAIM_HEARTBEAT_FILE"
+          exit 1
+        }
+      fi
+    done
+  ) &
+  CLAIM_HEARTBEAT_PID=$!
   if ! claim_fence "$1"; then
     release_pr "$1"
     return 1
@@ -110,14 +137,34 @@ print(record["token"])
 release_pr() {
   [ -n "${1:-}" ] || return 0
   [ -n "${CLAIM_TOKEN:-}" ] || return 1
+  local heartbeat_status=0 release_status=0
+  if [ -n "${CLAIM_HEARTBEAT_PID:-}" ]; then
+    : > "${CLAIM_HEARTBEAT_STOP:-/nonexistent}" || heartbeat_status=1
+    kill "$CLAIM_HEARTBEAT_PID" 2>/dev/null || true
+    wait "$CLAIM_HEARTBEAT_PID" 2>/dev/null || true
+    CLAIM_HEARTBEAT_PID=
+  fi
+  [ ! -e "${CLAIM_HEARTBEAT_FILE:-/nonexistent}" ] || heartbeat_status=1
+  rm -f -- "${CLAIM_HEARTBEAT_FILE:-/nonexistent}" "${CLAIM_HEARTBEAT_STOP:-/nonexistent}" || heartbeat_status=1
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     local remote_release
     remote_release="bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$"
     remote_release+=" ${CLAIM_GENERATION:-} lease"
-    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_release" 2>/dev/null
+    if printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_release" 2>/dev/null; then
+      :
+    else
+      release_status=$?
+    fi
   else
-    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}" lease
+    local -a release_args=(release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}" lease)
+    if printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" "${release_args[@]}"; then
+      :
+    else
+      release_status=$?
+    fi
   fi
+  [ "$release_status" = 0 ] || return "$release_status"
+  return "$heartbeat_status"
 }
 
 refresh_claim_state() { # Never start a remote writer from partial/failed state reads.

@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "8ca331a98ca63aa3a1b9ab481ef3fa5a747d6b8877ece32dd3d6d76916604d77",
-  "closure_sha256": "c0157f1abd909e6b98b3c1cf3a40317faed9de3238c98ba8905d1e067e362ecc",
+  "entry_sha256": "4a6a8c4c1ddeeb3b9100656af909033c7e95a4b88ffd0039f2bee69692342819",
+  "closure_sha256": "008307f344f6d843e2f4f4eff4388f8b55d390e270b5025533bf25221ec19b91",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -19,8 +19,8 @@
       "path": "sup/prep/claims.sh",
       "historical_path": "sup/prep/history/claims.sh.before",
       "historical_sha256": "1ce873e88eae5ff4f6ee0570458813b13801ed8eb8068777435e47836a19a743",
-      "current_sha256": "2acb83aad97769747f69ca07d993a995abed936261620fb4ae0ac206d35473d0",
-      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. Issue7 CI repair: claim refresh derives counter snapshots only from validated central accounting proofs, preserves unreviewed legacy counter history and immutable prior projections, and never promotes worker scalar/JSON authority. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; Issue 394 P0-06b: resolve claim and lease fallback to the dynamically scoped review PR. Issue 400 P0-28b: relay canonical scope paths over base64 stdin to central owner delivery and bind exact escalation incident bytes; failed delivery cannot grant scope. Issue 418 P0-34: capture the worker claim-state baseline before the central snapshot round trip, fence the exact claim generation immediately before the CAS install, require a durable generation-bound receipt, and transfer the explicit scope/lifecycle/grant authority set through the typed central reader. P0-34 review corrections: shared member names, central decision view and mutex, baseline delegation, pre-install local preservation, content-only conflict detection, and exact durable receipt validation. P0-18: acquire, carry, validate and release the exact central lease token across prep claim, fence and publication. P0-18 lease wiring: carry the token through central claim, validation, refresh, publication and release.",
+      "current_sha256": "476519d95f0f2fb823ab1165d5f9ab822910e79da56a45b94e27a9db391657ad",
+      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. Issue7 CI repair: claim refresh derives counter snapshots only from validated central accounting proofs, preserves unreviewed legacy counter history and immutable prior projections, and never promotes worker scalar/JSON authority. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; Issue 394 P0-06b: resolve claim and lease fallback to the dynamically scoped review PR. Issue 400 P0-28b: relay canonical scope paths over base64 stdin to central owner delivery and bind exact escalation incident bytes; failed delivery cannot grant scope. Issue 418 P0-34: capture the worker claim-state baseline before the central snapshot round trip, fence the exact claim generation immediately before the CAS install, require a durable generation-bound receipt, and transfer the explicit scope/lifecycle/grant authority set through the typed central reader. P0-34 review corrections: shared member names, central decision view and mutex, baseline delegation, pre-install local preservation, content-only conflict detection, and exact durable receipt validation. P0-18: acquire, carry, validate and release the exact central lease token across prep claim, fence and publication. P0-18 lease wiring: carry the token through central claim, validation, refresh, publication and release. P1 4674459329: renew the same revision lease in a background heartbeat and at each fence for the bounded writer window; refuse revision drift. P1 4674459336: propagate lifecycle check failures before optional lease validation on prep and legacy checks. P2 4674459343: refresh fair-order timestamps after successful repair claims.",
       "prior_current_sha256": [
         "c9f8cd60198133f3872ee8bf29938c74a718a738128319bb4828b6470040d0b7",
         "87d1440335a52cfb85dbb9d1c0fca0a23ae60002db15767e2e16299c72b1e4fa",
@@ -34,7 +34,14 @@
         "ebb7e1d5732fe9baf2510f4fb10601bed73f9e07276f6c918638a560bac2f00b",
         "41eee88e3aa02ed9166f10321dd76ff77aa9f76933265ae8316023b8e61b95cc",
         "aa6c029d267fd42d0628471e5085ce7a0835b0c5a65d874ca8a72989ed8c16fd",
-        "399c1848570fb6f0a3df649928b5ecec33cb24fca77382dc1113370dff647d86"
+        "399c1848570fb6f0a3df649928b5ecec33cb24fca77382dc1113370dff647d86",
+        "2acb83aad97769747f69ca07d993a995abed936261620fb4ae0ac206d35473d0",
+        "b617d85afabf390bdacb1917d06c337392dbdfdeed8c7a03ebedfd7738bcdffb",
+        "e61e680326b6542dd0f15bc1a21b252cd17bde9f308386908523025f14e722c7",
+        "3fd94a347c4e463fd5dc9744fd5d7282435e6d95e95ce7aaa33668e20cd607ae",
+        "7341a86047d459b6d32012c1f5547301b64404a869ff2d83740ae52c2107155e",
+        "b047a88584e7ed8581c535361a8229befd959bd5cbf00a7b0906e9d714ea872b",
+        "39b73c11d6fa402e168b493440ee0d155f82b7ee06102764f0c1e47af1dbc908"
       ]
     },
     {
@@ -211,8 +218,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "b6637bb1dc42185d57aaea530b0b017edc4749d3304e5a07b08f927d4b3136a3",
-  "wiring_delta_sha256": "029ac5af5d526674a535e17ccdfe9fd12bc893b79d7c4ed4f829526b3c81cca1",
+  "current_wiring_sha256": "0f05c65012d56a5d1ee75d328c387149e2a53a70082255547fa0dcc3a6f0c85c",
+  "wiring_delta_sha256": "96ee1883b00b8aa2b6e6164706d4218c6bb6d9ef874b9b5b7730932a07057294",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -259,11 +266,11 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "32dfb17f2b2c89e383e65f6389f981679963b711671c88e68d920c39745893db"
+      "sha256": "6858117209f944f780b8e91a4fb86215471fe4dc6e5d58828718e2da058766e3"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "086c635ef2b6f6f7eaa446b5983b1e240e1c28ebf54bcbe914d6423cae500734"
+      "sha256": "18eaf75d7123e85bdcb2a50936b5a5d8ec6413d68a63fd978fed20c7b3049c6c"
     }
   ]
 }

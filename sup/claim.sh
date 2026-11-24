@@ -121,7 +121,7 @@ LEASE
           { [ "$host" != khalidWorks ] || local_identity save "$pid"; } &&
           { case "$op" in
             claim|claim-repair-v1|claim-repair-leased-v1) true ;;
-            *) date +%s > "$S/lastclaim-$pr.tmp" && mv "$S/lastclaim-$pr.tmp" "$S/lastclaim-$pr" ;;
+            *) true ;;
           esac; }; then
         if [ "$op" = claim-repair-v1 ] || [ "$op" = claim-repair-leased-v1 ]; then
           python3 - "$S" "$pr" "$(dirname "$0")" "$host" "$pid" "$(cat "$L/generation")" <<'PROTOCOL' || { rm -rf -- "$L"; exit 1; }
@@ -144,11 +144,20 @@ PROTOCOL
 import json,sys
 sys.path.insert(0,sys.argv[3])
 import claim_snapshot
+claim_snapshot.LEASE_MAX_NS=7200*1_000_000_000
 from repair_lifecycle.records import lease_identity
+from pr_lifecycle import save
+from pathlib import Path
+import time
 state,pr,host,pid,generation=sys.argv[1],int(sys.argv[2]),sys.argv[4],int(sys.argv[5]),sys.argv[6]
 ident=lease_identity(state,pr,dict(host=host,pid=pid,generation=generation))['identity']
 holder=dict(host=host,pid=pid,boot_id=ident['boot'],start_time=ident['created'],claim_generation=generation)
 result=claim_snapshot.acquire_locked(state,pr,holder)
+try:
+    save(Path(state)/f'lastclaim-{pr}',str(int(time.time()))+'\n',text=True,durable=True)
+except BaseException:
+    claim_snapshot.release_locked(state,pr,holder,result['token'])
+    raise
 print(json.dumps(dict(holder=holder,token=result['token']),separators=(',',':')))
 LEASE_ACQUIRE
           acquire_status=$?
@@ -157,6 +166,12 @@ LEASE_ACQUIRE
             exit 1
           fi
           exit 0
+        fi
+        if [ "$op" != claim-repair-leased-v1 ]; then
+          date +%s > "$S/lastclaim-$pr.tmp" && mv "$S/lastclaim-$pr.tmp" "$S/lastclaim-$pr" || {
+            rm -rf -- "$L"
+            exit 1
+          }
         fi
         cat "$L/generation"; exit 0
       fi
@@ -170,14 +185,15 @@ LEASE_ACQUIRE
     [ "$(cat "$L/purpose" 2>/dev/null || echo repair)" = repair ] || exit 1
     lease_token=""
     [ "${6:-}" != lease ] || lease_token=$(cat)
-    python3 - "$S" "$pr" "$(dirname "$0")" "$host" "$pid" "$generation" <<'FENCE'
+    python3 - "$S" "$pr" "$(dirname "$0")" "$host" "$pid" "$generation" <<'FENCE' || exit 1
 import sys
 sys.path.insert(0,sys.argv[3])
 from pr_lifecycle import apply_locked
 apply_locked(sys.argv[1],int(sys.argv[2]),'check',lease=dict(host=sys.argv[4],pid=int(sys.argv[5]),generation=sys.argv[6]))
 FENCE
     if [ "${6:-}" = lease ]; then
-      CLAIM_TOKEN="$lease_token" python3 - "$S" "$pr" "$(dirname "$0")" "$host" "$pid" "$generation" <<'LEASE_CHECK'
+      CHECK_ARGS=(- "$S" "$pr" "$(dirname "$0")" "$host" "$pid" "$generation")
+      CLAIM_TOKEN="$lease_token" python3 "${CHECK_ARGS[@]}" <<'LEASE_CHECK' || exit 1
 import os,sys
 sys.path.insert(0,sys.argv[3])
 import claim_snapshot
@@ -188,7 +204,29 @@ holder=dict(host=host,pid=pid,boot_id=ident['boot'],start_time=ident['created'],
 claim_snapshot.validate_locked(state,pr,holder,os.environ.get('CLAIM_TOKEN',''))
 LEASE_CHECK
     fi
-    exit $? ;;
+    exit 0 ;;
+  renew)
+    host=${3:?host}
+    pid=${4:?pid}
+    generation=${5:?generation}
+    [ "$(cat "$L/holder" 2>/dev/null)" = "$host $pid" ] || exit 1
+    [ "$(cat "$L/generation" 2>/dev/null)" = "$generation" ] || exit 1
+    [ "$(cat "$L/purpose" 2>/dev/null || echo repair)" = repair ] || exit 1
+    lease_token=$(cat) || exit 1
+    CLAIM_TOKEN="$lease_token" python3 - "$S" "$pr" "$_claim_sup" "$host" "$pid" "$generation" <<'LEASE_RENEW' || exit 1
+import os,sys
+sys.path.insert(0,sys.argv[3])
+import claim_snapshot
+claim_snapshot.LEASE_MAX_NS=7200*1_000_000_000
+from repair_lifecycle.records import lease_identity
+from pr_lifecycle import apply_locked
+state,pr,host,pid,generation=sys.argv[1],int(sys.argv[2]),sys.argv[4],int(sys.argv[5]),sys.argv[6]
+ident=lease_identity(state,pr,dict(host=host,pid=pid,generation=generation))['identity']
+holder=dict(host=host,pid=pid,boot_id=ident['boot'],start_time=ident['created'],claim_generation=generation)
+apply_locked(state,pr,'check',lease=dict(host=host,pid=int(pid),generation=generation))
+claim_snapshot.renew_locked(state,pr,holder,os.environ.get('CLAIM_TOKEN',''))
+LEASE_RENEW
+    exit 0 ;;
   # Supervisor 2026-11-07 (root fix, #1558 double claim): a release only removes the lock its OWN holder took.
   release)
     host=${3:-}; pid=${4:-}; generation=${5:-}

@@ -1,5 +1,6 @@
 """P0-18a lease identity follows prep claims through every write boundary."""
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr
 from unittest.mock import patch
@@ -26,6 +28,7 @@ class ClaimLeaseAdoption(unittest.TestCase):
         gate_checkpoint_fixture.checkpoint_setup(self.root, pr=7)
         self.state = self.root / "state"
         self.adopt()
+        self.initial_lifecycle = (self.state / "pr-lifecycle-7.json").read_bytes()
 
     def adopt(self):
         sys.path.insert(0, str(SUP))
@@ -75,6 +78,187 @@ class ClaimLeaseAdoption(unittest.TestCase):
             text=True,
             timeout=20,
         )
+
+    def claimed_row(self):
+        result = self.claim()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def check_claim(self, row, *, lease):
+        args = ["bash", str(CLAIM), "check", "7", "khalidWorks", str(os.getpid()),
+                row["holder"]["claim_generation"]]
+        if lease:
+            args.append("lease")
+        return subprocess.run(
+            args,
+            input=row["token"] if lease else "",
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, BALOOT_STATE=str(self.state)),
+            timeout=20,
+        )
+
+    def refuse_lifecycle(self, refusal, *, lease):
+        import shutil
+
+        shutil.rmtree(self.state / "claimlock-7", ignore_errors=True)
+        for path in (self.state / ".claim-lease-7.json", self.state / ".owner-consume-7.json"):
+            path.unlink(missing_ok=True)
+        (self.state / "pr-lifecycle-7.json").write_bytes(self.initial_lifecycle)
+        row = self.claimed_row()
+        lifecycle = self.state / "pr-lifecycle-7.json"
+        if refusal == "stopped":
+            record = json.loads(lifecycle.read_text())
+            record.update(stopped=True, incident_sha256="a" * 64)
+            lifecycle.write_text(json.dumps(record))
+        elif refusal == "pending":
+            (self.state / ".owner-consume-7.json").write_text(
+                json.dumps(dict(identity="b" * 64))
+            )
+        else:
+            lifecycle.write_text("{")
+        result = self.check_claim(row, lease=lease)
+        self.assertNotEqual(result.returncode, 0, (refusal, lease, result.stdout, result.stderr))
+
+    def test_MUTATION_MASK_LIFECYCLE_REFUSALS_WITH_AND_WITHOUT_LEASE(self):
+        for refusal in ("stopped", "pending", "corrupt"):
+            for lease in (False, True):
+                with self.subTest(refusal=refusal, lease=lease):
+                    self.refuse_lifecycle(refusal, lease=lease)
+
+    def test_repair_reclaim_refreshes_fair_order_timestamp(self):
+        (self.state / "lastclaim-7").write_text("1\n")
+        row = self.claimed_row()
+        self.assertEqual(row["holder"]["claim_generation"],
+                         (self.state / "claimlock-7/generation").read_text().strip())
+        stamp = int((self.state / "lastclaim-7").read_text())
+        self.assertGreater(stamp, 1)
+        (self.state / "lastclaim-8").write_text("1\n")
+        ordered = subprocess.check_output(
+            ["bash", str(SUP / "fair-order.sh")],
+            input="7 0\n8 0\n",
+            text=True,
+            env=dict(os.environ, S=str(self.state), AGE_MIN="180"),
+        ).strip()
+        self.assertEqual(ordered.split()[0], "8")
+
+    def test_failed_repair_timestamp_publication_releases_central_lease(self):
+        lastclaim = self.state / "lastclaim-7"
+        lastclaim.unlink(missing_ok=True)
+        lastclaim.mkdir()
+        result = self.claim()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.state / "claimlock-7").exists())
+        lease = json.loads((self.state / ".claim-lease-7.json").read_text())
+        self.assertIsNone(lease["holder"])
+
+    def test_accelerated_long_work_renews_same_revision_then_publishes_and_releases(self):
+        row = self.claimed_row()
+        sys.path.insert(0, str(SUP))
+        import claim_snapshot
+
+        holder = dict(row["holder"])
+        record_path = self.state / ".claim-lease-7.json"
+        original = json.loads(record_path.read_text())
+        clock = [original["issued_at_ns"] + 60_000_000_000]
+        with patch.object(claim_snapshot, "_now_ns", side_effect=lambda: clock[0]):
+            first = claim_snapshot.renew(
+                self.state, 7, holder, row["token"]
+            )
+            clock[0] += 60_000_000_000
+            second = claim_snapshot.renew(
+                self.state, 7, holder, row["token"]
+            )
+        self.assertEqual(first["revision"], original["revision"])
+        self.assertEqual(second["revision"], original["revision"])
+        self.assertEqual(second["token"], row["token"])
+        marker = self.root / "long-work-published"
+        spec = importlib.util.spec_from_file_location("lease_publish_under_test", SUP / "lease-publish.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        argv = [
+            "lease-publish.py",
+            "--state",
+            str(self.state),
+            "--pr",
+            "7",
+            "--host",
+            "khalidWorks",
+            "--pid",
+            str(os.getpid()),
+            "--generation",
+            holder["claim_generation"],
+            "--lease-token",
+            "--",
+            "/bin/sh",
+            "-c",
+            f'printf OK > "{marker}"',
+        ]
+        publish_error = io.StringIO()
+        with patch.object(claim_snapshot, "_now_ns", side_effect=lambda: clock[0]), \
+                patch.dict(os.environ, BALOOT_STATE=str(self.state), CLAIM_TOKEN=row["token"]), \
+                patch.object(sys, "argv", argv), redirect_stderr(publish_error):
+            self.assertEqual(module.main(), 0, publish_error.getvalue())
+        self.assertEqual(marker.read_text(), "OK")
+        with patch.object(claim_snapshot, "_now_ns", side_effect=lambda: clock[0]):
+            released = claim_snapshot.release(self.state, 7, holder, row["token"])
+        self.assertTrue(released["released"])
+
+    def test_accelerated_revision_change_refuses_renewal(self):
+        row = self.claimed_row()
+        sys.path.insert(0, str(SUP))
+        import claim_snapshot
+
+        record = json.loads((self.state / ".claim-lease-7.json").read_text())
+        holder = dict(row["holder"])
+        (self.state / "owner-scope-7").write_text('{"scope":"changed"}\n')
+        clock = [record["issued_at_ns"] + 60_000_000_000]
+        with patch.object(claim_snapshot, "_now_ns", side_effect=lambda: clock[0]):
+            with self.assertRaisesRegex(claim_snapshot.LeaseRefused, "digest mismatch"):
+                claim_snapshot.renew(self.state, 7, holder, row["token"])
+
+    def test_prep_heartbeat_renews_during_long_writer_window(self):
+        accelerated = self.root / "accelerated-clock"
+        accelerated.mkdir()
+        clock = accelerated / "clock"
+        clock.write_text(f"{time.time_ns()} {time.monotonic_ns()}\n")
+        (accelerated / "sitecustomize.py").write_text(
+            "import os,time\n"
+            "values=open(os.environ['CLAIM_ACCEL_CLOCK']).read().split()\n"
+            "base,started=map(int,values)\n"
+            "real=time.monotonic_ns\n"
+            "time.time_ns=lambda: base+(real()-started)*100\n"
+        )
+        script = '''
+D="$PILOT"
+S="$STATE"
+fixpr=7
+source "$PILOT/sup/prep/claims.sh"
+claim_pr 7 || exit 11
+sleep 1.5
+claim_fence 7 || exit 12
+release_pr 7 || exit 13
+'''
+        result = subprocess.run(
+            ["bash", "-c", script],
+            env=dict(
+                os.environ,
+                PILOT=str(ROOT),
+                STATE=str(self.state),
+                BALOOT_STATE=str(self.state),
+                BALOOT_HOST="khalidWorks",
+                BALOOT2_SHADOW="0",
+                PYTHONPATH=str(accelerated),
+                CLAIM_ACCEL_CLOCK=str(clock),
+                CLAIM_HEARTBEAT_SECONDS="0.02",
+            ),
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lease = json.loads((self.state / ".claim-lease-7.json").read_text())
+        self.assertIsNone(lease["holder"])
 
     def test_MUTATION_SKIP_LEASE_ACQUIRE(self):
         result = self.claim()

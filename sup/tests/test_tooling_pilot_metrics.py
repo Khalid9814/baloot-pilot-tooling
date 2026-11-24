@@ -1,4 +1,4 @@
-"""Machine-readable results for normal tooling-pilot task runs."""
+"""Pilot metrics: changed_lines includes deletions; added_lines counts additions only."""
 import json
 import shutil
 import unittest
@@ -87,12 +87,14 @@ class ToolingPilotMetrics(unittest.TestCase):
         result = self.run_change('## Allowed files\n- `a.txt`\n', 'allowed')
         self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
         self.assertEqual((self.results()[0]['changed_lines'], self.results()[0]['file_count']), (1, 1))
+        self.assertEqual(self.results()[0]['added_lines'], 1)
 
     def test_rename_counts_deletion_and_addition_paths(self):
         result = self.run_change('## Allowed files\n- `a2.txt`\n- `b.txt`\n', 'rename')
         self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text())
         row, = self.results()
         self.assertEqual((row['file_count'], row['changed_lines']), (2, 2))
+        self.assertEqual(row['added_lines'], 1)
 
     def test_result_write_error_does_not_change_task_outcome(self):
         self.state.mkdir(parents=True, exist_ok=True)

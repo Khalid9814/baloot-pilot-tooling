@@ -63,7 +63,10 @@ def verify(root, certificate_path="sup/owner_telegram_parts/extraction.json"):
                 revision=next((r for r in revisions if (r['entry'],r['class_name'],r['module'],r['name'])==key),None)
                 expected_digest=row.get('adapted_sha256',row['sha256'])
                 if revision is not None:
-                    if revision['original_sha256']!=expected_digest or not revision.get('reason'):
+                    certified_digest = row['sha256'] if row.get('history') else expected_digest
+                    if (revision['original_sha256']!=certified_digest or not revision.get('reason') or
+                            (row.get('history') and
+                             row.get('adapted_sha256')!=revision['adapted_sha256'])):
                         raise ValueError('method behavior revision does not bind original proof')
                     expected_digest=revision['adapted_sha256']
                 if hashlib.sha256(original).hexdigest()!=expected_digest:

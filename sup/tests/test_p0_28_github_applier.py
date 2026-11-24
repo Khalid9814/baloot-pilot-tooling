@@ -12,6 +12,7 @@ from unittest.mock import patch
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 import owner_telegram as telegram
+from merge_enforcement import run as merge_run
 from owner_delivery.ask import canonical
 
 
@@ -84,7 +85,7 @@ class GitHubApplierTests(unittest.TestCase):
         self.assertEqual(q['application_message'], 'تم استلام الرفض؛ لم يُطبّق أي تغيير.')
         self.assertFalse((self.state/'owner-approved-github-7').exists())
 
-    def setUpRepo(self, behind=False, fetched_mismatch=False):
+    def setUpRepo(self, behind=False, fetched_mismatch=False, crlf=False):
         self.bridge = telegram.Bridge(
             self.state, self.root/'ledger', self.root/'chain.tsv', self.root/'plan.json'
         )
@@ -96,7 +97,11 @@ class GitHubApplierTests(unittest.TestCase):
         self.run_command(['git', 'config', 'user.email', 'test@example.invalid'], cwd=self.repo)
         self.run_command(['git', 'config', 'user.name', 'Fixture'], cwd=self.repo)
         (self.repo/'.github').mkdir()
-        (self.repo/'.github/workflow.yml').write_text('name: base\n')
+        workflow = self.repo/'.github/workflow.yml'
+        if crlf:
+            workflow.write_bytes(b'name: base\r\n')
+        else:
+            workflow.write_text('name: base\n')
         self.run_command(['git', 'add', '.'], cwd=self.repo)
         self.run_command(['git', 'commit', '-m', 'base'], cwd=self.repo)
         self.run_command(['git', 'remote', 'add', 'origin', str(self.remote)], cwd=self.repo)
@@ -104,7 +109,10 @@ class GitHubApplierTests(unittest.TestCase):
         self.run_command(['git', 'fetch', 'origin', 'main'], cwd=self.repo)
         self.run_command(['git', 'update-ref', 'refs/remotes/origin/main', 'FETCH_HEAD'], cwd=self.repo)
         self.run_command(['git', 'checkout', '-b', 'change'], cwd=self.repo)
-        (self.repo/'.github/workflow.yml').write_text('name: changed\n')
+        if crlf:
+            workflow.write_bytes(b'name: changed\r\n')
+        else:
+            workflow.write_text('name: changed\n')
         self.run_command(['git', 'add', '.'], cwd=self.repo)
         self.run_command(['git', 'commit', '-m', 'change'], cwd=self.repo)
         self.head = self.output(['git', 'rev-parse', 'HEAD'], cwd=self.repo)
@@ -144,11 +152,11 @@ class GitHubApplierTests(unittest.TestCase):
         from sup.tests.owner_fixture import write
 
         write(self.root)
-        diff = self.run_command(
-            ['git', 'diff', '--full-index', 'origin/main...HEAD', '--', '.github'],
-            cwd=self.repo,
-        ).stdout
-        digest = telegram.hashlib.sha256(diff).hexdigest()
+        diff = merge_run([
+            'git', '-C', str(self.repo), 'diff', '--no-ext-diff', '--no-textconv',
+            '--full-index', 'origin/main...HEAD', '--', '.github',
+        ])
+        digest = telegram.hashlib.sha256(diff.encode()).hexdigest()
         question = (
             f"توافق على تعديل .github في #7 head={self.head[:12]} diff={digest[:12]}؟"
         )
@@ -390,6 +398,32 @@ class GitHubApplierTests(unittest.TestCase):
         active_path.write_text(json.dumps(active))
         with patch.dict(os.environ, self.environment):
             with self.assertRaisesRegex(telegram.Refused, '^GitHub approval active reservation changed$'):
+                self.bridge.apply_github_approval({}, q, fields)
+        self.assertFalse((self.state/'owner-approved-github-7').exists())
+
+    def test_crlf_workflow_approval_publishes_and_changed_diff_refuses(self):
+        self.setUpRepo(crlf=True)
+        fields, q, digest = self.seedApproval()
+        raw_diff = self.run_command(
+            ['git', 'diff', '--no-ext-diff', '--no-textconv', '--full-index',
+             'origin/main...HEAD', '--', '.github'],
+            cwd=self.repo,
+        ).stdout
+        self.assertNotEqual(telegram.hashlib.sha256(raw_diff).hexdigest(), digest)
+        with patch.dict(os.environ, self.environment):
+            self.bridge.apply_github_approval({}, q, fields)
+        marker = self.state/'owner-approved-github-7'
+        self.assertEqual(marker.read_text().split()[0], digest)
+        marker.unlink()
+
+        active_path = self.state/'owner-request.json'
+        active = json.loads(active_path.read_text())
+        active['active']['diff'] = '0'*64
+        active_path.write_text(json.dumps(active))
+        with patch.dict(os.environ, self.environment):
+            with self.assertRaisesRegex(
+                    telegram.Refused,
+                    '^GitHub approval active reservation changed$'):
                 self.bridge.apply_github_approval({}, q, fields)
         self.assertFalse((self.state/'owner-approved-github-7').exists())
 

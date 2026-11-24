@@ -490,12 +490,16 @@
     "module": "sup/owner_telegram_parts/application.py",
     "name": "apply_github_approval",
     "original_sha256": "0282a5ba00d423c2fb75316b641764a7322f2ac9374b7fd9e675117a6eaaf695",
-    "adapted_sha256": "029edbc1a1668b3681899f4d7326ac29b383eb532c82065ef90c1ad34fae7ec7",
-    "reason": "Issue #451 round 4: defer inflight ask; retry after exact sent receipt validation.",
+    "adapted_sha256": "286c7482cc2fd867b31c3f6861af049e4a2334ee4ccb533c154dc0293734c7e3",
+    "reason": "Issue #452 round 6: hash the fetched .github diff with the merge gate text serialization so CRLF approvals bind identically.",
     "history": [
       {
         "adapted_sha256": "9bb690fe0aad850440104f11e15075968d62447d96278f1d2c7f99a98fcc4871",
         "reason": "Issue #451 round 3: fetch in writable runtime Git dir with read-only source objects."
+      },
+      {
+        "adapted_sha256": "029edbc1a1668b3681899f4d7326ac29b383eb532c82065ef90c1ad34fae7ec7",
+        "reason": "Issue #451 round 5: keep certified original digest and restore the extraction adapted digest."
       }
     ]
   }

@@ -17,6 +17,7 @@ class ApplicationMethods:
         import time
         import decision_inventory
         import owner_requests
+        import merge_enforcement
 
         refused = self._owner_api.Refused
         pending = q.get('pending')
@@ -159,13 +160,15 @@ class ApplicationMethods:
                         'head is behind origin/main: sync the PR with main first, then ask '
                         'the owner on the new head; refusing'
                     )
-                diff = run_git([
-                    'diff', '--full-index', f'refs/remotes/origin/main...{pull_ref}',
-                    '--', '.github',
-                ])
-                if diff.returncode:
+                try:
+                    diff = merge_enforcement.run([
+                        'git', '--git-dir='+str(git_dir), 'diff', '--no-ext-diff',
+                        '--no-textconv', '--full-index',
+                        f'refs/remotes/origin/main...{pull_ref}', '--', '.github',
+                    ])
+                except (OSError, ValueError, subprocess.SubprocessError):
                     raise refused('GitHub approval diff check failed')
-                digest = request_api.hashlib.sha256(diff.stdout).hexdigest()
+                digest = request_api.hashlib.sha256(diff.encode()).hexdigest()
                 if (digest[:12] != fields['diff_prefix'] or active.get('head') != head or
                     active.get('diff') != digest or key_match[2] != head or key_match[3] != digest):
                     raise refused('GitHub approval active reservation changed')

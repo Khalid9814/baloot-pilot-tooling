@@ -1,4 +1,15 @@
 """Adopt answered legacy scope receipts only when their complete authority remains current."""
+# LIBRARY_ADMISSION: receipt and marker JSON | json@3.12 | loads |
+#     Python 3.12 json docs checked 2026-11-25 | sup/owner_telegram_parts/scope_backfill.py
+# LIBRARY_ADMISSION: receipt and incident identity | hashlib@3.12 | sha256().hexdigest |
+#     Python 3.12 hashlib docs checked 2026-11-25 | sup/owner_telegram_parts/scope_backfill.py
+# LIBRARY_ADMISSION: marker, grant and escalation file checks | pathlib@3.12 |
+#     Path.read_text, Path.read_bytes, Path.exists, Path.is_file, Path.is_symlink |
+#     Python 3.12 pathlib docs checked 2026-11-25 | sup/owner_telegram_parts/scope_backfill.py
+# LIBRARY_ADMISSION: chain inventory and receipt binding | existing in-repo helpers |
+#     plan_owner.CHAIN.inventory/verify/seed_plan, owner_record.receipt, pr_lifecycle.scope_blocker |
+#     source receipts in sup/plan_owner.py, sup/owner_record.py, sup/pr_lifecycle.py, checked 2026-11-25 |
+#     sup/owner_telegram_parts/scope_backfill.py
 
 
 def adopt(bridge, data):

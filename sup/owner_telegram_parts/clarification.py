@@ -1,4 +1,9 @@
 """Authenticated agent requests for a clarification child question."""
+# LIBRARY_ADMISSION: JSON | Python 3.12 stdlib json | loads/dumps | docs received 2026-11-24 | clarification.py
+# LIBRARY_ADMISSION: hashing | Python 3.12 stdlib hashlib | sha256/encode | docs received 2026-11-24 | clarification.py
+# LIBRARY_ADMISSION: text | stdlib unicodedata 3.12 | name/category/UTF-16 | docs receipt 2026-11-24 | clarification.py
+# LIBRARY_ADMISSION: state IO | owner_record/pathlib | lock/atomic/read | docs 2026-11-24 | clarification.py
+# LIBRARY_ADMISSION: CLI | argparse 3.12 | Parser/add_argument/parse_args | docs 2026-11-24 | clarification.py
 import argparse
 import hashlib
 import json
@@ -198,7 +203,9 @@ def dispatch(bridge):
                                           if row.get('key') == clarification['child_key']), None)
                     if child_row is not None:
                         child_row['clarification_parent'] = dict(
-                            parent_id=parent['id'], child_key=clarification['child_key'],
+                            parent_id=parent['id'], parent_key=parent['key'],
+                            parent_receipt=clarification['parent_receipt'],
+                            child_key=clarification['child_key'],
                             child_question=clarification['child_question'],
                             child_question_sha256=clarification['child_question_sha256'],
                             parent_question_sha256=clarification['parent_question_sha256'])
@@ -220,33 +227,38 @@ def main(argv=None):
     parser.add_argument('--plan', type=Path)
     parser.add_argument('--config', type=Path)
     args = parser.parse_args(argv)
-    overrides = (args.state, args.ledger, args.chain, args.plan, args.config)
+    env_overrides = tuple(Path(os.environ[name]) if os.environ.get(name) else None for name in (
+        'BALOOT_TEST_STATE', 'BALOOT_TEST_LEDGER', 'BALOOT_TEST_CHAIN',
+        'BALOOT_TEST_PLAN', 'BALOOT_TEST_CONFIG'))
+    overrides = (args.state, args.ledger, args.chain, args.plan, args.config) + env_overrides
+    landed = any('generations' in path.resolve().parts for path in Path(__file__).resolve().parents)
     if any(overrides):
-        if (os.environ.get('BALOOT_TEST_CLARIFICATION') != '1' or
-                any(path and 'generations' in path.resolve().parts for path in overrides)):
+        if os.environ.get('BALOOT_TEST_CLARIFICATION') != '1' or landed:
             raise SystemExit(2)
     if os.environ.get('BALOOT_HOST') != 'khalidWorks':
         print('owner clarification refused', file=sys.stderr)
         return 1
-    state = args.state or Path('/home/khalid/work/baloot-autopilot3/baloot-state')
-    if os.environ.get('BALOOT_TEST_CLARIFICATION') != '1':
-        try:
-            metadata = state.stat()
-            if not state.is_dir() or state.is_symlink() or metadata.st_uid != os.getuid():
+    state = args.state or env_overrides[0] or Path('/home/khalid/work/baloot-autopilot3/baloot-state')
+    try:
+        metadata = state.lstat()
+        if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid():
+            raise OSError
+        if stat.S_IMODE(metadata.st_mode) != 0o700:
+            raise OSError
+        store = state / 'owner-telegram-state.json'
+        if store.exists() or store.is_symlink():
+            store_metadata = store.lstat()
+            if (store.is_symlink() or store_metadata.st_uid != os.getuid() or
+                    not stat.S_ISREG(store_metadata.st_mode) or
+                    stat.S_IMODE(store_metadata.st_mode) != 0o600):
                 raise OSError
-            store = state / 'owner-telegram-state.json'
-            if store.exists() or store.is_symlink():
-                store_metadata = store.lstat()
-                if (store.is_symlink() or store_metadata.st_uid != os.getuid() or
-                        not stat.S_ISREG(store_metadata.st_mode) or
-                        stat.S_IMODE(store_metadata.st_mode) != 0o600):
-                    raise OSError
-        except OSError:
-            print('owner clarification refused', file=sys.stderr)
-            return 1
-    bridge = Bridge(state, args.ledger or TASKS/'claude-ledger.md',
-                    args.chain or TASKS/'owner-answers.chain.tsv', args.plan or TASKS/'master-plan-v53.json',
-                    args.config or CONFIG)
+    except OSError:
+        print('owner clarification refused', file=sys.stderr)
+        return 1
+    bridge = Bridge(state, args.ledger or env_overrides[1] or TASKS/'claude-ledger.md',
+                    args.chain or env_overrides[2] or TASKS/'owner-answers.chain.tsv',
+                    args.plan or env_overrides[3] or TASKS/'master-plan-v53.json',
+                    args.config or env_overrides[4] or CONFIG)
     try:
         request(bridge, args.question_id, args.followup)
         return 0

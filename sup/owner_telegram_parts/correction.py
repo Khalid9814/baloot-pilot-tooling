@@ -1,4 +1,5 @@
 """Single-use correction binding for the A3-07 owner question."""
+# LIBRARY_ADMISSION: correction hash | stdlib hashlib 3.12 | sha256/encode | docs receipt 2026-11-24 | correction.py
 import hashlib
 
 INSTRUCTION = 'إذا كان ردك السابق غير صالح، صحّحه بالرد على هذه الرسالة.'
@@ -6,6 +7,8 @@ INSTRUCTION_SHA256 = 'e16f17e7bfd3b92e64b8e27a74f0aa8bcfadaf36501280d0ba1eb82f5c
 
 
 def target(q):
+    if 'clarification' in q:
+        return False
     if q.get('pending', {}).get('kind') != 'text':
         return False
     clarification = q.get('clarification_parent')
@@ -38,10 +41,8 @@ def unusable(bridge, q):
                     binding.get('parent_question_sha256') !=
                     q['clarification_parent'].get('parent_question_sha256')):
                 return False
-            return not any(
-                __import__('unicodedata').category(char).startswith('L') and
-                'ARABIC' in __import__('unicodedata').name(char, '')
-                for char in q.get('pending', {}).get('answer', ''))
+            from owner_telegram_parts.clarification import arabic_line
+            return not arabic_line(q.get('pending', {}).get('answer', ''))
         if not target(q):
             return False
         from agreement_inputs import answered_inputs

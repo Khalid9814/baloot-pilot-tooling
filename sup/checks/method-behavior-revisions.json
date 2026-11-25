@@ -418,8 +418,14 @@
     "module": "sup/owner_telegram_parts/consumption.py",
     "name": "notify",
     "original_sha256": "fc6f6beae3fa678c0103d4e0c33fbc4199bdb83df5648f7380171d879449901b",
-    "adapted_sha256": "93d838ab61729c0e4d8c591722c00138ab053d56bb93819ce83e4c4948b3bbe4",
-    "reason": "B15-07: expose a durable, single-use correction reply only for the exact unusable LR119-F0 free-text question, bound to its original identity and edited message."
+    "adapted_sha256": "d42ea3a2b8498ea82536bca2fd1947aa8733e5075f6897daa13b9a1d926c6e04",
+    "reason": "Issue #463: offer one-use correction only for an unusable bound clarification child.",
+    "history": [
+      {
+        "adapted_sha256": "93d838ab61729c0e4d8c591722c00138ab053d56bb93819ce83e4c4948b3bbe4",
+        "reason": "B15-07: one-use correction for the exact unusable LR119-F0 text question."
+      }
+    ]
   },
   {
     "entry": "sup/owner_telegram.py",

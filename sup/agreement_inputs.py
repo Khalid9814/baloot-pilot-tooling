@@ -6,6 +6,8 @@ Repository references resolve at that measured commit, never the working tree.
 No packet is read and no owner decision is inferred. Acceptance is derived by
 the agents during the packet debate, not requested from the owner.
 """
+# LIBRARY_ADMISSION: JSON | stdlib json 3.12 | loads/read_bytes | docs receipt 2026-11-24 | agreement_inputs.py
+# LIBRARY_ADMISSION: identity | hashlib 3.12 | sha256/encode | docs 2026-11-24 | agreement_inputs.py
 # Direct landed CLI invocations re-attest before executing a writer.
 if __name__ == '__main__':
     from pathlib import Path as _AP3Path
@@ -104,6 +106,7 @@ def answered_inputs(sid, manifest, owner):
             child_rows = [row for row in outbox.values() if isinstance(row, dict) and
                 row.get('key') == binding.get('child_key') and
                 row.get('question') == binding.get('child_question')]
+            child_link = child_rows[0].get('clarification_parent') if len(child_rows) == 1 else None
             if (len(child_rows) != 1 or parent.get('id') != binding.get('parent_id') or
                     binding.get('parent_key') != key or binding.get('parent_question') != question or
                     binding.get('parent_question_sha256') != hashlib.sha256(question.encode()).hexdigest() or
@@ -111,6 +114,11 @@ def answered_inputs(sid, manifest, owner):
                     binding.get('child_question_sha256') != hashlib.sha256(
                         binding.get('child_question', '').encode()).hexdigest() or
                     binding.get('child_delivery') != 'sent' or child_rows[0].get('status') != 'answered' or
+                    not isinstance(child_link, dict) or child_link.get('parent_id') != parent.get('id') or
+                    child_link.get('parent_key') != key or child_link.get('parent_receipt') != parent_receipt or
+                    child_link.get('parent_question_sha256') != binding.get('parent_question_sha256') or
+                    child_link.get('child_key') != binding.get('child_key') or
+                    child_link.get('child_question_sha256') != binding.get('child_question_sha256') or
                     not isinstance(child_rows[0].get('receipt'), dict)):
                 remaining.append(question)
                 continue
@@ -126,14 +134,15 @@ def answered_inputs(sid, manifest, owner):
                 ref = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
                 verified = owner.block(ref)
                 pair = PAIR.fullmatch(verified)
+                from owner_telegram_parts.clarification import arabic_line
                 if (verified != block or not pair or pair[1].split(' TELEGRAM ', 1)[0] != child_key or
-                        pair[2] != binding['child_question'] or not pair[3].strip() or
+                        pair[2] != binding['child_question'] or not arabic_line(pair[3]) or
                         child['receipt'].get('reference') != ref):
                     raise ValueError('child does not bind parent clarification')
                 item = dict(source=ref, verbatim=verified)
                 if item not in instructions:
                     instructions.append(item)
-            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, UnicodeError):
                 remaining.append(question)
             continue
         subject = re.compile(r' OWNER chat '+re.escape(key)+r'(?= Question:| TELEGRAM |$)')

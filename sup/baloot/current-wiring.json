@@ -4,8 +4,8 @@
   "base_certificate_sha256": "067f20304ec435535bbfe6fd92271ea9479babf484a2663571e80b7f3ee05e98",
   "historical_entry_sha256": "f59684a07437fbaf4e6370e586af3fcac12f5cb89d3f5496e801a4d875defa00",
   "historical_closure_sha256": "e7434ec23680ecfaf8c2ce0cd41ef7679e6fe88043cd092e45d401853a1e3f27",
-  "current_entry_sha256": "157a84d5a16efb2f1b9b3fdeca213640d0289925147cc3b7593e852f049e74d1",
-  "current_closure_sha256": "5dc0ab47d28191f67f2ca54b47a0deaffaf4f13516ec7cb33a5c1e61896647b3",
+  "current_entry_sha256": "46f5b413703841c8655f370b481dc3e21e05179709f1d25a475689ada0c0b571",
+  "current_closure_sha256": "7fbcfc2ac7f2eb392687ea2f04c6218605bca5713d991a0aee530b6eb69c9c67",
   "revisions": [
     {
       "id": "gate-summary",
@@ -170,6 +170,21 @@
       "history_path": null,
       "history_sha256": null,
       "declaration": {}
+    },
+    {
+      "id": "p0-61-merge-task-close",
+      "policy": "review",
+      "member": "sup/baloot/active-slot.sh",
+      "source_sha256": "460a35f9df6ded84e7692a108717e785915b0e45d5ebe629e4ae3aaecdd61d21",
+      "destination_sha256": "96156e9078ca688ba43bebbb3226e956574f031eb9209c2b39d16ed1b53d3328",
+      "reason": "P0-61: close confirmed merged Task leases durably before accounting; persist owner signals before per-incident alert markers.",
+      "parent": "review-active-slot.sh",
+      "history_path": "sup/baloot/history/revision-sup-baloot-active-slot.sh-460a35f9df6ded84e7692a108717e785915b0e45d5ebe629e4ae3aaecdd61d21.txt",
+      "history_sha256": "460a35f9df6ded84e7692a108717e785915b0e45d5ebe629e4ae3aaecdd61d21",
+      "declaration": {
+        "schema": "baloot-review-boundary/v1",
+        "reason": "P0-61: close confirmed merged Task leases durably before accounting; persist owner signals before per-incident alert markers."
+      }
     }
   ]
 }

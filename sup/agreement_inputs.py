@@ -227,8 +227,16 @@ def instructions(owner, sid, digest, questions):
         questions.append(f'{sid}: [owner-reserved:missing-owner-authority] supply verified owner ledger/chain evidence ({error}).')
         return rows
     named = re.compile(r'(?<![A-Za-z0-9_.-])'+re.escape(sid)+r'(?![A-Za-z0-9_.-])')
+    outbox = _clarification_state(owner)
+    child_keys = {row['clarification']['child_key'] for row in (outbox or {}).values()
+                  if isinstance(row, dict) and isinstance(row.get('clarification'), dict) and
+                  isinstance(row['clarification'].get('child_key'), str)}
+    child_subjects = [re.compile(r' OWNER chat '+re.escape(key)+r'(?= Question:| TELEGRAM |$)')
+                      for key in child_keys]
     selected = [(span, block) for span, block in blocks
-                if span.split('-')[0] == '2328' or named.search(block)]
+                if (span.split('-')[0] == '2328' or named.search(block)) and
+                not any(subject.search(block.split('Answer verbatim:', 1)[0])
+                        for subject in child_subjects)]
     # Always verify the fixed approval, even if it was absent from inventory.
     try:
         approval = owner.block(APPROVAL)

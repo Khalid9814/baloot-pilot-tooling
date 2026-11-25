@@ -1,6 +1,5 @@
 # LIBRARY_ADMISSION: CLI subprocess | stdlib subprocess 3.12 | run/sys.executable | docs receipt 2026-11-24 | this test
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -173,8 +172,6 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
                 clarification.request(bridge, question_id, 'ما الدليل؟')
         self.assertEqual(str(caught.exception), 'clarification-parent-binding')
         self.assertEqual(bridge.store.read_bytes(), before)
-        data = bridge.load()
-        row = data['questions'][question_id]
         original_key = parent['key']
         row['key'] = 'UNBOUND-KEY'
         altered_block = block.replace(original_key, 'UNBOUND-KEY')
@@ -254,7 +251,6 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
             open_questions=[question], owner_instructions=[]), owner)
         self.assertEqual((result['open_questions'], result['owner_instructions']),
                          ([], [dict(source=reference, verbatim=block)]))
-
         key, owner, block, reference, _ = self.clarified_parent(question)
         tasks = self.root / 'tasks'
         tasks.mkdir()
@@ -302,7 +298,6 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         consumed = dict(open_questions=[], owner_instructions=[dict(source=reference, verbatim=block)])
         result = agreement_inputs.answered_inputs('S1', consumed, owner)
         self.assertEqual((result['open_questions'], result['owner_instructions']), ([question], []))
-
         _, owner, block, reference, _ = self.clarified_parent(question)
         root = self.root / 'pilot'
         state = self.root / 'state'
@@ -340,7 +335,7 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         self.assertEqual((refreshed['open_questions'], refreshed['owner_instructions']), ([question], []))
 
     def test_child_answer_binds_to_parent_and_is_consumed(self):
-        question = 'Need a measured source?'
+        question = 'S1: Need a measured source?'
         key, owner, _, parent_reference, parent = self.clarified_parent(question)
         child_question = clarification.child_question(dict(question=question), 'ما النتيجة؟')
         child_key = 'clarification-child-key'
@@ -348,7 +343,11 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         binding.update(child_key=child_key, child_question=child_question,
                        child_question_sha256=hashlib.sha256(child_question.encode()).hexdigest(),
                        child_delivery='sent')
-        owner, block, child_reference = self.owner_answer(child_key, child_question, 'النتيجة 42', 2)
+        owner, old_block, old_reference = self.owner_answer(child_key, child_question, 'No Arabic', 2)
+        owner, block, child_reference = self.owner_answer(child_key, child_question, 'النتيجة 42', 3)
+        receipts = {old_reference: old_block, child_reference: block}
+        owner.blocks = lambda: [('2-2', old_block), ('3-3', block)]
+        owner.block = lambda reference: receipts[reference]
         child = dict(id='child-id', key=child_key, question=child_question, status='answered',
                      receipt=dict(reference=child_reference), clarification_parent=dict(
                          parent_id='wrong-parent', parent_key=key, parent_receipt=parent_reference,
@@ -357,7 +356,8 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
                          child_question_sha256=binding['child_question_sha256']))
         path = self.root / 'owner-telegram-state.json'
         path.write_text(json.dumps(dict(questions={'parent': parent, 'child': child})))
-        manifest = dict(open_questions=[question], owner_instructions=[])
+        incoming = agreement_inputs.instructions(owner, 'S1', 'digest', [])
+        manifest = dict(open_questions=[question], owner_instructions=incoming)
         result = agreement_inputs.answered_inputs('S1', manifest, owner)
         self.assertEqual((result['open_questions'], result['owner_instructions']), ([question], []))
         child['clarification_parent']['parent_id'] = 'parent-id'

@@ -233,7 +233,9 @@ def real_env(_module_context, /, a):
                     if row.get('terminal') and isinstance(barrier, dict):
                         event_id = barrier.get('event_id')
                         journal = task_records.load(task_records.journal_path(state, event_id))
-                        steps = journal.get('steps') if isinstance(journal, dict) else None
+                        if not isinstance(journal, dict):
+                            raise ValueError('Task close journal is missing or malformed')
+                        steps = journal.get('steps')
                         if (journal.get('event_id') == event_id and isinstance(steps, list) and
                                 set(('task', 'projection', 'locks', 'completion', 'wake')) <= set(steps)):
                             continue
@@ -271,7 +273,10 @@ def real_env(_module_context, /, a):
         for slice_ in a.plan_obj['slices']:
             dependencies[slice_['slice_id']] = set(
                 dep for key in ('depends_on', 'depends_on_resolved', 'serialized_after')
-                for dep in (slice_.get(key) or []) if isinstance(dep, str))
+                for value in (slice_.get(key) or [])
+                for dep in ([value.split()[0]] if key == 'serialized_after' and
+                            isinstance(value, str) and value.split() else [value])
+                if isinstance(dep, str))
         affected = set(blocked)
         changed = True
         while changed:

@@ -311,6 +311,29 @@ class TaskCloseConsumers(fixtures.Base):
         skipped = {row['slice_id']: row['reason'] for row in self.evaluations[-1]['skipped']}
         self.assertEqual(skipped['DEPENDENT'], 'terminal Task close uncertain; custody retained')
 
+    def assert_bad_terminal_journal_blocks_only_task(self, journal_body=None):
+        self.lease(terminal=True, pr=self.number)
+        self.plan([self.completed_task_slice(), self.candidate('DEPENDENT', 2, depends_on=[self.code]),
+                   self.candidate('UNRELATED', 3)])
+        event = 'e' * 64
+        barrier = self.state / '.task-close/by-task' / (self.code + '-' + self.generation + '.json')
+        records.save(barrier, dict(event_id=event))
+        journal = records.journal_path(self.state, event)
+        if journal_body is not None:
+            journal.parent.mkdir(parents=True, exist_ok=True)
+            journal.write_text(journal_body)
+        result = self.run_choose()
+        self.assertEqual(result[:2], (0, 'UNRELATED\n'), result)
+        skipped = {row['slice_id']: row['reason'] for row in self.evaluations[-1]['skipped']}
+        self.assertEqual(skipped['CLOSED-TASK'], 'terminal Task close uncertain; custody retained')
+        self.assertEqual(skipped['DEPENDENT'], 'terminal Task close uncertain; custody retained')
+
+    def test_missing_terminal_journal_blocks_only_task_and_dependents(self):
+        self.assert_bad_terminal_journal_blocks_only_task()
+
+    def test_non_object_terminal_journal_blocks_only_task_and_dependents(self):
+        self.assert_bad_terminal_journal_blocks_only_task('[]')
+
     def test_uncertain_close_preserves_custody_bytes(self):
         self.lease(pr=self.number)
         self.plan([self.completed_task_slice(), self.candidate('UNRELATED', 2)])
@@ -349,12 +372,27 @@ class TaskCloseConsumers(fixtures.Base):
         pulls = [line for line in calls if '/pulls/' in line]
         self.assertEqual({line.rsplit('/', 1)[-1] for line in pulls}, {'126'})
 
+    def test_provider_open_lease_absent_from_open_list_is_not_reconciled(self):
+        self.lease_row = self.lease(pr=127)
+        self.plan([self.candidate('UNRELATED', 1)])
+        self.providers['127'] = self.pr_row('open', False)
+        self.provider.write_text(json.dumps(self.providers))
+        self.open_rows = []
+        with self.mutation_context(), \
+                patch.object(close, 'reconcile', wraps=close.reconcile) as reconcile:
+            result = self.run_choose()
+        self.assertEqual(result[:2], (0, 'UNRELATED\n'), result)
+        reconcile.assert_not_called()
+        calls = (self.root / 'gh.log').read_text().splitlines()
+        self.assertTrue(any('/pulls/127' in line for line in calls))
+
     def test_dependency_closure_includes_resolved_overlay_and_serialized_edges(self):
         self.lease(pr=self.number)
         slices = [self.completed_task_slice(),
             self.candidate('RESOLVED', 2, depends_on_resolved=[self.code]),
             self.candidate('OVERLAY', 3),
-            self.candidate('SERIAL', 4, serialized_after=[self.code]),
+            self.candidate('SERIAL', 4,
+                           serialized_after=[self.code + ' (scripts/ci-parity*)']),
             fixtures.sl('UNRELATED', 5, kind='CHECK')]
         self.plan(slices)
         self.plan_obj['execution_policy'] = dict(completion_records=True)

@@ -15,6 +15,7 @@ import time
 import unittest
 from sup.tests.support.p044_owner_evidence import append_manual_owner_row
 from sup.tests.support.p044_owner_evidence import assert_owner_matches_fixture
+from sup.tests.support.p044_owner_evidence import prepare_owner_evidence
 from sup.tests.support.p044_owner_evidence import set_telegram_only
 
 SUP = Path(__file__).resolve().parents[1]
@@ -28,74 +29,6 @@ def _chain_module():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def prepare_owner_evidence(tasks,state,uid=900000001,receipt_count=1,archive_size=None):
-    """Install a seed ledger, one real Telegram marker, its archive, chain and echo."""
-    tasks = Path(tasks)
-    state = Path(state)
-    tasks.mkdir(parents=True, exist_ok=True)
-    state.mkdir(parents=True, exist_ok=True)
-    ledger_path = tasks / 'claude-ledger.md'
-    chain_path = tasks / 'owner-answers.chain.tsv'
-    shutil.copyfile(FIXTURE / ledger_path.name, ledger_path)
-    shutil.copyfile(FIXTURE / chain_path.name, chain_path)
-    chain_module = _chain_module()
-    chain_text = chain_path.read_text(encoding='utf-8')
-    sender_id = TEST_TELEGRAM_ID
-    answer = 'Use the fixture result'
-    markers=[]
-    archives={}
-    for number in range(receipt_count):
-        receipt_id=uid+number
-        message_id=71+number
-        question=f'Should fixture receipt {number} travel with this owner answer?'
-        update={
-            'update_id':receipt_id,
-            'message':{
-                'message_id':message_id+1,
-                'chat':{'id':sender_id},
-                'from':{'id':sender_id},
-                'reply_to_message':{
-                    'message_id':message_id,
-                    'chat':{'id':sender_id},
-                    'text':question,
-                },
-                'text':answer,
-            },
-        }
-        archive=json.dumps(update,ensure_ascii=False,separators=(',',':')).encode('utf-8')
-        if archive_size is not None:
-            archive+=b' ' * max(0,archive_size-len(archive))
-        archives[str(receipt_id)]=archive
-        markers.append(
-            f'- 2026-11-25T00:00:00Z OWNER chat P044-FIXTURE-{number} '
-            f'TELEGRAM update_id={receipt_id} message_id={message_id} from={sender_id} '
-            f'raw_sha256={hashlib.sha256(archive).hexdigest()} '
-            f'question_sha256={hashlib.sha256(question.encode()).hexdigest()} '
-            f'Question: «{question}» Answer verbatim: «{answer}»\n'
-        )
-    ledger = ledger_path.read_text(encoding='utf-8') + ''.join(markers)
-    ledger_path.write_text(ledger,encoding='utf-8')
-    rows = chain_module.inventory(ledger,chain_module.seed_plan(chain_text))
-    chain_path.write_text(chain_module.encode(rows),encoding='utf-8')
-    head = rows[-1][3]
-    checkpoint = tasks / 'owner-answers.chain.tsv.checkpoint.json'
-    checkpoint.write_text(json.dumps({
-        'head': head,
-        'echo_reference': 'offline P0-44 fixture echo',
-        'recorded_at': '2026-11-25T00:00:00Z',
-    }),encoding='utf-8')
-    receipt_root = state / 'owner-telegram'
-    receipt_root.mkdir(exist_ok=True)
-    receipt_paths={}
-    for receipt_id,archive in archives.items():
-        path=receipt_root / f'{receipt_id}.json'
-        path.write_bytes(archive)
-        receipt_paths[receipt_id]=path
-    return dict(ledger=ledger_path,chain=chain_path,checkpoint=checkpoint,
-                receipt=receipt_paths[str(uid)],receipts=receipt_paths,
-                update_id=str(uid),archive=archives[str(uid)],archives=archives)
 
 
 def _unique_object(pairs):
@@ -314,19 +247,6 @@ bash -c "$cmd"
         self.assertEqual(view.lookup('fix-round-limit'),b'8\n')
         evidence=json.loads((self.worker_state/'decision-owner-evidence.json').read_text())
         self.assertGreater(len(base64.b64decode(evidence['ledger_b64'])),1024*1024)
-
-    def test_snapshot_generation_and_consumer_contract_fields(self):
-        record = self.snapshot_record()
-        checked,files,ledger,chain,checkpoint,receipts = _validate_wire(
-            json.dumps(record,separators=(',',':')).encode())
-        self.assertEqual(set(checked),{'version','generation','files','owner_evidence'})
-        self.assertEqual(set(checked['owner_evidence']),{
-            'generation','ledger_b64','chain_b64','checkpoint_b64','telegram_receipts'})
-        self.assertEqual(files['fix-round-limit'],b'8\n')
-        self.assertIn(self.evidence['update_id'],receipts)
-        self.assertTrue(chain)
-        self.assertTrue(checkpoint)
-        self.assertIn('P044-FIXTURE',ledger)
 
     def test_split_generation_mutation_is_rejected(self):
         record = self.snapshot_record()

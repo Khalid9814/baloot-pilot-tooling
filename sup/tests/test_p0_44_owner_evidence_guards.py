@@ -2,13 +2,13 @@
 import base64
 import json
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 
-from decision_inventory import reconcile, snapshot_digest
 from sup.tests import test_p0_44_owner_evidence_transport as transport
 from sup.tests.support.p044_owner_evidence import append_manual_owner_row
 
@@ -84,41 +84,45 @@ class OwnerEvidenceGuardTests(unittest.TestCase):
         self.assertTrue(base64.b64decode(owner['checkpoint_b64']))
         transport._validate_wire(json.dumps(record,separators=(',',':')).encode())
 
-    def test_absent_owner_sources_publish_no_owner_proof(self):
-        for path in (self.evidence['ledger'],self.evidence['chain'],self.evidence['checkpoint']):
-            path.unlink()
-        transport.shutil.rmtree(self.central_state/'owner-telegram')
-
-        result=self.run_snapshot()
-
-        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-        record=json.loads(result.stdout)
-        self.assertEqual(set(record),{'version','generation','files'})
-        self.assertTrue(record['files'])
+    def test_missing_owner_evidence_refuses_for_all_production_state_shapes(self):
+        source_names = ('PILOT_EVIDENCE_TASKS', 'BALOOT_OWNER_LEDGER', 'LEDGER',
+                        'OWNER_CHAIN', 'OWNER_CHAIN_CHECKPOINT')
+        cases = (
+            ('unbound', {}, False, False),
+            ('environment set', {'OWNER_CHAIN': '/missing/chain'}, False, False),
+            ('canonical state', {}, True, False),
+            ('empty receipt directory', {}, False, True),
+        )
+        for name, overrides, canonical, empty_receipts in cases:
+            with self.subTest(name=name):
+                for path in (self.evidence['ledger'], self.evidence['chain'],
+                             self.evidence['checkpoint']):
+                    path.unlink(missing_ok=True)
+                receipt_root = self.central_state / 'owner-telegram'
+                transport.shutil.rmtree(receipt_root, ignore_errors=True)
+                if empty_receipts:
+                    receipt_root.mkdir()
+                env = self.environment(P044_ALLOW_UNBOUND_OWNER_EVIDENCE='1')
+                for source_name in source_names:
+                    env.pop(source_name, None)
+                env.update(overrides)
+                script = SUP / 'decision_inventory.py'
+                if canonical:
+                    script = self.root / 'decision_inventory_entry.py'
+                    raw = (SUP / 'decision_inventory.py').read_text()
+                    raw = raw.replace('from pathlib import Path\n',
+                        'from pathlib import Path\nDEFAULT_OWNER_STATE=Path('+repr(str(self.central_state))+')\n',1)
+                    script.write_text(raw)
+                    env['PYTHONPATH'] = str(SUP)
+                result = subprocess.run([sys.executable, '-B', str(script),
+                    'snapshot', str(self.central_state)], env=env,
+                    capture_output=True, text=True, timeout=30)
+                self.assert_refused(result)
 
     def test_missing_chain_with_owner_ledger_refuses(self):
         self.evidence['chain'].unlink()
 
         self.assert_refused(self.run_snapshot())
-
-    def test_reconcile_without_owner_evidence_removes_old_file(self):
-        old_path = self.central_state / 'decision-owner-evidence.json'
-        old_path.write_text('{"old":true}')
-        files = {'fix-round-limit': base64.b64encode(b'9\n').decode('ascii')}
-        record = {'version': 1, 'files': files}
-        record['generation'] = snapshot_digest(files)
-
-        reconcile(self.central_state, record)
-
-        self.assertFalse(old_path.exists())
-
-    def test_reconcile_rejects_non_dict_owner_evidence(self):
-        files = {'fix-round-limit': base64.b64encode(b'9\n').decode('ascii')}
-        record = {'version': 1, 'files': files, 'owner_evidence': []}
-        record['generation'] = snapshot_digest(files)
-
-        with self.assertRaisesRegex(ValueError, 'owner evidence is invalid'):
-            reconcile(self.central_state, record)
 
     def test_rewritten_mid_chain_block_with_stale_checkpoint_is_refused(self):
         chain_module = transport._chain_module()

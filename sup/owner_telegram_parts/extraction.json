@@ -54,7 +54,7 @@
         {"name":"poll_once","module":"sup/owner_telegram_parts/polling.py","sha256":"b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed","ast_sha256":"b89593259c76dd23eeb1f6f865a54cc664aa51208f37cd91b18b18f086de57a8"},
         {"name":"receive_updates","module":"sup/owner_telegram_parts/polling.py","sha256":"7bedf37075eae7691e698a90ee84bfcd33e3da07d66f8d46d800cb562685e266","ast_sha256":"e08b7b010cc174f7295e713bcd68efdb1800bc4dba12a8f1fedc17c6043405fe"},
         {"name":"button_reply","module":"sup/owner_telegram_parts/polling.py","sha256":"3e407f8c8e5f7825b2c759cfb0ebaf4e87caf8feb5a4fec7ae19ef7968bcc710","ast_sha256":"c8e86597668884f1c59859f1c247535922a1203d43c6eb708b93874900749a28"},
-        {"name":"apply_github_approval","module":"sup/owner_telegram_parts/application.py","sha256":"0282a5ba00d423c2fb75316b641764a7322f2ac9374b7fd9e675117a6eaaf695","ast_sha256":"a9303dcb5b567f66221d87d50b57e9b78fe76150d28fab1794dbdb7420911aeb","adapted_sha256":"286c7482cc2fd867b31c3f6861af049e4a2334ee4ccb533c154dc0293734c7e3","history":[{"adapted_sha256":"0282a5ba00d423c2fb75316b641764a7322f2ac9374b7fd9e675117a6eaaf695","reason":"Issue #451 round 5 certified extraction adaptation."}]}
+        {"name":"apply_github_approval","module":"sup/owner_telegram_parts/application.py","sha256":"0282a5ba00d423c2fb75316b641764a7322f2ac9374b7fd9e675117a6eaaf695","ast_sha256":"a9303dcb5b567f66221d87d50b57e9b78fe76150d28fab1794dbdb7420911aeb"}
       ],
       "retained": [
         "__init__"

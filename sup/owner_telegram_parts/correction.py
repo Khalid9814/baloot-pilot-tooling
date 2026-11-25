@@ -8,6 +8,12 @@ INSTRUCTION_SHA256 = 'e16f17e7bfd3b92e64b8e27a74f0aa8bcfadaf36501280d0ba1eb82f5c
 def target(q):
     if q.get('pending', {}).get('kind') != 'text':
         return False
+    clarification = q.get('clarification_parent')
+    if clarification:
+        return (isinstance(clarification, dict) and q.get('status') == 'answered' and
+                q.get('key') == clarification.get('child_key') and
+                q.get('question') == clarification.get('child_question') and
+                q.get('question_sha256') == clarification.get('child_question_sha256'))
     from agreement_inputs import question_key
     question = q.get('question', '')
     return (question.startswith('LR119-F0: [missing-primary-source] ') and
@@ -15,9 +21,29 @@ def target(q):
 
 
 def unusable(bridge, q):
-    if not target(q) or not q.get('receipt'):
+    if not q.get('receipt'):
         return False
     try:
+        if q.get('clarification_parent'):
+            if not target(q):
+                return False
+            data = bridge.load()
+            parent_rows = [row for row in data.get('questions', {}).values()
+                           if row.get('id') == q['clarification_parent'].get('parent_id')]
+            if len(parent_rows) != 1:
+                return False
+            binding = parent_rows[0].get('clarification', {})
+            if (parent_rows[0].get('status') != 'answered' or
+                    binding.get('child_key') != q.get('key') or
+                    binding.get('parent_question_sha256') !=
+                    q['clarification_parent'].get('parent_question_sha256')):
+                return False
+            return not any(
+                __import__('unicodedata').category(char).startswith('L') and
+                'ARABIC' in __import__('unicodedata').name(char, '')
+                for char in q.get('pending', {}).get('answer', ''))
+        if not target(q):
+            return False
         from agreement_inputs import answered_inputs
         from plan_owner import Owner
         import json
@@ -25,7 +51,7 @@ def unusable(bridge, q):
                       bridge.chain.read_text, state=bridge.state)
         result = answered_inputs('LR119-F0', dict(open_questions=[q['question']], owner_instructions=[]), owner)
         return result['open_questions'] == [q['question']]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return False
 
 
@@ -47,6 +73,7 @@ def binding(bridge, q, sent_text):
 def accepts(bridge, q, reply, displayed):
     bound = q.get('correction_binding')
     if (not bound or q.get('correction_used') or not target(q) or
+            (q.get('clarification_parent') and not unusable(bridge, q)) or
             bridge._owner_api.callback_answers(q['question'])):
         return False
     return (bound.get('id') == q.get('id') and bound.get('key') == q.get('key') and

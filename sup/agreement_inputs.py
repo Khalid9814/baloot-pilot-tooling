@@ -42,6 +42,24 @@ def question_key(sid, question):
     return 'AGREEMENT-INPUTS '+sid+' question='+hashlib.sha256(question.encode()).hexdigest()
 
 
+def _clarification_state(owner):
+    state = getattr(owner, 'state', None)
+    if state is None:
+        return {}
+    path = Path(state) / 'owner-telegram-state.json'
+    reader = getattr(owner, 'read_file', None)
+    if reader is None and not path.exists() and not path.is_symlink():
+        return {}
+    try:
+        raw = reader(path, missing=b'{}') if reader is not None else path.read_bytes()
+        data = json.loads(raw)
+        if not isinstance(data, dict) or not isinstance(data.get('questions'), dict):
+            raise ValueError('clarification state shape')
+        return data['questions']
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return None
+
+
 def answered_inputs(sid, manifest, owner):
     """Carry exact free-text answers through the existing owner verifier.
 
@@ -52,18 +70,72 @@ def answered_inputs(sid, manifest, owner):
     questions = manifest['open_questions']
     if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
         raise ValueError('open_questions must be a list of strings')
-    if not questions:
-        return manifest
     try:
         blocks = owner.blocks()  # chain + independently echoed checkpoint
     except (OSError, ValueError, KeyError, TypeError):
         return manifest
+    outbox = _clarification_state(owner)
     remaining, instructions = [], list(manifest['owner_instructions'])
     for question in questions:
+        if outbox is None:
+            remaining.append(question)
+            continue
         if question.startswith(f'{sid}: [missing-primary-source] '):
             remaining.append(question)
             continue  # An answer cannot substitute for the cited source bytes.
         key = question_key(sid, question)
+        parent_rows = [] if outbox is None else [row for row in outbox.values()
+            if isinstance(row, dict) and row.get('key') == key and row.get('question') == question]
+        clarified = any(isinstance(row.get('clarification'), dict) for row in parent_rows)
+        if clarified:
+            if len(parent_rows) != 1:
+                remaining.append(question)
+                continue
+            parent = parent_rows[0]
+            binding = parent['clarification']
+            if (not isinstance(binding, dict) or not isinstance(binding.get('child_key'), str) or
+                    not isinstance(binding.get('child_question'), str) or
+                    not isinstance(parent.get('receipt'), dict)):
+                remaining.append(question)
+                continue
+            parent_receipt = parent['receipt'].get('reference')
+            instructions = [item for item in instructions
+                            if not (isinstance(item, dict) and item.get('source') == parent_receipt)]
+            child_rows = [row for row in outbox.values() if isinstance(row, dict) and
+                row.get('key') == binding.get('child_key') and
+                row.get('question') == binding.get('child_question')]
+            if (len(child_rows) != 1 or parent.get('id') != binding.get('parent_id') or
+                    binding.get('parent_key') != key or binding.get('parent_question') != question or
+                    binding.get('parent_question_sha256') != hashlib.sha256(question.encode()).hexdigest() or
+                    binding.get('parent_receipt') != parent.get('receipt', {}).get('reference') or
+                    binding.get('child_question_sha256') != hashlib.sha256(
+                        binding.get('child_question', '').encode()).hexdigest() or
+                    binding.get('child_delivery') != 'sent' or child_rows[0].get('status') != 'answered' or
+                    not isinstance(child_rows[0].get('receipt'), dict)):
+                remaining.append(question)
+                continue
+            child = child_rows[0]
+            child_key = binding['child_key']
+            subject = re.compile(r' OWNER chat '+re.escape(child_key)+r'(?= Question:| TELEGRAM |$)')
+            child_matches = [(span, block) for span, block in blocks
+                             if subject.search(block.split('Answer verbatim:', 1)[0])]
+            try:
+                if not child_matches:
+                    raise ValueError('no child answer')
+                span, block = child_matches[-1]
+                ref = 'ledger:'+CHAIN.OWNER.match(block)[1]+'#L'+span.split('-')[0]
+                verified = owner.block(ref)
+                pair = PAIR.fullmatch(verified)
+                if (verified != block or not pair or pair[1].split(' TELEGRAM ', 1)[0] != child_key or
+                        pair[2] != binding['child_question'] or not pair[3].strip() or
+                        child['receipt'].get('reference') != ref):
+                    raise ValueError('child does not bind parent clarification')
+                item = dict(source=ref, verbatim=verified)
+                if item not in instructions:
+                    instructions.append(item)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                remaining.append(question)
+            continue
         subject = re.compile(r' OWNER chat '+re.escape(key)+r'(?= Question:| TELEGRAM |$)')
         matches = [(span, block) for span, block in blocks
                    if subject.search(block.split('Answer verbatim:', 1)[0])]

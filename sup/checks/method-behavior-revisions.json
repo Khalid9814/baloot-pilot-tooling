@@ -502,5 +502,14 @@
         "reason": "Issue #451 round 5: keep certified original digest and restore the extraction adapted digest."
       }
     ]
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "poll_once",
+    "original_sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
+    "adapted_sha256": "90935b2606779011898fd25294430a6f9b295fa375d1fe5fa190ac42a87cb463",
+    "reason": "Issue #463: dispatch audited clarification children from the unlocked poll thread."
   }
 ]

@@ -28,6 +28,12 @@ EXACT_SAVE_PY = '''import argparse
 import fcntl
 import json
 # LIBRARY_ADMISSION: shape | jsonschema@4.10.3 | Draft202012Validator.validate | docs 2026-11-26 | sync_dispatch.py
+# LIBRARY_ADMISSION: argv grammar | argparse@3.12 | ArgumentParser(exit_on_error=False), add_argument(type=) |
+#     Python 3.12 argparse docs checked 2026-11-25 | sup/sync_dispatch.py
+# LIBRARY_ADMISSION: token grammar | re@3.12 | re.fullmatch |
+#     Python 3.12 re docs checked 2026-11-25 | sup/sync_dispatch.py
+# LIBRARY_ADMISSION: duplicate keys | json@3.12 | loads/object_pairs_hook |
+#     Python 3.12 json docs checked 2026-11-25 | sup/sync_dispatch.py
 import jsonschema
 import os
 from pathlib import Path

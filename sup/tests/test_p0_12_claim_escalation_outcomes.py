@@ -31,6 +31,7 @@ class ClaimEscalationOutcomeTests(unittest.TestCase):
             (base / "sup" / "claim_outcomes").mkdir(parents=True)
             shutil.copy2(SUP / "claim_outcomes" / "__init__.py", base / "sup" / "claim_outcomes" / "__init__.py")
             shutil.copy2(SUP / "pr_lifecycle.py", base / "sup" / "pr_lifecycle.py")
+        (self.remote / "sup" / "claim.sh").write_text(self.claim_stub())
         (self.directory / "sup" / "prep").mkdir()
         (self.remote / "sup" / "prep").mkdir()
         shutil.copytree(SUP / "disposition", self.directory / "sup" / "disposition")
@@ -117,6 +118,10 @@ if [ "${SSH_FAIL:-0}" != 0 ]; then
 fi
 case "$1" in
   *claim_outcomes*)
+    if [ "${SSH_RECORD_FAIL:-0}" != 0 ] && [[ "$1" == *" record "* ]]; then
+      echo 'ssh record diagnostic' >&2
+      exit 1
+    fi
     bash -c "$1"
     exit $?
     ;;
@@ -313,34 +318,75 @@ bash -c "$1"
         })
         self.assertEqual({row["delivery"] for row in rows}, {"pending", "delivered"})
 
-    def test_worker_claim_success_resolves_central_pending_failure(self):
-        seed = subprocess.run(
-            [
-                sys.executable,
-                "-B",
-                str(self.remote / "sup" / "claim_outcomes" / "__init__.py"),
-                str(self.remote_state),
-                "41",
-                "claim",
-                "attempt-one",
-                "record",
-                "busy-lease",
-                "pending",
-                "",
-            ],
-            env=self.env,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(seed.returncode, 0, seed.stderr)
-        self.env["BALOOT_HOST"] = "sknana"
+    def test_worker_claim_success_resolves_local_and_central_pending_failure(self):
         result = self.shell(
             '. "$D/sup/prep/claims.sh"\n'
-            'claim_outcome_resolve 41\n'
+            'claim_fence() { return 0; }\n'
+            'CLAIM_RC=12 claim_pr 41 && exit 2\n'
+            'test "${CLAIM_OUTCOME:-}" = stopped-incident || exit 3\n'
+            'CLAIM_RC=0 claim_pr 41 || exit 4\n',
+            {"BALOOT_HOST": "sknana", "CLAIM_RC": "12"},
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+        for state in (self.state, self.remote_state):
+            rows = self.outcome_rows(state)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["delivery"], "reconciled")
+
+    def test_local_claim_resolution_failure_is_reported_after_remote_success(self):
+        for state in (self.state, self.remote_state):
+            seeded = subprocess.run(
+                [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
+                 str(state), "41", "claim", "attempt-one", "record", "busy-lease", "pending", ""],
+                env=self.env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(seeded.returncode, 0, seeded.stderr)
+        module = self.directory / "sup" / "claim_outcomes" / "__init__.py"
+        module.write_text("raise SystemExit(19)\n")
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'claim_outcome_resolve 41\n',
+            {"BALOOT_HOST": "sknana"},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.outcome_rows()[0]["delivery"], "pending")
         self.assertEqual(self.outcome_rows(self.remote_state)[0]["delivery"], "reconciled")
+
+    def test_remote_claim_outcome_record_failure_is_reported_after_local_prepersist(self):
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'claim_outcome_record 41 claim attempt-one busy-lease pending outage\n',
+            {"BALOOT_HOST": "sknana", "SSH_RECORD_FAIL": "1"},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        local = self.outcome_rows()
+        self.assertEqual(len(local), 1)
+        self.assertEqual(local[0]["delivery"], "pending")
+        self.assertEqual(self.outcome_rows(self.remote_state), [])
+
+    def test_local_claim_outcome_prepersist_failure_prevents_remote_write(self):
+        module = self.directory / "sup" / "claim_outcomes" / "__init__.py"
+        module.write_text("raise SystemExit(1)\n")
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'claim_outcome_record 41 claim attempt-one busy-lease pending outage\n',
+            {"BALOOT_HOST": "sknana"},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.outcome_rows(self.remote_state), [])
+
+    def test_successful_remote_claim_outcome_updates_local_delivery(self):
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'claim_outcome_record 41 claim attempt-one busy-lease delivered outage\n',
+            {"BALOOT_HOST": "sknana"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.outcome_rows()[0]["delivery"], "delivered")
+        self.assertEqual(self.outcome_rows(self.remote_state)[0]["delivery"], "delivered")
 
     def test_ssh_outage_keeps_local_claim_outcome_pending(self):
         result = self.shell(
@@ -396,22 +442,29 @@ bash -c "$1"
         self.assertIn("AFTER=claimed STATUS=1", result.stdout)
         self.assertIn("TOKEN=", result.stdout)
 
-    def test_recover_publication_exits_when_fixpr_release_fails(self):
+    def test_recover_publication_exits_when_each_release_fails(self):
         workspace = self.root / "work"
         (workspace / "repo").mkdir(parents=True)
         script = (
             'task_lease() { printf "fixpr=41\\nadopt=42\\n"; }\n'
-            'release_pr() { printf "RELEASE=%s\\n" "$1"; return 1; }\n'
+            'release_pr() { printf "RELEASE=%s\\n" "$1"; '
+            '[ "$1" != "$FAIL_RELEASE_PR" ]; }\n'
             'resource_lease() { return 0; }\n'
             'initial_publish() { printf "PUBLISHED\\n"; return 0; }\n'
             'log() { printf "LOG=%s\\n" "$*"; }\n'
             'SLOT=1; W="$TEST_WORK"; fixpr=41; adopt=42\n'
             f'. "{SUP / "prep" / "recover-publication.sh"}"\n'
         )
-        result = self.shell(script, {"BALOOT_HOST": "khalidWorks", "TEST_WORK": str(workspace)})
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("RELEASE=41", result.stdout)
-        self.assertNotIn("PUBLISHED", result.stdout)
+        for failing_pr in ("41", "42"):
+            with self.subTest(failing_pr=failing_pr):
+                result = self.shell(script, {
+                    "BALOOT_HOST": "khalidWorks",
+                    "TEST_WORK": str(workspace),
+                    "FAIL_RELEASE_PR": failing_pr,
+                })
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("RELEASE=" + failing_pr, result.stdout)
+                self.assertNotIn("PUBLISHED", result.stdout)
 
     def test_stopped_or_observation_failure_is_not_logged_as_claimed_by_another_slot(self):
         command = (

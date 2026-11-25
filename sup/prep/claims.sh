@@ -227,7 +227,10 @@ claim_outcome_resolve() {
     local remote
     remote="python3 -B '${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'"
     remote+=" '$KW_S' '$pr' claim - resolve"
-    $KW_SSH "$remote" >/dev/null
+    $KW_SSH "$remote" >/dev/null || return 1
+    if [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
+      python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" claim - resolve >/dev/null || return 1
+    fi
   else
     [ -f "$D/sup/claim_outcomes/__init__.py" ] || return 0
     python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" claim - resolve >/dev/null

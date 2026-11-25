@@ -1,11 +1,14 @@
 """Durable, identity-bound claim and escalation delivery outcomes."""
 
+import fcntl
 import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -27,17 +30,32 @@ def path_for(state, pr, operation, incident):
     return Path(state) / "claim-outcomes" / f"{int(pr)}-{operation}-{key}.json"
 
 
-def record(state, pr, operation, incident, *, outcome=None, delivery=None, stderr=""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from pr_lifecycle import pr_lifecycle_lock
+@contextmanager
+def outcome_record_lock(state):
+    path = Path(state) / ".claim-outcomes.mutex"
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise ValueError("regular outcome lock required")
+        with os.fdopen(descriptor, "a") as lock:
+            descriptor = -1
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield lock
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
 
+
+def record(state, pr, operation, incident, *, outcome=None, delivery=None, stderr=""):
     target = path_for(state, pr, operation, incident)
     target.parent.mkdir(parents=True, exist_ok=True)
     if outcome is not None and outcome not in CLASSES:
         raise ValueError("invalid claim outcome")
     if delivery is not None and delivery not in DELIVERY:
         raise ValueError("invalid delivery outcome")
-    with pr_lifecycle_lock(state, pr):
+    # Lock order is lifecycle/claim mutexes before this lock when nested.
+    # Outcome updates never acquire either lifecycle or claim mutex.
+    with outcome_record_lock(state):
         if target.is_symlink():
             raise ValueError("symlink outcome record")
         previous = json.loads(target.read_bytes()) if target.exists() else {}
@@ -133,10 +151,13 @@ if __name__ == "__main__":
         raise SystemExit(0)
     _, state, pr, operation, incident, action, *rest = sys.argv
     if action == "record":
+        stderr = sys.stdin.read() if len(rest) > 2 and rest[2] == "--stderr-stdin" else (
+            rest[2] if len(rest) > 2 else ""
+        )
         result = record(state, pr, operation, incident,
                         outcome=rest[0] if rest and rest[0] != "-" else None,
                         delivery=rest[1] if len(rest) > 1 and rest[1] != "-" else None,
-                        stderr=rest[2] if len(rest) > 2 else "")
+                        stderr=stderr)
         print(json.dumps(result, sort_keys=True))
     elif action == "pending":
         print(json.dumps(pending(state), sort_keys=True))

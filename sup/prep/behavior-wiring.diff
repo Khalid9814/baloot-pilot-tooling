@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '7930cc8c6f4ad17382bae570c3db03e67ec4a921b2a99c0be5eae0491b74d288':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '8954f8955076b6688bb986d39c58fe2129fd6048cad410b32714afa19628bdd1':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -289,3 +289,312 @@
 ++          fi
 ++        fi
 ++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
+++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
+++        GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md.tmp || return 1
+++        mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 1
+++        rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 1
+++      fi
++--- parent range -> sup/prep/wake-supervisor.sh
+++++ sup/prep/wake-supervisor.sh
++@@ -5,2 +5,21 @@
++-wake_sup() { # <dedupe-key> <message>
++-  local k=$1 m=${2//\'/}
+++wake_sup() { # <dedupe-key> <message> [<pr> <operation> <incident>]
+++  local k=$1 m=${2//\'/} pr=${3:-} operation=${4:-wake} incident=${5:-$1}
+++  local receipt= attempt= state=${S:-} schedule_error diagnostic rc wake_command
+++  if [ -n "$pr" ]; then
+++    attempt="${EPOCHREALTIME//./}-$$"
+++    claim_outcome_record "$pr" "$operation" "$incident" - pending "" || return 1
+++    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++      state=$KW_S
+++    fi
+++    receipt=$(python3 -B - "$D/sup" "$state" "$pr" "$operation" "$incident" "$attempt" <<'WAKE_PATH'
+++import sys
+++from pathlib import Path
+++sys.path.insert(0,sys.argv[1])
+++from claim_outcomes import path_for
+++print(str(path_for(sys.argv[2],sys.argv[3],sys.argv[4],sys.argv[5]))+'.receipt-'+sys.argv[6])
+++WAKE_PATH
+++    ) || return 1
+++  fi
+++  local -a receipt_args=()
+++  [ -z "$receipt" ] || receipt_args=(--receipt "$receipt" --attempt "$attempt")
+++  schedule_error=$(mktemp "${S:-/tmp}/.wake-error.XXXXXX") || return 1
++@@ -8 +27,8 @@
++-    $KW_SSH "systemd-run --user --collect --quiet /usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py sup/wake-supervisor.sh '$k' '$m (from sknana)'" > /dev/null 2>&1 || true
+++    wake_command="systemd-run --user --collect --quiet /usr/bin/python3 -B"
+++    wake_command+=" /home/khalid/work/baloot-autopilot3/sup/run-landed.py"
+++    wake_command+=" sup/wake-supervisor.sh '$k' '$m (from sknana)' ${receipt_args[*]}"
+++    if $KW_SSH "$wake_command" > /dev/null 2>"$schedule_error"; then
+++      rc=0
+++    else
+++      rc=$?
+++    fi
++@@ -10 +36,7 @@
++-    systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
+++    if systemd-run --user --collect --quiet /usr/bin/python3 -B \
+++      "$D/sup/run-landed.py" sup/wake-supervisor.sh "$k" "$m" "${receipt_args[@]}" \
+++      > /dev/null 2>"$schedule_error"; then
+++      rc=0
+++    else
+++      rc=$?
+++    fi
++@@ -11,0 +44,6 @@
+++  if [ "$rc" != 0 ] && [ -n "$pr" ]; then
+++    diagnostic=$(tail -c 2048 "$schedule_error")
+++    claim_outcome_record "$pr" "$operation" "$incident" observation-failure pending "$diagnostic"
+++  fi
+++  rm -f "$schedule_error"
+++  return "$rc"
+@@ -310 +605,2 @@
+-@@ -11 +11 @@
++@@ -10,2 +10,10 @@
++-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+@@ -311,0 +608,9 @@
+++  if [ "$op" = ask-scope ]; then
+++    local encoded
+++    encoded=$(printf '%s' "$sig" | base64 | tr -d '\n') || return 1
+++    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++      printf '%s' "$encoded" | $KW_SSH "python3 '${KW_S%/baloot-state}/sup/prep/scope_delivery.py' '$KW_S' '$pr'"
+++    else printf '%s' "$encoded" | python3 "$D/sup/prep/scope_delivery.py" "$S" "$pr"; fi
+++    return
+++  fi
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+@@ -313 +618,51 @@
+-@@ -32 +32 @@
++@@ -15 +23 @@
++-  local pr=${fixpr:-${adopt:-}}
+++  local pr=${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
++@@ -16,0 +25 @@
+++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
++@@ -18,4 +27,28 @@
++-  local -a args=(--state "$S" --pr "$pr" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --generation "${CLAIM_GENERATION:-}")
++-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then args=(--state "$KW_S" --pr "$pr" --host sknana --pid $$ --generation "${CLAIM_GENERATION:-}" --ssh "$KW_SSH"); fi
++-  local expected_head=""
++-  if [ "$1" = git ] && [ "${2:-}" = push ] && [ -n "${br:-}" ]; then expected_head=$(git rev-parse "origin/$br") || return 1
+++  local -a args=(
+++    --state "$S"
+++    --pr "$pr"
+++    --host "${BALOOT_HOST:-khalidWorks}"
+++    --pid $$
+++    --generation "${CLAIM_GENERATION:-}"
+++    --lease-token
+++  )
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    args=(
+++      --state "$KW_S"
+++      --pr "$pr"
+++      --host sknana
+++      --pid $$
+++      --generation "${CLAIM_GENERATION:-}"
+++      --ssh "$KW_SSH"
+++      --lease-token
+++    )
+++  fi
+++  local expected_head="" push_branch upstream result_head
+++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
+++    push_branch=${br:-}
+++    if [ -z "$push_branch" ]; then
+++      push_branch=$(git symbolic-ref --quiet --short HEAD) || return 1
+++      upstream=$(git rev-parse --symbolic-full-name '@{upstream}') || return 1
+++      [ "$upstream" = "refs/remotes/origin/$push_branch" ] || return 1
+++    fi
+++    expected_head=$(git rev-parse --verify "refs/remotes/origin/$push_branch^{commit}") || return 1
++@@ -24,2 +57,5 @@
++-  if [ "$1" = git ] && [ "${2:-}" = push ]; then args+=(--result-head "$(git rev-parse HEAD)"); fi
++-  python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
+++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
+++    result_head=$(git rev-parse --verify 'HEAD^{commit}') || return 1
+++    args+=(--result-head "$result_head")
+++  fi
+++  CLAIM_TOKEN="$CLAIM_TOKEN" python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
++@@ -28 +64 @@
++-  local pr=${1:-${fixpr:-${adopt:-}}}
+++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
++@@ -31,3 +67,9 @@
++-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+@@ -315,2 +670,18 @@
+-+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
+-@@ -40 +40 @@
++-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
+++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    local remote_check
+++    remote_check="bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$'"
+++    remote_check+=" '$CLAIM_GENERATION' lease"
+++    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_check"
+++  else
+++    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION" lease
+++  fi
++@@ -36 +78,5 @@
++-  local boot created
+++  CLAIM_OUTCOME=observation-failure
+++  CLAIM_DIAGNOSTIC=""
+++  # Legacy claim-repair-v1 callers outside prep remain on the 18b allowlist.
+++  local boot created claim_error claim_status
+++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
++@@ -40,5 +86,143 @@
+@@ -318,2 +689,3 @@
+-+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
+-@@ -44 +44 @@
++-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
++-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
++-}
+@@ -321,2 +693,150 @@
+-+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
+-@@ -50 +50 @@
+++    local remote_claim
+++    remote_claim="bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-leased-v1 '$1' sknana '$$'"
+++    remote_claim+=" '$boot' '$created'"
+++    CLAIM_LEASE_RESULT=$($KW_SSH "$remote_claim" 2>"$claim_error") || {
+++      claim_status=$?
+++      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$claim_error")
+++      rm -f "$claim_error"
+++      case "$claim_status" in
+++        11) CLAIM_OUTCOME=held-lease ;;
+++        12) CLAIM_OUTCOME=stopped-incident ;;
+++        13) CLAIM_OUTCOME=busy-lease ;;
+++        *) CLAIM_OUTCOME=observation-failure ;;
+++      esac
+++      [ "$CLAIM_OUTCOME" = observation-failure ] || CLAIM_DIAGNOSTIC=""
+++      if declare -F claim_outcome_record >/dev/null; then
+++        claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
+++      fi
+++      return 1
+++    }
+++  else
+++    CLAIM_LEASE_RESULT=$(bash "$D/sup/claim.sh" claim-repair-leased-v1 "$1" khalidWorks $$ 2>"$claim_error") || {
+++      claim_status=$?
+++      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$claim_error")
+++      rm -f "$claim_error"
+++      case "$claim_status" in
+++        11) CLAIM_OUTCOME=held-lease ;;
+++        12) CLAIM_OUTCOME=stopped-incident ;;
+++        13) CLAIM_OUTCOME=busy-lease ;;
+++        *) CLAIM_OUTCOME=observation-failure ;;
+++      esac
+++      [ "$CLAIM_OUTCOME" = observation-failure ] || CLAIM_DIAGNOSTIC=""
+++      if declare -F claim_outcome_record >/dev/null; then
+++        claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
+++      fi
+++      return 1
+++    }
+++  fi
+++  rm -f "$claim_error"
+++  CLAIM_OUTCOME=claimed
+++  local -a lease_values
+++  local lease_lines
+++  lease_lines=$(printf '%s' "$CLAIM_LEASE_RESULT" | python3 -c '
+++import json
+++import sys
+++record=json.load(sys.stdin)
+++print(record["holder"]["claim_generation"])
+++print(record["token"])
+++') || return 1
+++  mapfile -t lease_values <<< "$lease_lines"
+++  [ "${#lease_values[@]}" = 2 ] || return 1
+++  CLAIM_GENERATION=${lease_values[0]}
+++  CLAIM_TOKEN=${lease_values[1]}
+++  if declare -F claim_outcome_record >/dev/null; then
+++    claim_outcome_record "$1" claim "$CLAIM_GENERATION" - reconciled ""
+++  fi
+++  if declare -F claim_outcome_resolve >/dev/null; then
+++    claim_outcome_resolve "$1" || return 1
+++  fi
+++  unset CLAIM_LEASE_RESULT
+++  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]] && [[ "$CLAIM_TOKEN" =~ ^[0-9a-f]{32}$ ]] || return 1
+++  if ! claim_fence "$1"; then
+++    release_pr "$1"
+++    return 1
+++  fi
+++}
+++release_pr() {
+++  [ -n "${1:-}" ] || return 0
+++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
+++  local release_status=0 release_error
+++  release_error=$(mktemp "${S:-/tmp}/.release-error.XXXXXX") || return 1
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    local remote_release
+++    remote_release="bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$"
+++    remote_release+=" ${CLAIM_GENERATION:-} lease"
+++    if printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_release" 2>"$release_error"; then
+++      :
+++    else
+++      release_status=$?
+++      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$release_error")
+++    fi
+++  else
+++    local -a release_args=(release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}" lease)
+++    if printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" "${release_args[@]}" 2>"$release_error"; then
+++      :
+++    else
+++      release_status=$?
+++      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$release_error")
+++    fi
+++  fi
+++  rm -f "$release_error"
+++  if [ "$release_status" != 0 ]; then
+++    claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" observation-failure pending "$CLAIM_DIAGNOSTIC"
+++    return "$release_status"
+++  fi
+++  claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" - delivered ""
+++  return 0
+++}
+++
+++claim_outcome_record() {
+++  local pr=$1 operation=$2 incident=$3 outcome=$4 delivery=$5 diagnostic=${6:-}
+++  [ -n "$pr" ] || return 0
+++  local state=${S:-/tmp}
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    local remote
+++    remote="python3 -B '${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'"
+++    remote+=" '$KW_S' '$pr' '$operation' '$incident' record '$outcome' '$delivery' --stderr-stdin"
+++    printf '%s' "$diagnostic" | $KW_SSH "$remote" >/dev/null
+++  else
+++    python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \
+++      "$outcome" "$delivery" "$diagnostic" >/dev/null
+++  fi
+++}
+++
+++claim_outcome_resolve() {
+++  local pr=$1 state=${S:-/tmp}
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    local remote
+++    remote="python3 -B '${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'"
+++    remote+=" '$KW_S' '$pr' claim - resolve"
+++    $KW_SSH "$remote" >/dev/null
+++  else
+++    python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" claim - resolve >/dev/null
+++  fi
+++}
+++
+++select_claim_candidate() {
+++  local cand=$1
+++  if claim_pr "$cand"; then
+++    fixpr=$cand
+++    return 0
+++  fi
+++  log "PR #$cand $(claim_outcome_description claim); trying the next"
+++  return 1
+++}
+++
+++claim_outcome_description() {
+++  case "${CLAIM_OUTCOME:-observation-failure}" in
+++    busy-lease) echo "$1 deferred: busy lease" ;;
+++    held-lease) echo "$1 deferred: lease held by another worker" ;;
+++    stopped-incident) echo "$1 refused: stopped incident requires owner disposition" ;;
+++    *) echo "$1 observation failed: ${CLAIM_DIAGNOSTIC:-details unavailable}" ;;
+++  esac
+++}
++@@ -47 +231,3 @@
++-  local snapshot rc
+++  local snapshot baseline rc receipt
+++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
+++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
++@@ -49,2 +235,17 @@
++-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
+@@ -324,2 +844,20 @@
+-+import base64, fcntl, hashlib, json, sys
+-@@ -54 +54 @@
+++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
+++  if ! python3 "$D/sup/claim_snapshot.py" baseline "$S" "$1" > "$baseline"; then

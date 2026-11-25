@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -141,10 +142,89 @@ exit 0
         return subprocess.run(
             ["bash", "-c", source],
             env={**self.env, **(env or {})},
+            cwd=self.root,
             text=True,
             capture_output=True,
             check=False,
         )
+
+    def test_remote_claim_diagnostic_uses_stdin_without_shell_interpretation(self):
+        diagnostic = "can't observe claim'; touch PWNED; '"
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'claim_outcome_record 41 claim attempt-one observation-failure pending "$DIAGNOSTIC"\n',
+            {"BALOOT_HOST": "sknana", "DIAGNOSTIC": diagnostic},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / "PWNED").exists())
+        row = self.outcome_rows(self.remote_state)[0]
+        self.assertEqual(row["stderr"], diagnostic)
+
+    def test_claim_outcome_record_does_not_wait_for_lifecycle_lock(self):
+        ready = self.root / "lifecycle-ready"
+        holder_code = (
+            "import sys,time\n"
+            "sys.path.insert(0, sys.argv[2])\n"
+            "from pr_lifecycle import pr_lifecycle_lock\n"
+            "with pr_lifecycle_lock(sys.argv[1], 41):\n"
+            "    open(sys.argv[3], 'w').close()\n"
+            "    time.sleep(1.5)\n"
+        )
+        holder = subprocess.Popen(
+            [sys.executable, "-B", "-c", holder_code, str(self.state), str(SUP), str(ready)],
+            env=self.env,
+        )
+        self.addCleanup(holder.wait)
+        deadline = time.monotonic() + 1
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(ready.exists(), "lifecycle lock holder did not start")
+        started = time.monotonic()
+        writer = subprocess.run(
+            [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
+             str(self.state), "41", "claim", "refused", "record", "busy-lease", "pending", ""],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=0.8,
+            check=False,
+        )
+        self.assertEqual(writer.returncode, 0, writer.stderr)
+        self.assertLess(time.monotonic() - started, 0.8)
+        self.assertEqual(self.outcome_rows()[0]["delivery"], "pending")
+
+    def test_concurrent_outcome_writers_share_the_outcome_lock(self):
+        lock_path = self.state / ".claim-outcomes.mutex"
+        with lock_path.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            writers = [
+                subprocess.Popen(
+                    [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
+                     str(self.state), "41", "claim", "same-attempt", "record",
+                     "busy-lease", "-", ""],
+                    env=self.env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                ),
+                subprocess.Popen(
+                    [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
+                     str(self.state), "41", "claim", "same-attempt", "record", "-", "pending", ""],
+                    env=self.env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                ),
+            ]
+            time.sleep(0.15)
+            self.assertTrue(all(writer.poll() is None for writer in writers))
+            fcntl.flock(lock, fcntl.LOCK_UN)
+        for writer in writers:
+            stdout, stderr = writer.communicate(timeout=2)
+            self.assertEqual(writer.returncode, 0, stderr or stdout)
+        row = self.outcome_rows()[0]
+        self.assertEqual(row["outcome"], "busy-lease")
+        self.assertEqual(row["delivery"], "pending")
 
     def outcome_rows(self, state=None):
         root = (state or self.state) / "claim-outcomes"

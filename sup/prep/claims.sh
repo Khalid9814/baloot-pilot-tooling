@@ -188,8 +188,8 @@ claim_outcome_record() {
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     local remote
     remote="python3 -B '${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'"
-    remote+=" '$KW_S' '$pr' '$operation' '$incident' record '$outcome' '$delivery' '$diagnostic'"
-    $KW_SSH "$remote" >/dev/null
+    remote+=" '$KW_S' '$pr' '$operation' '$incident' record '$outcome' '$delivery' --stderr-stdin"
+    printf '%s' "$diagnostic" | $KW_SSH "$remote" >/dev/null
   else
     python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \
       "$outcome" "$delivery" "$diagnostic" >/dev/null

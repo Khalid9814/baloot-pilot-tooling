@@ -56,6 +56,10 @@ class InstallRecoveryRefused(RuntimeError):
     """Recovery could not establish a safe committed state generation."""
 
 
+class StoppedIncident(ValueError):
+    """Claim is blocked until an owner disposes the stopped incident."""
+
+
 @contextmanager
 def claim_mutex(state, *, blocking=True):
     """Own the shared claim mutex, recover state installs, then yield."""
@@ -410,7 +414,8 @@ def apply_locked(state,pr,op,**args):
                 row['stopped']=True
                 if not was_stopped and not row.get('checkpoint'):new_stop_incident(row)
                 save(state/f'pr-lifecycle-{pr}.json',row)
-        if row['stopped']:raise ValueError('owner disposition required for this no-change repair epoch')
+        if row['stopped']:
+            raise StoppedIncident('owner disposition required for this no-change repair epoch')
     elif op=='signature':row['signature']=args.get('signature','')
     elif op=='nochange':
         if 'rounds' in row:

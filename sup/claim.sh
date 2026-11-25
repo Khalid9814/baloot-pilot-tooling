@@ -47,10 +47,17 @@ if [ "$OP_KIND" = claim ] && [ "$OP_PURPOSE" != repair ] && [ "${3:-}" != khalid
   exit 2
 fi
 exec 7>"$S/.claimlock.mutex"
-# Admission is a capacity probe. An active publisher owns this mutex until
-# mutation completes; a competing claim must defer without waiting on it.
+# The shared mutex serializes claims and lease publishing. A competing claim
+# defers as busy-lease without waiting for the active writer.
 if [ "$OP_KIND" = claim ]; then
-    flock -n 7 || exit 1
+    flock -n -E 75 7
+    lock_status=$?
+    if [ "$lock_status" != 0 ]; then
+      if [ "$lock_status" = 75 ]; then
+        printf '%s\n' 'CLAIM_OUTCOME=busy-lease' >&2
+      fi
+      exit 1
+    fi
 else
     flock -w 30 7 || exit 1
 fi
@@ -115,14 +122,31 @@ case "$OP_KIND" in
       exit 2
     fi
     if [ "$OP_PROTOCOL" != none ]; then
-    python3 - "$S" "$pr" "$(dirname "$0")" "$op" <<'CHECK' || exit 1
+    _claim_check_error=$(mktemp "$S/.claim-check-$pr.XXXXXX") || exit 1
+    if python3 - "$S" "$pr" "$(dirname "$0")" "$op" 2>"$_claim_check_error" <<'CHECK'
 import sys
 sys.path.insert(0,sys.argv[3])
-from pr_lifecycle import apply_locked,load
+from pr_lifecycle import StoppedIncident,apply_locked,load
 if sys.argv[4]=='claim' and 'rounds' in load(sys.argv[1],int(sys.argv[2])):
     raise ValueError('repair accounting protocol upgrade required; legacy worker cannot claim adopted PR')
-apply_locked(sys.argv[1],int(sys.argv[2]),'check')
+try:
+    apply_locked(sys.argv[1],int(sys.argv[2]),'check')
+except StoppedIncident:
+    sys.exit(12)
 CHECK
+    then
+      rm -f "$_claim_check_error"
+    else
+      check_status=$?
+      if [ "$check_status" = 12 ]; then
+        cat "$_claim_check_error" >&2
+        rm -f "$_claim_check_error"
+        exit 12
+      fi
+      cat "$_claim_check_error" >&2
+      rm -f "$_claim_check_error"
+      exit "$check_status"
+    fi
     fi
     if mkdir "$L" 2>/dev/null || { stale && rm -rf "$L" && mkdir "$L" 2>/dev/null; }; then
       python3 - "$L" "$host" "$pid" "${5:-}" "${6:-}" "$(dirname "$0")" <<'LEASE' || { rm -rf "$L"; exit 1; }
@@ -197,6 +221,15 @@ LEASE_ACQUIRE
       fi
       # Still under the mutex: this is precisely the reservation we created.
       rm -rf -- "$L"; exit 1
+    fi
+    if python3 - "$S" "$pr" "$(dirname "$0")" <<'HELD' >/dev/null 2>&1
+import sys
+sys.path.insert(0,sys.argv[3])
+from claim_identity import held
+raise SystemExit(0 if held(sys.argv[1],sys.argv[2]) else 1)
+HELD
+    then
+      printf '%s\n' 'CLAIM_OUTCOME=held-lease' >&2
     fi
     exit 1 ;;
   check)

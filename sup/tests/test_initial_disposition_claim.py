@@ -1,5 +1,6 @@
 """Actual offline create/release/reacquire/checkpoint and prepared handoff paths."""
 import json
+import shutil
 import shlex
 import unittest
 from pathlib import Path
@@ -182,6 +183,7 @@ command bash "$D/sup/claim.sh" release 7 khalidWorks $$ "$CLAIM_GENERATION"
         source=Path(__file__).resolve().parents[2]/'sup'
         (c.root/'sup'/'claim_snapshot.py').symlink_to(source/'claim_snapshot.py')
         (c.root/'sup'/'decision_inventory.py').symlink_to(source/'decision_inventory.py')
+        shutil.copytree(source/'claim_outcomes',c.root/'sup'/'claim_outcomes')
         ssh=c.root/'fixture-ssh';ssh.write_text('#!/bin/sh\nexport BALOOT_STATE="$KW_S"\nexec bash -c "$1"\n');ssh.chmod(0o755)
         c.env.update(KW_S=str(c.state),KW_SSH=str(ssh),DISPOSITION_FAULT='size')
         script='W='+shlex.quote(str(c.run))+'\nS='+shlex.quote(str(worker))+r'''

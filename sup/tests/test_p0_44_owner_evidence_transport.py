@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 
 SUP = Path(__file__).resolve().parents[1]
@@ -213,7 +215,10 @@ set -eu
 cmd=${!#}
 case "$cmd" in
   *"sync_dispatch.py"*"decision_inventory.py' snapshot '"*) ;;
-  *) echo 'unexpected decision sync command' >&2; exit 2 ;;
+  *)
+    echo 'unexpected decision sync command' >&2
+    exit 2
+    ;;
 esac
 cmd=${cmd//"$CANONICAL_CODE"/"$FIXTURE_CODE"}
 cmd=${cmd//"$CANONICAL_STATE"/"$FIXTURE_STATE"}
@@ -271,6 +276,8 @@ bash -c "$cmd"
         self.assertEqual(result.returncode,0,result.stdout + result.stderr)
         self.assertTrue((self.worker_state / 'decision-inventory.json').is_file())
         record = json.loads((self.worker_state / 'decision-inventory.json').read_text())
+        record['owner_evidence']=json.loads(
+            (self.worker_state/'decision-owner-evidence.json').read_text())
         checked,files,ledger,chain,checkpoint,receipts = _validate_wire(
             json.dumps(record,separators=(',',':')).encode())
         self.assertEqual(checked['version'],1)
@@ -281,6 +288,18 @@ bash -c "$cmd"
                          self.evidence['archive'])
         self.assertTrue(chain)
         self.assertTrue(checkpoint)
+
+    def test_large_valid_ledger_sync_keeps_decision_view_readable(self):
+        raw=self.evidence['ledger'].read_bytes()
+        self.evidence['ledger'].write_bytes(raw+b'\n'*(1024*1024+1-len(raw)))
+        result=self.run_sync()
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        sys.path.insert(0,str(SUP))
+        from decision_inventory import read_view
+        view=read_view(self.worker_state)
+        self.assertEqual(view.lookup('fix-round-limit'),b'8\n')
+        evidence=json.loads((self.worker_state/'decision-owner-evidence.json').read_text())
+        self.assertGreater(len(base64.b64decode(evidence['ledger_b64'])),1024*1024)
 
     def test_snapshot_generation_and_consumer_contract_fields(self):
         record = self.snapshot_record()
@@ -448,21 +467,101 @@ bash -c "$cmd"
         (self.central_state / 'fix-round-limit').unlink()
         self.assert_refused(self.run_snapshot())
 
+    def test_zero_marker_ledger_refuses_empty_receipt_bundle(self):
+        shutil.copyfile(FIXTURE/'claude-ledger.md',self.evidence['ledger'])
+        shutil.copyfile(FIXTURE/'owner-answers.chain.tsv',self.evidence['chain'])
+        checkpoint=json.loads(self.evidence['checkpoint'].read_text())
+        seed_chain=self.evidence['chain'].read_text(encoding='utf-8')
+        checkpoint['head']=_chain_module().decode(seed_chain)[-1][3]
+        self.evidence['checkpoint'].write_text(json.dumps(checkpoint),encoding='utf-8')
+        self.assert_refused(self.run_snapshot())
+
     def test_producer_refuses_oversized_ledger(self):
-        self.evidence['ledger'].write_bytes(b'x' * (4 * 1024 * 1024 + 1))
+        raw=self.evidence['ledger'].read_bytes()
+        self.evidence['ledger'].write_bytes(raw+b'\n'*(4*1024*1024+1-len(raw)))
         self.assert_refused(self.run_snapshot())
 
     def test_producer_refuses_oversized_chain(self):
-        self.evidence['chain'].write_bytes(b'x' * (4 * 1024 * 1024 + 1))
+        chain_module=_chain_module()
+        ledger=self.evidence['ledger'].read_text(encoding='utf-8')
+        padding=''.join(
+            f'- 2026-11-25T00:00:00Z OWNER chat P044-PADDING-{number:05d}\n'
+            for number in range(22000))
+        ledger+=padding
+        self.evidence['ledger'].write_text(ledger,encoding='utf-8')
+        rows=chain_module.inventory(ledger,chain_module.seed_plan(
+            FIXTURE.joinpath('owner-answers.chain.tsv').read_text(encoding='utf-8')))
+        chain=chain_module.encode(rows)
+        self.evidence['chain'].write_text(chain,encoding='utf-8')
+        checkpoint=json.loads(self.evidence['checkpoint'].read_text())
+        checkpoint['head']=rows[-1][3]
+        self.evidence['checkpoint'].write_text(json.dumps(checkpoint),encoding='utf-8')
+        self.assertGreater(len(chain.encode()),4*1024*1024)
         self.assert_refused(self.run_snapshot())
 
     def test_producer_refuses_oversized_checkpoint(self):
-        self.evidence['checkpoint'].write_bytes(b'x' * (64 * 1024 + 1))
+        checkpoint=json.loads(self.evidence['checkpoint'].read_text())
+        checkpoint['echo_reference']='x'*(64*1024)
+        self.evidence['checkpoint'].write_text(json.dumps(checkpoint),encoding='utf-8')
         self.assert_refused(self.run_snapshot())
 
     def test_producer_refuses_oversized_telegram_archive(self):
-        self.evidence['receipt'].write_bytes(b'x' * (1024 * 1024 + 1))
+        prepare_owner_evidence(self.tasks,self.central_state,archive_size=1024*1024+1)
         self.assert_refused(self.run_snapshot())
+
+    def test_producer_rejects_invalid_utf8_for_each_evidence_input(self):
+        for name in ('ledger','chain','checkpoint'):
+            with self.subTest(name=name):
+                if name=='ledger':
+                    path=self.evidence[name]
+                    path.write_bytes(path.read_bytes()+b'- \xff ignored\n')
+                elif name=='chain':
+                    chain_module=_chain_module()
+                    ledger=self.evidence['ledger'].read_text(encoding='utf-8')
+                    ledger+=('- 2026-11-25T00:00:00Z OWNER chat P044-UTF8 \ufffd\n')
+                    self.evidence['ledger'].write_text(ledger,encoding='utf-8')
+                    seed=(FIXTURE/'owner-answers.chain.tsv').read_text(encoding='utf-8')
+                    rows=chain_module.inventory(ledger,chain_module.seed_plan(seed))
+                    raw=chain_module.encode(rows).encode('utf-8')
+                    self.evidence['chain'].write_bytes(raw.replace(b'\xef\xbf\xbd',b'\xff',1))
+                    checkpoint=json.loads(self.evidence['checkpoint'].read_text())
+                    checkpoint['head']=rows[-1][3]
+                    self.evidence['checkpoint'].write_text(json.dumps(checkpoint))
+                else:
+                    path=self.evidence[name]
+                    path.write_bytes(path.read_bytes().replace(b'offline',b'off\xffline'))
+                self.assert_refused(self.run_snapshot())
+                self.evidence=prepare_owner_evidence(self.tasks,self.central_state)
+
+    def test_producer_waits_for_each_required_lock(self):
+        helper=("import fcntl,os,sys\n"
+                "if sys.argv[2]=='dir':\n"
+                " fd=os.open(sys.argv[1],os.O_RDONLY|os.O_DIRECTORY)\n"
+                "else:\n"
+                " fd=os.open(sys.argv[1],os.O_CREAT|os.O_RDWR,0o600)\n"
+                "fcntl.flock(fd,fcntl.LOCK_EX)\n"
+                "print('locked',flush=True)\n"
+                "sys.stdin.readline()\n")
+        locks=((Path(str(self.evidence['ledger'])+'.owner-record.lock'),'file'),
+               (self.evidence['chain'].parent,'dir'),
+               (self.central_state/'.claimlock.mutex','file'))
+        for path,kind in locks:
+            with self.subTest(lock=str(path)):
+                holder=subprocess.Popen([sys.executable,'-c',helper,str(path),kind],
+                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+                self.assertEqual(holder.stdout.readline(),'locked\n')
+                result=[]
+                worker=threading.Thread(target=lambda:result.append(self.run_snapshot()))
+                worker.start()
+                time.sleep(1)
+                blocked=worker.is_alive()
+                holder.stdin.write('release\n')
+                holder.stdin.flush()
+                holder.communicate(timeout=5)
+                worker.join(timeout=10)
+                self.assertTrue(blocked,'capture did not contend on '+str(path))
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(result[0].returncode,0,result[0].stderr)
 
     def test_producer_refuses_oversized_telegram_receipt_total(self):
         prepare_owner_evidence(self.tasks,self.central_state,receipt_count=5,

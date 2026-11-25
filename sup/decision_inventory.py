@@ -27,11 +27,20 @@ OWNER_CHECKPOINT_BYTES=64*1024
 OWNER_TELEGRAM_BYTES=1024*1024
 OWNER_TELEGRAM_TOTAL_BYTES=4*1024*1024
 
-# LIBRARY_ADMISSION: JSON | json@3.12 | loads/dumps/hook | python.org 2026-11-25 | sup/decision_inventory.py
-# LIBRARY_ADMISSION: B64 | base64@3.12 | encode/decode(validate) | python.org 2026-11-25 | sup/decision_inventory.py
-# LIBRARY_ADMISSION: Hashing | hashlib@3.12 | sha256 | python.org 2026-11-25 | sup/decision_inventory.py
-# LIBRARY_ADMISSION: TSV | csv@3.12 | owner-ledger-chain.decode | python.org 2026-11-25 | sup/decision_inventory.py
-# LIBRARY_ADMISSION: bounded reads | internal@11502d5 | records.read/locked | source 2026-11-25 | decision_inventory.py
+# LIBRARY_ADMISSION: JSON validation | json@3.12 | loads/object_pairs_hook |
+#     Python 3.12 json docs checked 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Base64 transport | base64@3.12 | encode/decode(validate) |
+#     Python 3.12 base64 docs checked 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Hashing | hashlib@3.12 | sha256 |
+#     Python 3.12 hashlib docs checked 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Chain parsing | csv@3.12 | csv.reader |
+#     Python 3.12 csv docs checked 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Bounded reads | repair_lifecycle@11502d5 | records.read |
+#     source checked 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Ledger locks | owner_record@11502d5 | locked |
+#     source checked 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Dynamic loading | importlib@3.12 | util.spec_from_file_location |
+#     Python 3.12 importlib docs checked 2026-11-25 | sup/decision_inventory.py
 
 def _unique_json_object(pairs):
     result={}
@@ -174,13 +183,17 @@ def complete_snapshot(state):
                     return result
             finally:
                 os.close(chain_fd)
-    except (OSError,ValueError,TypeError,KeyError,AttributeError,RecursionError,csv.Error) as exc:
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,ImportError,RecursionError,csv.Error) as exc:
         raise InventoryUnavailable('owner evidence invalid') from exc
 
 def _snapshot_receipts(state,ledger_text,rows,read):
     import owner_channel
     marker=owner_channel.MARKER
-    update_ids=sorted({match.group(1) for match in marker.finditer(ledger_text)},key=int)
+    update_ids={match.group(1) for match in marker.finditer(ledger_text)}
+    if any(not update_id.isascii() or not update_id.isdecimal() or
+           str(int(update_id))!=update_id for update_id in update_ids):
+        raise ValueError('owner receipt id is noncanonical')
+    update_ids=sorted(update_ids,key=int)
     if not update_ids:
         raise ValueError('owner evidence has no Telegram receipt')
     receipts={}
@@ -211,6 +224,7 @@ def reconcile(state,record):
         fcntl.flock(lock,fcntl.LOCK_EX)
         # Invalidate first: interruption never leaves a verified partial generation.
         (state/'decision-inventory.json').unlink(missing_ok=True)
+        (state/'decision-owner-evidence.json').unlink(missing_ok=True)
         for path in state.iterdir():
             if PATTERN.fullmatch(path.name) and path.name not in files:path.unlink()
         for name,raw in decoded.items():
@@ -220,7 +234,13 @@ def reconcile(state,record):
                 os.replace(tmp,state/name)
             finally:
                 if os.path.exists(tmp):os.unlink(tmp)
-        save(state/'decision-inventory.json',record)
+        evidence=record.get('owner_evidence')
+        if evidence is not None:
+            if not isinstance(evidence,dict):
+                raise ValueError('owner evidence is invalid')
+            save(state/'decision-owner-evidence.json',evidence)
+        inventory={key:record[key] for key in ('version','generation','files')}
+        save(state/'decision-inventory.json',inventory)
 def snapshot_digest(files):return hashlib.sha256(json.dumps(files,sort_keys=True).encode()).hexdigest()
 def publish_current(state,write_callback=None,*,locked=False):
     """Mutate, capture and atomically publish one decision generation."""

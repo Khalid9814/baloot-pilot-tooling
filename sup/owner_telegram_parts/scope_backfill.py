@@ -19,14 +19,21 @@ def adopt(bridge, data):
                 known[saved['reference']] = (section, row)
 
     for item in inventory:
-        block = bridge._owner_api.json.loads(item[4])
-        pair = PAIR.fullmatch(block)
-        fields = bridge._owner_api.pr_scope(pair[2]) if pair else None
-        if not fields:
+        try:
+            block = bridge._owner_api.json.loads(item[4])
+            if not isinstance(block, str):
+                raise ValueError('receipt-block')
+            pair = PAIR.fullmatch(block)
+            fields = bridge._owner_api.pr_scope(pair[2]) if pair else None
+            if not fields:
+                continue
+            if pair[3] != 'اعتمد':
+                continue
+            line = int(item[1].split('-')[0])
+            saved = receipt(line, block)
+        except (IndexError, TypeError, ValueError, KeyError):
+            bridge.audit('refused', reason='legacy-scope-malformed')
             continue
-        if pair[3] != 'اعتمد':
-            continue
-        saved = receipt(int(item[1].split('-')[0]), block)
         ref = saved['reference']
         prior = known.get(ref)
         if prior and prior[1].get('release_binding'):

@@ -1,4 +1,6 @@
 """Idempotent central reconciliation of an exactly observed terminal Task PR."""
+# LIBRARY_ADMISSION: locking | Python 3.12 fcntl | records.locked | stdlib docs read 2026-11-25 | close.py
+# LIBRARY_ADMISSION: transport | project helpers | identity.observe+git | module docs read 2026-11-25 | close.py
 import hashlib
 import json
 import os
@@ -162,14 +164,8 @@ def _resume(state, event_row, journal, wake, admission):
     return outcome
 
 
-def reconcile(state, repo, pr, wake=None):
-    """Close a Task only after exact provider/Git observation and durable replay checks."""
-    if type(pr) is not int or pr <= 0:
-        raise ValueError('positive terminal PR number required')
-    try:
-        observed = identity.observe(repo, pr)
-    except Exception as exc:
-        raise ValueError('terminal remote observation uncertain; custody retained') from exc
+def _reconcile_observed(state, pr, observed, wake, allow_zero=False):
+    """Run the durable close journal for one uniquely selected lease."""
     with records.locked(state):
         matches = []
         provider = observed['pr']
@@ -178,6 +174,8 @@ def reconcile(state, repo, pr, wake=None):
             if (isinstance(row, dict) and
                     (row.get('pr') == pr or row.get('branch') == provider['head']['ref'])):
                 matches.append(row)
+        if not matches and allow_zero:
+            return None
         if len(matches) != 1:
             raise ValueError('exact retained terminal Task binding required')
         first = matches[0]
@@ -219,3 +217,26 @@ def reconcile(state, repo, pr, wake=None):
             records.save(journal_path, journal)
             records.save(barrier, {'event_id': key, 'identity': identity_value})
         return _resume(state, event_row, journal, wake, admission)
+
+
+def _observe(repo, pr):
+    if type(pr) is not int or pr <= 0:
+        raise ValueError('positive terminal PR number required')
+    try:
+        return identity.observe(repo, pr)
+    except Exception as exc:
+        raise ValueError('terminal remote observation uncertain; custody retained') from exc
+
+
+def reconcile(state, repo, pr, wake=None):
+    """Close a Task only after exact provider/Git observation and durable replay checks."""
+    observed = _observe(repo, pr)
+    return _reconcile_observed(state, pr, observed, wake)
+
+
+def reconcile_for_merge(state, repo, pr, wake=None):
+    """Close the unique Task lease associated with a freshly confirmed merge."""
+    observed = _observe(repo, pr)
+    if observed.get('terminal') != 'merged':
+        raise ValueError('exact merged terminal observation required')
+    return _reconcile_observed(state, pr, observed, wake, allow_zero=True)

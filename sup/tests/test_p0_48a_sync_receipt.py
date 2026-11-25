@@ -13,6 +13,7 @@ from unittest.mock import patch
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 import sync_dispatch
+import sync_result as sr
 
 
 class Input:
@@ -74,6 +75,55 @@ class CapturedSave(unittest.TestCase):
         self.assertEqual(self.invoke(), 0)
         saved = json.loads((self.state / 'sync-result.json').read_text())
         self.assertEqual(saved, self.row)
+
+    def publish_real(self):
+        from unittest.mock import patch
+
+        record = {'files': {}, 'authority': {}, 'revision': 'c' * 64}
+        with patch('state_generation.snapshot', return_value=record):
+            with patch.object(sr, 'outstanding', return_value=([], {})):
+                row = sr.publish(self.state, 'ok', self.generation, pr=self.pr)
+        self.revision = row['pr_revisions'][self.pr]
+        return row
+
+    def test_real_publisher_receipt_with_supersedes_admits(self):
+        failure = {'version': 1, 'attempt': 'prior-failure', 'status': 'failed', 'reason': 'prior'}
+        sr._append_history(self.state, failure, self.pr, None)
+
+        row = self.publish_real()
+
+        self.assertEqual(row['supersedes'], ['prior-failure'])
+        self.assertNotIn('overflow_resolves', row)
+        self.assertEqual(self.invoke(row=row), 0)
+
+    def test_real_publisher_receipt_with_overflow_resolves_admits(self):
+        previous = None
+        for index in range(51):
+            pr = self.pr if index == 0 else str(500 + index)
+            previous = {
+                'version': 1,
+                'attempt': f'failure-{index}',
+                'status': 'failed',
+                'reason': 'prior',
+            }
+            sr._append_history(self.state, previous, pr, None)
+
+        (self.state / 'sync-result.json').write_text(json.dumps(previous))
+        (self.state / sr.HISTORY).unlink()
+
+        row = self.publish_real()
+
+        self.assertIn('failure-0', row['overflow_resolves'])
+        self.assertEqual(row['supersedes'], [])
+        self.assertEqual(self.invoke(row=row), 0)
+
+    def test_exact_save_still_refuses_unknown_receipt_key(self):
+        row = dict(self.row, unexpected='not admitted')
+
+        with self.assertRaisesRegex(ValueError, 'invalid sync receipt'):
+            self.invoke(row=row)
+
+        self.assertFalse((self.state / 'sync-result.json').exists())
 
     def test_release_receipt_must_match_exact_request(self):
         rows = (

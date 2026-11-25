@@ -27,6 +27,7 @@ MAX_RUNTIME_JSON_BYTES = 1 * 1024 * 1024
 EXACT_SAVE_PY = '''import argparse
 import fcntl
 import json
+# LIBRARY_ADMISSION: shape | jsonschema@4.10.3 | Draft202012Validator.validate | docs 2026-11-26 | sync_dispatch.py
 import jsonschema
 import os
 from pathlib import Path
@@ -92,7 +93,103 @@ receipt_schema = {
             'additionalProperties': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
         },
         'reason': {'type': 'string'},
-        'expected_quarantines': {'type': 'object'},
+        'expected_quarantines': {
+            'type': 'object',
+            'propertyNames': {'pattern': '^[1-9][0-9]*$'},
+            'additionalProperties': {
+                'type': 'object',
+                'required': ['version', 'pr', 'basis', 'hold_sha256', 'worker_hashes', 'central_hashes'],
+                'properties': {
+                    'version': {'const': 1},
+                    'pr': {'type': 'string', 'pattern': '^[1-9][0-9]*$'},
+                    'basis': {'const': 'central-owner-hold'},
+                    'hold_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                    'worker_hashes': {
+                        'type': 'object',
+                        'additionalProperties': {
+                            'anyOf': [
+                                {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                                {'type': 'null'},
+                            ],
+                        },
+                    },
+                    'central_hashes': {
+                        'type': 'object',
+                        'additionalProperties': {
+                            'anyOf': [
+                                {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                                {'type': 'null'},
+                            ],
+                        },
+                    },
+                },
+                'additionalProperties': False,
+            },
+        },
+        'pr': {'anyOf': [{'type': 'string', 'pattern': '^[1-9][0-9]*$'}, {'type': 'null'}]},
+        'requested_revision': {
+            'anyOf': [{'type': 'string', 'pattern': '^[0-9a-f]{64}$'}, {'type': 'null'}],
+        },
+        'previous': {'type': 'string', 'pattern': '^(|[0-9a-f]{64})$'},
+        'supersedes': {'type': 'array', 'items': {'type': 'string'}},
+        'overflow_resolves': {'type': 'array', 'items': {'type': 'string'}},
+        'chain_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        'history': {
+            'type': 'object',
+            'required': ['version', 'rows'],
+            'properties': {
+                'version': {'const': 1},
+                'rows': {
+                    'type': 'array',
+                    'items': {
+                        'type': 'object',
+                        'required': ['attempt', 'reason', 'previous', 'chain_sha256'],
+                        'properties': {
+                            'attempt': {'type': 'string'},
+                            'kind': {'enum': ['legacy', 'periodic', 'pr', 'overflow']},
+                            'status': {'enum': ['failed', 'deferred', 'ok', 'expected-quarantine']},
+                            'reason': {'type': 'string'},
+                            'pr': {
+                                'anyOf': [{'type': 'string', 'pattern': '^[1-9][0-9]*$'}, {'type': 'null'}],
+                            },
+                            'requested_revision': {
+                                'anyOf': [{'type': 'string', 'pattern': '^[0-9a-f]{64}$'}, {'type': 'null'}],
+                            },
+                            'supersedes': {'type': 'array', 'items': {'type': 'string'}},
+                            'omitted_failures': {
+                                'type': 'array',
+                                'items': {
+                                    'type': 'object',
+                                    'required': ['attempt', 'pr', 'requested_revision'],
+                                    'properties': {
+                                        'attempt': {'type': 'string'},
+                                        'kind': {'enum': ['legacy', 'periodic', 'pr']},
+                                        'pr': {
+                                            'anyOf': [
+                                                {'type': 'string', 'pattern': '^[1-9][0-9]*$'},
+                                                {'type': 'null'},
+                                            ],
+                                        },
+                                        'requested_revision': {
+                                            'anyOf': [
+                                                {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                                                {'type': 'null'},
+                                            ],
+                                        },
+                                    },
+                                    'additionalProperties': False,
+                                },
+                            },
+                            'coverage_required': {'type': 'boolean'},
+                            'previous': {'type': 'string', 'pattern': '^(|[0-9a-f]{64})$'},
+                            'chain_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                        },
+                        'additionalProperties': False,
+                    },
+                },
+            },
+            'additionalProperties': False,
+        },
     },
     'additionalProperties': False,
 }

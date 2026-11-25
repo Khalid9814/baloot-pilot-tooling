@@ -8,7 +8,7 @@ the agents during the packet debate, not requested from the owner.
 """
 # LIBRARY_ADMISSION: JSON | stdlib json 3.12 | loads/read_bytes | docs receipt 2026-11-24 | agreement_inputs.py
 # LIBRARY_ADMISSION: identity | hashlib 3.12 | sha256/encode | docs 2026-11-24 | agreement_inputs.py
-# LIBRARY_ADMISSION: path | os/pathlib 3.12 | PathLike; fspath; Path | docs 2026-11-25 | agreement_inputs.py
+# LIBRARY_ADMISSION: path | pathlib 3.12 | PurePath; Path | docs 2026-11-25 | agreement_inputs.py
 # Direct landed CLI invocations re-attest before executing a writer.
 if __name__ == '__main__':
     from pathlib import Path as _AP3Path
@@ -22,7 +22,7 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePath
 import re
 import subprocess
 import sys
@@ -47,17 +47,9 @@ def question_key(sid, question):
 
 def _clarification_state(owner):
     state = getattr(owner, 'state', None)
-    if not isinstance(state, (str, os.PathLike)):
+    if not isinstance(state, (str, PurePath)):
         return {}
-    # PathLike checks the protocol; fspath checks the value supplied at runtime.
-    # This consumer builds a text path, so non-string filesystem values are ignored.
-    try:
-        raw_path = os.fspath(state)
-    except (TypeError, ValueError, NotImplementedError):
-        return {}
-    if not isinstance(raw_path, str):
-        return {}
-    path = Path(raw_path) / 'owner-telegram-state.json'
+    path = Path(str(state)) / 'owner-telegram-state.json'
     reader = getattr(owner, 'read_file', None)
     if reader is None and not path.exists() and not path.is_symlink():
         return {}

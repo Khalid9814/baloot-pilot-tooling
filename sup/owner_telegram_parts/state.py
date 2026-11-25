@@ -1,4 +1,5 @@
 """Bridge: state methods; dependencies resolve through the public entry."""
+# LIBRARY_ADMISSION: row merge | stdlib dict 3.12 | get; membership; assignment | docs 2026-11-25 | state.py
 
 
 class StateMethods:
@@ -41,6 +42,9 @@ class StateMethods:
                 same_recording = (incoming.get('pending', {}).get('update_id') ==
                     current.get('pending', {}).get('update_id'))
                 if not (correction_recording and not same_recording):
+                    for field in ('clarification', 'clarification_parent'):
+                        if field in current and incoming.get(field) != current[field]:
+                            incoming[field] = current[field]
                     latest.setdefault(section, {})[key] = incoming
                 latest['callback_acks'] = list(dict.fromkeys(
                     latest.get('callback_acks', [])+data.get('callback_acks', [])))

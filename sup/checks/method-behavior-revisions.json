@@ -460,8 +460,14 @@
     "module": "sup/owner_telegram_parts/state.py",
     "name": "save",
     "original_sha256": "3c14a2c0b244536de6bd2a9510d1caf351266b8a11a7bb98979b939c0237dfa7",
-    "adapted_sha256": "74e824a1e7e6fc8a0ae544a5c572e54455c36e523b2304cc9a6cebbbd5406faa",
-    "reason": "B15-07: stale worker snapshots preserve a newer correction recording intent while same-update recovery can finish it."
+    "adapted_sha256": "1a70e3c0911caa84180e09acf825dd2584f5a6892b037f76a6aa453b00201aa0",
+    "reason": "Issue #463: stale workers retain newer clarification bindings and correction intent.",
+    "history": [
+      {
+        "adapted_sha256": "74e824a1e7e6fc8a0ae544a5c572e54455c36e523b2304cc9a6cebbbd5406faa",
+        "reason": "B15-07: stale workers preserve newer correction intent through same-update recovery."
+      }
+    ]
   },
   {
     "entry": "sup/tests/test_landing.py",

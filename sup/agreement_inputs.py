@@ -8,6 +8,7 @@ the agents during the packet debate, not requested from the owner.
 """
 # LIBRARY_ADMISSION: JSON | stdlib json 3.12 | loads/read_bytes | docs receipt 2026-11-24 | agreement_inputs.py
 # LIBRARY_ADMISSION: identity | hashlib 3.12 | sha256/encode | docs 2026-11-24 | agreement_inputs.py
+# LIBRARY_ADMISSION: path | os/pathlib 3.12 | PathLike; fspath; Path | docs 2026-11-25 | agreement_inputs.py
 # Direct landed CLI invocations re-attest before executing a writer.
 if __name__ == '__main__':
     from pathlib import Path as _AP3Path
@@ -46,9 +47,18 @@ def question_key(sid, question):
 
 def _clarification_state(owner):
     state = getattr(owner, 'state', None)
-    if state is None:
+    if not isinstance(state, (str, os.PathLike)):
         return {}
-    path = Path(state) / 'owner-telegram-state.json'
+    if not isinstance(state, str) and not any(
+            callable(base.__dict__.get('__fspath__')) for base in type(state).__mro__):
+        return {}
+    try:
+        raw_path = os.fspath(state)
+    except (TypeError, ValueError, NotImplementedError):
+        return {}
+    if not isinstance(raw_path, str):
+        return {}
+    path = Path(raw_path) / 'owner-telegram-state.json'
     reader = getattr(owner, 'read_file', None)
     if reader is None and not path.exists() and not path.is_symlink():
         return {}

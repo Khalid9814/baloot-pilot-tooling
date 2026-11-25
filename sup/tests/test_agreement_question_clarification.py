@@ -19,7 +19,7 @@ import agreement_inputs
 import owner_telegram
 import plan_remedy
 from owner_telegram_parts import clarification
-
+from sup.tests.support.clarification_round2 import ClarificationRound2Methods
 
 class FakeTransport:
     def __init__(self):
@@ -36,7 +36,7 @@ class FakeTransport:
         return []
 
 
-class Clarification(unittest.TestCase):
+class Clarification(ClarificationRound2Methods, unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

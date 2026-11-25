@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '8e250971e5b916859836b075b3165de3dd93309cb671b776e56c74b12026de3d':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '7fc8998abcc495ff54961235b39df004e0997a79741858de0928c32ddf89b445':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -342,14 +342,14 @@
 ++  # Legacy claim-repair-v1 callers outside prep remain on the 18b allowlist.
 ++  local boot created claim_error claim_status
 ++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
-+@@ -40,5 +86,172 @@
++@@ -40,5 +86,174 @@
 @@ -318,2 +611,3 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 +-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 +-}
-@@ -321,2 +615,179 @@
+@@ -321,2 +615,181 @@
 -+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
 ++    local remote_claim
@@ -449,7 +449,9 @@
 ++    claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" observation-failure pending "$CLAIM_DIAGNOSTIC"
 ++    return "$release_status"
 ++  fi
-++  claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" - delivered ""
+++  if declare -F claim_outcome_record >/dev/null; then
+++    claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" - delivered "" || return 1
+++  fi
 ++  return 0
 ++}
 ++
@@ -478,7 +480,7 @@
 ++    printf '%s' "$diagnostic" | $KW_SSH "$remote" >/dev/null || return 1
 ++    if [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
 ++      python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \
-++        "$outcome" "$delivery" "$diagnostic" >/dev/null
+++        "$outcome" "$delivery" "$diagnostic" >/dev/null || return 1
 ++    fi
 ++  else
 ++    [ -f "$D/sup/claim_outcomes/__init__.py" ] || return 0
@@ -524,14 +526,14 @@
 ++    *) echo "$1 observation failed: ${CLAIM_DIAGNOSTIC:-details unavailable}" ;;
 ++  esac
 ++}
-+@@ -47 +260,3 @@
++@@ -47 +262,3 @@
 +-  local snapshot rc
 ++  local snapshot baseline rc receipt
 ++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
 ++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
-+@@ -49,2 +264,17 @@
++@@ -49,2 +266,17 @@
 +-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +795,20 @@
+@@ -324,2 +797,20 @@
 -+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
 ++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
@@ -551,10 +553,10 @@
 ++  receipt="$S/.claim-refresh-receipt-$1.json"
 ++  if ! python3 - "$receipt" "$snapshot" "$baseline" "$1" "$CLAIM_GENERATION" <<'PYRECEIPT'
 ++import json,re,sys
-+@@ -52,24 +281,0 @@
++@@ -52,24 +283,0 @@
 +-root, pr = Path(sys.argv[1]), sys.argv[2]
 +-def scan():
-@@ -327,2 +816,22 @@
+@@ -327,2 +818,22 @@
 -+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
@@ -576,25 +578,3 @@
 +-            raise ValueError("state moved during read")
 +-        result[name] = dict(data=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest(), mtime_ns=after.st_mtime_ns)
 +-    if not result[f"evidence-{pr}.md"] or not result[f"evidence-{pr}.md"]["data"]:
-+-        raise ValueError("required authoritative evidence missing")
-+-    return result
-+@@ -77,12 +283,55 @@
-@@ -332,6 +841,7 @@
--+    with (root/".claimlock.mutex").open("a") as lock:
--+        fcntl.flock(lock,fcntl.LOCK_EX)
--+        records = scan()
--+        if records != scan():
--+            raise ValueError("state revision changed during snapshot")
--@@ -87,45 +89 @@
-+-    payload = json.dumps(records, sort_keys=True).encode()
-+-    print(json.dumps(dict(pr=pr, sha256=hashlib.sha256(payload).hexdigest(), records=records)))
-+-except (OSError, ValueError) as error:
-+-    print(f"authoritative state unavailable: {error}", file=sys.stderr)
-+-    sys.exit(1)
-+-PYSNAPSHOT
-+-  then rm -f "$snapshot"; return 1; fi
-@@ -340 +850,56 @@
---from pathlib import Path
-++    row=json.loads(Path(sys.argv[1]).read_bytes())
-++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
-++    baseline=json.loads(Path(sys.argv[3]).read_bytes())

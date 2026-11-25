@@ -180,7 +180,9 @@ release_pr() {
     claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" observation-failure pending "$CLAIM_DIAGNOSTIC"
     return "$release_status"
   fi
-  claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" - delivered ""
+  if declare -F claim_outcome_record >/dev/null; then
+    claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" - delivered "" || return 1
+  fi
   return 0
 }
 
@@ -209,7 +211,7 @@ claim_outcome_record() {
     printf '%s' "$diagnostic" | $KW_SSH "$remote" >/dev/null || return 1
     if [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
       python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \
-        "$outcome" "$delivery" "$diagnostic" >/dev/null
+        "$outcome" "$delivery" "$diagnostic" >/dev/null || return 1
     fi
   else
     [ -f "$D/sup/claim_outcomes/__init__.py" ] || return 0

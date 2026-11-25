@@ -116,6 +116,10 @@ if [ "${SSH_FAIL:-0}" != 0 ]; then
   echo 'ssh mirror diagnostic' >&2
   exit 1
 fi
+if [ "${SSH_PROBE_FAIL:-0}" != 0 ] && [[ "$1" == *"if [ -f"* ]]; then
+  echo 'ssh outcome probe diagnostic' >&2
+  exit 1
+fi
 case "$1" in
   *claim_outcomes*)
     if [ "${SSH_RECORD_FAIL:-0}" != 0 ] && [[ "$1" == *" record "* ]]; then
@@ -411,6 +415,50 @@ bash -c "$1"
         row = next(item for item in self.outcome_rows() if item["operation"] == "release")
         self.assertEqual(row["delivery"], "pending")
         self.assertEqual(row["stderr"], "release diagnostic")
+
+    def test_release_outcome_probe_failure_keeps_claim_context(self):
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'CLAIM_GENERATION=0123456789abcdef0123456789abcdef\n'
+            'CLAIM_TOKEN=abcdef0123456789abcdef0123456789\n'
+            'release_pr 41\n'
+            'status=$?\n'
+            'printf "STATUS=%s GENERATION=%s TOKEN=%s\\n" "$status" "$CLAIM_GENERATION" "$CLAIM_TOKEN"\n',
+            {"BALOOT_HOST": "sknana", "SSH_PROBE_FAIL": "1"},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("STATUS=1 GENERATION=0123456789abcdef0123456789abcdef", result.stdout)
+        self.assertIn("TOKEN=abcdef0123456789abcdef0123456789", result.stdout)
+        rows = [item for item in self.outcome_rows() if item["operation"] == "release"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["delivery"], "pending")
+
+    def test_release_local_final_update_failure_is_reported(self):
+        module = self.directory / "sup" / "claim_outcomes" / "__init__.py"
+        real_module = module.read_bytes()
+        backup = module.with_name("real_claim_outcomes.py")
+        backup.write_bytes(real_module)
+        count = self.root / "local-record-count"
+        module.write_text(
+            "from pathlib import Path\n"
+            f"real = Path({str(backup)!r})\n"
+            f"count = Path({str(count)!r})\n"
+            "calls = int(count.read_text()) if count.exists() else 0\n"
+            "count.write_text(str(calls + 1))\n"
+            "if calls == 1:\n"
+            "    raise SystemExit(19)\n"
+            "exec(compile(real.read_bytes(), str(real), 'exec'))\n"
+        )
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'CLAIM_GENERATION=0123456789abcdef0123456789abcdef\n'
+            'CLAIM_TOKEN=abcdef0123456789abcdef0123456789\n'
+            'release_pr 41\n',
+            {"BALOOT_HOST": "sknana"},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.outcome_rows()[0]["delivery"], "pending")
+        self.assertEqual(self.outcome_rows(self.remote_state)[0]["delivery"], "delivered")
 
     def test_release_outcome_clears_after_successful_retry(self):
         result = self.shell(

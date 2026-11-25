@@ -15,6 +15,45 @@ if [ -s "$S/current" ]; then
   info=$(gh pr view "$pr" -R "$R" --json state,headRefOid,mergeable) || { log "gh view failed"; exit 0; }
   state=$(echo "$info" | jq -r .state)
   if [ "$state" = MERGED ]; then
+    _task_close_hold="$S/ESCALATE-task-close-$pr"
+    _task_close_missing="$S/task-close-missing-repo-$pr"
+    _task_close_refusal="$S/task-close-refusal-$pr"
+    _task_close_missing_alert="$S/task-close-alert-missing-repo-$pr"
+    _task_close_refusal_alert="$S/task-close-alert-refusal-$pr"
+    _task_close_clear() {
+      rm -f "$_task_close_hold" "$_task_close_missing_alert" "$_task_close_refusal_alert"
+    }
+    if [ ! -d "$W/repo" ]; then
+      printf 'PR %s merged; Task close waits for checkout %s\n' "$pr" "$W/repo" > "$_task_close_hold"
+      touch "$_task_close_missing"
+      if [ ! -e "$_task_close_missing_alert" ]; then
+        tg "⚠️ PR #$pr merged; Task close waits for checkout $W/repo"
+        touch "$_task_close_missing_alert"
+      fi
+      log "PR #$pr merged Task close held: checkout unavailable at $W/repo"
+      exit 0
+    fi
+    if [ -e "$_task_close_missing" ]; then
+      rm -f "$_task_close_missing" "$_task_close_missing_alert"
+    fi
+    _task_close_output="$W/task-close-$pr.log"
+    if ! /usr/bin/python3 -B \
+      "$D/sup/task_close/cli.py" \
+      --state "$S" \
+      --repo "$W/repo" \
+      --pr "$pr" >"$_task_close_output" 2>&1; then
+      _task_close_reason=$(head -c 240 "$_task_close_output")
+      printf 'PR %s merged; Task close refused: %s\n' "$pr" "$_task_close_reason" > "$_task_close_hold"
+      touch "$_task_close_refusal"
+      if [ ! -e "$_task_close_refusal_alert" ]; then
+        tg "⚠️ PR #$pr merged; Task close needs supervisor: $_task_close_reason"
+        touch "$_task_close_refusal_alert"
+      fi
+      log "PR #$pr merged Task close refused: $_task_close_reason"
+      exit 0
+    fi
+    _task_close_clear
+    rm -f "$_task_close_missing" "$_task_close_refusal" "$S/ESCALATE-task-close-$pr"
     merged=$((merged + 1)); echo "$merged" > "$S/merged"; rm -f "$S/current" "$S/fix" "$S/reviewed"
     log "PR #$pr merged ($merged/$GOAL)"; tg "✅ اندمج PR #$pr ($merged/$GOAL)"
     # Owner 2026-10-23: keep the Issue #1476 tracker current after every merge (async; log: tracker.log).

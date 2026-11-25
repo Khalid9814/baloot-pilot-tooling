@@ -88,15 +88,8 @@ claim_pr() {
     remote_claim+=" '$boot' '$created'"
     CLAIM_LEASE_RESULT=$($KW_SSH "$remote_claim" 2>"$claim_error") || {
       claim_status=$?
-      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$claim_error")
+      claim_capture_failure "$claim_status" "$claim_error"
       rm -f "$claim_error"
-      case "$claim_status" in
-        11) CLAIM_OUTCOME=held-lease ;;
-        12) CLAIM_OUTCOME=stopped-incident ;;
-        13) CLAIM_OUTCOME=busy-lease ;;
-        *) CLAIM_OUTCOME=observation-failure ;;
-      esac
-      [ "$CLAIM_OUTCOME" = observation-failure ] || CLAIM_DIAGNOSTIC=""
       if declare -F claim_outcome_record >/dev/null; then
         claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
       fi
@@ -105,15 +98,8 @@ claim_pr() {
   else
     CLAIM_LEASE_RESULT=$(bash "$D/sup/claim.sh" claim-repair-leased-v1 "$1" khalidWorks $$ 2>"$claim_error") || {
       claim_status=$?
-      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$claim_error")
+      claim_capture_failure "$claim_status" "$claim_error"
       rm -f "$claim_error"
-      case "$claim_status" in
-        11) CLAIM_OUTCOME=held-lease ;;
-        12) CLAIM_OUTCOME=stopped-incident ;;
-        13) CLAIM_OUTCOME=busy-lease ;;
-        *) CLAIM_OUTCOME=observation-failure ;;
-      esac
-      [ "$CLAIM_OUTCOME" = observation-failure ] || CLAIM_DIAGNOSTIC=""
       if declare -F claim_outcome_record >/dev/null; then
         claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
       fi
@@ -135,18 +121,34 @@ print(record["token"])
   [ "${#lease_values[@]}" = 2 ] || return 1
   CLAIM_GENERATION=${lease_values[0]}
   CLAIM_TOKEN=${lease_values[1]}
-  if declare -F claim_outcome_record >/dev/null; then
-    claim_outcome_record "$1" claim "$CLAIM_GENERATION" - reconciled ""
-  fi
   if declare -F claim_outcome_resolve >/dev/null; then
-    claim_outcome_resolve "$1" || return 1
+    claim_outcome_resolve "$1" || {
+      claim_release_after_acquisition_failure "$1"
+    }
   fi
   unset CLAIM_LEASE_RESULT
   [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]] && [[ "$CLAIM_TOKEN" =~ ^[0-9a-f]{32}$ ]] || return 1
   if ! claim_fence "$1"; then
-    release_pr "$1"
-    return 1
+    claim_release_after_acquisition_failure "$1"
   fi
+}
+claim_capture_failure() {
+  local claim_status=$1 error=$2 claim_class
+  CLAIM_DIAGNOSTIC=$(tail -c 2048 "$error")
+  claim_class=$(sed -n 's/^CLAIM_OUTCOME=//p' "$error" | tail -n 1)
+  case "$claim_class:$claim_status" in
+    held-lease:*) CLAIM_OUTCOME=held-lease ;;
+    busy-lease:*) CLAIM_OUTCOME=busy-lease ;;
+    *:12) CLAIM_OUTCOME=stopped-incident ;;
+    *) CLAIM_OUTCOME=observation-failure ;;
+  esac
+  [ "$CLAIM_OUTCOME" = observation-failure ] || CLAIM_DIAGNOSTIC=""
+}
+claim_release_after_acquisition_failure() {
+  if release_pr "$1"; then
+    unset CLAIM_TOKEN CLAIM_GENERATION CLAIM_LEASE_RESULT
+  fi
+  return 1
 }
 release_pr() {
   [ -n "${1:-}" ] || return 0
@@ -181,16 +183,27 @@ release_pr() {
   return 0
 }
 
+claim_outcomes_availability() {
+  local remote_probe
+  remote_probe="if [ -f '${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py' ]"
+  remote_probe+=$'\nthen\n  printf PRESENT\nelse\n  printf MISSING\nfi'
+  $KW_SSH "$remote_probe"
+}
+
 claim_outcome_record() {
   local pr=$1 operation=$2 incident=$3 outcome=$4 delivery=$5 diagnostic=${6:-}
   [ -n "$pr" ] || return 0
   local state=${S:-/tmp}
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    local availability
+    availability=$(claim_outcomes_availability) || return 1
+    [ "$availability" = PRESENT ] || return 0
     local remote
     remote="python3 -B '${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'"
     remote+=" '$KW_S' '$pr' '$operation' '$incident' record '$outcome' '$delivery' --stderr-stdin"
     printf '%s' "$diagnostic" | $KW_SSH "$remote" >/dev/null
   else
+    [ -f "$D/sup/claim_outcomes/__init__.py" ] || return 0
     python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \
       "$outcome" "$delivery" "$diagnostic" >/dev/null
   fi
@@ -199,11 +212,15 @@ claim_outcome_record() {
 claim_outcome_resolve() {
   local pr=$1 state=${S:-/tmp}
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    local availability
+    availability=$(claim_outcomes_availability) || return 1
+    [ "$availability" = PRESENT ] || return 0
     local remote
     remote="python3 -B '${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'"
     remote+=" '$KW_S' '$pr' claim - resolve"
     $KW_SSH "$remote" >/dev/null
   else
+    [ -f "$D/sup/claim_outcomes/__init__.py" ] || return 0
     python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" claim - resolve >/dev/null
   fi
 }

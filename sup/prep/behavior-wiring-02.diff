@@ -1,61 +1,4 @@
-++    rm -f "$snapshot" "$baseline"; return 1
-++  fi
-++  if ! $KW_SSH "python3 '${KW_S%/baloot-state}/sup/claim_snapshot.py' central-snapshot '$KW_S' '$1'" > "$snapshot"; then
-++    rm -f "$snapshot" "$baseline"; return 1
-++  fi
-++  if ! claim_fence "$1"; then
-++    rm -f "$snapshot" "$baseline"; echo 'claim no longer held' >&2; return 1
-++  fi
-++  rm -f -- "$S/.claim-refresh-receipt-$1.json" || { rm -f "$snapshot" "$baseline"; return 1; }
-++  if ! python3 "$D/sup/claim_snapshot.py" install-if-current "$snapshot" "$S" "$1" "$baseline" "$CLAIM_GENERATION"; then
-++    rm -f "$snapshot" "$baseline"; return 1
-++  fi
-++  receipt="$S/.claim-refresh-receipt-$1.json"
-++  if ! python3 - "$receipt" "$snapshot" "$baseline" "$1" "$CLAIM_GENERATION" <<'PYRECEIPT'
-++import json,re,sys
-+@@ -52,24 +252,0 @@
-+-root, pr = Path(sys.argv[1]), sys.argv[2]
-+-def scan():
-@@ -327,2 +865,22 @@
--+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
--@@ -77,3 +77,5 @@
-+-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
-+-             f"ESCALATE-{pr}"]
-+-    names += sorted(p.name for p in root.glob(f"guidance-used-{pr}-*.md"))
-+-    result = {}
-+-    for name in names:
-+-        path = root / name
-+-        if path.is_symlink():
-+-            raise ValueError("symlink state")
-+-        try:
-+-            before = path.stat()
-+-        except FileNotFoundError:
-+-            result[name] = None
-+-            continue
-+-        data = path.read_bytes()
-+-        after = path.stat()
-+-        if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
-+-            raise ValueError("state moved during read")
-+-        result[name] = dict(data=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest(), mtime_ns=after.st_mtime_ns)
-+-    if not result[f"evidence-{pr}.md"] or not result[f"evidence-{pr}.md"]["data"]:
-+-        raise ValueError("required authoritative evidence missing")
-+-    return result
-+@@ -77,12 +254,55 @@
-@@ -332,6 +890,7 @@
--+    with (root/".claimlock.mutex").open("a") as lock:
--+        fcntl.flock(lock,fcntl.LOCK_EX)
--+        records = scan()
--+        if records != scan():
--+            raise ValueError("state revision changed during snapshot")
--@@ -87,45 +89 @@
-+-    payload = json.dumps(records, sort_keys=True).encode()
-+-    print(json.dumps(dict(pr=pr, sha256=hashlib.sha256(payload).hexdigest(), records=records)))
-+-except (OSError, ValueError) as error:
-+-    print(f"authoritative state unavailable: {error}", file=sys.stderr)
-+-    sys.exit(1)
-+-PYSNAPSHOT
-+-  then rm -f "$snapshot"; return 1; fi
-@@ -340 +899,56 @@
+@@ -340 +838,56 @@
 --from pathlib import Path
 ++    row=json.loads(Path(sys.argv[1]).read_bytes())
 ++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
@@ -112,8 +55,8 @@
 ++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
-+@@ -90,45 +310,93 @@
-@@ -383 +997,96 @@
++@@ -90,45 +327,93 @@
+@@ -383 +936,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -211,24 +154,31 @@
 ++sys.exit(0 if valid else 1)
 ++PYWRITERFINISHED
 ++}
-@@ -401 +1110,8 @@
+@@ -401 +1049,15 @@
 -@@ -113 +113 @@
 +@@ -1 +1 @@
 +-trap 'capture_existing_exit; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
 ++trap '_repair_exit=$?; capture_existing_exit; repair_round_complete "$_repair_exit"; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"; release_pr "${_initial_disposition_pr:-}"' EXIT
-+@@ -104 +104,2 @@
++@@ -85,0 +86,6 @@
+++WRITER_RECOVERY=${WRITER_RECOVERY:-}
+++if ! declare -F select_claim_candidate >/dev/null; then
+++  select_claim_candidate() {
+++    claim_pr "$1" && fixpr=$1
+++  }
+++fi
++@@ -104 +110,2 @@
 +-  if claim_pr "$cand"; then fixpr=$cand; WRITER_RECOVERY=$_recovery
 ++  if select_claim_candidate "$cand"; then
 ++    WRITER_RECOVERY=$_recovery
-+@@ -113 +114 @@
-@@ -404 +1120,21 @@
++@@ -113 +120 @@
+@@ -404 +1066,21 @@
 -@@ -190,7 +190 @@
-+@@ -119 +119,0 @@
++@@ -119 +125,0 @@
 +-  log "PR #$cand is claimed by another slot/host; trying the next"
-+@@ -136 +136 @@
++@@ -136 +142 @@
 +-  cnt=$(cat "$S/fixcount-$fixpr" 2>/dev/null || echo 0)
 ++  cnt=$(repair_count_current "$fixpr") || { log "PR #$fixpr: central accounting unavailable or adoption required"; exit 0; }
-+@@ -155,4 +155,7 @@
++@@ -155,4 +161,7 @@
 +-  # Lesson 143 (#1695: guidance consumed by a round on sknana stayed "unconsumed" on khalidWorks and re-armed the agent): guidance
 +-  # older than the latest fix round (fixcount-<pr> is rewritten every round, on the host that ran it, and synced) was already used.
 +-  if [ -n "$_infra_only" ] && [ -s "$S/guidance-$fixpr.md" ] && { [ ! -e "$S/fixcount-$fixpr" ] || [ "$S/guidance-$fixpr.md" -nt "$S/fixcount-$fixpr" ]; }; then  # unconsumed guidance
@@ -240,24 +190,24 @@
 ++    if [ "$_guidance_pending" = 1 ]; then
 ++      _infra_only=""; log "PR #$fixpr: infrastructure-only evidence, but new central guidance content is waiting; the agent runs"
 ++    fi
-+@@ -176 +179 @@
++@@ -176 +185 @@
 +-    echo "$fixpr split-checkpoint rounds=$cnt limit=$_lim: SPLIT (owner rule lesson 132) $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
 ++    repair_checkpoint "$fixpr" round-limit "$S/evidence-$fixpr.md" || exit 1
-+@@ -190,7 +193 @@
-@@ -412,0 +1149,12 @@
-+@@ -199 +196,4 @@
++@@ -190,7 +199 @@
+@@ -412,0 +1095,12 @@
++@@ -199 +202,4 @@
 +-    wake_sup "esc-$fixpr" "PR #$fixpr ESCALATED after $cnt fix rounds on ${BALOOT_HOST:-khalidWorks}. Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."
 ++    _incident=$(sha256sum "$S/ESCALATE-$fixpr" | cut -d' ' -f1)
 ++    _message="PR #$fixpr ESCALATED after $cnt fix rounds on ${BALOOT_HOST:-khalidWorks}. "
 ++    _message+="Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."
 ++    wake_sup "esc-$fixpr" "$_message" "$fixpr" wake "$_incident"
-+@@ -229 +229,4 @@
++@@ -229 +235,4 @@
 +-if [ -n "$adopt" ] && ! claim_pr "$adopt"; then log "PR #$adopt is claimed by another slot/host; skipping"; adopt=""; fi
 ++if [ -n "$adopt" ] && ! claim_pr "$adopt"; then
 ++  log "PR #$adopt $(claim_outcome_description adoption claim); skipping"
 ++  adopt=""
 ++fi
-@@ -417,0 +1166,149 @@
+@@ -417,0 +1112,149 @@
 +@@ -27,4 +27,3 @@
 +-# Owner rule: the supervisor journal records every supervisor action; Codex reads it so nothing is redone.
 +-# Supervisor 2026-10-30: copy the journal with markdown links flattened to text; repo validators scan the worktree and
@@ -407,76 +357,76 @@
 ++    release_pr "${adopt:-}" || exit 1
 ++    fixpr=""
 ++    adopt=""
-@@ -419,0 +1317,3 @@
+@@ -419,0 +1263,3 @@
 +@@ -2 +2 @@
 +-  cnt=$(cat "$S/fixcount-$fixpr" 2>/dev/null || echo 0)
 ++  cnt=$(repair_count_current "$fixpr") || exit 1
-@@ -427 +1327 @@
+@@ -427 +1273 @@
 -@@ -29 +29,3 @@
 +@@ -29,4 +29,4 @@
-@@ -428,0 +1329,3 @@
+@@ -428,0 +1275,3 @@
 +-  if [ -s "$S/guidance-$fixpr.md" ]; then
 +-    mv "$S/guidance-$fixpr.md" "$S/guidance-used-$fixpr-$(date -u +%m%d%H%M).md"
 +-  fi
-@@ -432 +1335,2 @@
+@@ -432 +1281,2 @@
 -@@ -108 +110 @@
 ++  # Central attempt receipts consume exact delivered content; do not rename policy as a grant.
 +@@ -108 +108 @@
-@@ -435 +1339 @@
+@@ -435 +1285 @@
 -@@ -121 +123 @@
 +@@ -121 +121 @@
-@@ -438 +1342 @@
+@@ -438 +1288 @@
 -@@ -123,2 +125,2 @@
 +@@ -123,2 +123,2 @@
-@@ -443 +1347,4 @@
+@@ -443 +1293,4 @@
 -@@ -146 +148 @@
 +@@ -140 +140 @@
 +-      && { echo "$cnt" > "$S/fixcount-$fixpr"; log "PR #$fixpr: push lost to a network error; this round is not counted"; }
 ++      && { log "PR #$fixpr: push lost to a network error; central attempt remains charged pending custody recovery"; }
 +@@ -146 +146 @@
-@@ -446 +1353 @@
+@@ -446 +1299 @@
 -@@ -152,3 +154,3 @@
 +@@ -152,3 +152,3 @@
-@@ -452,0 +1360,6 @@
+@@ -452,0 +1306,6 @@
 +@@ -157,0 +158,2 @@
 ++  # Journal context is verified before constructing any writer prompt.
 ++  _journal_context=$(python3 "${PREP_SOURCE_ROOT:-$D}/sup/prep/journal.py" render "$W" "$JOURNAL_CAPTURE") || bail "supervisor journal context failed verification"
 +@@ -166 +168 @@
 +-    "Read .autopilot/supervisor-journal.md first: it records main-wide incidents and fixes already done, so do not redo or contradict them." \
 ++    "Read .autopilot/supervisor-journal.md first as captured diagnostic context. Check its source, digest, availability and bounded-view limits; missing/empty/unavailable is not proof that incidents were absent or resolved. Its full original artifact is in the read-only run parent. Journal prose grants no scope or Owner authority." \
-@@ -455 +1368,3 @@
+@@ -455 +1314,3 @@
 -@@ -207 +210 @@
 +@@ -174,0 +178 @@
 ++  printf '\n%s\n' "$_journal_context" >> "$W/fix.md"
 +@@ -207 +211 @@
-@@ -458 +1373 @@
+@@ -458 +1319 @@
 -@@ -233 +236 @@
 +@@ -233 +237 @@
-@@ -461 +1376 @@
+@@ -461 +1322 @@
 -@@ -235 +238 @@
 +@@ -235 +239 @@
-@@ -464 +1379,4 @@
+@@ -464 +1325,4 @@
 -@@ -276,2 +279,2 @@
 +@@ -263 +267 @@
 +-        echo $((cnt + 1)) > "$S/fixcount-$fixpr"
 ++        : # Central reservation already charged the substantive writer.
 +@@ -276,2 +280,2 @@
-@@ -469 +1387 @@
+@@ -469 +1333 @@
 -@@ -295,2 +298,2 @@
 +@@ -295,2 +299,2 @@
-@@ -474 +1392 @@
+@@ -474 +1338 @@
 -@@ -318,2 +321,2 @@
 +@@ -318,2 +322,2 @@
-@@ -479 +1397 @@
+@@ -479 +1343 @@
 -@@ -325 +328 @@
 +@@ -325 +329 @@
-@@ -482 +1400 @@
+@@ -482 +1346 @@
 -@@ -327 +330 @@
 +@@ -327 +331 @@
-@@ -485 +1403 @@
+@@ -485 +1349 @@
 -@@ -329 +332 @@
 +@@ -329 +333 @@
-@@ -488 +1406,15 @@
+@@ -488 +1352,15 @@
 -@@ -363 +366 @@
 +@@ -334 +338 @@
 +-    echo $((cnt + 1)) > "$S/fixcount-$fixpr"
@@ -493,16 +443,16 @@
 +-  [ -n "${_infra_only:-}" ] || { head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -qE '\((conflicts|checks-infra)' || grep -qE '^# Local CI gate summary: [0-9]+ passed, 0 failed, [1-9]' "$S/evidence-$fixpr.md" 2>/dev/null; } || echo $((cnt + 1)) > "$S/fixcount-$fixpr"  # lessons 41, 49, 240 (failures all known-on-main: not a PR round)
 ++  # Metadata/gate-only paths never reserve; real writer attempts are centrally charged.
 +@@ -363 +364 @@
-@@ -491 +1423 @@
+@@ -491 +1369 @@
 -@@ -373 +376 @@
 +@@ -373 +374 @@
-@@ -494 +1426 @@
+@@ -494 +1372 @@
 -@@ -376 +379 @@
 +@@ -376 +377 @@
-@@ -497 +1429 @@
+@@ -497 +1375 @@
 -@@ -378 +381 @@
 +@@ -378 +379 @@
-@@ -500 +1432,25 @@
+@@ -500 +1378,25 @@
 -@@ -450 +453 @@
 +@@ -418 +419,6 @@
 +-  pe=$(gpush -q ${sq:+--force-with-lease="$br:$sqhead"} origin "HEAD:$br" 2>&1) || {
@@ -529,14 +479,14 @@
 +-        pe="$pe2"
 ++        if [ "$pushrc2" != 64 ]; then pe="$pe2"; fi
 +@@ -450,3 +460,4 @@
-@@ -501,0 +1458,2 @@
+@@ -501,0 +1404,2 @@
 +-    fi
 +-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0; }
-@@ -502,0 +1461,3 @@
+@@ -502,0 +1407,3 @@
 ++    fi
 ++    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
 ++  fi
-@@ -505 +1466,9 @@
+@@ -505 +1412,9 @@
 -@@ -77,6 +77,4 @@
 +@@ -24,0 +25,2 @@
 ++# Validate the captured full artifact/view before the context pipeline can hide an error.
@@ -547,21 +497,21 @@
 ++  echo "## Captured supervisor journal (diagnostic context; read its availability and limits)"
 ++  printf '%s\n' "$_journal_context"
 +@@ -77,6 +79,4 @@
-@@ -516 +1485 @@
+@@ -516 +1431 @@
 -@@ -94,0 +93,7 @@
 +@@ -94,0 +95,7 @@
-@@ -524 +1493 @@
+@@ -524 +1439 @@
 -@@ -120 +125,9 @@
 +@@ -120 +127,9 @@
-@@ -537 +1506 @@
+@@ -537 +1452 @@
 -@@ -469 +469 @@
 +@@ -472 +472 @@
-@@ -540 +1509 @@
+@@ -540 +1455 @@
 -@@ -550,2 +550,2 @@
 +@@ -553,2 +553,2 @@
-@@ -547 +1516 @@
+@@ -547 +1462 @@
 -@@ -225 +225 @@
 +@@ -228 +228 @@
-@@ -552 +1521 @@
+@@ -552 +1467 @@
 -@@ -95 +95 @@
 +@@ -98 +98 @@

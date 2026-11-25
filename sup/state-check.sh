@@ -10,15 +10,8 @@ esac
 #     slot re-evaluates it); prepared+needs-fix together -> drop prepared.
 #  I2 every queued packet has TASK_CODE and parseable gate lines (GATE-MERGED: numbers; GATE-TASK-MERGED: codes).
 set -uo pipefail
-D=${BALOOT_STATE_CHECK_ROOT:-/home/khalid/work/baloot-autopilot3}
-S=$D/baloot-state
-R=Khalid9814/baloot-platform
-outcomes="$D/sup/claim_outcomes/__init__.py"
+D=/home/khalid/work/baloot-autopilot3; S=$D/baloot-state; R=Khalid9814/baloot-platform
 log() { echo "$(date -u +%FT%TZ) [state-check] $*" >> "$D/baloot-log.txt"; }
-if ! python3 -B "$outcomes" "$S" 0 check - reconcile \
-  >> "$D/baloot-log.txt" 2>&1; then
-  log "pending outcome reconciliation failed"
-fi
 gh pr list -R "$R" --state open --limit 200 --label autopilot --json number,labels --jq '.[] | "\(.number) \([.labels[].name] | join(","))"' 2>/dev/null |
 while read -r n labs; do
   # the PR in the merge slot (baloot-state/current) legitimately carries no state label while it merges
@@ -53,31 +46,12 @@ OWNER_PHASE
      && ls "$S"/ESCALATE-"$n".handled* > /dev/null 2>&1 && ! ls "$S"/ESCALATE-"$n".handled* 2>/dev/null | grep -E "split|close|supersed|stop" >/dev/null; then
     disposition=$(PYTHONPATH="$D/sup${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m disposition.store "$S" "$n" 2>/dev/null)
     if [ "$disposition" = valid ]; then
-      incident=$(sha256sum "$S/.owner-release-$n.json" | cut -d' ' -f1)
-      error=$(mktemp "$S/.unhold-$n.XXXXXX")
-      if bash "$D/sup/unhold.sh" "$n" needs-fix > /dev/null 2>"$error"; then
-        python3 -B "$outcomes" "$S" "$n" unhold "$incident" record - delivered "" >/dev/null
-        log "PR #$n completed disposition -> released to needs-fix (I3)"
-      else
-        diagnostic=$(tail -c 2048 "$error")
-        python3 -B "$outcomes" "$S" "$n" unhold "$incident" record observation-failure pending "$diagnostic" >/dev/null
-        log "PR #$n unhold failed; retry pending: $diagnostic"
-      fi
-      rm -f "$error"
+      bash "$D/sup/unhold.sh" "$n" needs-fix > /dev/null 2>&1 && log "PR #$n completed disposition -> released to needs-fix (I3)"
     elif [ "$disposition" = legacy ] && [ ! -e "$S/.legacy-disposition-rescue-$n" ]; then
-      handled=$(find "$S" -maxdepth 1 -name "ESCALATE-$n.handled*" -type f | sort | tail -n 1)
-      incident=$(sha256sum "$handled" | cut -d' ' -f1)
-      error=$(mktemp "$S/.unhold-$n.XXXXXX")
-      if bash "$D/sup/unhold.sh" "$n" needs-fix > /dev/null 2>"$error"; then
+      if bash "$D/sup/unhold.sh" "$n" needs-fix > /dev/null 2>&1; then
         : > "$S/.legacy-disposition-rescue-$n"
-        python3 -B "$outcomes" "$S" "$n" unhold "$incident" record - delivered "" >/dev/null
         log "PR #$n legacy-handled-without-record"
-      else
-        diagnostic=$(tail -c 2048 "$error")
-        python3 -B "$outcomes" "$S" "$n" unhold "$incident" record observation-failure pending "$diagnostic" >/dev/null
-        log "PR #$n legacy unhold failed; retry pending: $diagnostic"
       fi
-      rm -f "$error"
     fi
   fi
 done

@@ -83,6 +83,12 @@ if [ "${BALOOT_HOST:-khalidWorks}" = khalidWorks ] && [ -n "$ORDERED" ]; then
   fi
 fi
 # Recovery candidates still take the normal cross-host claim and fresh label checks.
+WRITER_RECOVERY=${WRITER_RECOVERY:-}
+if ! declare -F select_claim_candidate >/dev/null; then
+  select_claim_candidate() {
+    claim_pr "$1" && fixpr=$1
+  }
+fi
 _writer_recoveries=$(writer_verification_candidates)
 for _rp in $(printf '%s\n' "$_writer_recoveries" | awk '{print $1}'); do
   case " $ORDERED " in *" $_rp "*) ;; *) ORDERED="$ORDERED $_rp" ;; esac

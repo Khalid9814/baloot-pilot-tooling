@@ -75,3 +75,22 @@ def retire_dead(state,pr):
             working.unlink();return True
         return True
     except (OSError,ValueError,KeyError,TypeError,UnicodeError,RecursionError):return False
+
+def held(state,pr):
+    from repair_lifecycle.records import read
+    lease=Path(state)/f'claimlock-{pr}'
+    try:
+        holder=read(lease/'holder',512)
+        identity=read(lease/'identity.json',4096,missing=None)
+        host,pid=holder.decode('utf-8').split()
+        row=json.loads(identity.decode('utf-8'))
+        keys=set(row) if isinstance(row,dict) else set()
+        valid=keys in ({'pid','boot','created'},{'pid','boot','created','observed'})
+        valid=valid and type(row.get('pid')) is int and row['pid']==int(pid) and row['pid']>0
+        valid=valid and isinstance(row.get('boot'),str) and bool(row['boot'])
+        valid=valid and type(row.get('created')) in (int,float) and math.isfinite(row['created'])
+        valid=valid and ('observed' not in row or (type(row['observed']) in (int,float) and
+                                                   math.isfinite(row['observed'])))
+        return bool(valid and host in ('khalidWorks','sknana') and not dead(state,host,row))
+    except (AttributeError,OSError,ValueError,KeyError,TypeError,UnicodeError,RecursionError):
+        return False

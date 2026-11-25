@@ -1,5 +1,6 @@
 """Durable, identity-bound claim and escalation delivery outcomes."""
 
+import argparse
 import fcntl
 import hashlib
 import json
@@ -109,61 +110,25 @@ def resolve_pending(state, pr, operation):
             for row in rows if row.get("pr") == int(pr) and row.get("operation") == operation]
 
 
-def reconcile(state):
-    changed = []
-    for row in pending(state):
-        pr = row["pr"]
-        operation = row["operation"]
-        incident = row["incident"]
-        target = path_for(state, pr, operation, incident)
-        if operation == "claim":
-            lease = Path(state) / f"claimlock-{pr}"
-            if not lease.exists() and not lease.is_symlink():
-                changed.append(record(state, pr, operation, incident, delivery="reconciled"))
-        elif operation == "mirror":
-            marker = Path(state) / f"ESCALATE-{pr}"
-            if marker.is_file() and hashlib.sha256(marker.read_bytes()).hexdigest() == incident:
-                changed.append(record(state, pr, operation, incident, delivery="delivered"))
-        elif operation == "wake":
-            for receipt_path in sorted(target.parent.glob(target.name + ".receipt-*")):
-                if receipt_path.is_symlink():
-                    continue
-                try:
-                    receipt = json.loads(receipt_path.read_bytes())
-                except (OSError, ValueError):
-                    continue
-                attempt = receipt_path.name.rsplit(".receipt-", 1)[-1]
-                if receipt.get("attempt") != attempt:
-                    continue
-                if receipt.get("status") == "success":
-                    changed.append(record(state, pr, operation, incident, delivery="delivered"))
-                    break
-                if receipt.get("status") in ("failure", "uncertain"):
-                    message = f"wake notifier terminal status: {receipt['status']}"
-                    changed.append(record(state, pr, operation, incident,
-                                          outcome="observation-failure", stderr=message))
-    return changed
-
 
 if __name__ == "__main__":
-    if sys.argv[-1:] == ["reconcile"]:
-        print(json.dumps(reconcile(sys.argv[1]), sort_keys=True))
-        raise SystemExit(0)
-    _, state, pr, operation, incident, action, *rest = sys.argv
-    if action == "record":
-        stderr = sys.stdin.read() if len(rest) > 2 and rest[2] == "--stderr-stdin" else (
-            rest[2] if len(rest) > 2 else ""
-        )
-        result = record(state, pr, operation, incident,
-                        outcome=rest[0] if rest and rest[0] != "-" else None,
-                        delivery=rest[1] if len(rest) > 1 and rest[1] != "-" else None,
+    parser = argparse.ArgumentParser()
+    parser.add_argument("state")
+    parser.add_argument("pr")
+    parser.add_argument("operation")
+    parser.add_argument("incident")
+    parser.add_argument("action", choices=("record", "resolve"))
+    parser.add_argument("outcome", nargs="?")
+    parser.add_argument("delivery", nargs="?")
+    parser.add_argument("diagnostic", nargs="?")
+    parser.add_argument("--stderr-stdin", action="store_true")
+    args = parser.parse_args()
+    if args.action == "record":
+        stderr = sys.stdin.read() if args.stderr_stdin else args.diagnostic or ""
+        result = record(args.state, args.pr, args.operation, args.incident,
+                        outcome=args.outcome if args.outcome != "-" else None,
+                        delivery=args.delivery if args.delivery != "-" else None,
                         stderr=stderr)
         print(json.dumps(result, sort_keys=True))
-    elif action == "pending":
-        print(json.dumps(pending(state), sort_keys=True))
-    elif action == "resolve":
-        print(json.dumps(resolve_pending(state, pr, operation), sort_keys=True))
-    elif action == "path":
-        print(path_for(state, pr, operation, incident))
-    else:
-        raise SystemExit("unknown claim outcome action")
+    elif args.action == "resolve":
+        print(json.dumps(resolve_pending(args.state, args.pr, args.operation), sort_keys=True))

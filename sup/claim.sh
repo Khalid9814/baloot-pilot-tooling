@@ -50,7 +50,14 @@ exec 7>"$S/.claimlock.mutex"
 # The shared mutex serializes claims and lease publishing. A competing claim
 # defers as busy-lease without waiting for the active writer.
 if [ "$OP_KIND" = claim ]; then
-    flock -n 7 || exit 13
+    flock -n -E 75 7
+    lock_status=$?
+    if [ "$lock_status" != 0 ]; then
+      if [ "$lock_status" = 75 ]; then
+        printf '%s\n' 'CLAIM_OUTCOME=busy-lease' >&2
+      fi
+      exit 1
+    fi
 else
     flock -w 30 7 || exit 1
 fi
@@ -215,7 +222,16 @@ LEASE_ACQUIRE
       # Still under the mutex: this is precisely the reservation we created.
       rm -rf -- "$L"; exit 1
     fi
-    exit 11 ;;
+    if python3 - "$S" "$pr" "$(dirname "$0")" <<'HELD' >/dev/null 2>&1
+import sys
+sys.path.insert(0,sys.argv[3])
+from claim_identity import held
+raise SystemExit(0 if held(sys.argv[1],sys.argv[2]) else 1)
+HELD
+    then
+      printf '%s\n' 'CLAIM_OUTCOME=held-lease' >&2
+    fi
+    exit 1 ;;
   check)
     host=${3:?host}; pid=${4:?pid}; generation=${5:?generation}
     [ "$(cat "$L/holder" 2>/dev/null)" = "$host $pid" ] && [ "$(cat "$L/generation" 2>/dev/null)" = "$generation" ] || exit 1

@@ -16,12 +16,32 @@ ROOT=Path(__file__).resolve().parents[2]
 
 def legacy_row(path):
     row=json.loads(path.read_bytes()); old={k:v for k,v in row.items() if k!='revisions'}
+    old['_review_records']=[r for r in row['revisions'] if r['policy']=='review']
     for r in row['revisions']:
         d=r['declaration']; name=r['member']; p=r['policy']
         if p=='external':old['external_revision']={'path':name,'before_sha256':r['source_sha256'],'after_sha256':r['destination_sha256']}
         elif p=='review':
             boundary=old.setdefault('review_boundary',dict(r['declaration'],members={}))
-            boundary['members'][name]={'historical_sha256':r['source_sha256'],'current_sha256':r['destination_sha256']}
+            member_records = [
+                record for record in old['_review_records']
+                if record['member'] == name
+            ]
+            if len(member_records) > 1:
+                boundary['members'].setdefault(
+                    name,
+                    {
+                        'historical_sha256': member_records[0]['source_sha256'],
+                        'current_sha256': member_records[-1]['destination_sha256'],
+                    },
+                )
+            else:
+                boundary['members'].setdefault(
+                    name,
+                    {
+                        'historical_sha256': r['source_sha256'],
+                        'current_sha256': r['destination_sha256'],
+                    },
+                )
         elif p in ('rollout','sources','ledger'):
             old[{'rollout':'enforcement_rollout','sources':'review_batch_sources','ledger':'review_batch_ledger'}[p]]=d
         elif p=='review_batch_ledger_complete':
@@ -35,7 +55,7 @@ def legacy_row(path):
 
 def generic_row(row):
     omitted=('external_revision','review_boundary','enforcement_rollout','review_batch_sources',
-             'review_batch_ledger','review_batch_ledger_complete')
+             'review_batch_ledger','review_batch_ledger_complete','_review_records')
     out={key:value for key,value in row.items() if key not in omitted}
     records=[]
     def add(i,policy,name,src,dst,reason,parent=None,hpath=None,hsha=None,declaration=None):
@@ -44,7 +64,43 @@ def generic_row(row):
     b=row.get('review_boundary')
     if b:
         for name,m in b['members'].items():
+            if row.get('_review_records'):
+                continue
             hp='sup/baloot/history/before-review-boundary-'+Path(name).name+'.txt';add('review-'+Path(name).name,'review',name,m['historical_sha256'],m['current_sha256'],b['reason'],hpath=hp,hsha=m['historical_sha256'],declaration={k:v for k,v in b.items() if k!='members'})
+    if row.get('_review_records'):
+        seen=set()
+        for record in row['_review_records']:
+            if record['policy'] == 'review' and (
+                not b or record['member'] not in b['members']
+            ):
+                continue
+            copied=dict(record)
+            member_records = [
+                item for item in row['_review_records']
+                if item['policy'] == 'review' and item['member'] == record['member']
+            ]
+            if (
+                len(member_records) == 1
+                and record['member'] not in seen
+                and record['policy'] == 'review'
+                and record['member'] in b['members']
+            ):
+                member=b['members'][record['member']]
+                copied['source_sha256']=member['historical_sha256']
+                copied['destination_sha256']=member['current_sha256']
+                copied['declaration']={k:v for k,v in b.items() if k!='members'}
+                copied['reason']=b['reason']
+            if record['policy'] == 'review' and b and record['member'] in b['members']:
+                seen.add(record['member'])
+            records.append(copied)
+        if b:
+            for name,member in b['members'].items():
+                if name not in seen:
+                    history='sup/baloot/history/before-review-boundary-'+Path(name).name+'.txt'
+                    add('review-'+Path(name).name,'review',name,member['historical_sha256'],
+                        member['current_sha256'],b['reason'],hpath=history,
+                        hsha=member['historical_sha256'],
+                        declaration={k:v for k,v in b.items() if k!='members'})
     x=row.get('enforcement_rollout')
     if x:
         m=x['member'];add('rollout','rollout',m['path'],m['historical_sha256'],m['current_sha256'],x['reason'],hpath='sup/baloot/history/before-enforcement-rollout-mergegate.sh.txt',hsha=m['historical_sha256'],declaration=x)
@@ -66,6 +122,30 @@ def generic_row(row):
     out['revisions']=records;return out
 
 
+def review_record(root, ident, member, source, destination, parent, history):
+    history_path = 'sup/baloot/history/revision-{}-{}.txt'.format(
+        member.replace('/', '-'), source
+    )
+    path = root / history_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(history)
+    return {
+        'id': ident,
+        'policy': 'review',
+        'member': member,
+        'source_sha256': source,
+        'destination_sha256': destination,
+        'reason': 'record ordered review transition',
+        'parent': parent,
+        'history_path': history_path,
+        'history_sha256': hashlib.sha256(history).hexdigest(),
+        'declaration': {
+            'schema': 'baloot-review-boundary/v1',
+            'reason': 'record ordered review transition',
+        },
+    }
+
+
 class CurrentBalootWiring(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
@@ -80,6 +160,43 @@ class CurrentBalootWiring(unittest.TestCase):
     def row(self):return legacy_row(self.sidecar)
 
     def save_row(self,row):self.sidecar.write_text(json.dumps(generic_row(row),indent=2)+'\n')
+
+    def install_active_slot_chain(self):
+        generic = json.loads(self.sidecar.read_bytes())
+        parent = next(
+            record for record in generic['revisions']
+            if record['id'] == 'review-active-slot.sh'
+        )
+        existing_chain = [
+            record for record in generic['revisions']
+            if record['policy'] == 'review' and record['member'] == parent['member']
+        ]
+        if len(existing_chain) > 1:
+            original = (self.root / existing_chain[0]['history_path']).read_bytes()
+            return original, generic
+        original = (self.root / parent['history_path']).read_bytes()
+        intermediate = original + b'\n# intermediate revision\n'
+        final = intermediate + b'\n# final revision\n'
+        intermediate_sha = hashlib.sha256(intermediate).hexdigest()
+        final_sha = hashlib.sha256(final).hexdigest()
+        parent['destination_sha256'] = intermediate_sha
+        (self.root / parent['member']).write_bytes(final)
+        child = review_record(
+            self.root,
+            'active-slot-child',
+            parent['member'],
+            intermediate_sha,
+            final_sha,
+            parent['id'],
+            intermediate,
+        )
+        generic['revisions'].append(child)
+        closure_path = self.root / 'sup/baloot/closure.json'
+        closure = json.loads(closure_path.read_bytes())
+        closure['files'][parent['member']] = final_sha
+        closure_path.write_text(json.dumps(closure, indent=2) + '\n')
+        self._save_generic_and_repin(generic)
+        return original, generic
 
     def with_ledger_complete(self):
         row=self.row()

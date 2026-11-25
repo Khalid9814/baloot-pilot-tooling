@@ -223,6 +223,20 @@
         "189cddaf18935fb3c5554f21746bab168a00c1066ccbc3abb986dee37277d4ca",
         "8286754e9617bd4f6910245e0971f0889d77c67045dcafecf7aed275fdf675a6"
       ]
+    },
+    {
+      "path": "sup/prep/wake-supervisor.sh",
+      "historical_path": "sup/prep/history/wake-supervisor.sh.before",
+      "historical_sha256": "037819ebbf0ef2f2804e4d103c37a8d88bf6505be92140bd7d57786398cc3ab2",
+      "current_sha256": "037819ebbf0ef2f2804e4d103c37a8d88bf6505be92140bd7d57786398cc3ab2",
+      "reason": "Unchanged extraction baseline; historical bytes match current module"
+    },
+    {
+      "path": "sup/prep/recover-publication.sh",
+      "historical_path": "sup/prep/history/recover-publication.sh.before",
+      "historical_sha256": "6e47e9c3898db221fc85de9d91b1df193a23335adb89287f156ee32eb2380a03",
+      "current_sha256": "6e47e9c3898db221fc85de9d91b1df193a23335adb89287f156ee32eb2380a03",
+      "reason": "Unchanged extraction baseline; historical bytes match current module"
     }
   ],
   "current_wiring_sha256": "7da9777f33b11986cd854055efbd86c9a24c7ccc0dab775df88e7e5b15f5a524",

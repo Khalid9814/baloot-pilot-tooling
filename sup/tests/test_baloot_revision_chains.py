@@ -18,6 +18,7 @@ from sup.tests.test_baloot_current_wiring import CurrentBalootWiring
 from sup.tests.test_baloot_current_wiring import ROOT
 from sup.tests.test_baloot_current_wiring import generic_row
 from sup.tests.test_baloot_current_wiring import legacy_row
+from sup.tests.test_baloot_current_wiring import review_record
 from sup.checks.verify_baloot_extraction import verify
 
 
@@ -27,29 +28,13 @@ def sha(raw):
 
 class BalootRevisionChains(unittest.TestCase):
     setUp = CurrentBalootWiring.setUp
+    install_active_slot_chain = CurrentBalootWiring.install_active_slot_chain
     _save_generic_and_repin = CurrentBalootWiring._save_generic_and_repin
 
     def review_record(self, ident, member, source, destination, parent, history):
-        history_path = 'sup/baloot/history/revision-{}-{}.txt'.format(
-            member.replace('/', '-'), source)
-        path = self.root / history_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(history)
-        return {
-            'id': ident,
-            'policy': 'review',
-            'member': member,
-            'source_sha256': source,
-            'destination_sha256': destination,
-            'reason': 'record ordered review transition',
-            'parent': parent,
-            'history_path': history_path,
-            'history_sha256': sha(history),
-            'declaration': {
-                'schema': 'baloot-review-boundary/v1',
-                'reason': 'record ordered review transition',
-            },
-        }
+        return review_record(
+            self.root, ident, member, source, destination, parent, history
+        )
 
     def save_generic(self, row, closure=None):
         if closure is not None:
@@ -85,29 +70,60 @@ class BalootRevisionChains(unittest.TestCase):
         self.assertEqual(projection['sup/baloot/active-slot.sh'], snapshot)
 
     def test_chained_active_slot_keeps_first_snapshot_as_projection(self):
-        generic = self.generic()
-        parent = next(item for item in generic['revisions']
-                      if item['id'] == 'review-active-slot.sh')
-        original = (self.root / parent['history_path']).read_bytes()
-        intermediate = original + b'\n# intermediate revision\n'
-        intermediate_sha = sha(intermediate)
-        final = intermediate + b'\n# final revision\n'
-        final_sha = sha(final)
-        parent['destination_sha256'] = intermediate_sha
-        member_path = self.root / parent['member']
-        member_path.write_bytes(final)
-        generic['revisions'].append(self.review_record(
-            'active-slot-child', parent['member'], intermediate_sha, final_sha,
-            parent['id'], intermediate))
-        closure_path = self.root / 'sup/baloot/closure.json'
-        closure = json.loads(closure_path.read_bytes())
-        closure['files'][parent['member']] = final_sha
-        self.save_generic(generic, closure)
+        original, generic = self.install_active_slot_chain()
+        parent = next(
+            record for record in generic['revisions']
+            if record['id'] == 'review-active-slot.sh'
+        )
+        legacy = legacy_row(self.sidecar)
+        round_trip = generic_row(legacy)
+        self.assertEqual(
+            [record for record in round_trip['revisions'] if record['policy'] == 'review'],
+            [record for record in generic['revisions'] if record['policy'] == 'review'],
+        )
+        self.sidecar.write_text(json.dumps(round_trip, indent=2) + '\n')
+        self._save_generic_and_repin(round_trip)
         self.assertEqual(verify(self.root)['reconstruction'], 'PASS')
         from sup.checks.baloot_wiring_revision import verify_current_wiring
         certificate = json.loads((self.root / 'sup/baloot/extraction.json').read_bytes())
         projection = verify_current_wiring(self.root, certificate)
         self.assertEqual(projection[parent['member']], original)
+        self.assertEqual(generic['revisions'][-1]['source_sha256'], parent['destination_sha256'])
+
+    def test_round_trip_preserves_ordered_review_records_for_one_member(self):
+        original, generic = self.install_active_slot_chain()
+        parent = next(
+            record for record in generic['revisions']
+            if record['id'] == 'review-active-slot.sh'
+        )
+        legacy = legacy_row(self.sidecar)
+        round_trip = generic_row(legacy)
+        self.assertEqual(
+            [record for record in round_trip['revisions'] if record['policy'] == 'review'],
+            [record for record in generic['revisions'] if record['policy'] == 'review'],
+        )
+        self.sidecar.write_text(json.dumps(round_trip, indent=2) + '\n')
+        self._save_generic_and_repin(round_trip)
+        self.assertEqual(verify(self.root)['reconstruction'], 'PASS')
+
+    def test_drop_review_parent_is_refused_with_history_reference_message(self):
+        self.install_active_slot_chain()
+        legacy = legacy_row(self.sidecar)
+        round_trip = generic_row(legacy)
+        parent = next(
+            record for record in round_trip['revisions']
+            if record['id'] == 'review-active-slot.sh'
+        )
+        child = next(
+            record for record in round_trip['revisions']
+            if record['policy'] == 'review'
+            and record['member'] == parent['member']
+            and record['id'] != parent['id']
+        )
+        child['parent'] = None
+        self.sidecar.write_text(json.dumps(round_trip, indent=2) + '\n')
+        self._save_generic_and_repin(round_trip)
+        self.assert_refusal('invalid declared revision history reference')
 
     def test_source_link_gap_refuses(self):
         generic = self.generic()
@@ -226,12 +242,19 @@ class BalootRevisionChains(unittest.TestCase):
         self.assert_refusal('invalid declared revision history reference')
 
     def test_child_record_cannot_use_legacy_history_path(self):
+        self.install_active_slot_chain()
         generic = self.generic()
-        parent = next(item for item in generic['revisions']
-                      if item['id'] == 'review-active-slot.sh')
+        parent = generic['revisions'][-1]
         raw = (self.root / parent['member']).read_bytes()
-        child = self.review_record('active-slot-legacy-child', parent['member'],
-                                   sha(raw), sha(raw), parent['id'], raw)
+        digest = sha(raw)
+        child = self.review_record(
+            'active-slot-legacy-child',
+            parent['member'],
+            parent['destination_sha256'],
+            digest,
+            parent['id'],
+            raw,
+        )
         child['history_path'] = 'sup/baloot/history/before-review-boundary-active-slot.sh.txt'
         generic['revisions'].append(child)
         self.save_generic(generic)

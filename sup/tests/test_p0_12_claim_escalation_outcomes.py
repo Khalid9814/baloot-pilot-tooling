@@ -56,7 +56,6 @@ class ClaimEscalationOutcomeTests(unittest.TestCase):
         shutil.copytree(SUP / "repair_lifecycle", self.directory / "sup" / "repair_lifecycle")
         shutil.copytree(SUP / "repair_projection", self.directory / "sup" / "repair_projection", dirs_exist_ok=True)
         shutil.copytree(SUP / "disposition", self.directory / "sup" / "disposition", dirs_exist_ok=True)
-
     def real_claim(self, *args):
         self.state.mkdir(parents=True, exist_ok=True)
         inventory = {"version": 1, "generation": hashlib.sha256(b"{}").hexdigest(), "files": {}}
@@ -71,21 +70,19 @@ class ClaimEscalationOutcomeTests(unittest.TestCase):
             check=False,
         )
         return result
-
     def tearDown(self):
         self.temporary.cleanup()
-
     def write_executable(self, name, content):
         path = self.bin / name
         path.write_text(content)
         path.chmod(0o755)
         return path
-
     @staticmethod
     def claim_stub():
         return """#!/bin/bash
 case "$1" in
   claim-repair-leased-v1)
+    printf '%s\n' "$2" >> "$D/claim-attempts"
     if [ "${CLAIM_RC:-0}" != 0 ]; then
       case "$CLAIM_RC" in
         11) echo 'CLAIM_OUTCOME=held-lease' >&2 ;;
@@ -99,6 +96,12 @@ case "$1" in
     ;;
   check) exit 0 ;;
   release)
+    printf '%s\n' "$2" >> "$D/release-attempts"
+    if [ "${FAIL_FIRST_RELEASE:-0}" = 1 ] && [ ! -e "$D/first-release" ]; then
+      touch "$D/first-release"
+      echo 'release diagnostic' >&2
+      exit 1
+    fi
     if [ "${RELEASE_RC:-0}" != 0 ]; then
       echo 'release diagnostic' >&2
       exit "$RELEASE_RC"
@@ -108,7 +111,6 @@ case "$1" in
     ;;
 esac
 """
-
     @staticmethod
     def ssh_stub():
         return """#!/bin/bash
@@ -491,48 +493,58 @@ bash -c "$1"
         self.assertIn("TOKEN=", result.stdout)
 
     def test_failed_cleanup_stops_selection_and_exit_releases_stranded_lease(self):
+        source = (SUP / "prep" / "select-work.sh").read_text()
+        start = source.index("for cand in $ORDERED; do\n")
+        stop = '[ "${claim_selection_stop:-0}" = 1 ] && exit 0\n'
+        end = source.index(stop, start) + len(stop)
+        loop = source[start:end]
+        trap = source.splitlines()[0] + "\n"
         script = (
             '. "$D/sup/prep/claims.sh"\n'
-            'ssh() {\n'
-            '  case "$1" in\n'
-            '    *"if [ -f"*|*" record "*) bash -c "$1" ;;\n'
-            '    *" release "*)\n'
-            '      if [ ! -e "$D/first-release" ]; then\n'
-            '        touch "$D/first-release"\n'
-            '        return 1\n'
-            '      fi\n'
-            '      touch "$D/second-release"\n'
-            '      bash -c "$1"\n'
-            '      ;;\n'
-            '  esac\n'
-            '}\n'
-            'claim_pr() {\n'
-            '  CLAIM_ATTEMPTS="${CLAIM_ATTEMPTS:-} $1"\n'
-            '  CLAIM_GENERATION=0123456789abcdef0123456789abcdef\n'
-            '  CLAIM_TOKEN=abcdef0123456789abcdef0123456789\n'
-            '  mkdir -p "$S/claimlock-$1"\n'
-            '  claim_release_after_acquisition_failure "$1"\n'
-            '}\n'
-            'log() { :; }\n'
-            'fixpr=""\n'
-            'trap \'release_pr "${fixpr:-}"\' EXIT\n'
-            'for cand in 41 42; do\n'
-            '  if select_claim_candidate "$cand"; then break; else\n'
-            '    status=$?\n'
-            '    [ "$status" != 75 ] || break\n'
-            '  fi\n'
-            'done\n'
-            'test "$fixpr" = 41 || exit 3\n'
-            'test "$CLAIM_ATTEMPTS" = " 41" || exit 4\n'
-            'test -d "$S/claimlock-41" || exit 5\n'
-            'test -e "$D/first-release" || exit 6\n'
+            'claim_outcome_resolve() { return 1; }\n'
+            'capture_existing_exit() { :; }; repair_round_complete() { :; }\n'
+            'task_release() { :; }; pg_stop() { :; }; log() { :; }\n'
+            'rb_waiting() { return 1; }; writer_verification_candidates() { :; }\n'
+            'ORDERED="41 42"; _writer_recoveries=""; fixpr=""; adopt=""; SLOT=1\n'
+            + trap
+            + loop
+            + 'printf "SELECTION_CONTINUED\\n"\n'
+            + 'test "$fixpr" = 41 || exit 3\n'
+            + 'test "$(cat "$D/claim-attempts")" = 41 || exit 4\n'
+            + 'test -e "$D/first-release" || exit 5\n'
         )
-        result = self.shell(script, {"BALOOT_HOST": "sknana"})
+        self.write_executable("gh", '#!/bin/sh\nprintf \'["autopilot:needs-fix"]\\n\'\n')
+        result = self.shell(script, {"FAIL_FIRST_RELEASE": "1"})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("SELECTION_CONTINUED", result.stdout)
         self.assertFalse((self.state / "claimlock-41").exists())
         self.assertFalse((self.state / "claimlock-42").exists())
         self.assertTrue((self.directory / "first-release").exists())
-        self.assertTrue((self.directory / "second-release").exists())
+        self.assertEqual((self.directory / "release-attempts").read_text().splitlines(), ["41", "41"])
+
+    def test_adoption_cleanup_failure_stops_with_lease_tracked_for_exit(self):
+        source = (SUP / "prep" / "select-work.sh").read_text()
+        start = source.index('if [ -n "$adopt" ]; then\n  if claim_pr')
+        stop = "\n_cp=${fixpr:-$adopt}"
+        end = source.index(stop, start)
+        adoption = source[start:end]
+        trap = source.splitlines()[0] + "\n"
+        script = (
+            '. "$D/sup/prep/claims.sh"\n'
+            'claim_outcome_resolve() { return 1; }\n'
+            'capture_existing_exit() { :; }; repair_round_complete() { :; }\n'
+            'task_release() { :; }; pg_stop() { :; }; log() { :; }\n'
+            'fixpr=""; adopt=41; SLOT=1\n'
+            + trap
+            + adoption
+            + "\n"
+            + 'printf "ADOPTION_CONTINUED\\n"\n'
+        )
+        result = self.shell(script, {"FAIL_FIRST_RELEASE": "1"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("ADOPTION_CONTINUED", result.stdout)
+        self.assertFalse((self.state / "claimlock-41").exists())
+        self.assertEqual((self.directory / "release-attempts").read_text().splitlines(), ["41", "41"])
 
     def test_acquisition_failure_release_probe_keeps_lease_credentials(self):
         result = self.shell(
@@ -583,7 +595,6 @@ bash -c "$1"
         self.assertIn("stopped incident requires owner disposition", messages)
         self.assertIn("claim observation failed: claim diagnostic 90", messages)
         self.assertNotIn("claimed by another slot/host", messages)
-
 
 if __name__ == "__main__":
     unittest.main()

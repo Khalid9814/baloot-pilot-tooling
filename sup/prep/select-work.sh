@@ -240,9 +240,18 @@ if [ -n "$adopt" ] && [ "$(gh pr view "$adopt" -R "$R" --json author --jq .autho
       --jq '[.[] | select((.labels | map(.name) | index("autopilot")) | not) | select((.labels | map(.name) | (index("hold") or index("autopilot:hold"))) | not) | select((.author.login | test("dependabot")) | not)] | sort_by(.number) | .[0].number // empty')
   fi
 fi
-if [ -n "$adopt" ] && ! claim_pr "$adopt"; then
-  log "PR #$adopt $(claim_outcome_description adoption claim); skipping"
-  adopt=""
+if [ -n "$adopt" ]; then
+  if claim_pr "$adopt"; then
+    :
+  else
+    _claim_status=$?
+    if [ "$_claim_status" = 75 ]; then
+      log "PR #$adopt claim cleanup release failed; stopping selection with lease tracked"
+      exit 0
+    fi
+    log "PR #$adopt $(claim_outcome_description adoption claim); skipping"
+    adopt=""
+  fi
 fi
 _cp=${fixpr:-$adopt}
 if [ -n "$_cp" ] && [ -f "$S/github-ci-only-$_cp" ]; then  # owner exception #1527 c6699296350

@@ -418,8 +418,18 @@
     "module": "sup/owner_telegram_parts/consumption.py",
     "name": "notify",
     "original_sha256": "fc6f6beae3fa678c0103d4e0c33fbc4199bdb83df5648f7380171d879449901b",
-    "adapted_sha256": "93d838ab61729c0e4d8c591722c00138ab053d56bb93819ce83e4c4948b3bbe4",
-    "reason": "B15-07: expose a durable, single-use correction reply only for the exact unusable LR119-F0 free-text question, bound to its original identity and edited message."
+    "adapted_sha256": "353acd532b847819b16e7a6d682f27d404352bc6c6b59596ca831dd4cc05bccb",
+    "reason": "Issue #463 round 4: keep correction offers on notification retry after a successful edit.",
+    "history": [
+      {
+        "adapted_sha256": "d42ea3a2b8498ea82536bca2fd1947aa8733e5075f6897daa13b9a1d926c6e04",
+        "reason": "Issue #463: offer one-use correction only for an unusable bound clarification child."
+      },
+      {
+        "adapted_sha256": "93d838ab61729c0e4d8c591722c00138ab053d56bb93819ce83e4c4948b3bbe4",
+        "reason": "B15-07: one-use correction for the exact unusable LR119-F0 text question."
+      }
+    ]
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -454,8 +464,14 @@
     "module": "sup/owner_telegram_parts/state.py",
     "name": "save",
     "original_sha256": "3c14a2c0b244536de6bd2a9510d1caf351266b8a11a7bb98979b939c0237dfa7",
-    "adapted_sha256": "74e824a1e7e6fc8a0ae544a5c572e54455c36e523b2304cc9a6cebbbd5406faa",
-    "reason": "B15-07: stale worker snapshots preserve a newer correction recording intent while same-update recovery can finish it."
+    "adapted_sha256": "1a70e3c0911caa84180e09acf825dd2584f5a6892b037f76a6aa453b00201aa0",
+    "reason": "Issue #463: stale workers retain newer clarification bindings and correction intent.",
+    "history": [
+      {
+        "adapted_sha256": "74e824a1e7e6fc8a0ae544a5c572e54455c36e523b2304cc9a6cebbbd5406faa",
+        "reason": "B15-07: stale workers preserve newer correction intent through same-update recovery."
+      }
+    ]
   },
   {
     "entry": "sup/tests/test_landing.py",
@@ -502,5 +518,14 @@
         "reason": "Issue #451 round 5: keep certified original digest and restore the extraction adapted digest."
       }
     ]
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "poll_once",
+    "original_sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
+    "adapted_sha256": "90935b2606779011898fd25294430a6f9b295fa375d1fe5fa190ac42a87cb463",
+    "reason": "Issue #463: dispatch audited clarification children from the unlocked poll thread."
   }
 ]

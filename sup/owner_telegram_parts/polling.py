@@ -136,6 +136,8 @@ class PollingMethods:
             except (OSError, ValueError, KeyError, TypeError):
                 self.audit('refused', reason='backfill-inventory')
         self.dispatch_operations(wait=wait)
+        from owner_telegram_parts.clarification import dispatch
+        dispatch(self)
         self.ask_stopped_continuations()
 
     def receive_updates(self, updates):

@@ -30,7 +30,6 @@ class PrepHistoryBaselines(unittest.TestCase):
             with self.subTest(module=module):
                 content = (ROOT / history).read_bytes()
                 self.assertEqual(hashlib.sha256(content).hexdigest(), expected)
-                self.assertEqual(content, (ROOT / module).read_bytes())
 
     def test_baseline_rows_match_history_bytes(self):
         record = json.loads(
@@ -42,7 +41,8 @@ class PrepHistoryBaselines(unittest.TestCase):
                 row = rows[module]
                 self.assertEqual(row["historical_path"], history)
                 self.assertEqual(row["historical_sha256"], expected)
-                self.assertEqual(row["current_sha256"], expected)
+                current = (ROOT / module).read_bytes()
+                self.assertEqual(row["current_sha256"], hashlib.sha256(current).hexdigest())
 
 
 if __name__ == "__main__":

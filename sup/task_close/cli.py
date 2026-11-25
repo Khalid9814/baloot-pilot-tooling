@@ -1,4 +1,6 @@
 """Installed-generation entry point for confirmed merge Task close."""
+# LIBRARY_ADMISSION: parsing | Python@3.12 argparse | ArgumentParser | stdlib docs 2026-11-25 | cli.py
+# LIBRARY_ADMISSION: wake | Python@3.12 subprocess | run(check=True) | stdlib docs 2026-11-25 | cli.py
 import argparse
 from pathlib import Path
 import subprocess

@@ -1,4 +1,6 @@
 """Idempotent central reconciliation of an exactly observed terminal Task PR."""
+# LIBRARY_ADMISSION: locking | Python 3.12 fcntl | records.locked | stdlib docs read 2026-11-25 | close.py
+# LIBRARY_ADMISSION: transport | project helpers | identity.observe+git | module docs read 2026-11-25 | close.py
 import hashlib
 import json
 import os
@@ -162,7 +164,7 @@ def _resume(state, event_row, journal, wake, admission):
     return outcome
 
 
-def _reconcile_observed(state, pr, observed, wake):
+def _reconcile_observed(state, pr, observed, wake, allow_zero=False):
     """Run the durable close journal for one uniquely selected lease."""
     with records.locked(state):
         matches = []
@@ -172,6 +174,8 @@ def _reconcile_observed(state, pr, observed, wake):
             if (isinstance(row, dict) and
                     (row.get('pr') == pr or row.get('branch') == provider['head']['ref'])):
                 matches.append(row)
+        if not matches and allow_zero:
+            return None
         if len(matches) != 1:
             raise ValueError('exact retained terminal Task binding required')
         first = matches[0]
@@ -215,8 +219,7 @@ def _reconcile_observed(state, pr, observed, wake):
         return _resume(state, event_row, journal, wake, admission)
 
 
-def _observe(state, repo, pr):
-    """Return a fresh observation while preserving the public refusal contract."""
+def _observe(repo, pr):
     if type(pr) is not int or pr <= 0:
         raise ValueError('positive terminal PR number required')
     try:
@@ -227,25 +230,13 @@ def _observe(state, repo, pr):
 
 def reconcile(state, repo, pr, wake=None):
     """Close a Task only after exact provider/Git observation and durable replay checks."""
-    observed = _observe(state, repo, pr)
+    observed = _observe(repo, pr)
     return _reconcile_observed(state, pr, observed, wake)
 
 
 def reconcile_for_merge(state, repo, pr, wake=None):
     """Close the unique Task lease associated with a freshly confirmed merge."""
-    observed = _observe(state, repo, pr)
+    observed = _observe(repo, pr)
     if observed.get('terminal') != 'merged':
         raise ValueError('exact merged terminal observation required')
-    provider = observed.get('pr', {})
-    branch = provider.get('head', {}).get('ref')
-    with records.locked(state):
-        matches = []
-        for path in (Path(state) / 'task-leases').glob('*.json'):
-            row = records.load(path)
-            if isinstance(row, dict) and (row.get('pr') == pr or row.get('branch') == branch):
-                matches.append(row)
-        if not matches:
-            return None
-        if len(matches) != 1:
-            raise ValueError('exact retained terminal Task binding required')
-    return _reconcile_observed(state, pr, observed, wake)
+    return _reconcile_observed(state, pr, observed, wake, allow_zero=True)

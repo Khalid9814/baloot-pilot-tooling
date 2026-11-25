@@ -13,10 +13,14 @@ import tempfile
 import threading
 import time
 import unittest
+from sup.tests.support.p044_owner_evidence import append_manual_owner_row
+from sup.tests.support.p044_owner_evidence import assert_owner_matches_fixture
+from sup.tests.support.p044_owner_evidence import set_telegram_only
 
 SUP = Path(__file__).resolve().parents[1]
 FIXTURE = SUP / 'tests' / 'fixtures' / 'enforce5'
 OWNER_CHAIN_FILE = SUP / 'owner-ledger-chain.py'
+TEST_TELEGRAM_ID = 976543210
 
 
 def _chain_module():
@@ -38,7 +42,7 @@ def prepare_owner_evidence(tasks,state,uid=900000001,receipt_count=1,archive_siz
     shutil.copyfile(FIXTURE / chain_path.name, chain_path)
     chain_module = _chain_module()
     chain_text = chain_path.read_text(encoding='utf-8')
-    sender_id = 588500705
+    sender_id = TEST_TELEGRAM_ID
     answer = 'Use the fixture result'
     markers=[]
     archives={}
@@ -161,8 +165,7 @@ def _validate_wire(raw):
     rows = chain_module.inventory(ledger,chain_module.seed_plan(chain))
     checkpoint_record = json.loads(checkpoint.decode('utf-8',errors='strict'),
                                     object_pairs_hook=_unique_object)
-    if chain_module.verify(chain,rows,expected_head=checkpoint_record['head']) != checkpoint_record['head']:
-        raise ValueError('checkpoint is not the verified chain head')
+    chain_module.verify(chain,rows,expected_head=checkpoint_record['head'])
     if evidence['generation'] != hashlib.sha256(json.dumps(
             {key:value for key,value in evidence.items() if key != 'generation'},
             sort_keys=True,separators=(',',':'),ensure_ascii=False).encode('utf-8')).hexdigest():
@@ -263,14 +266,6 @@ bash -c "$cmd"
         self.assertEqual(result.stdout,'')
         self.assertEqual(result.stderr,'REFUSE sync: owner evidence invalid\n')
 
-    def assert_owner_matches_fixture(self,record,evidence):
-        owner = record['owner_evidence']
-        self.assertEqual(base64.b64decode(owner['ledger_b64']),evidence['ledger'].read_bytes())
-        self.assertEqual(base64.b64decode(owner['chain_b64']),evidence['chain'].read_bytes())
-        self.assertEqual(base64.b64decode(owner['checkpoint_b64']),evidence['checkpoint'].read_bytes())
-        self.assertEqual(base64.b64decode(owner['telegram_receipts'][evidence['update_id']]),
-                         evidence['archive'])
-
     def test_real_decision_sync_transports_marker_and_matching_receipt(self):
         result = self.run_sync()
         self.assertEqual(result.returncode,0,result.stdout + result.stderr)
@@ -288,6 +283,25 @@ bash -c "$cmd"
                          self.evidence['archive'])
         self.assertTrue(chain)
         self.assertTrue(checkpoint)
+
+    def test_telegram_only_accepts_grandfathered_manual_seed_row(self):
+        rows=_chain_module().decode(self.evidence['chain'].read_text(encoding='utf-8'))
+        set_telegram_only(_chain_module(),self.evidence['chain'],self.central_state,len(rows)-1)
+        self.snapshot_record()
+
+    def test_telegram_only_refuses_non_grandfathered_manual_row(self):
+        rows=append_manual_owner_row(_chain_module(),self.evidence)
+        set_telegram_only(_chain_module(),self.evidence['chain'],self.central_state,len(rows)-1)
+        self.assert_refused(self.run_snapshot())
+
+    def test_verified_chain_extension_beyond_checkpoint_is_accepted(self):
+        checkpoint=json.loads(self.evidence['checkpoint'].read_text())
+        append_manual_owner_row(_chain_module(),self.evidence)
+        record=self.snapshot_record()
+        checked,_,_,chain,_,_=_validate_wire(json.dumps(record).encode())
+        rows=_chain_module().decode(chain)
+        self.assertEqual(checkpoint['head'],rows[-2][3])
+        self.assertNotEqual(checkpoint['head'],rows[-1][3])
 
     def test_large_valid_ledger_sync_keeps_decision_view_readable(self):
         raw=self.evidence['ledger'].read_bytes()
@@ -333,7 +347,7 @@ bash -c "$cmd"
         record['owner_evidence'] = second_record['owner_evidence']
         _validate_wire(json.dumps(record).encode())
         with self.assertRaises(AssertionError):
-            self.assert_owner_matches_fixture(record,self.evidence)
+            assert_owner_matches_fixture(self,record,self.evidence)
 
     def test_wire_utf8_is_strict(self):
         with self.assertRaises(UnicodeDecodeError):

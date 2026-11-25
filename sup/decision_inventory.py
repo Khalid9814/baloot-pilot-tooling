@@ -166,9 +166,7 @@ def complete_snapshot(state):
                                parse_constant=_reject_json_constant)
                     rows=owner.inventory(ledger_text,owner.seed_plan(chain_text))
                     head=owner.checkpoint_head(checkpoint,read=lambda path: checkpoint_raw)
-                    verified_head=owner.verify(chain_text,rows,expected_head=head)
-                    if verified_head!=head:
-                        raise ValueError('owner chain head differs')
+                    owner.verify(chain_text,rows,expected_head=head)
                     receipts=_snapshot_receipts(state,ledger_text,rows,read)
                     files_digest=snapshot_digest(files)
                     evidence=dict(ledger_b64=base64.b64encode(ledger_raw).decode('ascii'),
@@ -209,10 +207,10 @@ def _snapshot_receipts(state,ledger_text,rows,read):
     archive_bytes={key:base64.b64decode(value,validate=True)
                    for key,value in receipts.items()}
     for row in rows:
-        if marker.search(row[4]):
-            owner_channel.require(json.loads(row[4]),rows,state=state,
-                read_file=lambda path,missing=None: archive_bytes.get(path.stem,missing)
-                if path.parent.name=='owner-telegram' else read(path,4*1024*1024,missing=missing))
+        owner_channel.require(json.loads(row[4]),rows,state=state,
+            read_file=lambda path,missing=None: archive_bytes.get(path.stem,missing)
+            if path.parent.name=='owner-telegram' else read(path,4*1024*1024,missing=missing),
+            selected_span=row[1])
     return receipts
 def reconcile(state,record):
     from pr_lifecycle import save

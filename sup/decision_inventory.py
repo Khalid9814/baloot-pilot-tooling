@@ -14,6 +14,10 @@ from types import MappingProxyType
 from pathlib import Path
 PATTERN=re.compile(r'(?:github-ci-only-(?:task-)?(?!.*\.tmp$)[A-Za-z0-9._-]+|squash-[0-9]+|owner-continue-[0-9]+|owner-approved-github-[0-9]+|packet-amendment-[0-9]+\.json|no-light-gate-codes|fix-round-limit|focus-only.txt|prep-first.txt)')
 INVENTORY_BYTES=1024*1024;DECISION_BYTES=64*1024  # Bound the manifest and each decision record.
+OWNER_WIRE_BYTES=18*1024*1024
+OWNER_CHECKPOINT_BYTES=64*1024
+OWNER_TELEGRAM_BYTES=1024*1024
+OWNER_TELEGRAM_TOTAL_BYTES=4*1024*1024
 
 class InventoryUnavailable(ValueError):
     """The published inventory cannot establish a complete decision view."""
@@ -85,6 +89,75 @@ def snapshot_locked(state):
         raw=path.read_bytes();files[path.name]=base64.b64encode(raw).decode()
     digest=hashlib.sha256(json.dumps(files,sort_keys=True).encode()).hexdigest()
     return dict(version=1,generation=digest,files=files)
+def complete_snapshot(state):
+    """Capture decision bytes and their complete current owner evidence generation."""
+    state=Path(state)
+    try:
+        from owner_record import locked,MAX_LEDGER_BYTES,MAX_CHAIN_BYTES
+        import importlib.util
+        tasks=Path(os.environ.get('PILOT_EVIDENCE_TASKS','/home/khalid/work/codex-tasks'))
+        ledger=Path(os.environ.get('LEDGER',str(tasks/'claude-ledger.md')))
+        chain=Path(os.environ.get('OWNER_CHAIN',str(tasks/'owner-answers.chain.tsv')))
+        checkpoint=Path(os.environ.get('OWNER_CHAIN_CHECKPOINT',str(chain)+'.checkpoint.json'))
+        module_path=Path(__file__).resolve().with_name('owner-ledger-chain.py')
+        spec=importlib.util.spec_from_file_location('decision_owner_chain',module_path)
+        owner=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(owner)
+        from repair_lifecycle.records import read
+        from owner_channel import MARKER
+        with locked(str(ledger)+'.owner-record.lock'):
+            chain_fd=os.open(chain.parent,os.O_RDONLY|os.O_DIRECTORY)
+            try:
+                fcntl.flock(chain_fd,fcntl.LOCK_EX)
+                with (state/'.claimlock.mutex').open('a') as decision_lock:
+                    fcntl.flock(decision_lock,fcntl.LOCK_EX)
+                    files=snapshot_locked(state)['files']
+                    if len(json.dumps(files,sort_keys=True).encode('utf-8'))>INVENTORY_BYTES:
+                        raise ValueError('decision manifest exceeds limit')
+                    if any(len(base64.b64decode(value,validate=True))>DECISION_BYTES
+                           for value in files.values()):
+                        raise ValueError('decision record exceeds limit')
+                    ledger_raw=read(ledger,MAX_LEDGER_BYTES)
+                    chain_raw=read(chain,MAX_CHAIN_BYTES)
+                    checkpoint_raw=read(checkpoint,OWNER_CHECKPOINT_BYTES)
+                    if ledger_raw is None or chain_raw is None or checkpoint_raw is None:
+                        raise ValueError('owner evidence missing')
+                    ledger_text=ledger_raw.decode('utf-8')
+                    chain_text=chain_raw.decode('utf-8')
+                    rows=owner.inventory(ledger_text,owner.seed_plan(chain_text))
+                    head=owner.checkpoint_head(checkpoint,read=lambda path: checkpoint_raw)
+                    if owner.verify(chain_text,rows,expected_head=head)!=head:
+                        raise ValueError('owner chain head differs')
+                    receipts={}
+                    total=0
+                    for update_id in sorted({m.group(1) for m in MARKER.finditer(ledger_text)},key=int):
+                        archive=read(state/'owner-telegram'/f'{update_id}.json',OWNER_TELEGRAM_BYTES)
+                        if archive is None:raise ValueError('owner receipt missing')
+                        total+=len(archive)
+                        if total>OWNER_TELEGRAM_TOTAL_BYTES:raise ValueError('owner receipts exceed limit')
+                        receipts[update_id]=base64.b64encode(archive).decode('ascii')
+                    import owner_channel
+                    archive_bytes={key:base64.b64decode(value,validate=True)
+                                   for key,value in receipts.items()}
+                    for row in rows:
+                        owner_channel.require(json.loads(row[4]),rows,state=state,
+                            read_file=lambda path,missing=None: archive_bytes.get(path.stem,missing)
+                            if path.parent.name=='owner-telegram' else read(path,4*1024*1024,missing=missing))
+                    files_digest=snapshot_digest(files)
+                    evidence=dict(ledger_b64=base64.b64encode(ledger_raw).decode('ascii'),
+                        chain_b64=base64.b64encode(chain_raw).decode('ascii'),
+                        checkpoint_b64=base64.b64encode(checkpoint_raw).decode('ascii'),
+                        telegram_receipts=receipts)
+                    evidence['generation']=hashlib.sha256(json.dumps(evidence,sort_keys=True,
+                        separators=(',',':'),ensure_ascii=False).encode('utf-8')).hexdigest()
+                    result=dict(version=1,generation=files_digest,files=files,owner_evidence=evidence)
+                    if len(json.dumps(result,ensure_ascii=False).encode('utf-8'))>OWNER_WIRE_BYTES:
+                        raise ValueError('owner snapshot exceeds limit')
+                    return result
+            finally:
+                os.close(chain_fd)
+    except Exception as exc:
+        raise InventoryUnavailable('owner evidence invalid') from exc
 def reconcile(state,record):
     from pr_lifecycle import save
     state=Path(state);files=record['files']
@@ -157,7 +230,11 @@ def verified(state,name):
     except (OSError,ValueError,KeyError):return False
 if __name__=='__main__':
     op,state=sys.argv[1:3]
-    if op=='snapshot':print(json.dumps(snapshot(state)))
+    if op=='snapshot':
+        try:print(json.dumps(complete_snapshot(state)))
+        except Exception:
+            print('REFUSE sync: owner evidence invalid',file=sys.stderr)
+            sys.exit(1)
     elif op=='publish-current':
         locked='--locked' in sys.argv[3:]
         publish_current(state,locked=locked)

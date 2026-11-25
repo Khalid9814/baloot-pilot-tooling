@@ -290,6 +290,23 @@ class OwnerQuestionCorrection(unittest.TestCase):
         self.bridge.dispatch_operations(wait=True)
         self.assertEqual(len(self.edit_payloads()), before+1)
 
+    def test_notification_retry_keeps_bound_correction_instruction(self):
+        request = self.ask_target()
+        transport = self.transport
+        def fail_ack(method, payload):
+            if method == 'sendMessage' and payload.get('text') == 'تم تسجيل جوابك.':
+                raise tg.Refused('injected acknowledgement failure')
+            return transport(method, payload)
+        self.bridge.injected_transport = fail_ack
+        with patch.object(self.bridge, 'dispatch_operations'):
+            self.deliver(self.update(request, answer=self.BAD_ANSWER))
+        self.bridge.run_operation('questions', request['id'])
+        self.bridge.transport = transport
+        self.assertTrue(self.stored(request)['notification_pending'])
+        self.bridge.notify(self.bridge.load(), self.stored(request))
+        self.assertEqual(len(self.edit_payloads()), 1)
+        self.assertIn('صحّحه بالرد', self.edit_payloads()[0]['text'])
+
     def test_stale_notification_worker_cannot_overwrite_correction_recording(self):
         request = self.ask_target(); self.deliver(self.update(request, answer=self.BAD_ANSWER))
         displayed = self.edit_payloads()[-1]['text']

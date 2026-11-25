@@ -7,7 +7,15 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import base64,fcntl,hashlib,json,os,re,sys,tempfile
+import base64
+import csv
+import fcntl
+import hashlib
+import json
+import os
+import re
+import sys
+import tempfile
 from contextlib import nullcontext
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -18,6 +26,23 @@ OWNER_WIRE_BYTES=18*1024*1024
 OWNER_CHECKPOINT_BYTES=64*1024
 OWNER_TELEGRAM_BYTES=1024*1024
 OWNER_TELEGRAM_TOTAL_BYTES=4*1024*1024
+
+# LIBRARY_ADMISSION: JSON | json@3.12 | loads/dumps/hook | python.org 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: B64 | base64@3.12 | encode/decode(validate) | python.org 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Hashing | hashlib@3.12 | sha256 | python.org 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: TSV | csv@3.12 | owner-ledger-chain.decode | python.org 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: bounded reads | internal@11502d5 | records.read/locked | source 2026-11-25 | decision_inventory.py
+
+def _unique_json_object(pairs):
+    result={}
+    for key,value in pairs:
+        if key in result:
+            raise ValueError('duplicate JSON key')
+        result[key]=value
+    return result
+
+def _reject_json_constant(value):
+    raise ValueError('invalid JSON constant: '+value)
 
 class InventoryUnavailable(ValueError):
     """The published inventory cannot establish a complete decision view."""
@@ -96,7 +121,8 @@ def complete_snapshot(state):
         from owner_record import locked,MAX_LEDGER_BYTES,MAX_CHAIN_BYTES
         import importlib.util
         tasks=Path(os.environ.get('PILOT_EVIDENCE_TASKS','/home/khalid/work/codex-tasks'))
-        ledger=Path(os.environ.get('LEDGER',str(tasks/'claude-ledger.md')))
+        ledger=Path(os.environ.get('BALOOT_OWNER_LEDGER',
+                                   os.environ.get('LEDGER',str(tasks/'claude-ledger.md'))))
         chain=Path(os.environ.get('OWNER_CHAIN',str(tasks/'owner-answers.chain.tsv')))
         checkpoint=Path(os.environ.get('OWNER_CHAIN_CHECKPOINT',str(chain)+'.checkpoint.json'))
         module_path=Path(__file__).resolve().with_name('owner-ledger-chain.py')
@@ -112,6 +138,8 @@ def complete_snapshot(state):
                 with (state/'.claimlock.mutex').open('a') as decision_lock:
                     fcntl.flock(decision_lock,fcntl.LOCK_EX)
                     files=snapshot_locked(state)['files']
+                    if not files:
+                        raise ValueError('decision inventory is empty')
                     if len(json.dumps(files,sort_keys=True).encode('utf-8'))>INVENTORY_BYTES:
                         raise ValueError('decision manifest exceeds limit')
                     if any(len(base64.b64decode(value,validate=True))>DECISION_BYTES
@@ -122,27 +150,17 @@ def complete_snapshot(state):
                     checkpoint_raw=read(checkpoint,OWNER_CHECKPOINT_BYTES)
                     if ledger_raw is None or chain_raw is None or checkpoint_raw is None:
                         raise ValueError('owner evidence missing')
-                    ledger_text=ledger_raw.decode('utf-8')
-                    chain_text=chain_raw.decode('utf-8')
+                    ledger_text=ledger_raw.decode('utf-8',errors='strict')
+                    chain_text=chain_raw.decode('utf-8',errors='strict')
+                    checkpoint_text=checkpoint_raw.decode('utf-8',errors='strict')
+                    json.loads(checkpoint_text,object_pairs_hook=_unique_json_object,
+                               parse_constant=_reject_json_constant)
                     rows=owner.inventory(ledger_text,owner.seed_plan(chain_text))
                     head=owner.checkpoint_head(checkpoint,read=lambda path: checkpoint_raw)
-                    if owner.verify(chain_text,rows,expected_head=head)!=head:
+                    verified_head=owner.verify(chain_text,rows,expected_head=head)
+                    if verified_head!=head:
                         raise ValueError('owner chain head differs')
-                    receipts={}
-                    total=0
-                    for update_id in sorted({m.group(1) for m in MARKER.finditer(ledger_text)},key=int):
-                        archive=read(state/'owner-telegram'/f'{update_id}.json',OWNER_TELEGRAM_BYTES)
-                        if archive is None:raise ValueError('owner receipt missing')
-                        total+=len(archive)
-                        if total>OWNER_TELEGRAM_TOTAL_BYTES:raise ValueError('owner receipts exceed limit')
-                        receipts[update_id]=base64.b64encode(archive).decode('ascii')
-                    import owner_channel
-                    archive_bytes={key:base64.b64decode(value,validate=True)
-                                   for key,value in receipts.items()}
-                    for row in rows:
-                        owner_channel.require(json.loads(row[4]),rows,state=state,
-                            read_file=lambda path,missing=None: archive_bytes.get(path.stem,missing)
-                            if path.parent.name=='owner-telegram' else read(path,4*1024*1024,missing=missing))
+                    receipts=_snapshot_receipts(state,ledger_text,rows,read)
                     files_digest=snapshot_digest(files)
                     evidence=dict(ledger_b64=base64.b64encode(ledger_raw).decode('ascii'),
                         chain_b64=base64.b64encode(chain_raw).decode('ascii'),
@@ -156,8 +174,33 @@ def complete_snapshot(state):
                     return result
             finally:
                 os.close(chain_fd)
-    except Exception as exc:
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,RecursionError,csv.Error) as exc:
         raise InventoryUnavailable('owner evidence invalid') from exc
+
+def _snapshot_receipts(state,ledger_text,rows,read):
+    import owner_channel
+    marker=owner_channel.MARKER
+    update_ids=sorted({match.group(1) for match in marker.finditer(ledger_text)},key=int)
+    if not update_ids:
+        raise ValueError('owner evidence has no Telegram receipt')
+    receipts={}
+    total=0
+    for update_id in update_ids:
+        archive=read(state/'owner-telegram'/f'{update_id}.json',OWNER_TELEGRAM_BYTES)
+        if archive is None:
+            raise ValueError('owner receipt missing')
+        total+=len(archive)
+        if total>OWNER_TELEGRAM_TOTAL_BYTES:
+            raise ValueError('owner receipts exceed limit')
+        receipts[update_id]=base64.b64encode(archive).decode('ascii')
+    archive_bytes={key:base64.b64decode(value,validate=True)
+                   for key,value in receipts.items()}
+    for row in rows:
+        if marker.search(row[4]):
+            owner_channel.require(json.loads(row[4]),rows,state=state,
+                read_file=lambda path,missing=None: archive_bytes.get(path.stem,missing)
+                if path.parent.name=='owner-telegram' else read(path,4*1024*1024,missing=missing))
+    return receipts
 def reconcile(state,record):
     from pr_lifecycle import save
     state=Path(state);files=record['files']
@@ -231,8 +274,9 @@ def verified(state,name):
 if __name__=='__main__':
     op,state=sys.argv[1:3]
     if op=='snapshot':
-        try:print(json.dumps(complete_snapshot(state)))
-        except Exception:
+        try:
+            print(json.dumps(complete_snapshot(state)))
+        except InventoryUnavailable:
             print('REFUSE sync: owner evidence invalid',file=sys.stderr)
             sys.exit(1)
     elif op=='publish-current':

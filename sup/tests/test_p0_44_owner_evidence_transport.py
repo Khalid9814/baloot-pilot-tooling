@@ -1,9 +1,11 @@
-"""P0-44: the central producer emits one decision and owner evidence generation."""
+"""P0-44 producer and wire contract regressions."""
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -12,6 +14,158 @@ import unittest
 
 SUP = Path(__file__).resolve().parents[1]
 FIXTURE = SUP / 'tests' / 'fixtures' / 'enforce5'
+OWNER_CHAIN_FILE = SUP / 'owner-ledger-chain.py'
+
+
+def _chain_module():
+    spec = importlib.util.spec_from_file_location('p044_chain', OWNER_CHAIN_FILE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def prepare_owner_evidence(tasks,state,uid=900000001,receipt_count=1,archive_size=None):
+    """Install a seed ledger, one real Telegram marker, its archive, chain and echo."""
+    tasks = Path(tasks)
+    state = Path(state)
+    tasks.mkdir(parents=True, exist_ok=True)
+    state.mkdir(parents=True, exist_ok=True)
+    ledger_path = tasks / 'claude-ledger.md'
+    chain_path = tasks / 'owner-answers.chain.tsv'
+    shutil.copyfile(FIXTURE / ledger_path.name, ledger_path)
+    shutil.copyfile(FIXTURE / chain_path.name, chain_path)
+    chain_module = _chain_module()
+    chain_text = chain_path.read_text(encoding='utf-8')
+    sender_id = 588500705
+    answer = 'Use the fixture result'
+    markers=[]
+    archives={}
+    for number in range(receipt_count):
+        receipt_id=uid+number
+        message_id=71+number
+        question=f'Should fixture receipt {number} travel with this owner answer?'
+        update={
+            'update_id':receipt_id,
+            'message':{
+                'message_id':message_id+1,
+                'chat':{'id':sender_id},
+                'from':{'id':sender_id},
+                'reply_to_message':{
+                    'message_id':message_id,
+                    'chat':{'id':sender_id},
+                    'text':question,
+                },
+                'text':answer,
+            },
+        }
+        archive=json.dumps(update,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+        if archive_size is not None:
+            archive+=b' ' * max(0,archive_size-len(archive))
+        archives[str(receipt_id)]=archive
+        markers.append(
+            f'- 2026-11-25T00:00:00Z OWNER chat P044-FIXTURE-{number} '
+            f'TELEGRAM update_id={receipt_id} message_id={message_id} from={sender_id} '
+            f'raw_sha256={hashlib.sha256(archive).hexdigest()} '
+            f'question_sha256={hashlib.sha256(question.encode()).hexdigest()} '
+            f'Question: «{question}» Answer verbatim: «{answer}»\n'
+        )
+    ledger = ledger_path.read_text(encoding='utf-8') + ''.join(markers)
+    ledger_path.write_text(ledger,encoding='utf-8')
+    rows = chain_module.inventory(ledger,chain_module.seed_plan(chain_text))
+    chain_path.write_text(chain_module.encode(rows),encoding='utf-8')
+    head = rows[-1][3]
+    checkpoint = tasks / 'owner-answers.chain.tsv.checkpoint.json'
+    checkpoint.write_text(json.dumps({
+        'head': head,
+        'echo_reference': 'offline P0-44 fixture echo',
+        'recorded_at': '2026-11-25T00:00:00Z',
+    }),encoding='utf-8')
+    receipt_root = state / 'owner-telegram'
+    receipt_root.mkdir(exist_ok=True)
+    receipt_paths={}
+    for receipt_id,archive in archives.items():
+        path=receipt_root / f'{receipt_id}.json'
+        path.write_bytes(archive)
+        receipt_paths[receipt_id]=path
+    return dict(ledger=ledger_path,chain=chain_path,checkpoint=checkpoint,
+                receipt=receipt_paths[str(uid)],receipts=receipt_paths,
+                update_id=str(uid),archive=archives[str(uid)],archives=archives)
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate JSON key')
+        result[key] = value
+    return result
+
+
+def _decode_canonical(encoded,limit):
+    if not isinstance(encoded,str):
+        raise ValueError('base64 value must be text')
+    raw = base64.b64decode(encoded,validate=True)
+    if base64.b64encode(raw).decode('ascii') != encoded or len(raw) > limit:
+        raise ValueError('noncanonical or oversized base64')
+    return raw
+
+
+def _validate_wire(raw):
+    if len(raw) > 18 * 1024 * 1024:
+        raise ValueError('wire exceeds bound')
+    record = json.loads(raw.decode('utf-8',errors='strict'),object_pairs_hook=_unique_object,
+                        parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
+    if not isinstance(record,dict) or set(record) != {'version','generation','files','owner_evidence'}:
+        raise ValueError('invalid envelope fields')
+    if type(record['version']) is not int or record['version'] != 1:
+        raise ValueError('invalid envelope version')
+    files = record['files']
+    if not isinstance(files,dict):
+        raise ValueError('invalid decision files')
+    if len(json.dumps(files,sort_keys=True).encode('utf-8')) > 1024 * 1024:
+        raise ValueError('decision manifest exceeds bound')
+    decoded_files = {name:_decode_canonical(value,64 * 1024) for name,value in files.items()}
+    if record['generation'] != hashlib.sha256(
+            json.dumps(files,sort_keys=True).encode('utf-8')).hexdigest():
+        raise ValueError('decision generation differs')
+    evidence = record['owner_evidence']
+    expected_fields = {'generation','ledger_b64','chain_b64','checkpoint_b64','telegram_receipts'}
+    if not isinstance(evidence,dict) or set(evidence) != expected_fields:
+        raise ValueError('invalid owner fields')
+    ledger = _decode_canonical(evidence['ledger_b64'],4 * 1024 * 1024).decode('utf-8',errors='strict')
+    chain = _decode_canonical(evidence['chain_b64'],4 * 1024 * 1024).decode('utf-8',errors='strict')
+    checkpoint = _decode_canonical(evidence['checkpoint_b64'],64 * 1024)
+    receipts = evidence['telegram_receipts']
+    if not isinstance(receipts,dict):
+        raise ValueError('invalid receipts')
+    total = 0
+    for key, value in receipts.items():
+        if not key.isascii() or not key.isdecimal() or str(int(key)) != key:
+            raise ValueError('noncanonical receipt key')
+        total += len(_decode_canonical(value,1024 * 1024))
+    if total > 4 * 1024 * 1024:
+        raise ValueError('receipt total exceeds bound')
+    marker_pattern = re.compile(
+        r' TELEGRAM update_id=([0-9]+) message_id=[1-9][0-9]* from=[1-9][0-9]* '
+        r'raw_sha256=([0-9a-f]{64}) question_sha256=[0-9a-f]{64}(?= Question:)')
+    markers = marker_pattern.findall(ledger)
+    if set(receipts) != {update_id for update_id,_ in markers}:
+        raise ValueError('receipt update-id set differs')
+    for update_id,digest in markers:
+        archive = _decode_canonical(receipts[update_id],1024 * 1024)
+        if hashlib.sha256(archive).hexdigest() != digest:
+            raise ValueError('receipt digest differs')
+    chain_module = _chain_module()
+    rows = chain_module.inventory(ledger,chain_module.seed_plan(chain))
+    checkpoint_record = json.loads(checkpoint.decode('utf-8',errors='strict'),
+                                    object_pairs_hook=_unique_object)
+    if chain_module.verify(chain,rows,expected_head=checkpoint_record['head']) != checkpoint_record['head']:
+        raise ValueError('checkpoint is not the verified chain head')
+    if evidence['generation'] != hashlib.sha256(json.dumps(
+            {key:value for key,value in evidence.items() if key != 'generation'},
+            sort_keys=True,separators=(',',':'),ensure_ascii=False).encode('utf-8')).hexdigest():
+        raise ValueError('owner generation differs')
+    return record,decoded_files,ledger,chain,checkpoint,receipts
 
 
 class OwnerEvidenceTransport(unittest.TestCase):
@@ -19,67 +173,311 @@ class OwnerEvidenceTransport(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.state = self.root / 'central-state'
-        self.state.mkdir()
+        self.central_state = self.root / 'central-state'
+        self.central_state.mkdir()
         self.tasks = self.root / 'tasks'
-        self.tasks.mkdir()
-        (self.state / 'fix-round-limit').write_bytes(b'8\n')
-        for name in ('claude-ledger.md', 'owner-answers.chain.tsv'):
-            shutil.copyfile(FIXTURE / name, self.tasks / name)
-        self.checkpoint = self.tasks / 'owner-answers.chain.tsv.checkpoint.json'
-        chain_module = self._chain_module()
-        head = chain_module.decode((self.tasks / 'owner-answers.chain.tsv').read_text())[-1][3]
-        self.checkpoint.write_text(json.dumps(dict(head=head, echo_reference='fixture echo',
-            recorded_at='2026-11-25T00:00:00Z')))
+        self.evidence = prepare_owner_evidence(self.tasks,self.central_state)
+        (self.central_state / 'fix-round-limit').write_bytes(b'8\n')
+        self.worker_state = self.root / 'worker-state'
+        self.worker_state.mkdir()
+        self.worker_code = self.root / 'worker-code'
+        (self.worker_code / 'sup').mkdir(parents=True)
+        shutil.copyfile(SUP / 'decision-sync.sh',self.worker_code / 'sup' / 'decision-sync.sh')
+        shutil.copyfile(SUP / 'decision_inventory.py',self.worker_code / 'sup' / 'decision_inventory.py')
+        shutil.copyfile(SUP / 'pr_lifecycle.py',self.worker_code / 'sup' / 'pr_lifecycle.py')
+        self.central_root = self.root / 'central'
+        self.central_code = self.central_root / 'baloot-autopilot3'
+        (self.central_code / 'sup').mkdir(parents=True)
+        for name in ('sync_dispatch.py','decision_inventory.py','pr_lifecycle.py','landed_entry.py'):
+            source=(SUP / name).read_text(encoding='utf-8')
+            source=source.replace('/home/khalid/work',str(self.central_root))
+            (self.central_code / 'sup' / name).write_text(source,encoding='utf-8')
+        for name in ('owner_record.py',OWNER_CHAIN_FILE.name,'owner_channel.py','cmdlink-worker.sh'):
+            source=(SUP / name).read_text(encoding='utf-8')
+            source=source.replace('/home/khalid/work',str(self.central_root))
+            (self.central_code / 'sup' / name).write_text(source,encoding='utf-8')
+        for name in ('plan_owner.py','plan_records.py','plan_branches.py'):
+            source=(SUP / name).read_text(encoding='utf-8')
+            source=source.replace('/home/khalid/work',str(self.central_root))
+            (self.central_code / 'sup' / name).write_text(source,encoding='utf-8')
+        shutil.copytree(SUP / 'repair_lifecycle',self.central_code / 'sup' / 'repair_lifecycle')
+        shutil.copytree(SUP / 'cmdlink',self.central_code / 'sup' / 'cmdlink')
+        self.bindir = self.root / 'bin'
+        self.bindir.mkdir()
+        python = self.bindir / 'python3'
+        python.write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n',encoding='utf-8')
+        python.chmod(0o755)
+        self.ssh = self.bindir / 'fake-ssh'
+        self.ssh.write_text('''#!/bin/bash
+set -eu
+cmd=${!#}
+case "$cmd" in
+  *"sync_dispatch.py"*"decision_inventory.py' snapshot '"*) ;;
+  *) echo 'unexpected decision sync command' >&2; exit 2 ;;
+esac
+cmd=${cmd//"$CANONICAL_CODE"/"$FIXTURE_CODE"}
+cmd=${cmd//"$CANONICAL_STATE"/"$FIXTURE_STATE"}
+bash -c "$cmd"
+''',encoding='utf-8')
+        self.ssh.chmod(0o755)
+        self.helper = self.worker_code / 'sup' / 'decision-sync.sh'
 
-    @staticmethod
-    def _chain_module():
-        import importlib.util
-        spec = importlib.util.spec_from_file_location('p044_chain', SUP / 'owner-ledger-chain.py')
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
-
-    def run_snapshot(self):
+    def environment(self,**extra):
         env = dict(os.environ)
-        env.pop('PYTHONPATH', None)
-        env.update(PYTHONDONTWRITEBYTECODE='1', LEDGER=str(self.tasks / 'claude-ledger.md'),
-            OWNER_CHAIN=str(self.tasks / 'owner-answers.chain.tsv'),
-            OWNER_CHAIN_CHECKPOINT=str(self.checkpoint))
-        return subprocess.run([sys.executable, '-B', str(SUP / 'decision_inventory.py'),
-            'snapshot', str(self.state)], env=env, capture_output=True, text=True, timeout=20)
+        env.pop('PYTHONPATH',None)
+        env.update(PATH=str(self.bindir) + os.pathsep + env['PATH'],
+            PYTHONDONTWRITEBYTECODE='1', BALOOT_STATE=str(self.worker_state),
+            BALOOT_HOST='sknana', KW_SSH=str(self.ssh),
+            CENTRAL_CODE=str(self.central_code), CENTRAL_STATE=str(self.central_state),
+            CANONICAL_CODE='/home/khalid/work/baloot-autopilot3',
+            CANONICAL_STATE='/home/khalid/work/ap3-landed/runtime/baloot-state',
+            FIXTURE_CODE=str(self.central_code), FIXTURE_STATE=str(self.central_state),
+            PILOT_EVIDENCE_TASKS=str(self.tasks), LEDGER=str(self.evidence['ledger']),
+            BALOOT_OWNER_LEDGER=str(self.evidence['ledger']),
+            OWNER_CHAIN=str(self.evidence['chain']),
+            OWNER_CHAIN_CHECKPOINT=str(self.evidence['checkpoint']))
+        env.update(extra)
+        return env
 
-    def test_snapshot_carries_matching_decision_and_current_owner_generation(self):
-        result = self.run_snapshot()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        record = json.loads(result.stdout)
-        self.assertEqual(set(record), {'version', 'generation', 'files', 'owner_evidence'})
-        self.assertEqual(base64.b64decode(record['files']['fix-round-limit']), b'8\n')
-        evidence = record['owner_evidence']
-        self.assertEqual(set(evidence), {'generation', 'ledger_b64', 'chain_b64',
-            'checkpoint_b64', 'telegram_receipts'})
-        expected = hashlib.sha256(json.dumps({key: value for key, value in evidence.items()
-            if key != 'generation'}, sort_keys=True, separators=(',', ':'),
-            ensure_ascii=False).encode('utf-8')).hexdigest()
-        self.assertEqual(evidence['generation'], expected)
-        self.assertEqual(base64.b64decode(evidence['ledger_b64']),
-            (self.tasks / 'claude-ledger.md').read_bytes())
-        self.assertEqual(base64.b64decode(evidence['chain_b64']),
-            (self.tasks / 'owner-answers.chain.tsv').read_bytes())
+    def run_sync(self,**extra):
+        return subprocess.run(['bash',str(self.helper)],env=self.environment(**extra),
+            capture_output=True,text=True,timeout=30)
 
-    def test_missing_or_changed_checkpoint_refuses_without_snapshot(self):
-        self.checkpoint.unlink()
-        result = self.run_snapshot()
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, '')
-        self.assertEqual(result.stderr, 'REFUSE sync: owner evidence invalid\n')
+    def run_snapshot(self,**extra):
+        return subprocess.run([sys.executable,'-B',str(SUP / 'decision_inventory.py'),
+            'snapshot',str(self.central_state)],env=self.environment(**extra),
+            capture_output=True,text=True,timeout=30)
 
-    def test_missing_ledger_refuses_without_snapshot(self):
-        (self.tasks / 'claude-ledger.md').unlink()
+    def snapshot_record(self):
         result = self.run_snapshot()
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, '')
-        self.assertEqual(result.stderr, 'REFUSE sync: owner evidence invalid\n')
+        self.assertEqual(result.returncode,0,result.stderr)
+        return json.loads(result.stdout)
+
+    def assert_refused(self,result):
+        self.assertEqual(result.returncode,1,result.stdout + result.stderr)
+        self.assertEqual(result.stdout,'')
+        self.assertEqual(result.stderr,'REFUSE sync: owner evidence invalid\n')
+
+    def assert_owner_matches_fixture(self,record,evidence):
+        owner = record['owner_evidence']
+        self.assertEqual(base64.b64decode(owner['ledger_b64']),evidence['ledger'].read_bytes())
+        self.assertEqual(base64.b64decode(owner['chain_b64']),evidence['chain'].read_bytes())
+        self.assertEqual(base64.b64decode(owner['checkpoint_b64']),evidence['checkpoint'].read_bytes())
+        self.assertEqual(base64.b64decode(owner['telegram_receipts'][evidence['update_id']]),
+                         evidence['archive'])
+
+    def test_real_decision_sync_transports_marker_and_matching_receipt(self):
+        result = self.run_sync()
+        self.assertEqual(result.returncode,0,result.stdout + result.stderr)
+        self.assertTrue((self.worker_state / 'decision-inventory.json').is_file())
+        record = json.loads((self.worker_state / 'decision-inventory.json').read_text())
+        checked,files,ledger,chain,checkpoint,receipts = _validate_wire(
+            json.dumps(record,separators=(',',':')).encode())
+        self.assertEqual(checked['version'],1)
+        self.assertEqual(files['fix-round-limit'],b'8\n')
+        self.assertIn(f'TELEGRAM update_id={self.evidence["update_id"]}',ledger)
+        self.assertEqual(set(receipts),{self.evidence['update_id']})
+        self.assertEqual(base64.b64decode(receipts[self.evidence['update_id']]),
+                         self.evidence['archive'])
+        self.assertTrue(chain)
+        self.assertTrue(checkpoint)
+
+    def test_snapshot_generation_and_consumer_contract_fields(self):
+        record = self.snapshot_record()
+        checked,files,ledger,chain,checkpoint,receipts = _validate_wire(
+            json.dumps(record,separators=(',',':')).encode())
+        self.assertEqual(set(checked),{'version','generation','files','owner_evidence'})
+        self.assertEqual(set(checked['owner_evidence']),{
+            'generation','ledger_b64','chain_b64','checkpoint_b64','telegram_receipts'})
+        self.assertEqual(files['fix-round-limit'],b'8\n')
+        self.assertIn(self.evidence['update_id'],receipts)
+        self.assertTrue(chain)
+        self.assertTrue(checkpoint)
+        self.assertIn('P044-FIXTURE',ledger)
+
+    def test_split_generation_mutation_is_rejected(self):
+        record = self.snapshot_record()
+        other_state = self.root / 'other-state'
+        other_tasks = self.root / 'other-tasks'
+        other = prepare_owner_evidence(other_tasks,other_state,uid=900000002)
+        (other_state / 'fix-round-limit').write_bytes(b'8\n')
+        env = self.environment(PILOT_EVIDENCE_TASKS=str(other_tasks),
+            LEDGER=str(other['ledger']), BALOOT_OWNER_LEDGER=str(other['ledger']),
+            OWNER_CHAIN=str(other['chain']), OWNER_CHAIN_CHECKPOINT=str(other['checkpoint']))
+        second = subprocess.run([sys.executable,'-B',str(SUP / 'decision_inventory.py'),
+            'snapshot',str(other_state)],env=env,capture_output=True,text=True,timeout=30)
+        self.assertEqual(second.returncode,0,second.stderr)
+        second_record = json.loads(second.stdout)
+        _validate_wire(second.stdout.encode())
+        self.assertNotEqual(record['owner_evidence']['generation'],
+                            second_record['owner_evidence']['generation'])
+        record['owner_evidence'] = second_record['owner_evidence']
+        _validate_wire(json.dumps(record).encode())
+        with self.assertRaises(AssertionError):
+            self.assert_owner_matches_fixture(record,self.evidence)
+
+    def test_wire_utf8_is_strict(self):
+        with self.assertRaises(UnicodeDecodeError):
+            _validate_wire(b'\xff')
+
+    def test_missing_matching_receipt_refuses(self):
+        self.evidence['receipt'].unlink()
+        self.assert_refused(self.run_snapshot())
+
+    def test_changed_receipt_refuses(self):
+        self.evidence['receipt'].write_bytes(self.evidence['archive'] + b' ')
+        self.assert_refused(self.run_snapshot())
+
+    def test_truncated_receipt_refuses(self):
+        self.evidence['receipt'].write_bytes(self.evidence['archive'][:-1])
+        self.assert_refused(self.run_snapshot())
+
+    def test_chain_checkpoint_relation_refuses(self):
+        self.evidence['chain'].write_text(self.evidence['chain'].read_text()[:-3] + 'xx\n')
+        self.assert_refused(self.run_snapshot())
+
+    def test_checkpoint_with_unverified_head_refuses(self):
+        checkpoint = json.loads(self.evidence['checkpoint'].read_text())
+        checkpoint['head'] = '0' * 64
+        self.evidence['checkpoint'].write_text(json.dumps(checkpoint))
+        self.assert_refused(self.run_snapshot())
+
+    def test_duplicate_checkpoint_key_refuses(self):
+        checkpoint = json.loads(self.evidence['checkpoint'].read_text())
+        head = checkpoint['head']
+        raw = ('{"head":"' + head + '","head":"' + head + '",'
+               '"echo_reference":"fixture","recorded_at":"2026-11-25T00:00:00Z"}')
+        self.evidence['checkpoint'].write_text(raw)
+        self.assert_refused(self.run_snapshot())
+
+    def test_bad_base64_mutation_is_rejected(self):
+        record = self.snapshot_record()
+        record['owner_evidence']['ledger_b64'] = '%%%'
+        with self.assertRaises(ValueError):
+            _validate_wire(json.dumps(record).encode())
+
+    def test_noncanonical_base64_mutation_is_rejected(self):
+        record = self.snapshot_record()
+        record['files']['fix-round-limit'] = 'Zh=='
+        with self.assertRaises(ValueError):
+            _validate_wire(json.dumps(record).encode())
+
+    def test_duplicate_wire_key_mutation_is_rejected(self):
+        with self.assertRaisesRegex(ValueError,'duplicate JSON key'):
+            _validate_wire(b'{"version":1,"version":1}')
+
+    def test_extra_receipt_key_mutation_is_rejected(self):
+        record = self.snapshot_record()
+        record['owner_evidence']['telegram_receipts']['900000002'] = base64.b64encode(b'{}').decode()
+        with self.assertRaises(ValueError):
+            _validate_wire(json.dumps(record).encode())
+
+    def test_omitted_referenced_receipt_mutation_is_rejected(self):
+        record = self.snapshot_record()
+        del record['owner_evidence']['telegram_receipts'][self.evidence['update_id']]
+        with self.assertRaises(ValueError):
+            _validate_wire(json.dumps(record).encode())
+
+    def test_each_omitted_owner_field_mutation_is_rejected(self):
+        record = self.snapshot_record()
+        for field in ('ledger_b64','chain_b64','checkpoint_b64','telegram_receipts'):
+            mutated = json.loads(json.dumps(record))
+            del mutated['owner_evidence'][field]
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                _validate_wire(json.dumps(mutated).encode())
+
+    def test_changed_generation_mutation_is_rejected(self):
+        record = self.snapshot_record()
+        record['owner_evidence']['ledger_b64'] = base64.b64encode(b'changed').decode()
+        with self.assertRaises(ValueError):
+            _validate_wire(json.dumps(record).encode())
+
+    def assert_size_mutation_rejected(self,field,size):
+        record = self.snapshot_record()
+        encoded = base64.b64encode(b'x' * size).decode()
+        if field == 'decision_file':
+            record['files']['fix-round-limit'] = encoded
+        elif field == 'ledger':
+            record['owner_evidence']['ledger_b64'] = encoded
+        elif field == 'chain':
+            record['owner_evidence']['chain_b64'] = encoded
+        elif field == 'checkpoint':
+            record['owner_evidence']['checkpoint_b64'] = encoded
+        elif field == 'telegram_archive':
+            record['owner_evidence']['telegram_receipts'][self.evidence['update_id']] = encoded
+        else:
+            encoded = base64.b64encode(b'x' * (900 * 1024)).decode()
+            record['owner_evidence']['telegram_receipts'] = {
+                str(900000001 + number):encoded for number in range(5)}
+        with self.assertRaises(ValueError):
+            _validate_wire(json.dumps(record).encode())
+
+    def test_decision_file_size_bound_is_enforced(self):
+        self.assert_size_mutation_rejected('decision_file',64 * 1024 + 1)
+
+    def test_ledger_size_bound_is_enforced(self):
+        self.assert_size_mutation_rejected('ledger',4 * 1024 * 1024 + 1)
+
+    def test_chain_size_bound_is_enforced(self):
+        self.assert_size_mutation_rejected('chain',4 * 1024 * 1024 + 1)
+
+    def test_checkpoint_size_bound_is_enforced(self):
+        self.assert_size_mutation_rejected('checkpoint',64 * 1024 + 1)
+
+    def test_telegram_archive_size_bound_is_enforced(self):
+        self.assert_size_mutation_rejected('telegram_archive',1024 * 1024 + 1)
+
+    def test_telegram_total_size_bound_is_enforced(self):
+        self.assert_size_mutation_rejected('telegram_total',4 * 1024 * 1024 + 1)
+
+    def test_decision_manifest_size_bound_is_enforced(self):
+        record = self.snapshot_record()
+        record['files'] = {f'{number:05d}-' + 'x' * 100: '' for number in range(12000)}
+        with self.assertRaises(ValueError):
+            _validate_wire(json.dumps(record).encode())
+
+    def test_wire_document_size_bound_is_enforced(self):
+        with self.assertRaisesRegex(ValueError,'wire exceeds bound'):
+            _validate_wire(b' ' * (18 * 1024 * 1024 + 1))
+
+    def test_missing_source_archive_never_becomes_empty_bundle(self):
+        self.evidence['receipt'].unlink()
+        self.assert_refused(self.run_snapshot())
+
+    def test_empty_decision_inventory_refuses(self):
+        (self.central_state / 'fix-round-limit').unlink()
+        self.assert_refused(self.run_snapshot())
+
+    def test_producer_refuses_oversized_ledger(self):
+        self.evidence['ledger'].write_bytes(b'x' * (4 * 1024 * 1024 + 1))
+        self.assert_refused(self.run_snapshot())
+
+    def test_producer_refuses_oversized_chain(self):
+        self.evidence['chain'].write_bytes(b'x' * (4 * 1024 * 1024 + 1))
+        self.assert_refused(self.run_snapshot())
+
+    def test_producer_refuses_oversized_checkpoint(self):
+        self.evidence['checkpoint'].write_bytes(b'x' * (64 * 1024 + 1))
+        self.assert_refused(self.run_snapshot())
+
+    def test_producer_refuses_oversized_telegram_archive(self):
+        self.evidence['receipt'].write_bytes(b'x' * (1024 * 1024 + 1))
+        self.assert_refused(self.run_snapshot())
+
+    def test_producer_refuses_oversized_telegram_receipt_total(self):
+        prepare_owner_evidence(self.tasks,self.central_state,receipt_count=5,
+                               archive_size=900 * 1024)
+        self.assert_refused(self.run_snapshot())
+
+    def test_producer_refuses_oversized_decision_file(self):
+        (self.central_state / 'fix-round-limit').write_bytes(b'x' * (64 * 1024 + 1))
+        self.assert_refused(self.run_snapshot())
+
+    def test_producer_refuses_oversized_decision_manifest(self):
+        prefix='github-ci-only-' + 'x' * 90
+        for number in range(12000):
+            (self.central_state / f'{prefix}{number}').touch()
+        self.assert_refused(self.run_snapshot())
 
 
 if __name__ == '__main__':

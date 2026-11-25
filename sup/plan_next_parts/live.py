@@ -270,7 +270,7 @@ def real_env(_module_context, /, a):
         dependencies = {}
         for slice_ in a.plan_obj['slices']:
             dependencies[slice_['slice_id']] = set(
-                dep for key in ('depends_on', 'depends_on_resolved')
+                dep for key in ('depends_on', 'depends_on_resolved', 'serialized_after')
                 for dep in (slice_.get(key) or []) if isinstance(dep, str))
         affected = set(blocked)
         changed = True

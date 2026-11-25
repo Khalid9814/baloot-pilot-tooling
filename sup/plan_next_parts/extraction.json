@@ -212,9 +212,9 @@
       "header": "def real_env(a):\n",
       "body_sha256": "27de1fc092c8ebca7aa3f2b4fb436ce927cd0d5a341d861df2e4c433da0e6179",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='a')], kwonlyargs=[], kw_defaults=[], defaults=[])",
-      "behavior_body_sha256": "8f5fefe2fc10ce5c923e16b2c1263c29bffe26029482d81983aa4a2c46286e2a",
-      "behavior_reason": "P0-62: reconcile closed, unmerged Task leases during live selector admission; retain custody and refuse affected dependency chains when observation is uncertain.",
-      "prior_behavior_body_sha256": "7e3d739046c254aa92c7d38bd2d71735da6af8a76319e1ff6ca504b9f489e243",
+      "behavior_body_sha256": "09038b24f451b978b3c4efdaff60128e8b230e269af31b64a6a8cbd64af79907",
+      "behavior_reason": "P0-62: reconcile closed, unmerged Task leases during live selector admission; retain custody and refuse affected dependency chains when observation is uncertain. Blocking closure follows serialized_after, matching non-completion selection dependencies.",
+      "prior_behavior_body_sha256": "8f5fefe2fc10ce5c923e16b2c1263c29bffe26029482d81983aa4a2c46286e2a",
       "source_context_behavior_body_sha256": "87daeb4025ed1e06f1d1e8513a417e87045f7ae187d2ea5b9a5390d590f8b60a"
     },
     {

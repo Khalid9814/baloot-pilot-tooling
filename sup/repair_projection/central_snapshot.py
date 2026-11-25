@@ -21,6 +21,12 @@ def member_names(root, pr):
              f'pr-lifecycle-{pr}.json', f'counter-projections/{pr}.json',
              f'github-ci-only-{pr}', 'fix-round-limit', f'ESCALATE-{pr}',
              f'owner-scope-{pr}'}
+    evidence = root / 'evidence' / str(pr)
+    names.add(f'evidence/{pr}/index.json')
+    if evidence.exists():
+        for member in evidence.glob('*/*/*'):
+            if member.is_file() and member.name in ('transcript.md', 'identity.json'):
+                names.add(member.relative_to(root).as_posix())
     names.update(path.name for path in root.glob(f'guidance-used-{pr}-*.md'))
     grants = root / 'owner-grants'
     if grants.exists():

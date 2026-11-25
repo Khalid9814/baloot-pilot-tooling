@@ -11,6 +11,7 @@ import errno,fcntl,json,os,re,subprocess,sys
 import stat
 from datetime import datetime, timezone
 from pathlib import Path
+from state_generation_parts.evidence import publish, resolve, project_legacy
 from plan_records import sha
 from pr_lifecycle import load,save,InstallRecoveryRefused
 
@@ -240,6 +241,15 @@ def reconcile(state,now):
 
 if __name__=='__main__':
     try:
+        if sys.argv[1]=='publish':
+            _,_,state,pr,head,run,source=sys.argv
+            transcript=sys.stdin.buffer.read() if source=='-' else Path(source).read_bytes()
+            print(json.dumps(publish(state,int(pr),head,run,transcript),sort_keys=True))
+            sys.exit(0)
+        if sys.argv[1]=='resolve':
+            _,_,state,pr,head,run=sys.argv
+            print(json.dumps(resolve(state,int(pr),head,run),sort_keys=True))
+            sys.exit(0)
         op,path,pr,head,*run=sys.argv[1:]
         if op in ('begin','fail','done','published'):
             if not collection(path,int(pr),head,op,run[0] if run else ''):sys.exit(2)

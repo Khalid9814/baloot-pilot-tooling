@@ -122,6 +122,14 @@ class AgreementInputs(unittest.TestCase):
             sources.snapshot_evidence(Path(temp), inputs, self.primary)
             self.assertEqual((Path(temp)/sources.evidence_name(evidence['primary_evidence'][0])).read_bytes(), self.raw)
 
+    def test_missing_provider_outbox_keeps_question_open(self):
+        owner = Mock(state=self.root, blocks=Mock(return_value=[]),
+                     read_file=Mock(side_effect=lambda path, missing=None: missing))
+        manifest = dict(open_questions=['S1: provide another source.'], owner_instructions=[])
+        self.assertEqual(ai._clarification_state(owner), {})
+        self.assertEqual(ai.answered_inputs('S1', manifest, owner), manifest)
+
+
     def test_deterministic_bytes_and_measured_base(self):
         a, b = self.root/'a', self.root/'b'
         self.generate(output_dir=a, base=self.base)

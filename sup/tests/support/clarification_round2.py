@@ -1,4 +1,3 @@
-"""Focused round-two clarification concurrency, refresh, and CLI gate regressions."""
 # LIBRARY_ADMISSION: fixtures | json/hashlib/pathlib 3.12 | loads/dumps; sha256; Path | docs 2026-11-25 | this test
 # LIBRARY_ADMISSION: mocks | unittest.mock 3.12 | patch; redirect_stderr | docs 2026-11-25 | this test
 import hashlib
@@ -22,6 +21,10 @@ class ModuleProxy:
         return self.overrides.get(name, getattr(self.module, name))
 
 class ClarificationRound2Methods:
+    def cli_case(self):
+        bridge, _, question_id, _, _ = self.bridge_with_parent()
+        return bridge, question_id
+
     def _main_args(self, bridge, question_id):
         return ['clarify', question_id, 'ما الدليل؟', '--state', str(bridge.state),
                 '--ledger', str(bridge.ledger), '--chain', str(bridge.chain),
@@ -108,19 +111,14 @@ class ClarificationRound2Methods:
         self.assertEqual(refreshed['open_questions'], [question])
         self.assertNotIn(block, (directory / 'S1.json').read_text())
 
-    def test_cli_positive_control_with_valid_store_and_stub_transport(self):
+    def test_cli_host_test_override_and_positive_control(self):
         bridge, _, question_id, _, block = self.bridge_with_parent()
         with patch('plan_owner.Owner.block', return_value=block):
             result, stderr = self._run_main(bridge, question_id)
-        self.assertEqual(result, 0)
-        self.assertEqual(stderr, '')
+        self.assertEqual((result, stderr), (0, ''))
         self.assertIn('clarification', bridge.load()['questions'][question_id])
-
-    def test_cli_host_gate_refuses_with_valid_store_and_transport(self):
         bridge, _, question_id, _, _ = self.bridge_with_parent()
         self._assert_cli_refusal(bridge, question_id, host='sknana')
-
-    def test_cli_override_requires_test_environment_gate(self):
         bridge, _, question_id, _, _ = self.bridge_with_parent()
         stderr = io.StringIO()
         block = bridge.load()['questions'][question_id]['receipt']['block']
@@ -130,40 +128,33 @@ class ClarificationRound2Methods:
             os.environ.pop('BALOOT_TEST_CLARIFICATION', None)
             with self.assertRaises(SystemExit) as caught:
                 clarification.main(self._main_args(bridge, question_id))
-        self.assertEqual(caught.exception.code, 2)
-        self.assertEqual(stderr.getvalue(), '')
+        self.assertEqual((caught.exception.code, stderr.getvalue()), (2, ''))
 
-    def test_cli_state_directory_type_gate_refuses_with_valid_store(self):
-        bridge, _, question_id, _, _ = self.bridge_with_parent()
-        fake_stat = ModuleProxy(stat, S_ISDIR=lambda mode: False)
-        with patch.object(clarification, 'stat', fake_stat):
-            self._assert_cli_refusal(bridge, question_id)
-        linked = self.root / 'linked-state'
-        linked.symlink_to(bridge.state)
-        bridge.state = linked
+    def test_cli_state_and_store_metadata_gates_refuse(self):
+        for gate in ('type', 'uid', 'mode'):
+            with self.subTest(gate=gate):
+                bridge, question_id = self.cli_case()
+                if gate == 'type':
+                    fake = ModuleProxy(stat, S_ISDIR=lambda mode: False)
+                    with patch.object(clarification, 'stat', fake):
+                        self._assert_cli_refusal(bridge, question_id)
+                elif gate == 'mode':
+                    fake = ModuleProxy(stat, S_IMODE=lambda mode: 0o755)
+                    with patch.object(clarification, 'stat', fake):
+                        self._assert_cli_refusal(bridge, question_id)
+                else:
+                    path_type = type(bridge.state)
+                    real = path_type.lstat
+                    with patch.object(path_type, 'lstat', lambda path: SimpleNamespace(
+                            st_mode=real(path).st_mode, st_uid=real(path).st_uid + 1)):
+                        self._assert_cli_refusal(bridge, question_id)
+        bridge, question_id = self.cli_case()
+        bridge.state = self.root / 'linked-state'
+        bridge.state.symlink_to(self.root / 'state')
         self._assert_cli_refusal(bridge, question_id)
+        bridge.state.unlink()
 
-    def test_cli_state_directory_uid_gate_refuses_with_valid_store(self):
-        bridge, _, question_id, _, _ = self.bridge_with_parent()
-        path_type = type(bridge.state)
-        real_lstat = path_type.lstat
-        def changed_lstat(path):
-            result = real_lstat(path)
-            if path == bridge.state:
-                return SimpleNamespace(st_mode=result.st_mode, st_uid=result.st_uid + 1)
-            return result
-        with patch.object(path_type, 'lstat', changed_lstat):
-            self._assert_cli_refusal(bridge, question_id)
-
-    def test_cli_state_directory_mode_gate_refuses_with_valid_store(self):
-        bridge, _, question_id, _, _ = self.bridge_with_parent()
-        fake_stat = ModuleProxy(
-            stat, S_IMODE=lambda mode: 0o755 if stat.S_IMODE(mode) == 0o700 else 0o600)
-        with patch.object(clarification, 'stat', fake_stat):
-            self._assert_cli_refusal(bridge, question_id)
-
-    def test_cli_store_symlink_gate_refuses_with_valid_target(self):
-        bridge, _, question_id, _, _ = self.bridge_with_parent()
+        bridge, question_id = self.cli_case()
         block = bridge.load()['questions'][question_id]['receipt']['block']
         raw = bridge.store.read_bytes()
         bridge.store.unlink()
@@ -177,30 +168,26 @@ class ClarificationRound2Methods:
                 owner_telegram.Bridge, 'load', lambda instance: json.loads(instance.store.read_bytes())), patch.object(
                 owner_telegram, 'atomic', lambda path, raw: path.resolve().write_bytes(raw)):
             self._assert_cli_refusal(bridge, question_id, block=block)
+        bridge.store.unlink()
 
-    def test_cli_store_mode_gate_refuses_with_valid_store(self):
-        bridge, _, question_id, _, _ = self.bridge_with_parent()
-        bridge.store.chmod(0o644)
-        self._assert_cli_refusal(bridge, question_id)
-
-    def test_cli_store_uid_gate_refuses_with_valid_store(self):
-        bridge, _, question_id, _, _ = self.bridge_with_parent()
-        bridge.store.chmod(0o600)
-        store = bridge.store
-        path_type = type(store)
-        real_lstat = path_type.lstat
-
-        def changed_lstat(path):
-            result = real_lstat(path)
-            return SimpleNamespace(st_mode=result.st_mode, st_uid=result.st_uid + 1) if path == store else result
-
-        with patch.object(path_type, 'lstat', changed_lstat):
-            self._assert_cli_refusal(bridge, question_id)
-
-    def test_cli_store_regular_file_gate_refuses_with_valid_store(self):
-        bridge, _, question_id, _, _ = self.bridge_with_parent()
-        with patch.object(clarification, 'stat', ModuleProxy(stat, S_ISREG=lambda mode: False)):
-            self._assert_cli_refusal(bridge, question_id)
+        for gate in ('mode', 'uid', 'regular'):
+            with self.subTest(gate=gate):
+                bridge, question_id = self.cli_case()
+                if gate == 'mode':
+                    bridge.store.chmod(0o644)
+                elif gate == 'uid':
+                    store = bridge.store
+                    path_type = type(store)
+                    real = path_type.lstat
+                    with patch.object(path_type, 'lstat', lambda path: SimpleNamespace(
+                            st_mode=real(path).st_mode, st_uid=real(path).st_uid + 1)
+                            if path == store else real(path)):
+                        self._assert_cli_refusal(bridge, question_id)
+                else:
+                    with patch.object(clarification, 'stat', ModuleProxy(stat, S_ISREG=lambda mode: False)):
+                        self._assert_cli_refusal(bridge, question_id)
+                if gate == 'mode':
+                    self._assert_cli_refusal(bridge, question_id)
 
     def _child_consumer_fixture(self, question):
         key, _, _, parent_reference, parent = self.clarified_parent(question)
@@ -227,8 +214,7 @@ class ClarificationRound2Methods:
             child['question'] = value
         path.write_text(json.dumps(dict(questions={'parent': parent, 'child': child})))
         result = agreement_inputs.answered_inputs('S1', manifest, owner)
-        self.assertEqual(result['open_questions'], [question])
-        self.assertEqual(result['owner_instructions'], [])
+        self.assertEqual((result['open_questions'], result['owner_instructions']), ([question], []))
 
     def test_child_question_and_parent_identity_bindings_are_required(self):
         for field, value in (('child_question', None), ('parent_key', 'wrong-parent-key'),

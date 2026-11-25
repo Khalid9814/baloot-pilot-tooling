@@ -100,7 +100,7 @@ class ConsumptionMethods:
         answer = 'تم تسجيل جوابك.' if pending.get('kind') == 'text' else f"سُجّل: {pending['answer']}"
         text = f"{q['question']}\n\n{answer}\nسطر السجل {q['receipt']['line']}"
         if q.get('application_message'): text += '\n'+self._owner_api.result_message(q)
-        offer_correction = correction.recovery_eligible(self, q)
+        offer_correction = correction.recovery_eligible(self, q, retry=q.get('notification_pending', False))
         if offer_correction:
             if correction.INSTRUCTION_SHA256 != self._owner_api.hashlib.sha256(correction.INSTRUCTION.encode()).hexdigest():
                 raise self._owner_api.Refused('correction-instruction')

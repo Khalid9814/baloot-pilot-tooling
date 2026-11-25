@@ -56,11 +56,11 @@ def unusable(bridge, q):
         return False
 
 
-def recovery_eligible(bridge, q):
+def recovery_eligible(bridge, q, *, retry=False):
     """One-time bounded upgrade for an already answered target text question."""
     return (q.get('status') == 'answered' and q.get('pending', {}).get('kind') == 'text' and
             bool(q.get('receipt')) and not q.get('correction_used') and
-            not q.get('correction_binding') and target(q) and unusable(bridge, q))
+            (retry or not q.get('correction_binding')) and target(q) and unusable(bridge, q))
 
 
 def binding(bridge, q, sent_text):

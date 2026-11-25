@@ -62,7 +62,7 @@ def _clarification_state(owner):
     if reader is None and not path.exists() and not path.is_symlink():
         return {}
     try:
-        raw = reader(path, missing=b'{}') if reader is not None else path.read_bytes()
+        raw = reader(path, missing=b'{"questions":{}}') if reader is not None else path.read_bytes()
         data = json.loads(raw)
         if not isinstance(data, dict) or not isinstance(data.get('questions'), dict):
             raise ValueError('clarification state shape')

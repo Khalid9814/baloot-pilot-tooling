@@ -1,4 +1,3 @@
-"""Agent-authored clarification state and consumer regressions."""
 # LIBRARY_ADMISSION: CLI subprocess | stdlib subprocess 3.12 | run/sys.executable | docs receipt 2026-11-24 | this test
 import hashlib
 import io
@@ -125,8 +124,7 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         with patch('plan_owner.Owner.block', return_value=block):
             binding = clarification.request(bridge, question_id, 'ما المعيار المحدد؟')
         saved = bridge.load()['questions'][question_id]
-        self.assertEqual(saved['status'], 'answered')
-        self.assertEqual(saved['receipt'], prior['receipt'])
+        self.assertEqual((saved['status'], saved['receipt']), ('answered', prior['receipt']))
         self.assertEqual(saved['question_sha256'], prior['question_sha256'])
         self.assertNotEqual(binding['child_key'], parent['key'])
         self.assertFalse(binding['audit_needed'])
@@ -227,7 +225,7 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(bridge.store.read_bytes(), before)
 
-    def test_nested_json_recursion_refuses_without_mutation(self):
+    def test_refusal_edges_preserve_parent_state(self):
         bridge, _, question_id, _, _ = self.bridge_with_parent()
         nested = b'[' * 2100 + b'0' + b']' * 2100
         bridge.store.write_bytes(nested)
@@ -236,8 +234,6 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
             clarification.request(bridge, question_id, 'ما الدليل؟')
         self.assertEqual(str(caught.exception), 'clarification-state')
         self.assertEqual(bridge.store.read_bytes(), before)
-
-    def test_second_child_request_refuses_without_mutation(self):
         bridge, _, question_id, _, block = self.bridge_with_parent()
         with patch('plan_owner.Owner.block', return_value=block):
             clarification.request(bridge, question_id, 'ما الدليل؟')
@@ -248,16 +244,22 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         self.assertEqual(str(caught.exception), 'clarification-already-requested')
         self.assertEqual(bridge.store.read_bytes(), before)
 
-    def test_parent_answer_is_never_consumed_after_clarification(self):
+    def test_parent_clarification_stays_open_across_consumers(self):
         question = 'Need a measured source?'
         key, owner, block, reference, parent = self.clarified_parent(question)
         manifest = dict(open_questions=[question],
                         owner_instructions=[dict(source=reference, verbatim=block)])
         result = agreement_inputs.answered_inputs('S1', manifest, owner)
-        self.assertEqual(result['open_questions'], [question])
-        self.assertEqual(result['owner_instructions'], [])
+        self.assertEqual((result['open_questions'], result['owner_instructions']), ([question], []))
 
-    def test_generate_and_refresh_keep_clarified_parent_open(self):
+        (self.root / 'owner-telegram-state.json').unlink()
+        key = agreement_inputs.question_key('S1', question)
+        owner, block, reference = self.owner_answer(key, question, 'the measured source', 1)
+        result = agreement_inputs.answered_inputs('S1', dict(
+            open_questions=[question], owner_instructions=[]), owner)
+        self.assertEqual((result['open_questions'], result['owner_instructions']),
+                         ([], [dict(source=reference, verbatim=block)]))
+
         question = 'Need a measured source?'
         key, owner, block, reference, _ = self.clarified_parent(question)
         tasks = self.root / 'tasks'
@@ -300,7 +302,6 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
                 'S1', tasks, self.root, None, directory, self.root, owner)
         self.assertTrue(any(question in item for item in refreshed['open_questions']))
 
-    def test_plan_remedy_keeps_clarified_parent_open(self):
         question = 'Need a measured source?'
         _, owner, block, reference, _ = self.clarified_parent(question)
         root = self.root / 'pilot'
@@ -336,17 +337,7 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
                 dict(slice_id='S1', request='AGREEMENT')]), args)
         self.assertEqual(rc, 0)
         refreshed = json.loads((evidence_dir / 'S1.json').read_text())
-        self.assertEqual(refreshed['open_questions'], [question])
-        self.assertEqual(refreshed['owner_instructions'], [])
-
-    def test_substantive_parent_answer_still_consumes(self):
-        question = 'Need a measured source?'
-        key = agreement_inputs.question_key('S1', question)
-        owner, block, reference = self.owner_answer(key, question, 'the measured source', 1)
-        result = agreement_inputs.answered_inputs('S1', dict(
-            open_questions=[question], owner_instructions=[]), owner)
-        self.assertEqual(result['open_questions'], [])
-        self.assertEqual(result['owner_instructions'], [dict(source=reference, verbatim=block)])
+        self.assertEqual((refreshed['open_questions'], refreshed['owner_instructions']), ([question], []))
 
     def test_child_answer_binds_to_parent_and_is_consumed(self):
         question = 'Need a measured source?'
@@ -373,13 +364,12 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         path.write_text(json.dumps(dict(questions={'parent': parent, 'child': child})))
         manifest = dict(open_questions=[question], owner_instructions=[])
         result = agreement_inputs.answered_inputs('S1', manifest, owner)
-        self.assertEqual(result['open_questions'], [question])
-        self.assertEqual(result['owner_instructions'], [])
+        self.assertEqual((result['open_questions'], result['owner_instructions']), ([question], []))
         child['clarification_parent']['parent_id'] = 'parent-id'
         path.write_text(json.dumps(dict(questions={'parent': parent, 'child': child})))
         result = agreement_inputs.answered_inputs('S1', manifest, owner)
-        self.assertEqual(result['open_questions'], [])
-        self.assertEqual(result['owner_instructions'], [dict(source=child_reference, verbatim=block)])
+        self.assertEqual((result['open_questions'], result['owner_instructions']),
+                         ([], [dict(source=child_reference, verbatim=block)]))
         for delivery, status in (('pending', 'answered'), ('sent', 'sending')):
             binding['child_delivery'] = delivery
             child['status'] = status
@@ -392,8 +382,7 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         child['receipt'] = dict(reference=child_reference)
         path.write_text(json.dumps(dict(questions={'parent': parent, 'child': child})))
         result = agreement_inputs.answered_inputs('S1', manifest, owner)
-        self.assertEqual(result['open_questions'], [question])
-        self.assertEqual(result['owner_instructions'], [])
+        self.assertEqual((result['open_questions'], result['owner_instructions']), ([question], []))
 
     def test_clarified_parent_reply_refuses_and_routing_retries_are_safe(self):
         bridge, transport, question_id, parent, _ = self.bridge_with_parent()
@@ -541,12 +530,11 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
                           clarification={})
         self.assertFalse(correction.target(parent_row) or correction.recovery_eligible(bridge, parent_row))
 
-    def test_existing_keyboard_and_no_markup_contracts(self):
+    def test_existing_question_keyboard_contract_and_followup_bounds(self):
         from owner_telegram import callback_answers
         question = 'سؤال توضيح للسؤال الأصلي “Q”: ما الدليل؟ أجب عن سؤال التوضيح في سطر واحد.'
         self.assertEqual(callback_answers(question), {})
 
-    def test_agent_followup_template_arabic_bounds_and_canonical_bytes(self):
         exact = 'A' * 1400
         full = clarification.child_question(dict(question=exact), 'ما المصدر؟')
         self.assertIn('“' + exact + '”', full)

@@ -47,10 +47,10 @@ if [ "$OP_KIND" = claim ] && [ "$OP_PURPOSE" != repair ] && [ "${3:-}" != khalid
   exit 2
 fi
 exec 7>"$S/.claimlock.mutex"
-# Admission is a capacity probe. An active publisher owns this mutex until
-# mutation completes; a competing claim must defer without waiting on it.
+# The shared mutex serializes claims and lease publishing. A competing claim
+# defers as busy-lease without waiting for the active writer.
 if [ "$OP_KIND" = claim ]; then
-    flock -n 7 || exit 10
+    flock -n 7 || exit 13
 else
     flock -w 30 7 || exit 1
 fi
@@ -119,16 +119,19 @@ case "$OP_KIND" in
     if python3 - "$S" "$pr" "$(dirname "$0")" "$op" 2>"$_claim_check_error" <<'CHECK'
 import sys
 sys.path.insert(0,sys.argv[3])
-from pr_lifecycle import apply_locked,load
+from pr_lifecycle import StoppedIncident,apply_locked,load
 if sys.argv[4]=='claim' and 'rounds' in load(sys.argv[1],int(sys.argv[2])):
     raise ValueError('repair accounting protocol upgrade required; legacy worker cannot claim adopted PR')
-apply_locked(sys.argv[1],int(sys.argv[2]),'check')
+try:
+    apply_locked(sys.argv[1],int(sys.argv[2]),'check')
+except StoppedIncident:
+    sys.exit(12)
 CHECK
     then
       rm -f "$_claim_check_error"
     else
       check_status=$?
-      if grep -q 'owner disposition required' "$_claim_check_error"; then
+      if [ "$check_status" = 12 ]; then
         cat "$_claim_check_error" >&2
         rm -f "$_claim_check_error"
         exit 12

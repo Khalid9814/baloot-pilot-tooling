@@ -3,19 +3,20 @@
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
 
 
-CLASSES = {"busy-lease", "stopped-incident", "capacity", "observation-failure"}
+CLASSES = {"busy-lease", "held-lease", "stopped-incident", "capacity", "observation-failure"}
 DELIVERY = {"pending", "delivered", "reconciled"}
 
 
 def identity(pr, operation, incident):
     if not str(pr).isdigit() or int(pr) < 1:
         raise ValueError("positive PR required")
-    if not operation or not incident:
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", operation) or not incident:
         raise ValueError("operation and incident identity required")
     raw = f"{int(pr)}\0{operation}\0{incident}".encode()
     return hashlib.sha256(raw).hexdigest()
@@ -27,43 +28,47 @@ def path_for(state, pr, operation, incident):
 
 
 def record(state, pr, operation, incident, *, outcome=None, delivery=None, stderr=""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from pr_lifecycle import pr_lifecycle_lock
+
     target = path_for(state, pr, operation, incident)
     target.parent.mkdir(parents=True, exist_ok=True)
-    if target.is_symlink():
-        raise ValueError("symlink outcome record")
-    previous = json.loads(target.read_bytes()) if target.exists() else {}
     if outcome is not None and outcome not in CLASSES:
         raise ValueError("invalid claim outcome")
     if delivery is not None and delivery not in DELIVERY:
         raise ValueError("invalid delivery outcome")
-    row = dict(previous)
-    row.update(pr=int(pr), operation=operation, incident=incident,
-               identity=identity(pr, operation, incident))
-    if outcome is not None:
-        row["outcome"] = outcome
-    if delivery is not None:
-        row["delivery"] = delivery
-    if stderr:
-        row["stderr"] = str(stderr)[-2048:]
-    elif "stderr" not in row:
-        row["stderr"] = ""
-    fd, temporary = tempfile.mkstemp(dir=target.parent, prefix="." + target.name)
-    try:
-        with os.fdopen(fd, "w") as stream:
-            json.dump(row, stream, sort_keys=True)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, target)
-        directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+    with pr_lifecycle_lock(state, pr):
+        if target.is_symlink():
+            raise ValueError("symlink outcome record")
+        previous = json.loads(target.read_bytes()) if target.exists() else {}
+        row = dict(previous)
+        row.update(pr=int(pr), operation=operation, incident=incident,
+                   identity=identity(pr, operation, incident))
+        if outcome is not None:
+            row["outcome"] = outcome
+        if delivery is not None:
+            row["delivery"] = delivery
+        if stderr:
+            row["stderr"] = str(stderr)[-2048:]
+        elif "stderr" not in row:
+            row["stderr"] = ""
+        fd, temporary = tempfile.mkstemp(dir=target.parent, prefix="." + target.name)
         try:
-            os.fsync(directory)
+            with os.fdopen(fd, "w") as stream:
+                json.dump(row, stream, sort_keys=True)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, target)
+            directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
         finally:
-            os.close(directory)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-    return row
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return row
 
 
 def pending(state):
@@ -80,7 +85,48 @@ def pending(state):
     return rows
 
 
+def resolve_pending(state, pr, operation):
+    rows = pending(state)
+    return [record(state, pr, operation, row["incident"], delivery="reconciled")
+            for row in rows if row.get("pr") == int(pr) and row.get("operation") == operation]
+
+
+def reconcile(state):
+    changed = []
+    for row in pending(state):
+        pr = row["pr"]
+        operation = row["operation"]
+        incident = row["incident"]
+        target = path_for(state, pr, operation, incident)
+        if operation == "mirror":
+            marker = Path(state) / f"ESCALATE-{pr}"
+            if marker.is_file() and hashlib.sha256(marker.read_bytes()).hexdigest() == incident:
+                changed.append(record(state, pr, operation, incident, delivery="delivered"))
+        elif operation == "wake":
+            for receipt_path in sorted(target.parent.glob(target.name + ".receipt-*")):
+                if receipt_path.is_symlink():
+                    continue
+                try:
+                    receipt = json.loads(receipt_path.read_bytes())
+                except (OSError, ValueError):
+                    continue
+                attempt = receipt_path.name.rsplit(".receipt-", 1)[-1]
+                if receipt.get("attempt") != attempt:
+                    continue
+                if receipt.get("status") == "success":
+                    changed.append(record(state, pr, operation, incident, delivery="delivered"))
+                    break
+                if receipt.get("status") in ("failure", "uncertain"):
+                    message = f"wake notifier terminal status: {receipt['status']}"
+                    changed.append(record(state, pr, operation, incident,
+                                          outcome="observation-failure", stderr=message))
+    return changed
+
+
 if __name__ == "__main__":
+    if sys.argv[-1:] == ["reconcile"]:
+        print(json.dumps(reconcile(sys.argv[1]), sort_keys=True))
+        raise SystemExit(0)
     _, state, pr, operation, incident, action, *rest = sys.argv
     if action == "record":
         result = record(state, pr, operation, incident,
@@ -90,5 +136,9 @@ if __name__ == "__main__":
         print(json.dumps(result, sort_keys=True))
     elif action == "pending":
         print(json.dumps(pending(state), sort_keys=True))
+    elif action == "resolve":
+        print(json.dumps(resolve_pending(state, pr, operation), sort_keys=True))
+    elif action == "path":
+        print(path_for(state, pr, operation, incident))
     else:
         raise SystemExit("unknown claim outcome action")

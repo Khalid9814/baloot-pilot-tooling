@@ -101,7 +101,8 @@ sys.exit(0 if ('autopilot:needs-fix' in labels and 'autopilot:preparing' not in 
 RECOVERY_LABELS
   # Lesson 204: a blocked pre-review waits for the rest of its review batch (cloud auto-review + Codex bot, same head, max 40 min).
   rb_waiting "$cand" && continue
-  if claim_pr "$cand"; then fixpr=$cand; WRITER_RECOVERY=$_recovery
+  if select_claim_candidate "$cand"; then
+    WRITER_RECOVERY=$_recovery
     # Polish fix 4 (lesson 187; lessons 171/183 were partial): on sknana, the PR's state files are pulled from khalidWorks right after
     # the claim, so a round never starts from state older than the authoritative host's (evidence, guidance, counters).
     if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
@@ -116,12 +117,6 @@ RECOVERY_LABELS
       log "PR #$cand: state files refreshed from khalidWorks after the claim (lesson 187)"
     fi
     break; fi
-  case "${CLAIM_OUTCOME:-observation-failure}" in
-    busy-lease) log "PR #$cand claim deferred: busy lease; trying the next" ;;
-    stopped-incident) log "PR #$cand claim refused: stopped incident requires owner disposition; trying the next" ;;
-    capacity) log "PR #$cand claim deferred: central claim capacity unavailable; trying the next" ;;
-    *) log "PR #$cand claim observation failed: ${CLAIM_DIAGNOSTIC:-details unavailable}; trying the next" ;;
-  esac
 done
 [ -n "$fixpr" ] && { echo $$ > "$S/working-$fixpr"; gh pr edit "$fixpr" -R "$R" --add-label autopilot:preparing > /dev/null; }
 # Lesson 204: a pending review batch becomes ONE evidence file (pre-review, Luna, cloud auto-review, Codex bot threads) for this round.
@@ -198,7 +193,10 @@ if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ "${EVIDENCE_RETIRED:-0}
     # mirror_esc above sends the control marker/notes; paired evidence uses its own publisher.
     log "PR #$fixpr escalated to supervisor after $cnt fix rounds"
     # Owner 2026-11-08: wake the supervisor session directly instead of waiting for its next watch (no-op without supervisor-session)
-    wake_sup "esc-$fixpr" "PR #$fixpr ESCALATED after $cnt fix rounds on ${BALOOT_HOST:-khalidWorks}. Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."
+    _incident=$(sha256sum "$S/ESCALATE-$fixpr" | cut -d' ' -f1)
+    _message="PR #$fixpr ESCALATED after $cnt fix rounds on ${BALOOT_HOST:-khalidWorks}. "
+    _message+="Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."
+    wake_sup "esc-$fixpr" "$_message" "$fixpr" wake "$_incident"
     tg "🧭 PR #$fixpr فشل $cnt مرات؛ المشرف يحلل السبب الجذري، والباقي مكملين"; exit 0
   fi
 fi
@@ -231,6 +229,7 @@ fi
 if [ -n "$adopt" ] && ! claim_pr "$adopt"; then
   case "${CLAIM_OUTCOME:-observation-failure}" in
     busy-lease) log "PR #$adopt adoption deferred: busy lease; skipping" ;;
+    held-lease) log "PR #$adopt adoption deferred: lease held by another worker; skipping" ;;
     stopped-incident) log "PR #$adopt adoption refused: stopped incident requires owner disposition; skipping" ;;
     capacity) log "PR #$adopt adoption deferred: central claim capacity unavailable; skipping" ;;
     *) log "PR #$adopt adoption claim observation failed: ${CLAIM_DIAGNOSTIC:-details unavailable}; skipping" ;;

@@ -92,10 +92,12 @@ claim_pr() {
       rm -f "$claim_error"
       case "$claim_status" in
         10) CLAIM_OUTCOME=capacity ;;
-        11) CLAIM_OUTCOME=busy-lease ;;
+        11) CLAIM_OUTCOME=held-lease ;;
         12) CLAIM_OUTCOME=stopped-incident ;;
+        13) CLAIM_OUTCOME=busy-lease ;;
         *) CLAIM_OUTCOME=observation-failure ;;
       esac
+      [ "$CLAIM_OUTCOME" = observation-failure ] || CLAIM_DIAGNOSTIC=""
       claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
       return 1
     }
@@ -106,16 +108,19 @@ claim_pr() {
       rm -f "$claim_error"
       case "$claim_status" in
         10) CLAIM_OUTCOME=capacity ;;
-        11) CLAIM_OUTCOME=busy-lease ;;
+        11) CLAIM_OUTCOME=held-lease ;;
         12) CLAIM_OUTCOME=stopped-incident ;;
+        13) CLAIM_OUTCOME=busy-lease ;;
         *) CLAIM_OUTCOME=observation-failure ;;
       esac
+      [ "$CLAIM_OUTCOME" = observation-failure ] || CLAIM_DIAGNOSTIC=""
       claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
       return 1
     }
   fi
   rm -f "$claim_error"
   CLAIM_OUTCOME=claimed
+  claim_outcome_record "$1" claim "$1" - reconciled ""
   local -a lease_values
   local lease_lines
   lease_lines=$(printf '%s' "$CLAIM_LEASE_RESULT" | python3 -c '
@@ -162,10 +167,10 @@ release_pr() {
   fi
   rm -f "$release_error"
   if [ "$release_status" != 0 ]; then
-    claim_outcome_record "$1" release "$1" observation-failure pending "$CLAIM_DIAGNOSTIC"
+  claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" observation-failure pending "$CLAIM_DIAGNOSTIC"
     return "$release_status"
   fi
-  claim_outcome_record "$1" release "$1" - delivered ""
+  claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" - delivered ""
   return 0
 }
 
@@ -173,8 +178,31 @@ claim_outcome_record() {
   local pr=$1 operation=$2 incident=$3 outcome=$4 delivery=$5 diagnostic=${6:-}
   [ -n "$pr" ] || return 0
   local state=${S:-/tmp}
-  python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \
-    "$outcome" "$delivery" "$diagnostic" >/dev/null
+  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    local remote
+    remote="python3 -B '${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'"
+    remote+=" '$KW_S' '$pr' '$operation' '$incident' record '$outcome' '$delivery' '$diagnostic'"
+    $KW_SSH "$remote" >/dev/null
+  else
+    python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \
+      "$outcome" "$delivery" "$diagnostic" >/dev/null
+  fi
+}
+
+select_claim_candidate() {
+  local cand=$1
+  if claim_pr "$cand"; then
+    fixpr=$cand
+    return 0
+  fi
+  case "${CLAIM_OUTCOME:-observation-failure}" in
+    busy-lease) log "PR #$cand claim deferred: busy lease; trying the next" ;;
+    held-lease) log "PR #$cand claim deferred: lease held by another worker; trying the next" ;;
+    stopped-incident) log "PR #$cand claim refused: stopped incident requires owner disposition; trying the next" ;;
+    capacity) log "PR #$cand claim deferred: central claim capacity unavailable; trying the next" ;;
+    *) log "PR #$cand claim observation failed: ${CLAIM_DIAGNOSTIC:-details unavailable}; trying the next" ;;
+  esac
+  return 1
 }
 
 refresh_claim_state() { # Never start a remote writer from partial/failed state reads.

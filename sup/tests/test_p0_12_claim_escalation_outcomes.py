@@ -1,77 +1,301 @@
+import hashlib
 import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-SUP = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SUP))
-
-from claim_outcomes import identity, pending, record
+ROOT = Path(__file__).resolve().parents[2]
+SUP = ROOT / "sup"
 
 
-class ClaimOutcomeTests(unittest.TestCase):
+class ClaimEscalationOutcomeTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
-        self.state = Path(self.temporary.name)
+        self.root = Path(self.temporary.name)
+        self.directory = self.root / "pilot"
+        self.state = self.directory / "baloot-state"
+        self.remote = self.root / "remote"
+        self.remote_state = self.remote / "baloot-state"
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        for state in (self.state, self.remote_state):
+            (state / "claim-outcomes").mkdir(parents=True)
+        for base in (self.directory, self.remote):
+            (base / "sup" / "claim_outcomes").mkdir(parents=True)
+            shutil.copy2(SUP / "claim_outcomes" / "__init__.py", base / "sup" / "claim_outcomes" / "__init__.py")
+            shutil.copy2(SUP / "pr_lifecycle.py", base / "sup" / "pr_lifecycle.py")
+        (self.directory / "sup" / "prep").mkdir()
+        (self.remote / "sup" / "prep").mkdir()
+        shutil.copytree(SUP / "disposition", self.directory / "sup" / "disposition")
+        shutil.copytree(SUP / "repair_projection", self.directory / "sup" / "repair_projection")
+        for name in ("claims.sh", "wake-supervisor.sh", "mirror-escalation.sh"):
+            shutil.copy2(SUP / "prep" / name, self.directory / "sup" / "prep" / name)
+        (self.directory / "sup" / "claim.sh").write_text(self.claim_stub())
+        self.write_executable("ssh", self.ssh_stub())
+        self.write_executable("systemd-run", self.systemd_stub())
+        self.env = dict(os.environ)
+        self.env.update({
+            "D": str(self.directory),
+            "S": str(self.state),
+            "KW_S": str(self.remote_state),
+            "KW_SSH": "ssh",
+            "BALOOT_HOST": "khalidWorks",
+            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+        })
 
     def tearDown(self):
         self.temporary.cleanup()
 
-    def test_claim_failure_classes_remain_distinct(self):
-        classes = ("busy-lease", "stopped-incident", "capacity", "observation-failure")
-        for result in classes:
-            row = record(self.state, 41, "claim", "incident-a", outcome=result,
-                         delivery="pending", stderr="ssh refused" if result == classes[-1] else "")
-            self.assertEqual(row["outcome"], result, f"expected {result}")
-            self.assertEqual(row["stderr"], "ssh refused" if result == classes[-1] else "")
+    def write_executable(self, name, content):
+        path = self.bin / name
+        path.write_text(content)
+        path.chmod(0o755)
+        return path
 
-    def test_same_incident_retries_one_pending_alert(self):
-        first = record(self.state, 41, "wake", "incident-a", outcome="observation-failure",
-                       delivery="pending")
-        second = record(self.state, 41, "wake", "incident-a", delivery="pending")
-        self.assertEqual(first["identity"], second["identity"])
-        self.assertEqual(len(pending(self.state)), 1)
+    @staticmethod
+    def claim_stub():
+        return """#!/bin/bash
+case "$1" in
+  claim-repair-leased-v1)
+    if [ "${CLAIM_RC:-0}" != 0 ]; then
+      echo "claim diagnostic ${CLAIM_RC}" >&2
+      exit "$CLAIM_RC"
+    fi
+    echo '{"holder":{"claim_generation":"0123456789abcdef0123456789abcdef"},"token":"abcdef0123456789abcdef0123456789"}'
+    ;;
+  check) exit 0 ;;
+  release)
+    if [ "${RELEASE_RC:-0}" != 0 ]; then
+      echo 'release diagnostic' >&2
+      exit "$RELEASE_RC"
+    fi
+    exit 0
+    ;;
+esac
+"""
+
+    @staticmethod
+    def ssh_stub():
+        return """#!/bin/bash
+case "$1" in
+  *claim_outcomes*)
+    bash -c "$1"
+    exit $?
+    ;;
+esac
+if [ "${SSH_CRASH:-0}" != 0 ]; then
+  kill -9 "$PPID"
+  exit 1
+fi
+if [ "${SSH_FAIL:-0}" != 0 ]; then
+  echo 'ssh mirror diagnostic' >&2
+  exit 1
+fi
+bash -c "$1"
+"""
+
+    @staticmethod
+    def systemd_stub():
+        return """#!/bin/bash
+printf '%s\\n' "$@" > "$SYSTEMD_ARGS"
+if [ "${SYSTEMD_FAIL:-0}" != 0 ]; then
+  echo 'schedule diagnostic' >&2
+  exit 1
+fi
+exit 0
+"""
+
+    def shell(self, source, env=None):
+        return subprocess.run(
+            ["bash", "-c", source],
+            env={**self.env, **(env or {})},
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    def outcome_rows(self, state=None):
+        root = (state or self.state) / "claim-outcomes"
+        return [json.loads(path.read_text()) for path in root.glob("*.json")]
+
+    def test_claim_failure_classes_remain_distinct(self):
+        expected = {
+            "10": "capacity",
+            "11": "held-lease",
+            "12": "stopped-incident",
+            "13": "busy-lease",
+            "90": "observation-failure",
+        }
+        for code, outcome in expected.items():
+            with self.subTest(code=code):
+                result = self.shell(
+                    '. "$D/sup/prep/claims.sh"\n'
+                    'claim_pr 41\n'
+                    'printf "OUT=%s\\n" "$CLAIM_OUTCOME"\n',
+                    {"CLAIM_RC": code},
+                )
+                self.assertIn("OUT=" + outcome, result.stdout)
+                row = self.outcome_rows()[-1]
+                self.assertEqual(row["outcome"], outcome, f"expected {outcome}")
+                self.assertEqual(row["stderr"], "claim diagnostic " + code if outcome == "observation-failure" else "")
+        cleared = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'claim_pr 41\n',
+        )
+        self.assertEqual(cleared.returncode, 0, cleared.stderr)
+        self.assertEqual(self.outcome_rows()[0]["delivery"], "reconciled")
 
     def test_release_failure_is_not_reported_as_success(self):
-        row = record(self.state, 41, "release", "generation-a", outcome="observation-failure",
-                     delivery="pending", stderr="ssh lost")
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'claim_pr 41 || exit 2\n'
+            'release_pr 41\n',
+            {"RELEASE_RC": "1"},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        row = next(item for item in self.outcome_rows() if item["operation"] == "release")
         self.assertEqual(row["delivery"], "pending")
-        self.assertEqual(row["stderr"], "ssh lost")
+        self.assertEqual(row["stderr"], "release diagnostic")
+
+    def test_release_outcome_clears_after_successful_retry(self):
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'claim_pr 41 || exit 2\n'
+            'RELEASE_RC=1 release_pr 41\n'
+            'first=$?\n'
+            'RELEASE_RC=0 release_pr 41\n'
+            'printf "FIRST=%s\\n" "$first"\n',
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("FIRST=1", result.stdout)
+        row = next(item for item in self.outcome_rows() if item["operation"] == "release")
+        self.assertEqual(row["delivery"], "delivered")
+        self.assertEqual(row["stderr"], "release diagnostic")
 
     def test_mirror_failure_keeps_one_durable_pending_alert(self):
-        record(self.state, 41, "mirror", "incident-a", outcome="observation-failure",
-               delivery="pending", stderr="mirror failed")
-        retry = record(self.state, 41, "mirror", "incident-a", delivery="pending")
-        self.assertEqual(retry["delivery"], "pending")
-        self.assertEqual(len(pending(self.state)), 1)
+        (self.state / "ESCALATE-41").write_text("41 stop evidence\n")
+        self.env["BALOOT_HOST"] = "sknana"
+        crashed = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            '. "$D/sup/prep/mirror-escalation.sh"\n'
+            'mirror_esc 41\n',
+            {"SSH_CRASH": "1"},
+        )
+        self.assertNotEqual(crashed.returncode, 0)
+        self.assertEqual(self.outcome_rows(self.remote_state)[0]["delivery"], "pending")
+        failed = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            '. "$D/sup/prep/mirror-escalation.sh"\n'
+            'mirror_esc 41\n',
+            {"SSH_FAIL": "1"},
+        )
+        self.assertNotEqual(failed.returncode, 0)
+        rows = self.outcome_rows(self.remote_state)
+        self.assertEqual(len(rows), 1, failed.stdout + failed.stderr)
+        self.assertEqual(rows[0]["delivery"], "pending")
+        self.assertEqual(rows[0]["stderr"], "ssh mirror diagnostic")
+        retried = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            '. "$D/sup/prep/mirror-escalation.sh"\n'
+            'mirror_esc 41\n',
+            {"SSH_FAIL": "0"},
+        )
+        self.assertEqual(retried.returncode, 0, retried.stderr)
+        self.assertEqual(len(self.outcome_rows(self.remote_state)), 1)
+        self.assertEqual(self.outcome_rows(self.remote_state)[0]["delivery"], "delivered")
 
     def test_lost_wake_response_remains_pending_until_reconcile(self):
-        record(self.state, 41, "wake", "incident-a", outcome="observation-failure",
-               delivery="pending", stderr="lost response")
-        self.assertEqual(len(pending(self.state)), 1)
-        record(self.state, 41, "wake", "incident-a", delivery="delivered")
-        self.assertEqual(pending(self.state), [])
+        args_file = self.root / "systemd-args"
+        self.env.update({"SYSTEMD_ARGS": str(args_file), "SYSTEMD_FAIL": "0"})
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            '. "$D/sup/prep/wake-supervisor.sh"\n'
+            'wake_sup esc-41 message 41 wake incident-a\n',
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--receipt", args_file.read_text())
+        self.assertIn("--attempt", args_file.read_text())
+        row = self.outcome_rows()[0]
+        self.assertEqual(row["delivery"], "pending")
+        arguments = args_file.read_text().splitlines()
+        receipt = arguments[arguments.index("--receipt") + 1]
+        target = Path(receipt)
+        attempt = target.name.rsplit(".receipt-", 1)[1]
+        target.write_text(json.dumps({"attempt": attempt, "status": "success"}))
+        (self.directory / "sup" / "state-check.sh").write_bytes((SUP / "state-check.sh").read_bytes())
+        self.env["BALOOT_STATE_CHECK_ROOT"] = str(self.directory)
+        self.write_executable("gh", "#!/bin/bash\nexit 0\n")
+        checked = subprocess.run(["bash", str(self.directory / "sup" / "state-check.sh")], env=self.env,
+                                 text=True, capture_output=True, check=False)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertEqual(self.outcome_rows()[0]["delivery"], "delivered")
+
+    def test_same_incident_retries_one_pending_alert(self):
+        self.env.update({"SYSTEMD_ARGS": str(self.root / "systemd-args"), "SYSTEMD_FAIL": "1"})
+        for _ in range(2):
+            self.shell(
+                '. "$D/sup/prep/claims.sh"\n'
+                '. "$D/sup/prep/wake-supervisor.sh"\n'
+                'wake_sup esc-41 message 41 wake incident-a\n',
+            )
+        rows = self.outcome_rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["delivery"], "pending")
+        self.assertEqual(rows[0]["stderr"], "schedule diagnostic")
 
     def test_unhold_error_is_retained_and_retried(self):
-        failed = record(self.state, 41, "unhold", "incident-a", outcome="observation-failure",
-                        delivery="pending", stderr="permission denied")
-        retried = record(self.state, 41, "unhold", "incident-a", delivery="reconciled")
-        self.assertEqual(failed["stderr"], "permission denied")
-        self.assertEqual(retried["delivery"], "reconciled")
-        self.assertEqual(pending(self.state), [])
-
-    def test_identity_binds_pr_operation_and_incident(self):
-        base = identity(41, "claim", "incident-a")
-        self.assertNotEqual(base, identity(42, "claim", "incident-a"))
-        self.assertNotEqual(base, identity(41, "release", "incident-a"))
-        self.assertNotEqual(base, identity(41, "claim", "incident-b"))
+        (self.state / "ESCALATE-41.handled-telegram-1").write_text("handled")
+        (self.state / ".owner-release-41.json").write_text(json.dumps({
+            "phase": "completed",
+            "disposition_custody": 1,
+            "escalation_sha256": hashlib.sha256(b"incident").hexdigest(),
+            "release_generation": "a" * 64,
+        }))
+        sys.path.insert(0, str(SUP))
+        from disposition.store import write_disposition
+        write_disposition(self.state, 41, json.loads((self.state / ".owner-release-41.json").read_text()))
+        self.write_executable("gh", "#!/bin/bash\necho '41 autopilot:escalated'\n")
+        unhold = self.directory / "sup" / "unhold.sh"
+        unhold.write_text(
+            "#!/bin/bash\n"
+            'count_file="$S/unhold-count"\n'
+            'count=$(cat "$count_file" 2>/dev/null || echo 0)\n'
+            'count=$((count + 1))\n'
+            'echo "$count" > "$count_file"\n'
+            'if [ "$count" = 1 ]; then\n'
+            "  echo 'unhold denied' >&2\n"
+            '  exit 1\n'
+            'fi\n'
+            'exit 0\n',
+        )
+        unhold.chmod(0o755)
+        shutil.copy2(SUP / "state-check.sh", self.directory / "sup" / "state-check.sh")
+        self.env["BALOOT_STATE_CHECK_ROOT"] = str(self.directory)
+        for _ in range(2):
+            result = subprocess.run(["bash", str(self.directory / "sup" / "state-check.sh")], env=self.env,
+                                    text=True, capture_output=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        row = next(item for item in self.outcome_rows() if item["operation"] == "unhold")
+        self.assertEqual(row["delivery"], "delivered")
+        self.assertEqual(row["stderr"], "unhold denied")
+        self.assertEqual((self.state / "unhold-count").read_text().strip(), "2")
 
     def test_stopped_or_observation_failure_is_not_logged_as_claimed_by_another_slot(self):
-        source = (SUP / "prep" / "select-work.sh").read_text()
-        self.assertNotIn("is claimed by another slot/host", source)
-        self.assertIn("stopped incident requires owner disposition", source)
-        self.assertIn("claim observation failed", source)
+        command = (
+            '. "$D/sup/prep/claims.sh"\n'
+            'log() { echo "$*" >> "$D/baloot-log.txt"; }\n'
+            'select_claim_candidate 41 || true\n'
+        )
+        self.shell(command, {"CLAIM_RC": "12"})
+        self.shell(command, {"CLAIM_RC": "90"})
+        messages = (self.directory / "baloot-log.txt").read_text()
+        self.assertIn("stopped incident requires owner disposition", messages)
+        self.assertIn("claim observation failed: claim diagnostic 90", messages)
+        self.assertNotIn("claimed by another slot/host", messages)
 
 
 if __name__ == "__main__":

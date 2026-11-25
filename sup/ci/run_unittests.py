@@ -1,8 +1,10 @@
 """Run enforcement tests, optionally selecting whole modules for one CI shard."""
 import faulthandler
+import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import unittest
 
@@ -12,6 +14,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT/'sup'))
 
 # LIBRARY_ADMISSION: parsing | re@Python 3.12 | re.fullmatch | Python 3.12 re documentation | sup/ci/run_unittests.py
+# LIBRARY_ADMISSION: process runner | subprocess@Python 3.12 | subprocess.run |
+#   Python 3.12 subprocess documentation (2026-11-24) | sup/ci/run_unittests.py
+# LIBRARY_ADMISSION: JSON parsing | json@Python 3.12 | json.loads |
+#   Python 3.12 json documentation (2026-11-24) | sup/ci/run_unittests.py
 
 
 class ImmediateResult(unittest.TextTestResult):
@@ -88,13 +94,15 @@ def partition_modules(modules, count):
     return tuple(tuple(sorted(shard)) for shard in shards)
 
 
-def select_modules(modules, value):
+def select_modules(modules, value, scoped=False):
     selection = parse_shard(value)
     names = list(modules)
     if selection is None:
         return names
+    if not names:
+        return []
     index, count = selection
-    if len(names) < count:
+    if len(names) < count and not scoped:
         raise ValueError('PILOT_TEST_SHARD cannot exceed the discovered module count')
     return list(partition_modules(modules, count)[index-1])
 
@@ -107,15 +115,46 @@ def main():
         return 2
     discovered = unittest.defaultTestLoader.discover(str(TEST_ROOT), 'test_*.py')
     modules = group_test_modules(discovered)
+    scoped = os.environ.get('PILOT_TEST_SCOPE') != 'full' and bool(
+        os.environ.get('TRUSTED_PR_BASE'))
+    reason = 'full test scope requested' if os.environ.get('PILOT_TEST_SCOPE') == 'full' else 'trusted base unset'
+    if scoped:
+        try:
+            completed = subprocess.run(
+                [sys.executable, '-B', str(ROOT/'sup/ci/select_tests.py'),
+                 os.environ['TRUSTED_PR_BASE']],
+                cwd=ROOT, check=True, capture_output=True, text=True, timeout=180,
+                env=os.environ.copy(),
+            )
+            scope = json.loads(completed.stdout)
+            reason = scope['reason']
+            requested = set(scope['modules']) if not scope['all'] else {
+                name.rsplit('.', 1)[-1] for name in modules
+            }
+            names = [name for name in modules
+                     if name.rsplit('.', 1)[-1] in requested]
+            if requested - {name.rsplit('.', 1)[-1] for name in names}:
+                raise ValueError('selector returned unknown test modules')
+            modules = {name: modules[name] for name in names}
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError,
+                json.JSONDecodeError) as error:
+            reason = f'selector error, running all tests: {error}'
+            modules = group_test_modules(discovered)
+            scoped = False
     try:
-        selected = select_modules(modules, os.environ.get('PILOT_TEST_SHARD'))
+        selected = select_modules(
+            modules, os.environ.get('PILOT_TEST_SHARD'), scoped=scoped)
     except ValueError as error:
         print(f'run_unittests: {error}', file=sys.stderr)
         return 2
     label = 'all' if selection is None else f'{selection[0]}/{selection[1]}'
-    print(f'PILOT_TEST_SHARD={label} modules={len(selected)}: {", ".join(selected)}', flush=True)
-    suite = discovered if selection is None else unittest.TestSuite()
-    if selection is not None:
+    print(f'PILOT_TEST_SCOPE={"scoped" if scoped else "full"} '
+          f'modules={len(selected)} reason={reason} shard={label}: '
+          f'{", ".join(selected)}', flush=True)
+    suite = unittest.TestSuite()
+    if selection is None and not scoped:
+        suite = discovered
+    else:
         for module in selected:
             suite.addTests(modules[module])
     result = unittest.TextTestRunner(verbosity=2, resultclass=ImmediateResult).run(suite)

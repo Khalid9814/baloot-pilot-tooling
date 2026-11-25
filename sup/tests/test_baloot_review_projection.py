@@ -2,32 +2,22 @@
 import hashlib
 import json
 from pathlib import Path
-import shutil
-import tempfile
-import unittest
-from sup.checks.baloot_wiring_revision import CLOSURE_HISTORY, LEDGER_HISTORY, REVIEW_MEMBERS
+from sup.checks.baloot_wiring_revision import (
+    CLOSURE_HISTORY,
+    LEDGER_HISTORY,
+    REVIEW_MEMBERS,
+    verify_current_wiring,
+)
 from sup.checks.verify_baloot_extraction import verify
-from sup.tests.test_baloot_current_wiring import generic_row, legacy_row
+from sup.tests.test_baloot_current_wiring import CurrentBalootWiring
 
-ROOT=Path(__file__).resolve().parents[2]
 sha=lambda raw:hashlib.sha256(raw).hexdigest()
 
 
-class BalootReviewProjection(unittest.TestCase):
-    def setUp(self):
-        tmp=tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root=Path(tmp.name)
-        shutil.copytree(ROOT/'sup/baloot',self.root/'sup/baloot')
-        row=json.loads((ROOT/'sup/baloot/closure.json').read_bytes())
-        for name in ['baloot.sh',*row['files']]:
-            dest=self.root/name
-            dest.parent.mkdir(parents=True,exist_ok=True)
-            shutil.copyfile(ROOT/name,dest)
-        self.sidecar=self.root/'sup/baloot/current-wiring.json'
+class BalootReviewProjection(CurrentBalootWiring):
+    def save(self, row):
+        self.save_row(row)
 
-    def row(self):return legacy_row(self.sidecar)
-    def save(self,row):self.sidecar.write_text(json.dumps(generic_row(row),indent=2)+'\n')
 
     def test_full_reconstruction_uses_verified_history_with_original_mutation_reversal(self):
         result=verify(self.root)
@@ -36,11 +26,47 @@ class BalootReviewProjection(unittest.TestCase):
         self.assertEqual(result['reconstruction'],'PASS')
         self.assertEqual(result['modules'],12)
         self.assertEqual(set(row['review_boundary']['members']),set(REVIEW_MEMBERS))
+        records = json.loads(self.sidecar.read_bytes())['revisions']
         for name,member in row['review_boundary']['members'].items():
-            self.assertEqual(member['historical_sha256'],historical['files'][name])
+            member_records = [
+                record for record in records
+                if record['policy'] == 'review' and record['member'] == name
+            ]
+            if len(member_records) == 1:
+                self.assertEqual(member['historical_sha256'],historical['files'][name])
+            else:
+                self.assertEqual(member['historical_sha256'],historical['files'][name])
+                self.assertEqual(member_records[0]['source_sha256'],member['historical_sha256'])
+                previous = member_records[0]
+                for record in member_records[1:]:
+                    self.assertEqual(record['source_sha256'],previous['destination_sha256'])
+                    self.assertEqual(record['parent'],previous['id'])
+                    previous = record
             self.assertEqual(member['current_sha256'],sha((self.root/name).read_bytes()))
         cert=json.loads((self.root/'sup/baloot/extraction.json').read_bytes())
         self.assertEqual(result['parent_blob'],cert['parent_blob'])
+
+    def test_review_projection_keeps_first_chain_snapshot(self):
+        original, generic = self.install_active_slot_chain()
+        certificate = json.loads(
+            (self.root / 'sup/baloot/extraction.json').read_bytes()
+        )
+        projection = verify_current_wiring(self.root, certificate)
+        self.assertEqual(projection['sup/baloot/active-slot.sh'], original)
+        child = generic['revisions'][-1]
+        self.assertNotEqual(child['history_sha256'], sha(original))
+
+    def test_single_record_projection_keeps_original_digest_assertion(self):
+        row = self.row()
+        historical = json.loads((self.root / CLOSURE_HISTORY).read_bytes())
+        records = json.loads(self.sidecar.read_bytes())['revisions']
+        for name, member in row['review_boundary']['members'].items():
+            member_records = [
+                record for record in records
+                if record['policy'] == 'review' and record['member'] == name
+            ]
+            if len(member_records) == 1:
+                self.assertEqual(member['historical_sha256'],historical['files'][name])
 
     def test_old_gate_only_layout_is_still_accepted(self):
         row=self.row()
@@ -103,6 +129,14 @@ class BalootReviewProjection(unittest.TestCase):
         history.write_bytes(history.read_bytes()+b'\n# fabricated history\n')
         row['review_boundary']['members'][name]['historical_sha256']=sha(history.read_bytes())
         self.save(row)
+        generic = json.loads(self.sidecar.read_bytes())
+        parent = next(
+            record for record in generic['revisions']
+            if record['policy'] == 'review' and record['member'] == name
+        )
+        parent['source_sha256'] = sha(history.read_bytes())
+        parent['history_sha256'] = sha(history.read_bytes())
+        self._save_generic_and_repin(generic)
         with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):verify(self.root)
 
     def test_symlink_or_missing_historical_stage_is_rejected(self):

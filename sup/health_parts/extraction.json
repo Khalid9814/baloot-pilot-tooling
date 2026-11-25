@@ -145,7 +145,9 @@
       "original_sha256": "6a61418aa45ab866f9602959b96f842b5f7143d042b98c20c1d91a192e152777",
       "header": "def lessons_alerts(path):\n",
       "body_sha256": "0458a0a9b21a7a5e4fd7744d5c72d95e6bc421b76650fbf7531854bd94bd4c7b",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "09534b1908048453988a29ffbd2da6e08e6f3a60383d52ae355576c39463a658",
+      "behavior_reason": "P0-51: invalid or unvalidatable pending journals raise CRIT; absent journals keep shadow WARN and text findings."
     },
     {
       "name": "lesson_index_alerts",

@@ -26,7 +26,7 @@ class MethodRevision(unittest.TestCase):
         self.path.write_text(json.dumps(self.revisions))
 
     def test_current_behavior_is_explicit_and_original_hash_remains_pinned(self):
-        self.assertEqual(verify(self.root),{'Bridge':47})
+        self.assertEqual(verify(self.root),{'Bridge':48})
         original=next(r for r in self.record['units'][0]['methods'] if r['name']=='ask')['sha256']
         self.assertEqual(self.revisions[0]['original_sha256'],original)
         self.assertNotEqual(self.revisions[0]['adapted_sha256'],original)

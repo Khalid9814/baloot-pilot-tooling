@@ -4,6 +4,7 @@
 class ContinuationMethods:
     def continue_release_binding(self, q, pr):
         """Revalidate the already consumed grant; never transact another epoch."""
+        from plan_owner import PAIR
         from owner_continuation import verify_grant
         from pr_lifecycle import load
         from repair_lifecycle.rounds import current as repair_count
@@ -11,6 +12,7 @@ class ContinuationMethods:
         from repair_lifecycle.api import read_limit
         row = load(self.state, pr)
         fields = self._owner_api.continue_grant(q['question'])
+        pair = PAIR.fullmatch(q['receipt']['block'])
         if fields is None or q['pending']['answer'] != 'اعتمد' or row['stopped']:
             raise self._owner_api.Refused('deferred continuation is no longer authorized')
         identity = self._owner_api.hashlib.sha256(q['receipt']['block'].encode()).hexdigest()
@@ -24,6 +26,9 @@ class ContinuationMethods:
             raise self._owner_api.Refused('deferred continuation belongs to another question')
         current = repair_count(self.state,pr,row)
         cap = read_limit(self.state)
+        if pair is None or pair[3] != 'اعتمد':
+            raise self._owner_api.Refused(
+                'continuation approval must be literal اعتمد; fresh Telegram approval required')
         verified, _ = verify_grant(self.state, pr, current, cap, row.get('incident_sha256', ''),
                                    self._owner_api.REPO, ledger=self.ledger, chain=self.chain)
         if verified != identity or question_checkpoint(self.state,pr,row) != fields['checkpoint']:
@@ -88,6 +93,7 @@ class ContinuationMethods:
             raise
 
     def consume_continue(self, data, q, fields):
+        from plan_owner import PAIR
         from owner_continuation import verify_grant, incident_digest, question
         from pr_lifecycle import load, apply_locked, continuation_target
         from repair_lifecycle.rounds import current as repair_count
@@ -104,6 +110,10 @@ class ContinuationMethods:
             row = load(self.state, pr)
             current = repair_count(self.state,pr,row)
             cap = read_limit(self.state)
+            pair = PAIR.fullmatch(q['receipt']['block'])
+            if pair is None or pair[3] != 'اعتمد':
+                raise self._owner_api.Refused(
+                    'continuation approval must be literal اعتمد; fresh Telegram approval required')
             if intent_path.is_symlink(): raise self._owner_api.Refused('symlink consumption intent')
             intent = self._owner_api.json.loads(intent_path.read_bytes()) if intent_path.exists() else None
             if intent is None:

@@ -104,8 +104,18 @@
     "module": "sup/owner_telegram_parts/continuation.py",
     "name": "continue_release_binding",
     "original_sha256": "64d80ea5d37fc353fa6b8f9c51efbf2a76f806e748dbdd7ab38ef248c8274d7f",
-    "adapted_sha256": "c0f234cfe881df57aa2cb3cbe58f89ed14f7d32a049ad765b84859ede8d63e49",
-    "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
+    "adapted_sha256": "6c3b19e67becfa12649a707970c8242197b82216293d8b81c4833c4c36fb1e08",
+    "reason": "Issue #454 repair round 1: move the literal receipt gate after the established repair-limit and grant validations, preserving their refusal order and messages while keeping the gate before continuation mutation or release.",
+    "history": [
+      {
+        "adapted_sha256": "c0f234cfe881df57aa2cb3cbe58f89ed14f7d32a049ad765b84859ede8d63e49",
+        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
+      },
+      {
+        "adapted_sha256": "29e746735ae44a20161e45fff8b55aeaa757d828e1237c12a936a96137652ee5",
+        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Issue #454 decision 25.1: require the bound continuation receipt answer to be literal \u0627\u0639\u062a\u0645\u062f before consume or deferred release; aliases require fresh Telegram approval."
+      }
+    ]
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -113,8 +123,18 @@
     "module": "sup/owner_telegram_parts/continuation.py",
     "name": "consume_continue",
     "original_sha256": "3a890457ed469d745fca7e5b9c9c90aa299c83734a8c3c21d0600df128eee8eb",
-    "adapted_sha256": "711d013966e25b983a269761ed325c5f2c6a1b0f7503b0e6be59650db1f15a79",
-    "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
+    "adapted_sha256": "ad50e12db44debd24583dd61c86e05c9030ef1063d00ddc5d994d3fbd6c3c319",
+    "reason": "Issue #454 repair round 1: move the literal receipt gate after the established repair-limit and grant validations, preserving their refusal order and messages while keeping the gate before continuation mutation or release.",
+    "history": [
+      {
+        "adapted_sha256": "711d013966e25b983a269761ed325c5f2c6a1b0f7503b0e6be59650db1f15a79",
+        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only."
+      },
+      {
+        "adapted_sha256": "2d0bd3901407561a9eb1f389cb58319460d76ba5f7e4d0c46665eca579388632",
+        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Issue #454 decision 25.1: require the bound continuation receipt answer to be literal \u0627\u0639\u062a\u0645\u062f before consume or deferred release; aliases require fresh Telegram approval."
+      }
+    ]
   },
   {
     "entry": "sup/tests/test_fix4_a_sync.py",
@@ -463,5 +483,24 @@
     "original_sha256": "355cd560d95cb1347ae56455ef3b535ea2b97429b3b3f8303f98732365fe51b0",
     "adapted_sha256": "6cd2477d6b27c9611eaf1874c3d784c18595fbafc26263f319051e4916062e41",
     "reason": "Issue #392: stage the complete candidate companion bundle before activation so the pre-activation check can run; assertions unchanged."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/application.py",
+    "name": "apply_github_approval",
+    "original_sha256": "0282a5ba00d423c2fb75316b641764a7322f2ac9374b7fd9e675117a6eaaf695",
+    "adapted_sha256": "286c7482cc2fd867b31c3f6861af049e4a2334ee4ccb533c154dc0293734c7e3",
+    "reason": "Issue #452 round 6: hash the fetched .github diff with the merge gate text serialization so CRLF approvals bind identically.",
+    "history": [
+      {
+        "adapted_sha256": "9bb690fe0aad850440104f11e15075968d62447d96278f1d2c7f99a98fcc4871",
+        "reason": "Issue #451 round 3: fetch in writable runtime Git dir with read-only source objects."
+      },
+      {
+        "adapted_sha256": "029edbc1a1668b3681899f4d7326ac29b383eb532c82065ef90c1ad34fae7ec7",
+        "reason": "Issue #451 round 5: keep certified original digest and restore the extraction adapted digest."
+      }
+    ]
   }
 ]

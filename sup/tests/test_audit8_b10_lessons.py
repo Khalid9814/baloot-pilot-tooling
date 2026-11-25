@@ -3,6 +3,7 @@ import os
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -23,6 +24,7 @@ class LessonAppend(unittest.TestCase):
         (pilot/'sup').mkdir()
         (pilot/'sup/lesson_inventory.py').write_bytes((Path(__file__).resolve().parents[1]/'lesson_inventory.py').read_bytes())
         (pilot/'sup/lesson_index.py').write_bytes((Path(__file__).resolve().parents[1]/'lesson_index.py').read_bytes())
+        shutil.copytree(Path(__file__).resolve().parents[1]/'lessons', pilot/'sup/lessons')
         for name, value in zip(li.FILES, (li.bootstrap(lessons.read_text()), li.empty_core(), li.empty_routing())):
             (lessons.parent/name).write_text(json.dumps(value))
         script = root/'add-lesson.sh'

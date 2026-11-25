@@ -91,7 +91,8 @@ def validate_debt(debt, anchor, trusted=None):
             raise ValueError('candidate cannot add/alter debt: ' + row['path'])
 
 
-def check(root, base, migration=False, git_root=None, *, tools_root=None):
+def check(root, base, migration=False, git_root=None, *, tools_root=None,
+          trusted_base=None):
     root=Path(root)
     if not base or (base in MIGRATION_BASES and not migration):
         raise ValueError('explicit trusted parent required; pre-policy base requires --migration')
@@ -155,7 +156,8 @@ def check(root, base, migration=False, git_root=None, *, tools_root=None):
     if tools_root is not None:
         try:
             generated=check_tools(root,Path(tools_root),repository,base,git,candidate_bytes,sealed,count,BYTE_LIMIT,
-                                  transition_base=LANDING_TRANSITION_BASE,trusted_base=base)
+                                  transition_base=LANDING_TRANSITION_BASE,
+                                  trusted_base=trusted_base or base)
             if generated:report.append(dict(generated,path='@tools/'+generated['path'],generated=True))
         except (OSError,ValueError,subprocess.CalledProcessError) as error:
             errors.append('shipped tools: '+str(error))

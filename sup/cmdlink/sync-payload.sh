@@ -1,4 +1,5 @@
 AP3_SYNC_PY=$(cat <<'PY'
+# LIBRARY_ADMISSION: periodic recovery dispatch | Python@3.12 stdlib | pathlib.Path, flock via helper | Python 3.12 pathlib/fcntl (2026-11-24) | sup/cmdlink/sync-payload.sh
 import fcntl, hashlib, io, json, os, stat, sys, tarfile, tempfile, subprocess, importlib.util
 from pathlib import Path
 
@@ -53,6 +54,23 @@ if mode == 'pack':
     # or contention aborts before emitting any archive, never a mixed generation.
     from contextlib import nullcontext
     landed=(root/'baloot-autopilot3').is_symlink() or os.environ.get('AP3_LANDED_GENERATION')
+    if not landed:
+        try:
+            from lessons.recovery import JournalRefusal, recover_pending
+        except ModuleNotFoundError:
+            try:
+                from sup.lessons.recovery import JournalRefusal, recover_pending
+            except ModuleNotFoundError as error:
+                if error.name not in ('lessons', 'sup'):
+                    raise
+                recover_pending = None
+        if recover_pending is not None:
+            try:
+                recover_pending(root/'baloot-autopilot3/rules', root/'codex-tasks/sknana-cmd')
+            except JournalRefusal:
+                pending = root/'baloot-autopilot3/rules/.standing-lessons.pending'
+                if pending.is_symlink() and not pending.exists():
+                    raise
     with nullcontext() if landed else archive_snapshot(root/'baloot-autopilot3/rules'):
         if landed:
             from code_generation import source_payload

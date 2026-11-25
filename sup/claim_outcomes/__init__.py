@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 
-CLASSES = {"busy-lease", "held-lease", "stopped-incident", "capacity", "observation-failure"}
+CLASSES = {"busy-lease", "held-lease", "stopped-incident", "observation-failure"}
 DELIVERY = {"pending", "delivered", "reconciled"}
 
 
@@ -98,7 +98,11 @@ def reconcile(state):
         operation = row["operation"]
         incident = row["incident"]
         target = path_for(state, pr, operation, incident)
-        if operation == "mirror":
+        if operation == "claim":
+            lease = Path(state) / f"claimlock-{pr}"
+            if not lease.exists() and not lease.is_symlink():
+                changed.append(record(state, pr, operation, incident, delivery="reconciled"))
+        elif operation == "mirror":
             marker = Path(state) / f"ESCALATE-{pr}"
             if marker.is_file() and hashlib.sha256(marker.read_bytes()).hexdigest() == incident:
                 changed.append(record(state, pr, operation, incident, delivery="delivered"))

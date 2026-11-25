@@ -227,13 +227,7 @@ if [ -n "$adopt" ] && [ "$(gh pr view "$adopt" -R "$R" --json author --jq .autho
   fi
 fi
 if [ -n "$adopt" ] && ! claim_pr "$adopt"; then
-  case "${CLAIM_OUTCOME:-observation-failure}" in
-    busy-lease) log "PR #$adopt adoption deferred: busy lease; skipping" ;;
-    held-lease) log "PR #$adopt adoption deferred: lease held by another worker; skipping" ;;
-    stopped-incident) log "PR #$adopt adoption refused: stopped incident requires owner disposition; skipping" ;;
-    capacity) log "PR #$adopt adoption deferred: central claim capacity unavailable; skipping" ;;
-    *) log "PR #$adopt adoption claim observation failed: ${CLAIM_DIAGNOSTIC:-details unavailable}; skipping" ;;
-  esac
+  log "PR #$adopt $(claim_outcome_description adoption claim); skipping"
   adopt=""
 fi
 _cp=${fixpr:-$adopt}

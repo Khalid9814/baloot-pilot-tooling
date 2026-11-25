@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import json
 import os
@@ -31,7 +32,7 @@ class ClaimEscalationOutcomeTests(unittest.TestCase):
         (self.directory / "sup" / "prep").mkdir()
         (self.remote / "sup" / "prep").mkdir()
         shutil.copytree(SUP / "disposition", self.directory / "sup" / "disposition")
-        shutil.copytree(SUP / "repair_projection", self.directory / "sup" / "repair_projection")
+        shutil.copytree(SUP / "repair_projection", self.directory / "sup" / "repair_projection", dirs_exist_ok=True)
         for name in ("claims.sh", "wake-supervisor.sh", "mirror-escalation.sh"):
             shutil.copy2(SUP / "prep" / name, self.directory / "sup" / "prep" / name)
         (self.directory / "sup" / "claim.sh").write_text(self.claim_stub())
@@ -46,6 +47,28 @@ class ClaimEscalationOutcomeTests(unittest.TestCase):
             "BALOOT_HOST": "khalidWorks",
             "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
         })
+
+    def install_real_claim_entry(self):
+        for name in ("claim.sh", "claim_identity.py", "claim_snapshot.py", "decision_inventory.py"):
+            shutil.copy2(SUP / name, self.directory / "sup" / name)
+        shutil.copytree(SUP / "repair_lifecycle", self.directory / "sup" / "repair_lifecycle")
+        shutil.copytree(SUP / "repair_projection", self.directory / "sup" / "repair_projection", dirs_exist_ok=True)
+        shutil.copytree(SUP / "disposition", self.directory / "sup" / "disposition", dirs_exist_ok=True)
+
+    def real_claim(self, *args):
+        self.state.mkdir(parents=True, exist_ok=True)
+        inventory = {"version": 1, "generation": hashlib.sha256(b"{}").hexdigest(), "files": {}}
+        inventory_path = self.state / "decision-inventory.json"
+        if not inventory_path.exists():
+            inventory_path.write_text(json.dumps(inventory))
+        result = subprocess.run(
+            ["bash", str(self.directory / "sup" / "claim.sh"), *args],
+            env={**self.env, "BALOOT_STATE": str(self.state)},
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        return result
 
     def tearDown(self):
         self.temporary.cleanup()
@@ -91,6 +114,11 @@ if [ "${SSH_CRASH:-0}" != 0 ]; then
   kill -9 "$PPID"
   exit 1
 fi
+if [[ "$1" == *systemd-run* ]] && [ "${SSH_LOST_RESPONSE:-0}" != 0 ]; then
+  bash -c "$1"
+  echo 'ssh response lost after command completion' >&2
+  exit 255
+fi
 if [ "${SSH_FAIL:-0}" != 0 ]; then
   echo 'ssh mirror diagnostic' >&2
   exit 1
@@ -124,7 +152,6 @@ exit 0
 
     def test_claim_failure_classes_remain_distinct(self):
         expected = {
-            "10": "capacity",
             "11": "held-lease",
             "12": "stopped-incident",
             "13": "busy-lease",
@@ -148,6 +175,88 @@ exit 0
         )
         self.assertEqual(cleared.returncode, 0, cleared.stderr)
         self.assertEqual(self.outcome_rows()[0]["delivery"], "reconciled")
+
+    def test_real_claim_entry_exit_codes_are_distinct(self):
+        self.install_real_claim_entry()
+        mutex = self.state / ".claimlock.mutex"
+        mutex.parent.mkdir(parents=True, exist_ok=True)
+        with mutex.open("a") as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            result = self.real_claim("claim-repair-leased-v1", "41", "khalidWorks", str(os.getpid()))
+            self.assertEqual(result.returncode, 13, result.stderr)
+            fcntl.flock(holder, fcntl.LOCK_UN)
+
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "pr-lifecycle-41.json").write_text(
+            json.dumps({"epoch": 0, "count": 2, "signature": "", "regate": "", "stopped": True, "grant": ""})
+        )
+        result = self.real_claim("claim-repair-leased-v1", "41", "khalidWorks", str(os.getpid()))
+        self.assertEqual(result.returncode, 12, result.stderr)
+
+        (self.state / "pr-lifecycle-41.json").unlink()
+        lease = self.state / "claimlock-41"
+        lease.mkdir()
+        (lease / "holder").write_text(f"khalidWorks {os.getpid()}\n")
+        result = self.real_claim("claim-repair-leased-v1", "41", "khalidWorks", str(os.getpid()))
+        self.assertEqual(result.returncode, 11, result.stderr)
+
+    def test_successive_lease_outcomes_keep_generation_identity(self):
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'CLAIM_TOKEN=abcdef0123456789abcdef0123456789\n'
+            'CLAIM_GENERATION=11111111111111111111111111111111\n'
+            'RELEASE_RC=1 release_pr 41 || true\n'
+            'CLAIM_GENERATION=22222222222222222222222222222222\n'
+            'RELEASE_RC=0 release_pr 41\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [item for item in self.outcome_rows() if item["operation"] == "release"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({row["incident"] for row in rows}, {
+            "11111111111111111111111111111111",
+            "22222222222222222222222222222222",
+        })
+        self.assertEqual({row["delivery"] for row in rows}, {"pending", "delivered"})
+
+    def test_state_check_reconciles_pending_claim_failure_without_a_lease(self):
+        self.shell(
+            'python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" 41 claim attempt-one record '
+            'busy-lease pending ""'
+        )
+        result = self.shell(
+            'python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" 0 check - reconcile'
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.outcome_rows()[0]["delivery"], "reconciled")
+
+    def test_worker_claim_success_resolves_central_pending_failure(self):
+        seed = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(self.remote / "sup" / "claim_outcomes" / "__init__.py"),
+                str(self.remote_state),
+                "41",
+                "claim",
+                "attempt-one",
+                "record",
+                "busy-lease",
+                "pending",
+                "",
+            ],
+            env=self.env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(seed.returncode, 0, seed.stderr)
+        self.env["BALOOT_HOST"] = "sknana"
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'claim_outcome_resolve 41\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.outcome_rows(self.remote_state)[0]["delivery"], "reconciled")
 
     def test_release_failure_is_not_reported_as_success(self):
         result = self.shell(
@@ -210,13 +319,19 @@ exit 0
 
     def test_lost_wake_response_remains_pending_until_reconcile(self):
         args_file = self.root / "systemd-args"
-        self.env.update({"SYSTEMD_ARGS": str(args_file), "SYSTEMD_FAIL": "0"})
+        self.env.update({
+            "SYSTEMD_ARGS": str(args_file),
+            "SYSTEMD_FAIL": "0",
+            "SSH_LOST_RESPONSE": "1",
+            "BALOOT_HOST": "sknana",
+            "KW_S": str(self.state),
+        })
         result = self.shell(
             '. "$D/sup/prep/claims.sh"\n'
             '. "$D/sup/prep/wake-supervisor.sh"\n'
             'wake_sup esc-41 message 41 wake incident-a\n',
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual(result.returncode, 0)
         self.assertIn("--receipt", args_file.read_text())
         self.assertIn("--attempt", args_file.read_text())
         row = self.outcome_rows()[0]

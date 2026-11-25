@@ -167,7 +167,8 @@ def complete_snapshot(state):
                     rows=owner.inventory(ledger_text,owner.seed_plan(chain_text))
                     head=owner.checkpoint_head(checkpoint,read=lambda path: checkpoint_raw)
                     owner.verify(chain_text,rows,expected_head=head)
-                    receipts=_snapshot_receipts(state,ledger_text,rows,read)
+                    chain_rows=owner.decode(chain_text)
+                    receipts=_snapshot_receipts(state,ledger_text,chain_rows,read)
                     files_digest=snapshot_digest(files)
                     evidence=dict(ledger_b64=base64.b64encode(ledger_raw).decode('ascii'),
                         chain_b64=base64.b64encode(chain_raw).decode('ascii'),

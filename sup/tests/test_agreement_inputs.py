@@ -124,11 +124,17 @@ class AgreementInputs(unittest.TestCase):
 
     def test_missing_provider_outbox_keeps_question_open(self):
         owner = Mock(state=self.root, blocks=Mock(return_value=[]),
-                     read_file=Mock(side_effect=lambda path, missing=None: missing))
+                     read_file=Mock(side_effect=lambda p, missing=None: p.read_bytes() if p.exists() else missing))
         manifest = dict(open_questions=['S1: provide another source.'], owner_instructions=[])
         self.assertEqual(ai._clarification_state(owner), {})
         self.assertEqual(ai.answered_inputs('S1', manifest, owner), manifest)
-
+        question = 'Need the measured source?'
+        rows = [dict(question=question, key=ai.question_key('S1', question)),
+                dict(question=question, key=ai.question_key('S2', question), clarification={})]
+        for row in rows:
+            (self.root/'owner-telegram-state.json').write_text(json.dumps({'questions': {'row': row}}))
+            self.assertEqual(ai.answered_inputs(
+                'S1', dict(open_questions=[], owner_instructions=[]), owner)['open_questions'], [])
 
     def test_deterministic_bytes_and_measured_base(self):
         a, b = self.root/'a', self.root/'b'

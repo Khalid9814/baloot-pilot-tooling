@@ -159,13 +159,10 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
 
     def test_request_single_line_and_receipt_key_bindings(self):
         bridge, _, question_id, parent, block = self.bridge_with_parent()
-        before = bridge.store.read_bytes()
         with patch.object(clarification, 'arabic_line', return_value=True), patch.object(
                 owner_telegram, 'safe_fields'):
-            with self.assertRaises(owner_telegram.Refused) as caught:
-                clarification.request(bridge, question_id, 'سطر أول\nسطر ثان')
-        self.assertEqual(str(caught.exception), 'clarification-text-line')
-        self.assertEqual(bridge.store.read_bytes(), before)
+            self.assert_refusal_unchanged(
+                bridge, question_id, 'سطر أول\nسطر ثان', 'clarification-text-line')
         data = bridge.load()
         row = data['questions'][question_id]
         row['receipt']['block'] = block.replace('المصدر في الملف المحدد', 'إجابة أخرى')
@@ -212,17 +209,21 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
                    BALOOT_TEST_STATE=str(bridge.state), BALOOT_TEST_LEDGER=str(bridge.ledger),
                    BALOOT_TEST_CHAIN=str(bridge.chain), BALOOT_TEST_PLAN=str(bridge.plan),
                    BALOOT_TEST_CONFIG=str(bridge.config_path), PYTHONPATH=str(SUP))
-        env.pop('AP3_LANDED_GENERATION', None)
-        module_dir = self.root / 'current' / 'baloot-autopilot3' / 'sup' / 'owner_telegram_parts'
-        module_dir.mkdir(parents=True)
-        copied = module_dir / 'clarification.py'
-        copied.write_bytes((SUP / 'owner_telegram_parts' / 'clarification.py').read_bytes())
         args = ['clarify', question_id, 'ما الدليل؟', '--state', str(bridge.state),
                 '--ledger', str(bridge.ledger), '--chain', str(bridge.chain),
                 '--plan', str(bridge.plan), '--config', str(bridge.config_path)]
-        result = subprocess.run([sys.executable, str(copied), *args], env=env,
-                                capture_output=True, timeout=60)
-        self.assertEqual(result.returncode, 2)
+        for layout, marker in [('current', False), ('generations', False), ('plain', True)]:
+            module_dir = self.root / layout / 'baloot-autopilot3' / 'sup' / 'owner_telegram_parts'
+            module_dir.mkdir(parents=True)
+            copied = module_dir / 'clarification.py'
+            copied.write_bytes((SUP / 'owner_telegram_parts' / 'clarification.py').read_bytes())
+            if marker:
+                env['AP3_LANDED_GENERATION'] = '1'
+            else:
+                env.pop('AP3_LANDED_GENERATION', None)
+            result = subprocess.run([sys.executable, str(copied), *args], env=env,
+                                    capture_output=True, timeout=60)
+            self.assertEqual(result.returncode, 2)
         self.assertEqual(bridge.store.read_bytes(), before)
 
     def test_refusal_edges_preserve_parent_state(self):

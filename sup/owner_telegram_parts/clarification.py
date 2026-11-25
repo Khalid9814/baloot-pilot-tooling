@@ -231,7 +231,9 @@ def main(argv=None):
         'BALOOT_TEST_STATE', 'BALOOT_TEST_LEDGER', 'BALOOT_TEST_CHAIN',
         'BALOOT_TEST_PLAN', 'BALOOT_TEST_CONFIG'))
     overrides = (args.state, args.ledger, args.chain, args.plan, args.config) + env_overrides
-    landed = any('generations' in path.resolve().parts for path in Path(__file__).resolve().parents)
+    module_path = Path(__file__).resolve()
+    landed = (bool(os.environ.get('AP3_LANDED_GENERATION')) or
+              any(part in {'generations', 'current'} for part in module_path.parts))
     if any(overrides):
         if os.environ.get('BALOOT_TEST_CLARIFICATION') != '1' or landed:
             raise SystemExit(2)

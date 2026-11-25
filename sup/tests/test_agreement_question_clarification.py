@@ -208,18 +208,18 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
     def test_cli_landed_override_gate(self):
         bridge, _, question_id, _, _ = self.bridge_with_parent()
         before = bridge.store.read_bytes()
-        args = ['clarify', question_id, 'ما الدليل؟', '--state', str(bridge.state),
-                '--ledger', str(bridge.ledger), '--chain', str(bridge.chain),
-                '--plan', str(bridge.plan), '--config', str(bridge.config_path)]
-        generation = self.root / 'generations' / 'g1' / 'baloot-autopilot3' / 'sup'
-        module_dir = generation / 'owner_telegram_parts'
-        module_dir.mkdir(parents=True)
-        copied = module_dir / 'clarification.py'
-        copied.write_bytes((SUP / 'owner_telegram_parts' / 'clarification.py').read_bytes())
         env = dict(os.environ, BALOOT_HOST='khalidWorks', BALOOT_TEST_CLARIFICATION='1',
                    BALOOT_TEST_STATE=str(bridge.state), BALOOT_TEST_LEDGER=str(bridge.ledger),
                    BALOOT_TEST_CHAIN=str(bridge.chain), BALOOT_TEST_PLAN=str(bridge.plan),
                    BALOOT_TEST_CONFIG=str(bridge.config_path), PYTHONPATH=str(SUP))
+        env.pop('AP3_LANDED_GENERATION', None)
+        module_dir = self.root / 'current' / 'baloot-autopilot3' / 'sup' / 'owner_telegram_parts'
+        module_dir.mkdir(parents=True)
+        copied = module_dir / 'clarification.py'
+        copied.write_bytes((SUP / 'owner_telegram_parts' / 'clarification.py').read_bytes())
+        args = ['clarify', question_id, 'ما الدليل؟', '--state', str(bridge.state),
+                '--ledger', str(bridge.ledger), '--chain', str(bridge.chain),
+                '--plan', str(bridge.plan), '--config', str(bridge.config_path)]
         result = subprocess.run([sys.executable, str(copied), *args], env=env,
                                 capture_output=True, timeout=60)
         self.assertEqual(result.returncode, 2)
@@ -246,21 +246,14 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
 
     def test_parent_clarification_stays_open_across_consumers(self):
         question = 'Need a measured source?'
-        key, owner, block, reference, parent = self.clarified_parent(question)
-        manifest = dict(open_questions=[question],
-                        owner_instructions=[dict(source=reference, verbatim=block)])
-        result = agreement_inputs.answered_inputs('S1', manifest, owner)
-        self.assertEqual((result['open_questions'], result['owner_instructions']), ([question], []))
-
+        key, owner, block, reference, _ = self.clarified_parent(question)
         (self.root / 'owner-telegram-state.json').unlink()
-        key = agreement_inputs.question_key('S1', question)
         owner, block, reference = self.owner_answer(key, question, 'the measured source', 1)
         result = agreement_inputs.answered_inputs('S1', dict(
             open_questions=[question], owner_instructions=[]), owner)
         self.assertEqual((result['open_questions'], result['owner_instructions']),
                          ([], [dict(source=reference, verbatim=block)]))
 
-        question = 'Need a measured source?'
         key, owner, block, reference, _ = self.clarified_parent(question)
         tasks = self.root / 'tasks'
         tasks.mkdir()
@@ -289,20 +282,26 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         primary = dict(source='tasks:' + agreement_inputs.sources.V53_FILE,
                        sha256=hashlib.sha256(raw).hexdigest())
         old = dict(owner_instructions=[dict(source=reference, verbatim=block)],
-                   primary_evidence=[primary], scope_constraints=[], open_questions=[question])
+                   primary_evidence=[primary], scope_constraints=[], open_questions=[])
         directory = self.root / 'refresh'
         directory.mkdir()
         (directory / 'S1.json').write_text(json.dumps(old))
+        fresh = dict(owner_instructions=[], primary_evidence=[primary], scope_constraints=[], open_questions=[])
         with patch.object(agreement_inputs.sources, 'V53_SHA256', hashlib.sha256(raw).hexdigest()), patch.object(
                 agreement_inputs, 'git', side_effect=fake_git), patch.object(
                 agreement_inputs.sources, 'verified', side_effect=lambda data, digest: data), patch.object(
                 agreement_inputs, 'source_context', return_value=(
-                    {'slices': [{'slice_id': 'S1'}]}, row, owner, [], [], None)):
+                    {'slices': [{'slice_id': 'S1'}]}, row, owner, [], [], None)), patch.object(
+                agreement_inputs, 'manifest', return_value=fresh):
             refreshed = agreement_inputs.refresh_inputs(
                 'S1', tasks, self.root, None, directory, self.root, owner)
-        self.assertTrue(any(question in item for item in refreshed['open_questions']))
+        adopted = json.loads((directory / 'S1.json').read_text())
+        self.assertIn(question, refreshed['open_questions'])
+        self.assertEqual(adopted['owner_instructions'], [])
+        consumed = dict(open_questions=[], owner_instructions=[dict(source=reference, verbatim=block)])
+        result = agreement_inputs.answered_inputs('S1', consumed, owner)
+        self.assertEqual((result['open_questions'], result['owner_instructions']), ([question], []))
 
-        question = 'Need a measured source?'
         _, owner, block, reference, _ = self.clarified_parent(question)
         root = self.root / 'pilot'
         state = self.root / 'state'
@@ -341,19 +340,14 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
 
     def test_child_answer_binds_to_parent_and_is_consumed(self):
         question = 'Need a measured source?'
-        key = agreement_inputs.question_key('S1', question)
+        key, owner, _, parent_reference, parent = self.clarified_parent(question)
         child_question = clarification.child_question(dict(question=question), 'ما النتيجة؟')
         child_key = 'clarification-child-key'
-        parent_reference = 'ledger:2026-11-24T00:00:00Z#L1'
-        owner, block, child_reference = self.owner_answer(child_key, child_question, 'النتيجة 42', 2)
-        binding = dict(parent_id='parent-id', parent_key=key, parent_question=question,
-                       parent_question_sha256=hashlib.sha256(question.encode()).hexdigest(),
-                       parent_receipt=parent_reference, child_key=child_key,
-                       child_question=child_question,
+        binding = parent['clarification']
+        binding.update(child_key=child_key, child_question=child_question,
                        child_question_sha256=hashlib.sha256(child_question.encode()).hexdigest(),
                        child_delivery='sent')
-        parent = dict(id='parent-id', key=key, question=question, status='answered',
-                      receipt=dict(reference=parent_reference), clarification=binding)
+        owner, block, child_reference = self.owner_answer(child_key, child_question, 'النتيجة 42', 2)
         child = dict(id='child-id', key=child_key, question=child_question, status='answered',
                      receipt=dict(reference=child_reference), clarification_parent=dict(
                          parent_id='wrong-parent', parent_key=key, parent_receipt=parent_reference,

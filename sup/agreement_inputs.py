@@ -73,11 +73,19 @@ def answered_inputs(sid, manifest, owner):
     questions = manifest['open_questions']
     if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
         raise ValueError('open_questions must be a list of strings')
+    questions = list(questions)
     try:
         blocks = owner.blocks()  # chain + independently echoed checkpoint
     except (OSError, ValueError, KeyError, TypeError):
         return manifest
     outbox = _clarification_state(owner)
+    if outbox is not None:
+        for row in outbox.values():
+            question = row.get('question') if isinstance(row, dict) else None
+            if (isinstance(row, dict) and isinstance(row.get('clarification'), dict) and
+                    isinstance(question, str) and row.get('key') == question_key(sid, question) and
+                    question not in questions):
+                questions.append(question)
     remaining, instructions = [], list(manifest['owner_instructions'])
     for question in questions:
         if outbox is None:

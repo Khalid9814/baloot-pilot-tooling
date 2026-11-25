@@ -481,15 +481,6 @@ bash -c "$cmd"
         (self.central_state / 'fix-round-limit').unlink()
         self.assert_refused(self.run_snapshot())
 
-    def test_zero_marker_ledger_refuses_empty_receipt_bundle(self):
-        shutil.copyfile(FIXTURE/'claude-ledger.md',self.evidence['ledger'])
-        shutil.copyfile(FIXTURE/'owner-answers.chain.tsv',self.evidence['chain'])
-        checkpoint=json.loads(self.evidence['checkpoint'].read_text())
-        seed_chain=self.evidence['chain'].read_text(encoding='utf-8')
-        checkpoint['head']=_chain_module().decode(seed_chain)[-1][3]
-        self.evidence['checkpoint'].write_text(json.dumps(checkpoint),encoding='utf-8')
-        self.assert_refused(self.run_snapshot())
-
     def test_producer_refuses_oversized_ledger(self):
         raw=self.evidence['ledger'].read_bytes()
         self.evidence['ledger'].write_bytes(raw+b'\n'*(4*1024*1024+1-len(raw)))

@@ -67,6 +67,40 @@ class OwnerEvidenceGuardTests(unittest.TestCase):
         result = self.run_snapshot()
         self.assert_refused(result)
 
+    def test_zero_marker_ledger_carries_verified_empty_receipt_set(self):
+        transport.shutil.copyfile(transport.FIXTURE/'claude-ledger.md',self.evidence['ledger'])
+        transport.shutil.copyfile(transport.FIXTURE/'owner-answers.chain.tsv',self.evidence['chain'])
+        checkpoint=json.loads(self.evidence['checkpoint'].read_text())
+        chain=self.evidence['chain'].read_text(encoding='utf-8')
+        checkpoint['head']=transport._chain_module().decode(chain)[-1][3]
+        self.evidence['checkpoint'].write_text(json.dumps(checkpoint),encoding='utf-8')
+
+        record=self.snapshot_record()
+
+        owner=record['owner_evidence']
+        self.assertEqual(owner['telegram_receipts'],{})
+        self.assertTrue(base64.b64decode(owner['ledger_b64']))
+        self.assertTrue(base64.b64decode(owner['chain_b64']))
+        self.assertTrue(base64.b64decode(owner['checkpoint_b64']))
+        transport._validate_wire(json.dumps(record,separators=(',',':')).encode())
+
+    def test_absent_owner_sources_publish_no_owner_proof(self):
+        for path in (self.evidence['ledger'],self.evidence['chain'],self.evidence['checkpoint']):
+            path.unlink()
+        transport.shutil.rmtree(self.central_state/'owner-telegram')
+
+        result=self.run_snapshot()
+
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        record=json.loads(result.stdout)
+        self.assertEqual(set(record),{'version','generation','files'})
+        self.assertTrue(record['files'])
+
+    def test_missing_chain_with_owner_ledger_refuses(self):
+        self.evidence['chain'].unlink()
+
+        self.assert_refused(self.run_snapshot())
+
     def test_reconcile_without_owner_evidence_removes_old_file(self):
         old_path = self.central_state / 'decision-owner-evidence.json'
         old_path.write_text('{"old":true}')

@@ -26,6 +26,7 @@ OWNER_WIRE_BYTES=18*1024*1024
 OWNER_CHECKPOINT_BYTES=64*1024
 OWNER_TELEGRAM_BYTES=1024*1024
 OWNER_TELEGRAM_TOTAL_BYTES=4*1024*1024
+DEFAULT_OWNER_STATE=Path('/home/khalid/work/ap3-landed/runtime/baloot-state')
 
 # LIBRARY_ADMISSION: JSON validation | json@3.12 | loads/object_pairs_hook |
 #     Python 3.12 json docs checked 2026-11-25 | sup/decision_inventory.py
@@ -127,7 +128,6 @@ def complete_snapshot(state):
     """Capture decision bytes and their complete current owner evidence generation."""
     state=Path(state)
     try:
-        from owner_record import locked,MAX_LEDGER_BYTES,MAX_CHAIN_BYTES
         import importlib.util
         tasks=Path(os.environ.get('PILOT_EVIDENCE_TASKS','/home/khalid/work/codex-tasks'))
         ledger=Path(os.environ.get('BALOOT_OWNER_LEDGER',
@@ -135,6 +135,20 @@ def complete_snapshot(state):
         chain=Path(os.environ.get('OWNER_CHAIN',str(tasks/'owner-answers.chain.tsv')))
         checkpoint=Path(os.environ.get('OWNER_CHAIN_CHECKPOINT',str(chain)+'.checkpoint.json'))
         module_path=Path(__file__).resolve().with_name('owner-ledger-chain.py')
+        if (_unbound_owner_evidence(state) or
+                _no_owner_evidence(ledger,chain,checkpoint,state)):
+            with (state/'.claimlock.mutex').open('a') as decision_lock:
+                fcntl.flock(decision_lock,fcntl.LOCK_EX)
+                files=snapshot_locked(state)['files']
+                if not files:
+                    raise ValueError('decision inventory is empty')
+                if len(json.dumps(files,sort_keys=True).encode('utf-8'))>INVENTORY_BYTES:
+                    raise ValueError('decision manifest exceeds limit')
+                if any(len(base64.b64decode(value,validate=True))>DECISION_BYTES
+                       for value in files.values()):
+                    raise ValueError('decision record exceeds limit')
+                return dict(version=1,generation=snapshot_digest(files),files=files)
+        from owner_record import locked,MAX_LEDGER_BYTES,MAX_CHAIN_BYTES
         spec=importlib.util.spec_from_file_location('decision_owner_chain',module_path)
         owner=importlib.util.module_from_spec(spec)
         spec.loader.exec_module(owner)
@@ -193,8 +207,6 @@ def _snapshot_receipts(state,ledger_text,rows,read):
            str(int(update_id))!=update_id for update_id in update_ids):
         raise ValueError('owner receipt id is noncanonical')
     update_ids=sorted(update_ids,key=int)
-    if not update_ids:
-        raise ValueError('owner evidence has no Telegram receipt')
     receipts={}
     total=0
     for update_id in update_ids:
@@ -213,6 +225,36 @@ def _snapshot_receipts(state,ledger_text,rows,read):
             if path.parent.name=='owner-telegram' else read(path,4*1024*1024,missing=missing),
             selected_span=row[1])
     return receipts
+
+def _no_owner_evidence(ledger,chain,checkpoint,state):
+    for path in (ledger,chain,checkpoint):
+        try:
+            path.lstat()
+            return False
+        except FileNotFoundError:
+            pass
+    archive_root=Path(state)/'owner-telegram'
+    try:
+        archive_root.lstat()
+        if archive_root.is_symlink() or not archive_root.is_dir():
+            return False
+        return next(archive_root.iterdir(),None) is None
+    except FileNotFoundError:
+        return True
+
+def _unbound_owner_evidence(state):
+    source_names=('PILOT_EVIDENCE_TASKS','BALOOT_OWNER_LEDGER','LEDGER','OWNER_CHAIN',
+                  'OWNER_CHAIN_CHECKPOINT')
+    if any(name in os.environ for name in source_names):
+        return False
+    if Path(state).resolve()==DEFAULT_OWNER_STATE:
+        return False
+    archive_root=Path(state)/'owner-telegram'
+    try:
+        archive_root.lstat()
+        return False
+    except FileNotFoundError:
+        return True
 def reconcile(state,record):
     from pr_lifecycle import save
     state=Path(state);files=record['files']

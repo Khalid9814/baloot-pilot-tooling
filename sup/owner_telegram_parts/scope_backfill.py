@@ -1,0 +1,78 @@
+"""Adopt answered legacy scope receipts only when their complete authority remains current."""
+
+
+def adopt(bridge, data):
+    from plan_owner import CHAIN, PAIR
+    from owner_record import receipt
+    from pr_lifecycle import scope_blocker
+
+    text = bridge.chain.read_text()
+    plan = bridge._owner_api.json.loads(bridge.plan.read_text()) if bridge.plan.exists() else CHAIN.seed_plan(text)
+    inventory = CHAIN.inventory(bridge.ledger.read_text(), plan)
+    CHAIN.verify(text, inventory)
+    backfills = data.setdefault('scope_backfills', {})
+    known = {}
+    for section in ('questions', 'scope_backfills'):
+        for row in data.get(section, {}).values():
+            saved = row.get('receipt')
+            if isinstance(saved, dict) and isinstance(saved.get('reference'), str):
+                known[saved['reference']] = (section, row)
+
+    for item in inventory:
+        block = bridge._owner_api.json.loads(item[4])
+        pair = PAIR.fullmatch(block)
+        fields = bridge._owner_api.pr_scope(pair[2]) if pair else None
+        if not fields:
+            continue
+        if pair[3] != 'اعتمد':
+            continue
+        saved = receipt(int(item[1].split('-')[0]), block)
+        ref = saved['reference']
+        prior = known.get(ref)
+        if prior and prior[1].get('release_binding'):
+            continue
+        question_row = prior[1] if prior and prior[0] == 'questions' else None
+        if question_row and question_row.get('application') not in (
+                'failed', 'release-deferred', 'release-unrelated', 'recorded-only'):
+            continue
+        pr = fields['pr']
+        identity = bridge._owner_api.hashlib.sha256(block.encode()).hexdigest()
+        marker = bridge.state/f'owner-scope-{pr}'
+        grant_path = bridge.state/'owner-grants'/f'scope-{pr}-{identity}.json'
+        escalation = bridge.state/f'ESCALATE-{pr}'
+        try:
+            if marker.is_symlink() or grant_path.parent.is_symlink() or grant_path.is_symlink():
+                raise ValueError('unsafe-path')
+            marker_value = bridge._owner_api.json.loads(marker.read_bytes())
+            grant_value = bridge._owner_api.json.loads(grant_path.read_bytes())
+            if (not escalation.is_file() or escalation.is_symlink()):
+                raise ValueError('incident')
+            incident = escalation.read_bytes()
+            digest = bridge._owner_api.hashlib.sha256(incident).hexdigest()
+            expected = dict(operation='scope', repo=bridge._owner_api.REPO, pr=pr,
+                            evidence_url=ref, paths=fields['paths'])
+            if marker_value != expected or grant_value != expected:
+                raise ValueError('grant')
+            if not scope_blocker(incident, pr, fields['paths']):
+                raise ValueError('incident')
+        except (OSError, ValueError, KeyError, TypeError):
+            bridge.audit('refused', reason='legacy-scope-unbound', line=saved['line'])
+            continue
+
+        question = pair[2]
+        previous_pending = question_row.get('pending', {}) if question_row else {}
+        update_id = previous_pending.get('update_id')
+        if type(update_id) is not int or update_id < 0:
+            update_id = 'ledger-'+str(saved['line'])
+        pending = dict(update_id=update_id, answer=pair[3])
+        binding = dict(grant=identity, epoch='', operation='scope',
+                       paths=sorted(fields['paths']), escalation_sha256=digest)
+        row = question_row or dict(question=question, receipt=saved, chat_id=bridge.chat,
+                                   pending=pending)
+        row.update(question=question, receipt=saved, pending=pending,
+                   release_binding=binding, application='release-deferred',
+                   release_exit_code=3, completion_pending=True)
+        if question_row is None:
+            backfills[ref] = row
+        bridge.save(data)
+        known[ref] = ('questions' if question_row else 'scope_backfills', row)

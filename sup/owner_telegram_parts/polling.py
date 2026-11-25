@@ -62,7 +62,10 @@ class PollingMethods:
 
     def operation_pending(self, q):
         if q.get('status') in ('sending', 'sent', 'uncertain'): return False
-        return (q.get('completion_pending') or self.deferred_release(q)
+        binding = q.get('release_binding')
+        scope = (isinstance(binding, dict) and binding.get('operation') == 'scope' and
+                 q.get('completion_pending') is True)
+        return (scope or q.get('completion_pending') or self.deferred_release(q)
                 or self.exhausted_notice_pending(q) or self.reconciliation_pending(q))
 
     def run_operation(self, section, key):
@@ -102,7 +105,7 @@ class PollingMethods:
         with self._owner_api.locked(self.state/'.owner-telegram.lock'):
             data = self.load()
             from owner_telegram_parts import correction
-            targets = [(section, key) for section in ('questions', 'continue_backfills')
+            targets = [(section, key) for section in ('questions', 'continue_backfills', 'scope_backfills')
                        for key, q in data.get(section, {}).items()
                        if q.get('status') == 'recording' or self.operation_pending(q)
                        or q.get('notification_pending') or q.get('result_notification_pending')
@@ -135,6 +138,11 @@ class PollingMethods:
             try: self.backfill_continuations(data, process=False)
             except (OSError, ValueError, KeyError, TypeError):
                 self.audit('refused', reason='backfill-inventory')
+            try:
+                from owner_telegram_parts.scope_backfill import adopt
+                adopt(self, data)
+            except (OSError, ValueError, KeyError, TypeError):
+                self.audit('refused', reason='legacy-scope-unbound')
         self.dispatch_operations(wait=wait)
         from owner_telegram_parts.clarification import dispatch
         dispatch(self)

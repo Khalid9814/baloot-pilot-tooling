@@ -113,7 +113,7 @@
       },
       {
         "adapted_sha256": "29e746735ae44a20161e45fff8b55aeaa757d828e1237c12a936a96137652ee5",
-        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Issue #454 decision 25.1: require the bound continuation receipt answer to be literal \u0627\u0639\u062a\u0645\u062f before consume or deferred release; aliases require fresh Telegram approval."
+        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Issue #454 decision 25.1: require the bound continuation receipt answer to be literal اعتمد before consume or deferred release; aliases require fresh Telegram approval."
       }
     ]
   },
@@ -132,7 +132,7 @@
       },
       {
         "adapted_sha256": "2d0bd3901407561a9eb1f389cb58319460d76ba5f7e4d0c46665eca579388632",
-        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Issue #454 decision 25.1: require the bound continuation receipt answer to be literal \u0627\u0639\u062a\u0645\u062f before consume or deferred release; aliases require fresh Telegram approval."
+        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Issue #454 decision 25.1: require the bound continuation receipt answer to be literal اعتمد before consume or deferred release; aliases require fresh Telegram approval."
       }
     ]
   },
@@ -455,8 +455,8 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "dispatch_operations",
     "original_sha256": "a148a3a2ad2de297f276a53f184c09d3b733683267ea1dacedba3666a23e5abc",
-    "adapted_sha256": "7e7cd1695ab91ebb134e6406fa4ce72f04f9317eb0d26bbee03cdeabe47465ac",
-    "reason": "B15-07: schedule the exact eligible answered LR119-F0 text question for one correction-binding edit."
+    "adapted_sha256": "4b20b20874fd0967607c21b3effe9d47c23afea4cbf5f640b7c3895a36451fbb",
+    "reason": "B15-07: schedule the exact eligible answered LR119-F0 text question for one correction-binding edit. Issue #478: adopt only fully evidenced legacy affirmative scope receipts and dispatch durable scope releases through existing custody."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -525,7 +525,25 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "poll_once",
     "original_sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
-    "adapted_sha256": "90935b2606779011898fd25294430a6f9b295fa375d1fe5fa190ac42a87cb463",
-    "reason": "Issue #463: dispatch audited clarification children from the unlocked poll thread."
+    "adapted_sha256": "8a2ce24ed2840b9a8276539a407bc043b9e5da8f7ccbf3fbfb6f264db8e0b0a3",
+    "reason": "Issue #463: dispatch audited clarification children from the unlocked poll thread. Issue #478: adopt only fully evidenced legacy affirmative scope receipts and dispatch durable scope releases through existing custody."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "operation_pending",
+    "original_sha256": "ab0ce3f899c7d99077c594af44694b2edb76432de9b14b9b5cafc5ecb6ee7e89",
+    "adapted_sha256": "c8a2c002faac49fece0df42d7032677abadd2f9ebfc2f4899f1c46565e5fd1d7",
+    "reason": "Issue #478: adopt only fully evidenced legacy affirmative scope receipts and dispatch durable scope releases through existing custody."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/recovery.py",
+    "name": "retry_release",
+    "original_sha256": "5cb581ed37112432b2e0a2bbf7de93625057b63ec359f3336d6ee8fa1a0f7d44",
+    "adapted_sha256": "eb3ac310d5385fce8e48ab272e39d084d606012f0db3853f9e023e3fffb74c9e",
+    "reason": "Issue #478: include scope backfills in the exact grant-bound operator recovery search."
   }
 ]

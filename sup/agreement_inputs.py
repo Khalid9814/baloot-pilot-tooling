@@ -49,9 +49,8 @@ def _clarification_state(owner):
     state = getattr(owner, 'state', None)
     if not isinstance(state, (str, os.PathLike)):
         return {}
-    if not isinstance(state, str) and not any(
-            callable(base.__dict__.get('__fspath__')) for base in type(state).__mro__):
-        return {}
+    # PathLike checks the protocol; fspath checks the value supplied at runtime.
+    # This consumer builds a text path, so non-string filesystem values are ignored.
     try:
         raw_path = os.fspath(state)
     except (TypeError, ValueError, NotImplementedError):

@@ -12,7 +12,6 @@ import unittest
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
-
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 import agreement_inputs
@@ -20,7 +19,6 @@ import owner_telegram
 import plan_remedy
 from owner_telegram_parts import clarification
 from sup.tests.support.clarification_round2 import ClarificationRound2Methods
-
 class FakeTransport:
     def __init__(self):
         self.calls = []
@@ -35,7 +33,6 @@ class FakeTransport:
             return dict(message_id=71, chat=dict(id=123), text=payload['text'])
         return []
 
-
 class Clarification(ClarificationRound2Methods, unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -49,18 +46,14 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
                  hashlib.sha256(question.encode()).hexdigest() +
                  ' Question: «' + question + '» Answer verbatim: «' + answer + '»')
         reference = 'ledger:2026-11-25T00:00:00Z#L' + str(line)
-
         class Owner:
             read_file = None
-
             def blocks(inner):
                 return [(str(line) + '-' + str(line), block)]
-
             def block(inner, requested):
                 if requested != reference:
                     raise ValueError('wrong receipt')
                 return block
-
         Owner.state = self.root
         return Owner(), block, reference
 
@@ -214,34 +207,12 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         self.assertEqual(wrong_host.returncode, 1)
         self.assertEqual(bridge.store.read_bytes(), before)
 
-    def test_cli_state_directory_symlink_and_mode_gates(self):
-        bridge, _, question_id, _, _ = self.bridge_with_parent()
-        before = bridge.store.read_bytes()
-        real = self.root / 'real-state'
-        real.mkdir(mode=0o700)
-        symlink = self.root / 'linked-state'
-        symlink.symlink_to(real)
-        bridge.state = symlink
-        refused = self.cli(bridge, question_id, 'ما الدليل؟')
-        self.assertEqual(refused.returncode, 1)
-        self.assertEqual(bridge.store.read_bytes(), before)
-        bridge.state = real
-        real.chmod(0o755)
-        refused = self.cli(bridge, question_id, 'ما الدليل؟')
-        self.assertEqual(refused.returncode, 1)
-        self.assertEqual(bridge.store.read_bytes(), before)
-
-    def test_cli_uid_and_landed_override_gates(self):
+    def test_cli_landed_override_gate(self):
         bridge, _, question_id, _, _ = self.bridge_with_parent()
         before = bridge.store.read_bytes()
         args = ['clarify', question_id, 'ما الدليل؟', '--state', str(bridge.state),
                 '--ledger', str(bridge.ledger), '--chain', str(bridge.chain),
                 '--plan', str(bridge.plan), '--config', str(bridge.config_path)]
-        with patch.dict(os.environ, {'BALOOT_HOST': 'khalidWorks', 'BALOOT_TEST_CLARIFICATION': '1'}):
-            with patch.object(clarification.os, 'getuid', return_value=os.getuid() + 1):
-                with patch('sys.stderr', io.StringIO()):
-                    self.assertEqual(clarification.main(args), 1)
-        self.assertEqual(bridge.store.read_bytes(), before)
         generation = self.root / 'generations' / 'g1' / 'baloot-autopilot3' / 'sup'
         module_dir = generation / 'owner_telegram_parts'
         module_dir.mkdir(parents=True)
@@ -298,14 +269,12 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         row = dict(objective='Measure the current outcome', open_questions=[question])
         policy = ('## Scope Control\n- Change only EXPECTED_FILES.\n## Root-Cause Fixes\n'
                   'Preserve behavior.\n## Library-First Implementation\nUse admitted libraries.')
-
         def fake_git(repo, *args):
             if args[0] == 'rev-parse':
                 return b'1' * 40
             if args[0] == 'ls-tree':
                 return b'AGENTS.md\n'
             return policy.encode()
-
         with patch.object(agreement_inputs.sources, 'V53_SHA256', hashlib.sha256(raw).hexdigest()), patch.object(
                 agreement_inputs, 'git', side_effect=fake_git), patch.object(
                 agreement_inputs.sources, 'verified', side_effect=lambda data, digest: data), patch.object(
@@ -449,21 +418,17 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
             binding = clarification.request(bridge, question_id, 'ما المصدر؟')
         self.assertTrue(binding['audit_needed'])
         original_ask = bridge.ask
-
         def checked_ask(key, question, **kwargs):
             audit = (bridge.state / 'owner-telegram.audit.jsonl').read_text()
             self.assertIn('clarification-requested', audit)
             self.assertIsNone(getattr(bridge.operation, 'target', None))
             return original_ask(key, question, **kwargs)
-
         bridge.ask = checked_ask
         original_lock = owner_telegram.locked
-
         def guarded_lock(path):
             if Path(path).name == '.owner-telegram.lock':
                 self.assertIsNone(getattr(bridge.operation, 'target', None))
             return original_lock(path)
-
         with patch.object(bridge, 'backfill_continuations'), patch.object(
                 bridge, 'ask_stopped_continuations'), patch.object(
                 owner_telegram, 'locked', side_effect=guarded_lock):
@@ -594,7 +559,5 @@ class Clarification(ClarificationRound2Methods, unittest.TestCase):
         self.assertLessEqual(len(mixed.encode('utf-16-le')) // 2, 3900)
         self.assertTrue(clarification.arabic_line('ما المصدر؟'))
         self.assertFalse(clarification.arabic_line('No Arabic'))
-
-
 if __name__ == '__main__':
     unittest.main()

@@ -142,7 +142,9 @@ class PollingMethods:
                 from owner_telegram_parts.scope_backfill import adopt
                 adopt(self, data)
             except (OSError, ValueError, KeyError, TypeError):
-                self.audit('refused', reason='legacy-scope-unbound')
+                # Inventory failures do not establish that a legacy scope
+                # receipt exists. Per-receipt refusals are audited by adopt().
+                pass
         self.dispatch_operations(wait=wait)
         from owner_telegram_parts.clarification import dispatch
         dispatch(self)

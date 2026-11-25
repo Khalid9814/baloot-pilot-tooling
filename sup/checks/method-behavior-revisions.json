@@ -525,8 +525,8 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "poll_once",
     "original_sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
-    "adapted_sha256": "8a2ce24ed2840b9a8276539a407bc043b9e5da8f7ccbf3fbfb6f264db8e0b0a3",
-    "reason": "Issue #463: dispatch audited clarification children from the unlocked poll thread. Issue #478: adopt only fully evidenced legacy affirmative scope receipts and dispatch durable scope releases through existing custody."
+    "adapted_sha256": "c027b2f63bf5b9ab24fdffe7f2325fa2b55c4fc632afdf6dec8a78a19e2694c1",
+    "reason": "Issue #463: dispatch audited clarification children from the unlocked poll thread. Issue #478: adopt only fully evidenced legacy affirmative scope receipts and dispatch durable scope releases through existing custody. Ignore whole-inventory failures without a matching legacy receipt; audit per-receipt refusals only."
   },
   {
     "entry": "sup/owner_telegram.py",

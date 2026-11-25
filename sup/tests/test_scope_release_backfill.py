@@ -113,6 +113,17 @@ class ScopeReleaseBackfill(unittest.TestCase):
                           (f.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
                 self.assertIn('legacy-scope-unbound', [row.get('reason') for row in audits])
 
+    def test_no_legacy_scope_receipts_produce_no_audit_line(self):
+        f = self.f
+        f.bridge.chain.unlink()
+        f.bridge.ledger.unlink()
+        with patch.object(f.bridge, 'backfill_continuations'), patch.object(
+                f.bridge, 'dispatch_operations'), patch.object(
+                f.bridge, 'ask_stopped_continuations'):
+            f.bridge.poll_once(wait=False)
+        audit = f.state/'owner-telegram.audit.jsonl'
+        self.assertFalse(audit.exists() and audit.read_text().strip())
+
     def test_legacy_question_row_is_adopted_in_place(self):
         f = self.f
         receipt, _ = self.seed_scope()

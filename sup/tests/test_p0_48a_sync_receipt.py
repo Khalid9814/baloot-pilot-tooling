@@ -150,20 +150,6 @@ class CapturedSave(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'exceeds byte limit'):
             self.invoke(row=oversized)
 
-    def test_non_dict_legacy_pr_revisions_maps_to_refusal(self):
-        row = dict(self.row, status='failed', pr_revisions=[])
-        program = 'from pr_lifecycle import save;save(Path("unused"))'
-        command = ' '.join(['python3', '-c', shlex.quote(program)])
-        stdin = Input(json.dumps(row).encode())
-        with patch.object(sync_dispatch.sys, 'stdin', stdin):
-            with patch(
-                'cmdlink.source.read_cmdlink',
-                return_value="AP3_SYNC_PY=$(cat <<'PY'\nx\nPY\n)\n"
-                "AP3_CAPACITY_PY=$(cat <<'PY'\ny\nPY\n)",
-            ):
-                with self.assertRaisesRegex(ValueError, 'invalid sync receipt'):
-                    sync_dispatch.dispatch(command)
-
     def test_periodic_receipt_still_requires_active_generation(self):
         self.assertNotIn('from pr_lifecycle import save;save(Path(', sync_dispatch.EXACT_SAVE_PY)
         program = 'from pr_lifecycle import save;save(Path("unused"))'

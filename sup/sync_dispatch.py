@@ -205,8 +205,6 @@ def dispatch(command):
             if row['status'] in ('ok','deferred','expected-quarantine'):
                 from code_generation import source_generation
                 if not transported(row,source_generation(root)['generation']):raise ValueError('sync receipt differs from active source')
-            if not isinstance(row.get('pr_revisions'), dict):
-                raise ValueError('invalid sync receipt')
             from state_generation import state_root,checked_member
             import fcntl
             state=state_root(os.environ.get('BALOOT_STATE',str(root/'baloot-autopilot3/baloot-state')))

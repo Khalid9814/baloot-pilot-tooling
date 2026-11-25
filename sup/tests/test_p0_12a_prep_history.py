@@ -1,3 +1,10 @@
+"""Restored prep history proof inputs stay byte-exact (P0-12a)."""
+# LIBRARY_ADMISSION: history digests | hashlib@Python 3.12 | hashlib.sha256 |
+#   Python 3.12 Library Reference hashlib, checked 2026-11-25 | sup/tests/test_p0_12a_prep_history.py
+# LIBRARY_ADMISSION: revision rows | json@Python 3.12 | json.loads |
+#   Python 3.12 Library Reference json, checked 2026-11-25 | sup/tests/test_p0_12a_prep_history.py
+# LIBRARY_ADMISSION: repository paths | pathlib@Python 3.12 | pathlib.Path |
+#   Python 3.12 Library Reference pathlib, checked 2026-11-25 | sup/tests/test_p0_12a_prep_history.py
 import hashlib
 import json
 import unittest

@@ -61,6 +61,37 @@ class Lessons(unittest.TestCase):
             (rules/'standing-lessons.md.lock').touch()
             self.assertEqual(h.lessons_alerts(rules/'standing-lessons.md'), {})
 
+    def test_busy_lock_with_pending_journal_is_warn_not_crit(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            rules=Path(tmp)/'rules'
+            shutil.copytree(Path(h.A)/'rules',rules)
+            lock_path=rules/'standing-lessons.md.lock'
+            lock_path.touch()
+            (rules/'.standing-lessons.pending').write_text('pending')
+            code = '\n'.join((
+                'import fcntl',
+                'import sys',
+                'import time',
+                'lock = open(sys.argv[1], "rb")',
+                'fcntl.flock(lock, fcntl.LOCK_EX)',
+                'print("locked", flush=True)',
+                'time.sleep(30)',
+            ))
+            holder=subprocess.Popen(
+                [sys.executable, '-c', code, str(lock_path)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(holder.stdout.readline().strip(), 'locked')
+                alerts=h.lessons_alerts(rules/'standing-lessons.md')
+                self.assertEqual(alerts['lessons-index-shadow'][0], 'WARN')
+                self.assertNotIn('lessons-journal-recovery', alerts)
+            finally:
+                holder.terminate()
+                holder.wait(timeout=5)
+                holder.stdout.close()
+                holder.stderr.close()
+
     def test_unreadable_is_crit(self):
         self.assertEqual(h.lessons_alerts("/nonexistent/lessons.md")["lessons-text"][0], "CRIT")
 

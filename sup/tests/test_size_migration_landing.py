@@ -27,6 +27,12 @@ class LandingSizeMigration(unittest.TestCase):
         self.assertTrue(base, 'size policy has no commit in tested HEAD history')
         return base
 
+    def trusted_pr_base(self, repository):
+        result = subprocess.run(
+            ['git', '-C', str(repository), 'rev-parse', 'origin/main'],
+            check=True, capture_output=True, text=True)
+        return result.stdout.strip()
+
     def assembled_tools(self, root):
         from tempfile import TemporaryDirectory
         import shutil
@@ -74,7 +80,8 @@ class LandingSizeMigration(unittest.TestCase):
             return original(repo, *args)
         with patch('sup.checks.size_guard.git', side_effect=record_git):
             errors, _ = check(root, LANDING_TRANSITION_BASE, migration=True,
-                              git_root=repository, tools_root=tools)
+                              git_root=repository, tools_root=tools,
+                              trusted_base=self.trusted_pr_base(repository))
         self.assertEqual(errors, [])
         certificate_path = 'sup/cmdlink/extraction.json'
         pinned = '4610ffbe380e3b986b96721abce8f3f30c0216f9:'+certificate_path
@@ -83,7 +90,8 @@ class LandingSizeMigration(unittest.TestCase):
         other_base = self.policy_bearing_base(repository)
         calls.clear()
         with patch('sup.checks.size_guard.git', side_effect=record_git):
-            errors, _ = check(root, other_base, git_root=repository, tools_root=tools)
+            errors, _ = check(root, other_base, git_root=repository, tools_root=tools,
+                              trusted_base=self.trusted_pr_base(repository))
         self.assertEqual(errors, [])
         self.assertIn(('show', other_base+':'+certificate_path), calls)
         self.assertNotIn(('show', pinned), calls)

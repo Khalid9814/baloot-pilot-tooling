@@ -124,6 +124,7 @@ print(record["token"])
   if declare -F claim_outcome_resolve >/dev/null; then
     claim_outcome_resolve "$1" || {
       claim_release_after_acquisition_failure "$1"
+      return 1
     }
   fi
   unset CLAIM_LEASE_RESULT
@@ -195,13 +196,21 @@ claim_outcome_record() {
   [ -n "$pr" ] || return 0
   local state=${S:-/tmp}
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+    if [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
+      python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \
+        "$outcome" pending "$diagnostic" >/dev/null || return 1
+    fi
     local availability
     availability=$(claim_outcomes_availability) || return 1
     [ "$availability" = PRESENT ] || return 0
     local remote
     remote="python3 -B '${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'"
     remote+=" '$KW_S' '$pr' '$operation' '$incident' record '$outcome' '$delivery' --stderr-stdin"
-    printf '%s' "$diagnostic" | $KW_SSH "$remote" >/dev/null
+    printf '%s' "$diagnostic" | $KW_SSH "$remote" >/dev/null || return 1
+    if [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
+      python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \
+        "$outcome" "$delivery" "$diagnostic" >/dev/null
+    fi
   else
     [ -f "$D/sup/claim_outcomes/__init__.py" ] || return 0
     python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \

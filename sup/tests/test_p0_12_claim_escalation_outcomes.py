@@ -111,6 +111,10 @@ esac
     @staticmethod
     def ssh_stub():
         return """#!/bin/bash
+if [ "${SSH_FAIL:-0}" != 0 ]; then
+  echo 'ssh mirror diagnostic' >&2
+  exit 1
+fi
 case "$1" in
   *claim_outcomes*)
     bash -c "$1"
@@ -338,6 +342,18 @@ bash -c "$1"
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.outcome_rows(self.remote_state)[0]["delivery"], "reconciled")
 
+    def test_ssh_outage_keeps_local_claim_outcome_pending(self):
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'claim_outcome_record 41 release attempt-one - delivered outage\n',
+            {"BALOOT_HOST": "sknana", "SSH_FAIL": "1"},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        rows = self.outcome_rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["delivery"], "pending")
+        self.assertEqual(rows[0]["stderr"], "outage")
+
     def test_release_failure_is_not_reported_as_success(self):
         result = self.shell(
             '. "$D/sup/prep/claims.sh"\n'
@@ -368,13 +384,34 @@ bash -c "$1"
     def test_claim_resolve_failure_releases_lease_and_clears_token(self):
         result = self.shell(
             '. "$D/sup/prep/claims.sh"\n'
+            'set -u\n'
             'claim_outcome_resolve() { return 1; }\n'
-            'claim_pr 41 || true\n'
+            'claim_pr 41\n'
+            'status=$?\n'
+            'printf "AFTER=%s STATUS=%s\\n" "$CLAIM_OUTCOME" "$status"\n'
             'printf "TOKEN=%s\\n" "${CLAIM_TOKEN:-}"\n'
             'test ! -e "$S/claimlock-41"\n',
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("AFTER=claimed STATUS=1", result.stdout)
         self.assertIn("TOKEN=", result.stdout)
+
+    def test_recover_publication_exits_when_fixpr_release_fails(self):
+        workspace = self.root / "work"
+        (workspace / "repo").mkdir(parents=True)
+        script = (
+            'task_lease() { printf "fixpr=41\\nadopt=42\\n"; }\n'
+            'release_pr() { printf "RELEASE=%s\\n" "$1"; return 1; }\n'
+            'resource_lease() { return 0; }\n'
+            'initial_publish() { printf "PUBLISHED\\n"; return 0; }\n'
+            'log() { printf "LOG=%s\\n" "$*"; }\n'
+            'SLOT=1; W="$TEST_WORK"; fixpr=41; adopt=42\n'
+            f'. "{SUP / "prep" / "recover-publication.sh"}"\n'
+        )
+        result = self.shell(script, {"BALOOT_HOST": "khalidWorks", "TEST_WORK": str(workspace)})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("RELEASE=41", result.stdout)
+        self.assertNotIn("PUBLISHED", result.stdout)
 
     def test_stopped_or_observation_failure_is_not_logged_as_claimed_by_another_slot(self):
         command = (

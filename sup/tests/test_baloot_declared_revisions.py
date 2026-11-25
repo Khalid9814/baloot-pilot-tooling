@@ -57,12 +57,14 @@ class DeclaredRevisions(CurrentBalootWiring):
             verify_current_wiring(self.root,json.loads((self.root/'sup/baloot/extraction.json').read_bytes()))
 
     def test_source_and_destination_pin_mismatches_have_named_refusal(self):
+        original=self.sidecar.read_bytes()
         for field in ('source_sha256','destination_sha256'):
             with self.subTest(field=field):
+                self.sidecar.write_bytes(original)
                 rows=self.records();rows[0][field]='0'*64;self.save_records(rows)
                 with self.assertRaisesRegex(ValueError,'^declared revision hash mismatch$'):
                     verify_current_wiring(self.root,json.loads((self.root/'sup/baloot/extraction.json').read_bytes()))
-                self.sidecar.write_bytes((Path(__file__).resolve().parents[2]/'sup/baloot/current-wiring.json').read_bytes())
+        self.sidecar.write_bytes(original)
 
     def test_nested_revision_destinations_are_bound_to_generic_records(self):
         original=self.sidecar.read_bytes()

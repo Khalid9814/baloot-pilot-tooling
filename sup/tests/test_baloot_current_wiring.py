@@ -156,6 +156,23 @@ class CurrentBalootWiring(unittest.TestCase):
             dest=self.root/name;dest.parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(ROOT/name,dest)
         self.sidecar=self.root/'sup/baloot/current-wiring.json'
+        if getattr(self, 'normalize_chained', True):
+            self.restore_chained_baseline()
+
+    def restore_chained_baseline(self):
+        chained = {'gate.sh', 'sup/primary-evidence.sh', 'sup/review-batch.sh'}
+        row = json.loads(self.sidecar.read_bytes())
+        closure_path = self.root / 'sup/baloot/closure.json'
+        closure = json.loads(closure_path.read_bytes())
+        records = row['revisions']
+        for record in records[:]:
+            if record['policy'] == 'review' and record['member'] in chained:
+                raw = (self.root / record['history_path']).read_bytes()
+                (self.root / record['member']).write_bytes(raw)
+                closure['files'][record['member']] = record['source_sha256']
+                records.remove(record)
+        closure_path.write_text(json.dumps(closure, indent=2) + '\n')
+        self._save_generic_and_repin(row)
 
     def row(self):return legacy_row(self.sidecar)
 

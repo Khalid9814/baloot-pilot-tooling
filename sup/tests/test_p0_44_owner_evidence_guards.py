@@ -108,14 +108,19 @@ class OwnerEvidenceGuardTests(unittest.TestCase):
                 env.update(overrides)
                 script = SUP / 'decision_inventory.py'
                 if canonical:
-                    script = self.root / 'decision_inventory_entry.py'
                     raw = (SUP / 'decision_inventory.py').read_text()
-                    raw = raw.replace('from pathlib import Path\n',
-                        'from pathlib import Path\nDEFAULT_OWNER_STATE=Path('+repr(str(self.central_state))+')\n',1)
+                    raw = raw.replace('/home/khalid/work', str(self.root))
+                    script = self.root / 'decision_inventory_entry.py'
                     script.write_text(raw)
+                    canonical_state = self.root / 'ap3-landed/runtime/baloot-state'
+                    canonical_state.mkdir(parents=True, exist_ok=True)
+                    (canonical_state / 'fix-round-limit').write_text('8\n')
+                    state = canonical_state
                     env['PYTHONPATH'] = str(SUP)
+                else:
+                    state = self.central_state
                 result = subprocess.run([sys.executable, '-B', str(script),
-                    'snapshot', str(self.central_state)], env=env,
+                    'snapshot', str(state)], env=env,
                     capture_output=True, text=True, timeout=30)
                 self.assert_refused(result)
 

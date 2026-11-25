@@ -10,6 +10,7 @@ import unittest
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 import code_generation
+from sup.tests.test_p0_44_owner_evidence_transport import prepare_owner_evidence
 
 CANONICAL_CODE = '/home/khalid/work/baloot-autopilot3'
 CANONICAL_STATE = '/home/khalid/work/ap3-landed/runtime/baloot-state'
@@ -28,6 +29,8 @@ class DecisionSyncRootsTests(unittest.TestCase):
             path.mkdir()
         self.worker_state.joinpath('fix-round-limit').write_text('worker\n')
         self.central_state.joinpath('fix-round-limit').write_text('central\n')
+        self.tasks = self.central / 'codex-tasks'
+        self.owner_evidence = prepare_owner_evidence(self.tasks,self.central_state)
         self.central_code = self.central / 'baloot-autopilot3'
         (self.central_code / 'sup').mkdir(parents=True)
         for name in ('sync_dispatch.py', 'decision_inventory.py', 'pr_lifecycle.py',
@@ -35,6 +38,11 @@ class DecisionSyncRootsTests(unittest.TestCase):
             raw = (SUP / name).read_text()
             raw = raw.replace('/home/khalid/work', str(self.central))
             (self.central_code / 'sup' / name).write_text(raw)
+        for name in ('owner_record.py','owner-ledger-chain.py','owner_channel.py'):
+            shutil.copyfile(SUP / name,self.central_code / 'sup' / name)
+        for name in ('plan_owner.py','plan_records.py','plan_branches.py'):
+            shutil.copyfile(SUP / name,self.central_code / 'sup' / name)
+        shutil.copytree(SUP / 'repair_lifecycle',self.central_code / 'sup' / 'repair_lifecycle')
         (self.central_code / 'sup' / 'cmdlink').mkdir()
         shutil.copytree(SUP / 'cmdlink', self.central_code / 'sup' / 'cmdlink', dirs_exist_ok=True)
         self.bindir = self.root / 'bin'
@@ -77,7 +85,12 @@ bash -c "$cmd"
                    CANONICAL_CODE=CANONICAL_CODE,
                    CANONICAL_STATE=CANONICAL_STATE,
                    FIXTURE_CODE=str(self.central_code),
-                   FIXTURE_STATE=str(self.central_state))
+                   FIXTURE_STATE=str(self.central_state),
+                   PILOT_EVIDENCE_TASKS=str(self.tasks),
+                   LEDGER=str(self.owner_evidence['ledger']),
+                   BALOOT_OWNER_LEDGER=str(self.owner_evidence['ledger']),
+                   OWNER_CHAIN=str(self.owner_evidence['chain']),
+                   OWNER_CHAIN_CHECKPOINT=str(self.owner_evidence['checkpoint']))
         env.update(extra)
         return env
 

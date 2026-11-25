@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from sup import lesson_index as li
+from sup.tests.support.p044_owner_evidence import prepare_owner_evidence
 
 SOURCE = Path(os.environ.get('B4_CMDLINK', str(Path(__file__).resolve().parents[1] / 'cmdlink-worker.sh')))
 
@@ -26,6 +27,11 @@ class SyncTests(unittest.TestCase):
                     text=text.replace('$W/ap3-landed/runtime/baloot-state','$W/baloot-autopilot3/baloot-state')
                 elif helper=='sync_dispatch.py':text=text.replace('/home/khalid/work',str(p/host))
                 (p/host/'baloot-autopilot3/sup'/helper).write_text(text)
+            support=Path(__file__).resolve().parents[1]
+            for helper in ('owner_record.py','owner-ledger-chain.py','owner_channel.py',
+                           'plan_owner.py','plan_records.py','plan_branches.py'):
+                shutil.copy2(support/helper,p/host/'baloot-autopilot3/sup'/helper)
+            shutil.copytree(support/'repair_lifecycle',p/host/'baloot-autopilot3/sup/repair_lifecycle')
             shutil.copytree(Path(__file__).resolve().parents[1]/'cmdlink',p/host/'baloot-autopilot3/sup/cmdlink')
             shutil.copytree(Path(__file__).resolve().parents[1]/'repair_projection',p/host/'baloot-autopilot3/sup/repair_projection')
             rules=p/host/'baloot-autopilot3/rules';rules.mkdir()
@@ -37,6 +43,8 @@ class SyncTests(unittest.TestCase):
             vendor=p/host/'baloot-autopilot3/sup/cmdlink-worker.sh'
             vendor.parent.mkdir(parents=True,exist_ok=True);vendor.write_text(read_cmdlink(SOURCE).replace('/home/khalid/work',str(p/host)))
         root=p/'remote'
+        prepare_owner_evidence(root/'p044-evidence',
+            root/'baloot-autopilot3/baloot-state')
         for rel in ('baloot-autopilot3/prep.sh','baloot-autopilot3/hooks/prepare-commit-msg','baloot-autopilot3/units/worker.service','baloot-autopilot3/sup/git-bin/git','codex-tasks/devtools/gate.py','codex-tasks/devtools/gate_dart_refs.dart','codex-tasks/devtools/gate_import_refs.cjs','codex-tasks/devtools/lib-docs.mjs','codex-tasks/heavy.sh'):
             f=root/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('fixture '+rel)
         (root/'baloot-autopilot3/baloot-state/focus-only.txt').write_text('SAFE')
@@ -44,6 +52,7 @@ class SyncTests(unittest.TestCase):
         (p/'bin/ssh').write_text('''#!/bin/bash
 if [ "${FAIL_SSH:-0}" = 1 ]; then exit 17; fi
 cmd=${!#}; cmd=${cmd//"$LOCAL_WORK"/"$REMOTE_WORK"}
+export PILOT_EVIDENCE_TASKS="$REMOTE_WORK/p044-evidence"
 bash -c "$cmd"
 ''');(p/'bin/ssh').chmod(0o755)
         source_root=p/'remote'
@@ -53,7 +62,9 @@ bash -c "$cmd"
         text=read_cmdlink(SOURCE).split('while :; do\n  self_update')[0]
         # The two fixture hosts select their own installed state directories;
         # selftest.sh's inherited state override must not collapse them into one.
-        return 'unset BALOOT_STATE\n'+text.replace('/home/khalid/work',str(p/'local'))
+        local_source = text.replace('/home/khalid/work',str(p/'local'))
+        return ('unset BALOOT_STATE\nexport PILOT_EVIDENCE_TASKS="'+
+                str(p/'remote/p044-evidence')+'"\n'+local_source)
 
     def run_sync(self,code,fail=False):
         with tempfile.TemporaryDirectory() as d:

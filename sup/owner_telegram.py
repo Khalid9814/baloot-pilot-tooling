@@ -57,8 +57,19 @@ def continue_grant(text):
     return dict(pr=pr, checkpoint=checkpoint, allowance=allowance, incident_sha256=incident)
 
 
+def github_approval_question(question):
+    match = re.fullmatch(
+        r'توافق على تعديل \.github في #([1-9][0-9]*) head=([0-9a-f]{12}) diff=([0-9a-f]{12})؟',
+        question,
+    )
+    if not match:
+        return None
+    return dict(pr=int(match[1]), head_prefix=match[2], diff_prefix=match[3])
+
+
 # Only canonical question bytes select an applier. Keys and typed replies do not.
-APPLIERS = ((pr_scope, 'apply_scope'), (continue_grant, 'apply_continue'))
+APPLIERS = ((pr_scope, 'apply_scope'), (continue_grant, 'apply_continue'),
+            (github_approval_question, 'apply_github_approval'))
 
 
 def arabic_explanation(question):
@@ -104,9 +115,11 @@ def arabic_explanation(question):
 
 def result_message(q):
     """Never forward raw command diagnostics (including legacy outbox text)."""
-    fields = continue_grant(q['question']) or pr_scope(q['question'])
+    fields = continue_grant(q['question']) or pr_scope(q['question']) or github_approval_question(q['question'])
     prefix = f"PR #{fields['pr']} — " if fields else ''
     application = q.get('application')
+    if application == 'github-approved':
+        return prefix+'تم تسجيل اعتماد .github للنسخة والفرق المحددين.'
     if application == 'applied':
         return prefix+'تم تطبيق الاعتماد وإرساله للإصلاح.'
     if application == 'refused':

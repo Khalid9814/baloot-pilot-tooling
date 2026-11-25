@@ -162,14 +162,8 @@ def _resume(state, event_row, journal, wake, admission):
     return outcome
 
 
-def reconcile(state, repo, pr, wake=None):
-    """Close a Task only after exact provider/Git observation and durable replay checks."""
-    if type(pr) is not int or pr <= 0:
-        raise ValueError('positive terminal PR number required')
-    try:
-        observed = identity.observe(repo, pr)
-    except Exception as exc:
-        raise ValueError('terminal remote observation uncertain; custody retained') from exc
+def _reconcile_observed(state, pr, observed, wake):
+    """Run the durable close journal for one uniquely selected lease."""
     with records.locked(state):
         matches = []
         provider = observed['pr']
@@ -219,3 +213,39 @@ def reconcile(state, repo, pr, wake=None):
             records.save(journal_path, journal)
             records.save(barrier, {'event_id': key, 'identity': identity_value})
         return _resume(state, event_row, journal, wake, admission)
+
+
+def _observe(state, repo, pr):
+    """Return a fresh observation while preserving the public refusal contract."""
+    if type(pr) is not int or pr <= 0:
+        raise ValueError('positive terminal PR number required')
+    try:
+        return identity.observe(repo, pr)
+    except Exception as exc:
+        raise ValueError('terminal remote observation uncertain; custody retained') from exc
+
+
+def reconcile(state, repo, pr, wake=None):
+    """Close a Task only after exact provider/Git observation and durable replay checks."""
+    observed = _observe(state, repo, pr)
+    return _reconcile_observed(state, pr, observed, wake)
+
+
+def reconcile_for_merge(state, repo, pr, wake=None):
+    """Close the unique Task lease associated with a freshly confirmed merge."""
+    observed = _observe(state, repo, pr)
+    if observed.get('terminal') != 'merged':
+        raise ValueError('exact merged terminal observation required')
+    provider = observed.get('pr', {})
+    branch = provider.get('head', {}).get('ref')
+    with records.locked(state):
+        matches = []
+        for path in (Path(state) / 'task-leases').glob('*.json'):
+            row = records.load(path)
+            if isinstance(row, dict) and (row.get('pr') == pr or row.get('branch') == branch):
+                matches.append(row)
+        if not matches:
+            return None
+        if len(matches) != 1:
+            raise ValueError('exact retained terminal Task binding required')
+    return _reconcile_observed(state, pr, observed, wake)

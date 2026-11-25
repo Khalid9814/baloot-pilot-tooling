@@ -16,11 +16,14 @@ class AmbiguousMergeAccounting(unittest.TestCase):
         normal=SOURCE[start:SOURCE.index('  if [ "$state" = CLOSED ];',start)]
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)
-            for name,value in (('current','7 /run'),('merged','0'),('fix','1'),('reviewed','head')):(root/name).write_text(value)
-            pre='''S="$1"; D="$1"; pr=7; R=fixture; GOAL=10; state=MERGED
+            work=root/'work'; (work/'repo').mkdir(parents=True)
+            installed=root/'installed'; cli=installed/'sup/task_close'; cli.mkdir(parents=True)
+            (cli/'cli.py').write_text('raise SystemExit(0)\n')
+            for name,value in (('current',f'7 {work}'),('merged','0'),('fix','1'),('reviewed','head')):(root/name).write_text(value)
+            pre='''S="$1"; D="$1/installed"; W="$1/work"; pr=7; R=fixture; GOAL=10; state=MERGED
 log(){ echo "$*" >> "$S/events"; }
 tg(){ echo notify >> "$S/events"; }
-gh(){ echo true; }
+gh(){ case "$*" in *--jq*) echo false;; *) echo '{"state":"MERGED","headRefOid":"head"}';; esac; }
 slot_merge_reconcile(){ echo reconcile >> "$S/events"; }
 systemd-run(){ echo tracker >> "$S/events"; }
 '''

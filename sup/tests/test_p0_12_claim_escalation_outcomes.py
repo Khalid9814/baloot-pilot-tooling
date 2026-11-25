@@ -501,11 +501,12 @@ bash -c "$1"
         trap = source.splitlines()[0] + "\n"
         script = (
             '. "$D/sup/prep/claims.sh"\n'
-            'claim_outcome_resolve() { return 1; }\n'
-            'capture_existing_exit() { :; }; repair_round_complete() { :; }\n'
-            'task_release() { :; }; pg_stop() { :; }; log() { :; }\n'
-            'rb_waiting() { return 1; }; writer_verification_candidates() { :; }\n'
-            'ORDERED="41 42"; _writer_recoveries=""; fixpr=""; adopt=""; SLOT=1\n'
+            f'. "{SUP / "tests" / "support" / "p012_select_stubs.sh"}"\n'
+            'ORDERED="41 42"\n'
+            '_writer_recoveries=""\n'
+            'fixpr=""\n'
+            'adopt=""\n'
+            'SLOT=1\n'
             + trap
             + loop
             + 'printf "SELECTION_CONTINUED\\n"\n'
@@ -531,10 +532,10 @@ bash -c "$1"
         trap = source.splitlines()[0] + "\n"
         script = (
             '. "$D/sup/prep/claims.sh"\n'
-            'claim_outcome_resolve() { return 1; }\n'
-            'capture_existing_exit() { :; }; repair_round_complete() { :; }\n'
-            'task_release() { :; }; pg_stop() { :; }; log() { :; }\n'
-            'fixpr=""; adopt=41; SLOT=1\n'
+            f'. "{SUP / "tests" / "support" / "p012_select_stubs.sh"}"\n'
+            'fixpr=""\n'
+            'adopt=41\n'
+            'SLOT=1\n'
             + trap
             + adoption
             + "\n"
@@ -563,13 +564,11 @@ bash -c "$1"
         workspace = self.root / "work"
         (workspace / "repo").mkdir(parents=True)
         script = (
-            'task_lease() { printf "fixpr=41\\nadopt=42\\n"; }\n'
-            'release_pr() { printf "RELEASE=%s\\n" "$1"; '
-            '[ "$1" != "$FAIL_RELEASE_PR" ]; }\n'
-            'resource_lease() { return 0; }\n'
-            'initial_publish() { printf "PUBLISHED\\n"; return 0; }\n'
-            'log() { printf "LOG=%s\\n" "$*"; }\n'
-            'SLOT=1; W="$TEST_WORK"; fixpr=41; adopt=42\n'
+            f'. "{SUP / "tests" / "support" / "p012_recover_stubs.sh"}"\n'
+            'SLOT=1\n'
+            'W="$TEST_WORK"\n'
+            'fixpr=41\n'
+            'adopt=42\n'
             f'. "{SUP / "prep" / "recover-publication.sh"}"\n'
         )
         for failing_pr in ("41", "42"):

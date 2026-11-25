@@ -20,12 +20,23 @@ class DeclaredRevisions(CurrentBalootWiring):
         cert=json.loads((self.root/'sup/baloot/extraction.json').read_bytes())
         projection=verify_current_wiring(self.root,cert)
         expected={}
+        first_records={}
         for record in self.records():
             if record['policy']=='review' and record['member'].startswith('sup/baloot/'):
-                expected[record['member']]=(self.root/record['history_path']).read_bytes()
+                if record['member'] not in first_records:
+                    first_records[record['member']]=record
+                    expected[record['member']]=(self.root/record['history_path']).read_bytes()
         self.assertEqual(projection,expected)
         for name,raw in projection.items():
-            self.assertEqual(sha(raw),next(r['source_sha256'] for r in self.records() if r['member']==name))
+            self.assertEqual(sha(raw),first_records[name]['source_sha256'])
+        previous={}
+        for record in self.records():
+            if record['policy']!='review' or record['member'] not in projection:
+                continue
+            if record['member'] in previous:
+                self.assertEqual(record['source_sha256'],previous[record['member']]['destination_sha256'])
+                self.assertEqual(record['parent'],previous[record['member']]['id'])
+            previous[record['member']]=record
 
     def test_unknown_member_has_named_refusal(self):
         rows=self.records();rows[0]['member']='mergegate.sh';self.save_records(rows)

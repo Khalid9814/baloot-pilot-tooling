@@ -84,7 +84,7 @@ class BalootRevisionChains(unittest.TestCase):
         projection = verify_current_wiring(self.root, certificate)
         self.assertEqual(projection['sup/baloot/active-slot.sh'], snapshot)
 
-    def test_chained_active_slot_keeps_first_snapshot_as_projection(self):
+    def test_round_trip_preserves_ordered_review_records_for_one_member(self):
         generic = self.generic()
         parent = next(item for item in generic['revisions']
                       if item['id'] == 'review-active-slot.sh')
@@ -99,6 +99,14 @@ class BalootRevisionChains(unittest.TestCase):
         generic['revisions'].append(self.review_record(
             'active-slot-child', parent['member'], intermediate_sha, final_sha,
             parent['id'], intermediate))
+        self.sidecar.write_text(json.dumps(generic, indent=2) + '\n')
+        legacy = legacy_row(self.sidecar)
+        round_trip = generic_row(legacy)
+        self.assertEqual(
+            [record for record in round_trip['revisions'] if record['policy'] == 'review'],
+            [record for record in generic['revisions'] if record['policy'] == 'review'],
+        )
+        self.sidecar.write_text(json.dumps(round_trip, indent=2) + '\n')
         closure_path = self.root / 'sup/baloot/closure.json'
         closure = json.loads(closure_path.read_bytes())
         closure['files'][parent['member']] = final_sha
@@ -108,6 +116,11 @@ class BalootRevisionChains(unittest.TestCase):
         certificate = json.loads((self.root / 'sup/baloot/extraction.json').read_bytes())
         projection = verify_current_wiring(self.root, certificate)
         self.assertEqual(projection[parent['member']], original)
+        self.assertEqual(
+            generic['revisions'][-1]['source_sha256'],
+            next(record for record in generic['revisions']
+                 if record['id'] == generic['revisions'][-1]['parent'])['destination_sha256'],
+        )
 
     def test_source_link_gap_refuses(self):
         generic = self.generic()

@@ -16,12 +16,13 @@ ROOT=Path(__file__).resolve().parents[2]
 
 def legacy_row(path):
     row=json.loads(path.read_bytes()); old={k:v for k,v in row.items() if k!='revisions'}
+    old['_review_records']=[r for r in row['revisions'] if r['policy']=='review']
     for r in row['revisions']:
         d=r['declaration']; name=r['member']; p=r['policy']
         if p=='external':old['external_revision']={'path':name,'before_sha256':r['source_sha256'],'after_sha256':r['destination_sha256']}
         elif p=='review':
             boundary=old.setdefault('review_boundary',dict(r['declaration'],members={}))
-            boundary['members'][name]={'historical_sha256':r['source_sha256'],'current_sha256':r['destination_sha256']}
+            boundary['members'].setdefault(name,{'historical_sha256':r['source_sha256'],'current_sha256':r['destination_sha256']})
         elif p in ('rollout','sources','ledger'):
             old[{'rollout':'enforcement_rollout','sources':'review_batch_sources','ledger':'review_batch_ledger'}[p]]=d
         elif p=='review_batch_ledger_complete':
@@ -35,7 +36,7 @@ def legacy_row(path):
 
 def generic_row(row):
     omitted=('external_revision','review_boundary','enforcement_rollout','review_batch_sources',
-             'review_batch_ledger','review_batch_ledger_complete')
+             'review_batch_ledger','review_batch_ledger_complete','_review_records')
     out={key:value for key,value in row.items() if key not in omitted}
     records=[]
     def add(i,policy,name,src,dst,reason,parent=None,hpath=None,hsha=None,declaration=None):
@@ -44,7 +45,31 @@ def generic_row(row):
     b=row.get('review_boundary')
     if b:
         for name,m in b['members'].items():
+            if row.get('_review_records'):
+                continue
             hp='sup/baloot/history/before-review-boundary-'+Path(name).name+'.txt';add('review-'+Path(name).name,'review',name,m['historical_sha256'],m['current_sha256'],b['reason'],hpath=hp,hsha=m['historical_sha256'],declaration={k:v for k,v in b.items() if k!='members'})
+    if row.get('_review_records'):
+        seen=set()
+        for record in row['_review_records']:
+            if record['policy']=='review' and (not b or record['member'] not in b['members']):
+                continue
+            copied=dict(record)
+            if record['member'] not in seen and record['policy']=='review' and record['member'] in b['members']:
+                member=b['members'][record['member']]
+                copied['source_sha256']=member['historical_sha256']
+                copied['destination_sha256']=member['current_sha256']
+                copied['declaration']={k:v for k,v in b.items() if k!='members'}
+                copied['reason']=b['reason']
+                seen.add(record['member'])
+            records.append(copied)
+        if b:
+            for name,member in b['members'].items():
+                if name not in seen:
+                    history='sup/baloot/history/before-review-boundary-'+Path(name).name+'.txt'
+                    add('review-'+Path(name).name,'review',name,member['historical_sha256'],
+                        member['current_sha256'],b['reason'],hpath=history,
+                        hsha=member['historical_sha256'],
+                        declaration={k:v for k,v in b.items() if k!='members'})
     x=row.get('enforcement_rollout')
     if x:
         m=x['member'];add('rollout','rollout',m['path'],m['historical_sha256'],m['current_sha256'],x['reason'],hpath='sup/baloot/history/before-enforcement-rollout-mergegate.sh.txt',hsha=m['historical_sha256'],declaration=x)

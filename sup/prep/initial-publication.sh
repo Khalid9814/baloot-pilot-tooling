@@ -72,6 +72,7 @@ initial_pr_disposition() { # Own post-create disposition and any actual repair w
     # This bounded handoff propagates uncertain release instead of masking it.
     release_pr "$pr" || rc=1
   else rc=$?; fi
+  [ "$rc" != 75 ] || return 75
   for ((i=0; i<${#context_names[@]}; i++)); do
     name=${context_names[i]}
     if [ "${context_set[i]}" = 1 ]; then printf -v "$name" '%s' "${context_values[i]}"
@@ -266,7 +267,13 @@ if [ -n "${LA_SHA:-}" ]; then  # lesson 209: map the PR to its admission record 
 fi
 log "opened draft ${url##*/}; pre-reviewing"; tg "🛠️ جهّز PR ${url##*/}: $(head -1 .autopilot/pr-title.txt)"
 _initial_stage=preparation-handoff
-initial_pr_disposition "$newpr" "$gate" || return 1
+if initial_pr_disposition "$newpr" "$gate"; then
+  :
+else
+  _initial_rc=$?
+  [ "$_initial_rc" != 75 ] || return 75
+  return 1
+fi
 [ "$gate" = 0 ] || return 0
 [ -z "${INITIAL_JOB:-}" ] || task_lease initial-done "$PLAN_NEXT" || return 1
   }

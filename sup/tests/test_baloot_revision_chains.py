@@ -28,6 +28,7 @@ def sha(raw):
 
 class BalootRevisionChains(unittest.TestCase):
     setUp = CurrentBalootWiring.setUp
+    restore_chained_baseline = CurrentBalootWiring.restore_chained_baseline
     install_active_slot_chain = CurrentBalootWiring.install_active_slot_chain
     _save_generic_and_repin = CurrentBalootWiring._save_generic_and_repin
 
@@ -211,6 +212,59 @@ class BalootRevisionChains(unittest.TestCase):
             'review-batch-child', member, source, source, 'ledger', raw))
         self.save_generic(generic, closure)
         self.assertEqual(verify(self.root)['reconstruction'], 'PASS')
+
+    def test_three_member_review_chain_fixture_is_accepted(self):
+        generic = self.generic()
+        closure_path = self.root / 'sup/baloot/closure.json'
+        closure = json.loads(closure_path.read_bytes())
+        for ident, member in (
+            ('gate-chain', 'gate.sh'),
+            ('primary-chain', 'sup/primary-evidence.sh'),
+        ):
+            raw = (self.root / member).read_bytes()
+            digest = sha(raw)
+            generic['revisions'].append(
+                self.review_record(ident, member, digest, digest, None, raw)
+            )
+        ledger = next(record for record in generic['revisions'] if record['id'] == 'ledger')
+        member = 'sup/review-batch.sh'
+        raw = (self.root / member).read_bytes()
+        self.assertEqual(ledger['destination_sha256'], sha(raw))
+        generic['revisions'].append(
+            self.review_record(
+                'review-batch-child',
+                member,
+                ledger['destination_sha256'],
+                ledger['destination_sha256'],
+                'ledger',
+                raw,
+            )
+        )
+        self.save_generic(generic, closure)
+        chained = [
+            record for record in generic['revisions']
+            if record['id'] in {'gate-chain', 'primary-chain', 'review-batch-child'}
+        ]
+        self.assertEqual(
+            {record['member'] for record in chained},
+            {'gate.sh', 'sup/primary-evidence.sh', 'sup/review-batch.sh'},
+        )
+        review_batch = next(
+            record for record in chained if record['member'] == 'sup/review-batch.sh'
+        )
+        self.assertEqual(review_batch['parent'], 'ledger')
+        self.assertEqual(verify(self.root)['reconstruction'], 'PASS')
+
+    def test_unrecorded_gate_change_is_refused(self):
+        member = 'gate.sh'
+        path = self.root / member
+        path.write_bytes(path.read_bytes() + b'\n# unrecorded gate transition\n')
+        closure_path = self.root / 'sup/baloot/closure.json'
+        closure = json.loads(closure_path.read_bytes())
+        closure['files'][member] = sha(path.read_bytes())
+        generic = self.generic()
+        self.save_generic(generic, closure)
+        self.assert_refusal('baloot closure changed beyond the external gate revision')
 
     def test_unknown_review_member_refuses(self):
         generic = self.generic()

@@ -38,6 +38,19 @@ class DeclaredRevisions(CurrentBalootWiring):
                 self.assertEqual(record['parent'],previous[record['member']]['id'])
             previous[record['member']]=record
 
+    def test_chained_source_is_parent_destination(self):
+        self.install_active_slot_chain()
+        records = self.records()
+        chain = [
+            record for record in records
+            if record['policy'] == 'review'
+            and record['member'] == 'sup/baloot/active-slot.sh'
+        ]
+        self.assertEqual(len(chain), 2)
+        self.assertEqual(chain[1]['parent'], chain[0]['id'])
+        self.assertEqual(chain[1]['source_sha256'], chain[0]['destination_sha256'])
+        self.assertNotEqual(chain[1]['source_sha256'], chain[0]['source_sha256'])
+
     def test_unknown_member_has_named_refusal(self):
         rows=self.records();rows[0]['member']='mergegate.sh';self.save_records(rows)
         with self.assertRaisesRegex(ValueError,'^unknown declared revision member$'):

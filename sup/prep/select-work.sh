@@ -122,8 +122,16 @@ RECOVERY_LABELS
       fi
       log "PR #$cand: state files refreshed from khalidWorks after the claim (lesson 187)"
     fi
-    break; fi
+    break
+  else
+    _claim_status=$?
+    if [ "$_claim_status" = 75 ]; then
+      claim_selection_stop=1
+      break
+    fi
+  fi
 done
+[ "${claim_selection_stop:-0}" = 1 ] && exit 0
 [ -n "$fixpr" ] && { echo $$ > "$S/working-$fixpr"; gh pr edit "$fixpr" -R "$R" --add-label autopilot:preparing > /dev/null; }
 # Lesson 204: a pending review batch becomes ONE evidence file (pre-review, Luna, cloud auto-review, Codex bot threads) for this round.
 [ -n "$fixpr" ] && rb_combine "$fixpr"

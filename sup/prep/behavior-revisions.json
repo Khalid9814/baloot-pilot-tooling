@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "2322bcd4c4e5de4ba6048744ae1758408e0bbe9bafcda2503c2e372926be8fa3",
-  "closure_sha256": "7fc8998abcc495ff54961235b39df004e0997a79741858de0928c32ddf89b445",
+  "entry_sha256": "8789157c8bd73be204b8844edb2607de7b259fe26fb6bc02d80198a90cdb13ff",
+  "closure_sha256": "d9e4b3d7933fdd9802a30419c8e3628b66b94fd5cf66427cc6a08b9b109f5f66",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -19,8 +19,8 @@
       "path": "sup/prep/claims.sh",
       "historical_path": "sup/prep/history/claims.sh.before",
       "historical_sha256": "1ce873e88eae5ff4f6ee0570458813b13801ed8eb8068777435e47836a19a743",
-      "current_sha256": "b8e0c3f3a3b59803b9c400321d827c8b36bf81ca66bb2574dadc1e59fd0accbc",
-      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. Issue7 CI repair: claim refresh derives counter snapshots only from validated central accounting proofs, preserves unreviewed legacy counter history and immutable prior projections, and never promotes worker scalar/JSON authority. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; Issue 394 P0-06b: resolve claim and lease fallback to the dynamically scoped review PR. Issue 400 P0-28b: relay canonical scope paths over base64 stdin to central owner delivery and bind exact escalation incident bytes; failed delivery cannot grant scope. Issue 418 P0-34: capture the worker claim-state baseline before the central snapshot round trip, fence the exact claim generation immediately before the CAS install, require a durable generation-bound receipt, and transfer the explicit scope/lifecycle/grant authority set through the typed central reader. P0-34 review corrections: shared member names, central decision view and mutex, baseline delegation, pre-install local preservation, content-only conflict detection, and exact durable receipt validation. P0-18: acquire, carry, validate and release the exact central lease token across prep claim, fence and publication. P0-18 lease wiring: carry the token through central claim, validation, refresh, publication and release. P1 4674459329: renew the same revision lease in a background heartbeat and at each fence for the bounded writer window; refuse revision drift. P1 4674459336: propagate lifecycle check failures before optional lease validation on prep and legacy checks. P2 4674459343: refresh fair-order timestamps after successful repair claims. Heartbeat cadence uses the system sleep command so caller shell helpers cannot turn renewal into a busy loop. Termination stops and reaps the active system-sleep child before claim release returns. P1 4676259439: expand heartbeat-setup cleanup so release and return use separate statements. Slice A: retain exact claim generation and token validation at fence, publication and release; heartbeat renewal moves to Slice B. P0-12: retain typed claim class, bounded diagnostics and non-generic selection status. P0-12 Round 2: typed claim outcomes, bounded diagnostics, successful claim clearing, and per-class selector logging. P0-12 Round 3: generation-bound claim outcomes, real claim exit contracts, and pending claim reconciliation. P0-12 repair (4691415101): carry remote diagnostic bytes on stdin to avoid shell interpretation. P0-12 regression repair: preserve established claim exit status 1, pass held/busy classes on an explicit stderr token, release a newly acquired lease on outcome-resolution failure, and keep isolated selector source fixtures callable. Formatting-only extraction: share the remote claim-outcomes availability probe without changing its result handling. P0-12 review repair: return immediately after failed claim-outcome resolution cleanup under nounset; persist sknana pending outcomes locally before the first SSH probe and apply the requested delivery state locally only after successful remote persistence. P0-12 review repair P2-A5: reconcile local pending claims after remote success and propagate local update failures; add independent release-failure and local/remote persistence regressions. PR460 P0-12: propagate release-outcome persistence failures so pending outcomes retain their generation and token; explicitly propagate the final local delivery update failure.",
+      "current_sha256": "868c08528b849e6dcb688abe53c9243f7b38ad5f1c8f769bbb7fa1f6848cede5",
+      "reason": "PR83 hosted failure correction: the actual initial repair context survives EXIT before exact completion and lease release, normal returns restore caller state, and the imported counter proof library is packaged without a new runtime CLI. PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. PR83 P2 4579833189: initial PR disposition reacquires its exact negotiated claim after bootstrap release, scopes metadata publication to that lease, and propagates checkpoint and required-label failures without charging a writer round. Issue7 CI repair: claim refresh derives counter snapshots only from validated central accounting proofs, preserves unreviewed legacy counter history and immutable prior projections, and never promotes worker scalar/JSON authority. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; Issue 394 P0-06b: resolve claim and lease fallback to the dynamically scoped review PR. Issue 400 P0-28b: relay canonical scope paths over base64 stdin to central owner delivery and bind exact escalation incident bytes; failed delivery cannot grant scope. Issue 418 P0-34: capture the worker claim-state baseline before the central snapshot round trip, fence the exact claim generation immediately before the CAS install, require a durable generation-bound receipt, and transfer the explicit scope/lifecycle/grant authority set through the typed central reader. P0-34 review corrections: shared member names, central decision view and mutex, baseline delegation, pre-install local preservation, content-only conflict detection, and exact durable receipt validation. P0-18: acquire, carry, validate and release the exact central lease token across prep claim, fence and publication. P0-18 lease wiring: carry the token through central claim, validation, refresh, publication and release. P1 4674459329: renew the same revision lease in a background heartbeat and at each fence for the bounded writer window; refuse revision drift. P1 4674459336: propagate lifecycle check failures before optional lease validation on prep and legacy checks. P2 4674459343: refresh fair-order timestamps after successful repair claims. Heartbeat cadence uses the system sleep command so caller shell helpers cannot turn renewal into a busy loop. Termination stops and reaps the active system-sleep child before claim release returns. P1 4676259439: expand heartbeat-setup cleanup so release and return use separate statements. Slice A: retain exact claim generation and token validation at fence, publication and release; heartbeat renewal moves to Slice B. P0-12: retain typed claim class, bounded diagnostics and non-generic selection status. P0-12 Round 2: typed claim outcomes, bounded diagnostics, successful claim clearing, and per-class selector logging. P0-12 Round 3: generation-bound claim outcomes, real claim exit contracts, and pending claim reconciliation. P0-12 repair (4691415101): carry remote diagnostic bytes on stdin to avoid shell interpretation. P0-12 regression repair: preserve established claim exit status 1, pass held/busy classes on an explicit stderr token, release a newly acquired lease on outcome-resolution failure, and keep isolated selector source fixtures callable. Formatting-only extraction: share the remote claim-outcomes availability probe without changing its result handling. P0-12 review repair: return immediately after failed claim-outcome resolution cleanup under nounset; persist sknana pending outcomes locally before the first SSH probe and apply the requested delivery state locally only after successful remote persistence. P0-12 review repair P2-A5: reconcile local pending claims after remote success and propagate local update failures; add independent release-failure and local/remote persistence regressions. PR460 P0-12: propagate release-outcome persistence failures so pending outcomes retain their generation and token; explicitly propagate the final local delivery update failure. P0-12 repair: failed acquisition cleanup returns a distinct escalation result, stops candidate selection, and retains the PR and lease credentials for EXIT release.",
       "prior_current_sha256": [
         "c9f8cd60198133f3872ee8bf29938c74a718a738128319bb4828b6470040d0b7",
         "87d1440335a52cfb85dbb9d1c0fca0a23ae60002db15767e2e16299c72b1e4fa",
@@ -62,7 +62,8 @@
         "94a36a0cc07139a1ce9b1013ed463ef4a86df23ff1cfae8b29c22b30cafe9421",
         "beafa89e0a481bf94c42d7bc9cc5c2aef6fbba0452510d71a5a1c3786109632e",
         "6b88842fe258236d214f8ccb1b35abfac97456d6a34e58a3f589b7bd255b0b2a",
-        "e0bf7c2bc3344203bef9853b7e603ebfc19d788518f72ecb17d610b69397d480"
+        "e0bf7c2bc3344203bef9853b7e603ebfc19d788518f72ecb17d610b69397d480",
+        "b8e0c3f3a3b59803b9c400321d827c8b36bf81ca66bb2574dadc1e59fd0accbc"
       ]
     },
     {
@@ -168,8 +169,8 @@
       "path": "sup/prep/select-work.sh",
       "historical_path": "sup/prep/history/select-work.sh.before",
       "historical_sha256": "25a8775a141cc511aa0db4985d43c75e50691aa811be9b8d3eb8421513b04d47",
-      "current_sha256": "f07bbaac856c1830daa20c2e475cbd569f2c223c9ccf27703e1290817075d9d5",
-      "reason": "PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence Supervisor P2 4681737339: restore main adoption behavior in Slice A; move adoption refresh and typed absent-evidence handling to Slice B. P0-12: retain typed claim class, bounded diagnostics and non-generic selection status. P0-12 Round 2: typed candidate logging and incident-bound escalation wake delivery. P0-12 Round 3: generation-bound claim outcomes, real claim exit contracts, and pending claim reconciliation. P0-12 regression repair: preserve established claim exit status 1, pass held/busy classes on an explicit stderr token, release a newly acquired lease on outcome-resolution failure, and keep isolated selector source fixtures callable.",
+      "current_sha256": "8da777f3343bcb9bfdb0b67df0a40d95077fa876d697b2c70cfb392059693714",
+      "reason": "PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence Supervisor P2 4681737339: restore main adoption behavior in Slice A; move adoption refresh and typed absent-evidence handling to Slice B. P0-12: retain typed claim class, bounded diagnostics and non-generic selection status. P0-12 Round 2: typed candidate logging and incident-bound escalation wake delivery. P0-12 Round 3: generation-bound claim outcomes, real claim exit contracts, and pending claim reconciliation. P0-12 regression repair: preserve established claim exit status 1, pass held/busy classes on an explicit stderr token, release a newly acquired lease on outcome-resolution failure, and keep isolated selector source fixtures callable. P0-12 repair: failed acquisition cleanup returns a distinct escalation result, stops candidate selection, and retains the PR and lease credentials for EXIT release.",
       "prior_current_sha256": [
         "df094c39e5919bb7d7e2da240df6ae9ba2085f8f91353f7eef7a0c9f1cb826ad",
         "57f01898216aba37dceea9579493a2b6010aa7c64b3989fe7f4ed7643aeaa079",
@@ -180,7 +181,8 @@
         "59a3b2694223caeb6008f2a31972f6d293197be02b380525a2b27b1d28a37a02",
         "b7fbf58dea2b13e00026a18cd81f58755817e77907527671c3d01d56d4325e44",
         "feb636ecd8c415557181cc9c4d9831fd50a33ef8200033c03e8e9ea5232d68d0",
-        "16ec81ae5aa362254d354bc1074f5622367e3687fcf7b1a46796af0555f8e507"
+        "16ec81ae5aa362254d354bc1074f5622367e3687fcf7b1a46796af0555f8e507",
+        "f07bbaac856c1830daa20c2e475cbd569f2c223c9ccf27703e1290817075d9d5"
       ]
     },
     {
@@ -265,8 +267,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "242f1a2ae28be06829a7c2bbcc2d2937e312af5714cf5acdd572bc28556721b4",
-  "wiring_delta_sha256": "907328137b1f2447daff80213be57b7cb60e3fad82c80ee603590720c83d728e",
+  "current_wiring_sha256": "6d0101ca9867f088a3abe2d6f75bff7045564e158cd47338e5ea793f1f48f45a",
+  "wiring_delta_sha256": "06f55d7e7bbc62a375ad4925c5a54c5bdb40b37d4cd4da6b4a6fe3c29a3a78f9",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -331,11 +333,15 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "8d9b2ae22955ec07df23e1fa1e39aeb5b6db8cf68460d4a54221505a1143d3e0"
+      "sha256": "a5344667d21192f689cb5e6e219c4286e4bf30de48ee4007442e12ffbad4ab18"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "77adab52598ff4b5514226e2b64c4f3a3d92ec5536cbd60e30ad8b248e946fc4"
+      "sha256": "c12eea4cdf67682a896b5cc2b69f7d3eb931fc1afa248ca034c163553a1b813e"
+    },
+    {
+      "path": "sup/prep/behavior-wiring-03.diff",
+      "sha256": "40383f99a9ed292af7c99a0dce72f70e49a2557665ed2cdeecb9821e5ef5ec54"
     }
   ]
 }

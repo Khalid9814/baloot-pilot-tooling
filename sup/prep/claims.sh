@@ -124,7 +124,7 @@ print(record["token"])
   if declare -F claim_outcome_resolve >/dev/null; then
     claim_outcome_resolve "$1" || {
       claim_release_after_acquisition_failure "$1"
-      return 1
+      return $?
     }
   fi
   unset CLAIM_LEASE_RESULT
@@ -148,8 +148,10 @@ claim_capture_failure() {
 claim_release_after_acquisition_failure() {
   if release_pr "$1"; then
     unset CLAIM_TOKEN CLAIM_GENERATION CLAIM_LEASE_RESULT
+    return 1
   fi
-  return 1
+  CLAIM_OUTCOME=cleanup-release-failure
+  return 75
 }
 release_pr() {
   [ -n "${1:-}" ] || return 0
@@ -244,6 +246,13 @@ select_claim_candidate() {
   if claim_pr "$cand"; then
     fixpr=$cand
     return 0
+  else
+    local claim_status=$?
+    if [ "$claim_status" = 75 ]; then
+      fixpr=$cand
+      log "PR #$cand claim cleanup release failed; stopping selection with lease tracked"
+      return 75
+    fi
   fi
   log "PR #$cand $(claim_outcome_description claim); trying the next"
   return 1

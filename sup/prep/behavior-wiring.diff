@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '7fc8998abcc495ff54961235b39df004e0997a79741858de0928c32ddf89b445':
+++    if hashlib.sha256(manifest_raw).hexdigest() != 'd9e4b3d7933fdd9802a30419c8e3628b66b94fd5cf66427cc6a08b9b109f5f66':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -342,14 +342,14 @@
 ++  # Legacy claim-repair-v1 callers outside prep remain on the 18b allowlist.
 ++  local boot created claim_error claim_status
 ++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
-+@@ -40,5 +86,174 @@
++@@ -40,5 +86,183 @@
 @@ -318,2 +611,3 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 +-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 +-}
-@@ -321,2 +615,181 @@
+@@ -321,2 +615,190 @@
 -+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
 ++    local remote_claim
@@ -393,7 +393,7 @@
 ++  if declare -F claim_outcome_resolve >/dev/null; then
 ++    claim_outcome_resolve "$1" || {
 ++      claim_release_after_acquisition_failure "$1"
-++      return 1
+++      return $?
 ++    }
 ++  fi
 ++  unset CLAIM_LEASE_RESULT
@@ -417,8 +417,10 @@
 ++claim_release_after_acquisition_failure() {
 ++  if release_pr "$1"; then
 ++    unset CLAIM_TOKEN CLAIM_GENERATION CLAIM_LEASE_RESULT
+++    return 1
 ++  fi
-++  return 1
+++  CLAIM_OUTCOME=cleanup-release-failure
+++  return 75
 ++}
 ++release_pr() {
 ++  [ -n "${1:-}" ] || return 0
@@ -513,6 +515,13 @@
 ++  if claim_pr "$cand"; then
 ++    fixpr=$cand
 ++    return 0
+++  else
+++    local claim_status=$?
+++    if [ "$claim_status" = 75 ]; then
+++      fixpr=$cand
+++      log "PR #$cand claim cleanup release failed; stopping selection with lease tracked"
+++      return 75
+++    fi
 ++  fi
 ++  log "PR #$cand $(claim_outcome_description claim); trying the next"
 ++  return 1
@@ -526,14 +535,14 @@
 ++    *) echo "$1 observation failed: ${CLAIM_DIAGNOSTIC:-details unavailable}" ;;
 ++  esac
 ++}
-+@@ -47 +262,3 @@
++@@ -47 +271,3 @@
 +-  local snapshot rc
 ++  local snapshot baseline rc receipt
 ++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
 ++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
-+@@ -49,2 +266,17 @@
++@@ -49,2 +275,17 @@
 +-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +797,20 @@
+@@ -324,2 +806,20 @@
 -+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
 ++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
@@ -553,10 +562,10 @@
 ++  receipt="$S/.claim-refresh-receipt-$1.json"
 ++  if ! python3 - "$receipt" "$snapshot" "$baseline" "$1" "$CLAIM_GENERATION" <<'PYRECEIPT'
 ++import json,re,sys
-+@@ -52,24 +283,0 @@
++@@ -52,24 +292,0 @@
 +-root, pr = Path(sys.argv[1]), sys.argv[2]
 +-def scan():
-@@ -327,2 +818,22 @@
+@@ -327,2 +827,22 @@
 -+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
@@ -569,12 +578,3 @@
 +-            raise ValueError("symlink state")
 +-        try:
 +-            before = path.stat()
-+-        except FileNotFoundError:
-+-            result[name] = None
-+-            continue
-+-        data = path.read_bytes()
-+-        after = path.stat()
-+-        if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
-+-            raise ValueError("state moved during read")
-+-        result[name] = dict(data=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest(), mtime_ns=after.st_mtime_ns)
-+-    if not result[f"evidence-{pr}.md"] or not result[f"evidence-{pr}.md"]["data"]:

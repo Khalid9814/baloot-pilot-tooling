@@ -490,6 +490,63 @@ bash -c "$1"
         self.assertIn("AFTER=claimed STATUS=1", result.stdout)
         self.assertIn("TOKEN=", result.stdout)
 
+    def test_failed_cleanup_stops_selection_and_exit_releases_stranded_lease(self):
+        script = (
+            '. "$D/sup/prep/claims.sh"\n'
+            'ssh() {\n'
+            '  case "$1" in\n'
+            '    *"if [ -f"*|*" record "*) bash -c "$1" ;;\n'
+            '    *" release "*)\n'
+            '      if [ ! -e "$D/first-release" ]; then\n'
+            '        touch "$D/first-release"\n'
+            '        return 1\n'
+            '      fi\n'
+            '      touch "$D/second-release"\n'
+            '      bash -c "$1"\n'
+            '      ;;\n'
+            '  esac\n'
+            '}\n'
+            'claim_pr() {\n'
+            '  CLAIM_ATTEMPTS="${CLAIM_ATTEMPTS:-} $1"\n'
+            '  CLAIM_GENERATION=0123456789abcdef0123456789abcdef\n'
+            '  CLAIM_TOKEN=abcdef0123456789abcdef0123456789\n'
+            '  mkdir -p "$S/claimlock-$1"\n'
+            '  claim_release_after_acquisition_failure "$1"\n'
+            '}\n'
+            'log() { :; }\n'
+            'fixpr=""\n'
+            'trap \'release_pr "${fixpr:-}"\' EXIT\n'
+            'for cand in 41 42; do\n'
+            '  if select_claim_candidate "$cand"; then break; else\n'
+            '    status=$?\n'
+            '    [ "$status" != 75 ] || break\n'
+            '  fi\n'
+            'done\n'
+            'test "$fixpr" = 41 || exit 3\n'
+            'test "$CLAIM_ATTEMPTS" = " 41" || exit 4\n'
+            'test -d "$S/claimlock-41" || exit 5\n'
+            'test -e "$D/first-release" || exit 6\n'
+        )
+        result = self.shell(script, {"BALOOT_HOST": "sknana"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.state / "claimlock-41").exists())
+        self.assertFalse((self.state / "claimlock-42").exists())
+        self.assertTrue((self.directory / "first-release").exists())
+        self.assertTrue((self.directory / "second-release").exists())
+
+    def test_acquisition_failure_release_probe_keeps_lease_credentials(self):
+        result = self.shell(
+            '. "$D/sup/prep/claims.sh"\n'
+            'CLAIM_GENERATION=0123456789abcdef0123456789abcdef\n'
+            'CLAIM_TOKEN=abcdef0123456789abcdef0123456789\n'
+            'claim_release_after_acquisition_failure 41 || true\n'
+            'printf "GENERATION=%s TOKEN=%s\\n" "$CLAIM_GENERATION" "$CLAIM_TOKEN"\n',
+            {"BALOOT_HOST": "sknana", "SSH_PROBE_FAIL": "1"},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("GENERATION=0123456789abcdef0123456789abcdef", result.stdout)
+        self.assertIn("TOKEN=abcdef0123456789abcdef0123456789", result.stdout)
+
     def test_recover_publication_exits_when_each_release_fails(self):
         workspace = self.root / "work"
         (workspace / "repo").mkdir(parents=True)

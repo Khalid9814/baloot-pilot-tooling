@@ -16,7 +16,7 @@ class AmbiguousMergeAccounting(unittest.TestCase):
         start = SOURCE.index('    if [ "$(gh api "repos/$R/pulls/$pr" --jq .merged')
         ambiguous = SOURCE[start:SOURCE.index('    _mf=', start)]
         start = SOURCE.index('  if [ "$state" = MERGED ]; then')
-        normal = SOURCE[start:SOURCE.index('  if [ "$state" = CLOSED ]', start)]
+        normal = SOURCE[start:SOURCE.index('  if [ "$state" = CLOSED ];', start)]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             work = root / 'work'
@@ -48,6 +48,7 @@ tg() {
 }
 gh() {
   case "$*" in
+    *repos/*/pulls/*--jq\ .merged*) echo true ;;
     *--jq*) echo false ;;
     *) echo '{"state":"MERGED","headRefOid":"head"}' ;;
   esac
@@ -71,6 +72,8 @@ systemd-run() {
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue((root / 'current').exists())
             self.assertEqual((root / 'merged').read_text(), '0')
+            events = (root / 'events').read_text().splitlines()
+            self.assertEqual(events.count('reconcile'), 1)
             tick = '[ -s "$S/current" ] || exit 0\nmerged=$(cat "$S/merged")\n' + normal
             result = run(tick)
             self.assertEqual(result.returncode, 0, result.stderr)

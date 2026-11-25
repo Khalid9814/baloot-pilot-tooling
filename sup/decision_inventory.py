@@ -40,6 +40,8 @@ OWNER_TELEGRAM_TOTAL_BYTES=4*1024*1024
 #     source checked 2026-11-25 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Dynamic loading | importlib@3.12 | util.spec_from_file_location |
 #     Python 3.12 importlib docs checked 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Wire schema validation | jsonschema@4.10.3 | Draft202012Validator |
+#     versioned validate documentation checked 2026-11-25 | sup/decision_inventory.py
 
 def _unique_json_object(pairs):
     result={}
@@ -71,21 +73,26 @@ class DecisionView:
             raise ValueError('invalid decision name')
         return name not in self.inventory
 
+def _inventory_components(record):
+    if not isinstance(record,dict):
+        raise InventoryUnavailable('invalid decision inventory')
+    files=record.get('files')
+    generation=record.get('generation')
+    if (type(record.get('version')) is not int or record['version']!=1 or
+            not isinstance(files,dict) or not isinstance(generation,str) or
+            any(not isinstance(name,str) or not PATTERN.fullmatch(name) or
+                not isinstance(value,str) for name,value in files.items()) or
+            snapshot_digest(files)!=generation):
+        raise InventoryUnavailable('invalid decision inventory')
+    return files,generation
+
 def read_view(state,*,locked=False):
     state=Path(state)
     try:
         with (nullcontext() if locked else (state/'.claimlock.mutex').open('a')) as lock:
             if lock:fcntl.flock(lock,fcntl.LOCK_EX)
             from repair_lifecycle.records import read;record=json.loads(read(state/'decision-inventory.json',INVENTORY_BYTES))
-            if not isinstance(record,dict):
-                raise InventoryUnavailable('invalid decision inventory')
-            files=record.get('files')
-            generation=record.get('generation')
-            if (type(record.get('version')) is not int or record['version']!=1 or
-                    not isinstance(files,dict) or not isinstance(generation,str) or
-                    any(not isinstance(n,str) or not PATTERN.fullmatch(n) or not isinstance(v,str) for n,v in files.items()) or
-                    snapshot_digest(files)!=generation):
-                raise InventoryUnavailable('invalid decision inventory')
+            files,generation=_inventory_components(record)
             disk={p.name:p for p in state.iterdir() if PATTERN.fullmatch(p.name)}
             if any(p.is_symlink() or not p.is_file() for p in disk.values()):raise InventoryUnavailable('invalid decision file')
             if set(disk)!=set(files):
@@ -220,6 +227,7 @@ def reconcile(state,record):
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         # Invalidate first: interruption never leaves a verified partial generation.
+        (state/'decision-owner-evidence.binding.json').unlink(missing_ok=True)
         (state/'decision-inventory.json').unlink(missing_ok=True)
         (state/'decision-owner-evidence.json').unlink(missing_ok=True)
         for path in state.iterdir():
@@ -238,6 +246,140 @@ def reconcile(state,record):
             save(state/'decision-owner-evidence.json',evidence)
         inventory={key:record[key] for key in ('version','generation','files')}
         save(state/'decision-inventory.json',inventory)
+
+def _decode_owner_b64(value,limit):
+    if not isinstance(value,str):
+        raise ValueError('owner evidence base64 must be text')
+    decoded=base64.b64decode(value,validate=True)
+    if base64.b64encode(decoded).decode('ascii')!=value or len(decoded)>limit:
+        raise ValueError('owner evidence base64 is noncanonical or oversized')
+    return decoded
+
+def read_worker_evidence(state,record,read_file=None,*,locked=False,check_publication=True):
+    """Validate the complete transferred owner generation and decision snapshot."""
+    try:
+        from jsonschema import Draft202012Validator
+        schema={
+            'type':'object','additionalProperties':False,
+            'required':['version','generation','files','owner_evidence'],
+            'properties':{
+                'version':{'const':1},'generation':{'type':'string'},
+                'files':{'type':'object','additionalProperties':{'type':'string'}},
+                'owner_evidence':{
+                    'type':'object','additionalProperties':False,
+                    'required':['generation','ledger_b64','chain_b64','checkpoint_b64','telegram_receipts'],
+                    'properties':{
+                        'generation':{'type':'string'},'ledger_b64':{'type':'string'},
+                        'chain_b64':{'type':'string'},'checkpoint_b64':{'type':'string'},
+                        'telegram_receipts':{
+                            'type':'object','additionalProperties':{'type':'string'}}}}}
+        }
+        errors=list(Draft202012Validator(schema).iter_errors(record))
+        if errors or type(record.get('version')) is not int:
+            raise ValueError('owner evidence schema invalid')
+        files,generation=_inventory_components(record)
+        if not files or len(json.dumps(files,sort_keys=True).encode('utf-8'))>INVENTORY_BYTES:
+            raise ValueError('decision inventory empty or oversized')
+        for name,encoded in files.items():
+            if not PATTERN.fullmatch(name):
+                raise ValueError('invalid decision name')
+            _decode_owner_b64(encoded,DECISION_BYTES)
+        evidence=record['owner_evidence']
+        evidence_body={key:value for key,value in evidence.items() if key!='generation'}
+        digest=hashlib.sha256(json.dumps(evidence_body,sort_keys=True,separators=(',',':'),
+            ensure_ascii=False).encode('utf-8')).hexdigest()
+        if evidence['generation']!=digest:
+            raise ValueError('owner evidence generation differs')
+        ledger_raw=_decode_owner_b64(evidence['ledger_b64'],4*1024*1024)
+        chain_raw=_decode_owner_b64(evidence['chain_b64'],4*1024*1024)
+        checkpoint_raw=_decode_owner_b64(evidence['checkpoint_b64'],OWNER_CHECKPOINT_BYTES)
+        ledger=ledger_raw.decode('utf-8',errors='strict')
+        chain=chain_raw.decode('utf-8',errors='strict')
+        from owner_channel import MARKER
+        markers=MARKER.findall(ledger)
+        ids={match[0] for match in markers}
+        if not ids or any(not uid.isascii() or not uid.isdecimal() or int(uid)<=0 or
+                          str(int(uid))!=uid for uid in ids):
+            raise ValueError('owner receipt marker invalid')
+        receipts=evidence['telegram_receipts']
+        if set(receipts)!=ids:
+            raise ValueError('owner receipt set differs')
+        total=0
+        decoded_receipts={}
+        for uid,encoded in receipts.items():
+            raw=_decode_owner_b64(encoded,OWNER_TELEGRAM_BYTES)
+            total+=len(raw)
+            decoded_receipts[uid]=raw
+        if total>OWNER_TELEGRAM_TOTAL_BYTES:
+            raise ValueError('owner receipts exceed limit')
+        for uid,_,_,expected_raw,_ in markers:
+            raw=decoded_receipts[uid]
+            if hashlib.sha256(raw).hexdigest()!=expected_raw:
+                raise ValueError('owner receipt digest differs')
+        module_path=Path(__file__).resolve().with_name('owner-ledger-chain.py')
+        spec=__import__('importlib.util',fromlist=['util']).spec_from_file_location(
+            'decision_owner_chain',module_path)
+        owner=__import__('importlib.util',fromlist=['util']).module_from_spec(spec)
+        spec.loader.exec_module(owner)
+        rows=owner.inventory(ledger,owner.seed_plan(chain))
+        checkpoint=json.loads(checkpoint_raw.decode('utf-8',errors='strict'),
+            object_pairs_hook=_unique_json_object,parse_constant=_reject_json_constant)
+        if not isinstance(checkpoint,dict) or not isinstance(checkpoint.get('head'),str):
+            raise ValueError('owner checkpoint invalid')
+        owner.verify(chain,rows,expected_head=checkpoint['head'])
+        state=Path(state)
+        if read_file is None:
+            from repair_lifecycle.records import read
+            provider=lambda path,limit,missing=None: read(path,limit,missing=missing)
+        else:
+            provider=lambda path,limit,missing=None: read_file(path,missing=missing)
+        inventory_raw=None
+        sidecar_raw=None
+        if check_publication:
+            inventory_raw=provider(state/'decision-inventory.json',INVENTORY_BYTES,missing=None)
+            sidecar_raw=provider(state/'decision-owner-evidence.json',OWNER_WIRE_BYTES,missing=None)
+            if (not isinstance(inventory_raw,bytes) or not isinstance(sidecar_raw,bytes) or
+                    len(inventory_raw)>INVENTORY_BYTES or len(sidecar_raw)>OWNER_WIRE_BYTES):
+                raise ValueError('worker evidence publication missing')
+            installed_inventory=json.loads(inventory_raw.decode('utf-8'),object_pairs_hook=_unique_json_object,
+                parse_constant=_reject_json_constant)
+            installed_evidence=json.loads(sidecar_raw.decode('utf-8'),object_pairs_hook=_unique_json_object,
+                parse_constant=_reject_json_constant)
+            _inventory_components(installed_inventory)
+            if installed_inventory!={'version':1,'generation':generation,'files':files}:
+                raise ValueError('worker decision inventory differs')
+            if installed_evidence!=evidence:
+                raise ValueError('worker owner evidence differs')
+            for name,encoded in files.items():
+                actual=provider(state/name,DECISION_BYTES,missing=None)
+                if (not isinstance(actual,bytes) or len(actual)>DECISION_BYTES or
+                        actual!=_decode_owner_b64(encoded,DECISION_BYTES)):
+                    raise ValueError('worker decision file differs')
+        return dict(record=record,rows=rows,receipts=decoded_receipts,
+            inventory_raw=inventory_raw,evidence_raw=sidecar_raw)
+    except ImportError:
+        raise
+
+def reconcile_worker(state,record):
+    """Validate and publish a worker snapshot, binding its exact two payloads last."""
+    try:
+        read_worker_evidence(state,record,check_publication=False)
+        reconcile(state,record)
+        from pr_lifecycle import save
+        state=Path(state)
+        with (state/'.claimlock.mutex').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            inventory=(state/'decision-inventory.json').read_bytes()
+            evidence=(state/'decision-owner-evidence.json').read_bytes()
+            installed=json.loads(inventory)
+            if installed.get('generation')!=record['generation']:
+                raise ValueError('decision inventory changed during reconcile')
+            save(state/'decision-owner-evidence.binding.json',{
+                'inventory_sha256':hashlib.sha256(inventory).hexdigest(),
+                'evidence_sha256':hashlib.sha256(evidence).hexdigest()})
+    except (ImportError,ValueError,OSError,TypeError,KeyError,AttributeError,RecursionError) as exc:
+        print('REFUSE sync: owner evidence invalid',file=sys.stderr)
+        raise InventoryUnavailable('owner evidence invalid') from exc
 def snapshot_digest(files):return hashlib.sha256(json.dumps(files,sort_keys=True).encode()).hexdigest()
 def publish_current(state,write_callback=None,*,locked=False):
     """Mutate, capture and atomically publish one decision generation."""
@@ -305,5 +447,17 @@ if __name__=='__main__':
         if locked:args=args[1:]
         if not args or args[0]!='--':sys.exit('run requires -- <command>')
         sys.exit(run_mutation(state,args[1:],locked=locked))
-    elif op=='reconcile':reconcile(state,json.load(sys.stdin))
+    elif op=='reconcile':
+        try:
+            raw=sys.stdin.buffer.read(OWNER_WIRE_BYTES+1)
+            if len(raw)>OWNER_WIRE_BYTES:
+                raise ValueError('owner wire exceeds bound')
+            record=json.loads(raw.decode('utf-8'),object_pairs_hook=_unique_json_object,
+                parse_constant=_reject_json_constant)
+            reconcile_worker(state,record)
+        except (ValueError,OSError,TypeError,KeyError,AttributeError,
+                RecursionError,InventoryUnavailable):
+            if not isinstance(sys.exc_info()[1],InventoryUnavailable):
+                print('REFUSE sync: owner evidence invalid',file=sys.stderr)
+            sys.exit(1)
     elif op=='verify':sys.exit(0 if verified(state,sys.argv[3]) else 1)

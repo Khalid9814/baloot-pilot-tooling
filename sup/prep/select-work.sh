@@ -83,6 +83,12 @@ if [ "${BALOOT_HOST:-khalidWorks}" = khalidWorks ] && [ -n "$ORDERED" ]; then
   fi
 fi
 # Recovery candidates still take the normal cross-host claim and fresh label checks.
+WRITER_RECOVERY=${WRITER_RECOVERY:-}
+if ! declare -F select_claim_candidate >/dev/null; then
+  select_claim_candidate() {
+    claim_pr "$1" && fixpr=$1
+  }
+fi
 _writer_recoveries=$(writer_verification_candidates)
 for _rp in $(printf '%s\n' "$_writer_recoveries" | awk '{print $1}'); do
   case " $ORDERED " in *" $_rp "*) ;; *) ORDERED="$ORDERED $_rp" ;; esac
@@ -101,7 +107,8 @@ sys.exit(0 if ('autopilot:needs-fix' in labels and 'autopilot:preparing' not in 
 RECOVERY_LABELS
   # Lesson 204: a blocked pre-review waits for the rest of its review batch (cloud auto-review + Codex bot, same head, max 40 min).
   rb_waiting "$cand" && continue
-  if claim_pr "$cand"; then fixpr=$cand; WRITER_RECOVERY=$_recovery
+  if select_claim_candidate "$cand"; then
+    WRITER_RECOVERY=$_recovery
     # Polish fix 4 (lesson 187; lessons 171/183 were partial): on sknana, the PR's state files are pulled from khalidWorks right after
     # the claim, so a round never starts from state older than the authoritative host's (evidence, guidance, counters).
     if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
@@ -115,9 +122,16 @@ RECOVERY_LABELS
       fi
       log "PR #$cand: state files refreshed from khalidWorks after the claim (lesson 187)"
     fi
-    break; fi
-  log "PR #$cand is claimed by another slot/host; trying the next"
+    break
+  else
+    _claim_status=$?
+    if [ "$_claim_status" = 75 ]; then
+      claim_selection_stop=1
+      break
+    fi
+  fi
 done
+[ "${claim_selection_stop:-0}" = 1 ] && exit 0
 [ -n "$fixpr" ] && { echo $$ > "$S/working-$fixpr"; gh pr edit "$fixpr" -R "$R" --add-label autopilot:preparing > /dev/null; }
 # Lesson 204: a pending review batch becomes ONE evidence file (pre-review, Luna, cloud auto-review, Codex bot threads) for this round.
 [ -n "$fixpr" ] && rb_combine "$fixpr"
@@ -193,7 +207,10 @@ if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ "${EVIDENCE_RETIRED:-0}
     # mirror_esc above sends the control marker/notes; paired evidence uses its own publisher.
     log "PR #$fixpr escalated to supervisor after $cnt fix rounds"
     # Owner 2026-11-08: wake the supervisor session directly instead of waiting for its next watch (no-op without supervisor-session)
-    wake_sup "esc-$fixpr" "PR #$fixpr ESCALATED after $cnt fix rounds on ${BALOOT_HOST:-khalidWorks}. Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."
+    _incident=$(sha256sum "$S/ESCALATE-$fixpr" | cut -d' ' -f1)
+    _message="PR #$fixpr ESCALATED after $cnt fix rounds on ${BALOOT_HOST:-khalidWorks}. "
+    _message+="Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."
+    wake_sup "esc-$fixpr" "$_message" "$fixpr" wake "$_incident"
     tg "🧭 PR #$fixpr فشل $cnt مرات؛ المشرف يحلل السبب الجذري، والباقي مكملين"; exit 0
   fi
 fi
@@ -223,7 +240,19 @@ if [ -n "$adopt" ] && [ "$(gh pr view "$adopt" -R "$R" --json author --jq .autho
       --jq '[.[] | select((.labels | map(.name) | index("autopilot")) | not) | select((.labels | map(.name) | (index("hold") or index("autopilot:hold"))) | not) | select((.author.login | test("dependabot")) | not)] | sort_by(.number) | .[0].number // empty')
   fi
 fi
-if [ -n "$adopt" ] && ! claim_pr "$adopt"; then log "PR #$adopt is claimed by another slot/host; skipping"; adopt=""; fi
+if [ -n "$adopt" ]; then
+  if claim_pr "$adopt"; then
+    :
+  else
+    _claim_status=$?
+    if [ "$_claim_status" = 75 ]; then
+      log "PR #$adopt claim cleanup release failed; stopping selection with lease tracked"
+      exit 0
+    fi
+    log "PR #$adopt $(claim_outcome_description adoption claim); skipping"
+    adopt=""
+  fi
+fi
 _cp=${fixpr:-$adopt}
 if [ -n "$_cp" ] && [ -f "$S/github-ci-only-$_cp" ]; then  # owner exception #1527 c6699296350
   GATE_PROMPT='Owner exception (#1527 c6699296350) for this PR: do NOT run gate.py or any heavy suite locally. Before you commit run only git diff --check and the focused tests of the files you changed; GitHub CI judges the heavy lanes after push.'

@@ -1,0 +1,37 @@
++@@ -450,3 +460,4 @@
+@@ -501,0 +1455,2 @@
++-    fi
++-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0; }
+@@ -502,0 +1458,3 @@
+++    fi
+++    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
+++  fi
+@@ -505 +1463,9 @@
+-@@ -77,6 +77,4 @@
++@@ -24,0 +25,2 @@
+++# Validate the captured full artifact/view before the context pipeline can hide an error.
+++_journal_context=$(python3 "${PREP_SOURCE_ROOT:-$D}/sup/prep/journal.py" render "$W" "$JOURNAL_CAPTURE") || bail "supervisor journal context failed verification"
++@@ -34,2 +36,2 @@
++-  echo "## Supervisor journal (latest actions and main-wide incidents; never redo what it records)"
++-  tail -n 30 "$S/JOURNAL.md" 2>/dev/null
+++  echo "## Captured supervisor journal (diagnostic context; read its availability and limits)"
+++  printf '%s\n' "$_journal_context"
++@@ -77,6 +79,4 @@
+@@ -516 +1482 @@
+-@@ -94,0 +93,7 @@
++@@ -94,0 +95,7 @@
+@@ -524 +1490 @@
+-@@ -120 +125,9 @@
++@@ -120 +127,9 @@
+@@ -537 +1503 @@
+-@@ -469 +469 @@
++@@ -472 +472 @@
+@@ -540 +1506 @@
+-@@ -550,2 +550,2 @@
++@@ -553,2 +553,2 @@
+@@ -547 +1513 @@
+-@@ -225 +225 @@
++@@ -228 +228 @@
+@@ -552 +1518 @@
+-@@ -95 +95 @@
++@@ -98 +98 @@

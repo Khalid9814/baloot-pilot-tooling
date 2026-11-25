@@ -125,6 +125,25 @@ class CapturedSave(unittest.TestCase):
 
         self.assertFalse((self.state / 'sync-result.json').exists())
 
+    def test_real_publisher_receipt_with_loosened_fields_is_refused(self):
+        failure = {'version': 1, 'attempt': 'prior-failure', 'status': 'failed', 'reason': 'prior'}
+        sr._append_history(self.state, failure, self.pr, None)
+        row = self.publish_real()
+        saved = (self.state / 'sync-result.json').read_bytes()
+        first = row['history']['rows'][0]
+        extra = dict(row['history'], rows=[dict(first, unexpected=1)])
+        bad_status = dict(row['history'], rows=[dict(first, status='bogus')])
+        variants = {
+            'supersedes-string': dict(row, supersedes='prior-failure'),
+            'history-row-extra-key': dict(row, history=extra),
+            'history-row-bad-status': dict(row, history=bad_status),
+        }
+        for name, candidate in variants.items():
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, 'invalid sync receipt'):
+                    self.invoke(row=candidate)
+                self.assertEqual((self.state / 'sync-result.json').read_bytes(), saved)
+
     def test_release_receipt_must_match_exact_request(self):
         rows = (
             dict(self.row, code_generation='e' * 64),

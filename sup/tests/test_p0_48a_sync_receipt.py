@@ -1,16 +1,26 @@
 """Exact-release receipt admission at the central sync dispatcher."""
+import io
 import json
 import os
 from pathlib import Path
 import shlex
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 import sync_dispatch
+
+
+class Input:
+    def __init__(self, payload):
+        self.buffer = io.BytesIO(payload)
+
+    def read(self, size=-1):
+        return self.buffer.read(size)
 
 
 class CapturedSave(unittest.TestCase):
@@ -24,89 +34,156 @@ class CapturedSave(unittest.TestCase):
         self.generation = 'b' * 64
         self.row = {
             'version': 1,
+            'attempt': 'd' * 32,
             'status': 'ok',
-            'observed': 1,
+            'transport': 'complete',
+            'converged': True,
+            'deferred_names': [],
+            'unresolved_prs': [],
+            'installation': {},
+            'observed_hashes': {},
+            'observed': time.time(),
             'code_generation': self.generation,
             'state_revision': 'c' * 64,
             'pr_revisions': {self.pr: self.revision},
-            'deferred_names': [],
+            'reason': '',
         }
 
-    def invoke(self, program=None, args=None, row=None):
+    def invoke(self, program=None, args=None, row=None, transport_result=None):
         program = sync_dispatch.EXACT_SAVE_PY if program is None else program
         args = [self.pr, self.revision, self.generation] if args is None else args
         command = ' '.join(['python3', '-c', shlex.quote(program), *map(shlex.quote, args)])
-        class Input:
-            buffer = None
-        import io
-        stdin = Input()
-        payload = row if isinstance(row, bytes) else json.dumps(self.row if row is None else row).encode()
-        stdin.buffer = io.BytesIO(payload)
+        payload = row if isinstance(row, bytes) else json.dumps(
+            self.row if row is None else row
+        ).encode()
+        stdin = Input(payload)
         with patch.object(sync_dispatch, '__file__', str(SUP / 'sync_dispatch.py')):
             with patch.object(sync_dispatch.sys, 'stdin', stdin):
                 with patch.dict(os.environ, {'BALOOT_STATE': str(self.state)}):
-                    with patch('cmdlink.source.read_cmdlink', return_value='AP3_SYNC_PY=$(cat <<\'PY\'\nx\nPY\n)\nAP3_CAPACITY_PY=$(cat <<\'PY\'\ny\nPY\n)'):
-                        with patch('sync_result.transported', return_value=True):
+                    with patch(
+                        'cmdlink.source.read_cmdlink',
+                        return_value="AP3_SYNC_PY=$(cat <<'PY'\nx\nPY\n)\n"
+                        "AP3_CAPACITY_PY=$(cat <<'PY'\ny\nPY\n)",
+                    ):
+                        if transport_result is None:
+                            return sync_dispatch.dispatch(command)
+                        with patch('sync_result.transported', return_value=transport_result):
                             return sync_dispatch.dispatch(command)
 
     def test_valid_exact_save_admission(self):
         self.assertEqual(self.invoke(), 0)
-        self.assertEqual(json.loads((self.state / 'sync-result.json').read_text()), self.row)
+        saved = json.loads((self.state / 'sync-result.json').read_text())
+        self.assertEqual(saved, self.row)
 
     def test_release_receipt_must_match_exact_request(self):
-        for field, value in (('code_generation', 'd' * 64), ('pr_revisions', {self.pr: 'e' * 64})):
-            row = dict(self.row)
-            row[field] = value
-            with self.subTest(field=field), self.assertRaises(ValueError):
+        rows = (
+            dict(self.row, code_generation='e' * 64),
+            dict(self.row, pr_revisions={self.pr: 'f' * 64}),
+        )
+        for row in rows:
+            with self.subTest(row=row), self.assertRaisesRegex(
+                ValueError, 'differs from exact request'
+            ):
                 self.invoke(row=row)
         self.assertFalse((self.state / 'sync-result.json').exists())
 
     def test_captured_save_rejects_malformed_or_extra_argv(self):
-        cases = (
-            (None, [self.pr, self.revision, self.generation, 'extra']),
-            (None, ['0', self.revision, self.generation]),
-            (None, [self.pr, 'A' * 64, self.generation]),
-            (None, [self.pr, self.revision, 'g' * 64]),
-            ('print("alternate")', [self.pr, self.revision, self.generation]),
+        malformed = (
+            ('0', self.revision, self.generation, 'invalid PR'),
+            (self.pr, 'A' * 64, self.generation, 'invalid revision'),
+            (self.pr, self.revision, 'g' * 64, 'invalid generation'),
         )
-        for program, args in cases:
-            with self.subTest(args=args, program=program), self.assertRaises(ValueError):
-                self.invoke(program=program, args=args)
+        for pr, revision, generation, message in malformed:
+            args = [pr, revision, generation]
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, message):
+                self.invoke(args=args)
+
+        extra = [self.pr, self.revision, self.generation, 'extra']
+        with self.assertRaisesRegex(ValueError, 'invalid exact sync receipt arguments'):
+            self.invoke(args=extra)
+
+        alternate_programs = (
+            'print("alternate")',
+            sync_dispatch.EXACT_SAVE_PY + '\n# suffix',
+        )
+        for program in alternate_programs:
+            with self.subTest(program=program[:30]), self.assertRaisesRegex(
+                ValueError, 'unreviewed sync Python payload'
+            ):
+                self.invoke(program=program)
+
+    def test_transport_verifier_is_required(self):
+        with self.assertRaisesRegex(ValueError, 'invalid transported sync receipt'):
+            self.invoke(transport_result=False)
+        self.assertFalse((self.state / 'sync-result.json').exists())
+
+    def test_expected_quarantine_runs_central_validation(self):
+        row = dict(self.row, status='expected-quarantine', expected_quarantines={})
+        with patch(
+            'sync_result.validate_central_exception',
+            side_effect=ValueError('central exception validation called'),
+        ):
+            with self.assertRaisesRegex(ValueError, 'central exception validation called'):
+                self.invoke(row=row)
+        self.assertFalse((self.state / 'sync-result.json').exists())
+
+    def test_deferred_receipt_does_not_run_central_exception_validation(self):
+        row = dict(self.row, status='deferred')
+        with patch('sync_result.validate_central_exception') as validate:
+            self.assertEqual(self.invoke(row=row), 0)
+        validate.assert_not_called()
+
+    def test_transport_status_refusal(self):
+        row = dict(self.row, status='failed')
+        with self.assertRaisesRegex(ValueError, 'invalid sync receipt'):
+            self.invoke(row=row)
 
     def test_captured_save_rejects_duplicate_key_and_oversized_receipt(self):
-        with self.assertRaises(ValueError):
-            self.invoke(row=b'{"status":"ok","status":"ok"}')
-        with patch.object(sync_dispatch.sys, 'stdin') as stdin:
-            import io
-            stdin.buffer = io.BytesIO(b' ' * (1024 * 1024 + 1))
-            with patch.dict(os.environ, {'BALOOT_STATE': str(self.state)}):
-                with patch('cmdlink.source.read_cmdlink', return_value='AP3_SYNC_PY=$(cat <<\'PY\'\nx\nPY\n)\nAP3_CAPACITY_PY=$(cat <<\'PY\'\ny\nPY\n)'):
-                    with self.assertRaises(ValueError):
-                        sync_dispatch.dispatch('python3 -c ' + shlex.quote(sync_dispatch.EXACT_SAVE_PY) +
-                                               f' {self.pr} {self.revision} {self.generation}')
+        valid_json = json.dumps(self.row, separators=(',', ':'))
+        duplicate = ('{"status":"ok",' + valid_json[1:]).encode()
+        with self.assertRaisesRegex(ValueError, 'duplicate JSON key'):
+            self.invoke(row=duplicate)
+
+        valid_payload = json.dumps(self.row).encode()
+        oversized = valid_payload + b' ' * (1024 * 1024 + 1 - len(valid_payload))
+        self.assertGreater(len(oversized), 1024 * 1024)
+        with self.assertRaisesRegex(ValueError, 'exceeds byte limit'):
+            self.invoke(row=oversized)
+
+    def test_non_dict_legacy_pr_revisions_maps_to_refusal(self):
+        row = dict(self.row, status='failed', pr_revisions=[])
+        program = 'from pr_lifecycle import save;save(Path("unused"))'
+        command = ' '.join(['python3', '-c', shlex.quote(program)])
+        stdin = Input(json.dumps(row).encode())
+        with patch.object(sync_dispatch.sys, 'stdin', stdin):
+            with patch(
+                'cmdlink.source.read_cmdlink',
+                return_value="AP3_SYNC_PY=$(cat <<'PY'\nx\nPY\n)\n"
+                "AP3_CAPACITY_PY=$(cat <<'PY'\ny\nPY\n)",
+            ):
+                with self.assertRaisesRegex(ValueError, 'invalid sync receipt'):
+                    sync_dispatch.dispatch(command)
 
     def test_periodic_receipt_still_requires_active_generation(self):
         self.assertNotIn('from pr_lifecycle import save;save(Path(', sync_dispatch.EXACT_SAVE_PY)
         program = 'from pr_lifecycle import save;save(Path("unused"))'
         command = 'python3 -c ' + shlex.quote(program)
-        class Input:
-            pass
-        import io
-        stdin = Input()
-        stdin.buffer = io.BytesIO(json.dumps(self.row).encode())
-        stdin.read = stdin.buffer.read
+        stdin = Input(json.dumps(self.row).encode())
+        (self.state / '.claimlock.mutex').touch()
         with patch.object(sync_dispatch.sys, 'stdin', stdin):
-            with patch('cmdlink.source.read_cmdlink', return_value='AP3_SYNC_PY=$(cat <<\'PY\'\nx\nPY\n)\nAP3_CAPACITY_PY=$(cat <<\'PY\'\ny\nPY\n)'):
-                with patch('code_generation.source_generation', return_value={'generation': 'd' * 64}):
-                    with patch('sync_result.transported', return_value=False):
-                        with self.assertRaisesRegex(ValueError, 'active source'):
-                            sync_dispatch.dispatch(command)
-
-    def test_transport_status_refusal(self):
-        row = dict(self.row, status='failed')
-        with patch('sync_result.transported', return_value=False):
-            with self.assertRaisesRegex(ValueError, 'invalid sync receipt'):
-                self.invoke(row=row)
+            with patch.dict(os.environ, {'BALOOT_STATE': str(self.state)}):
+                with patch(
+                    'cmdlink.source.read_cmdlink',
+                    return_value="AP3_SYNC_PY=$(cat <<'PY'\nx\nPY\n)\n"
+                    "AP3_CAPACITY_PY=$(cat <<'PY'\ny\nPY\n)",
+                ):
+                    with patch(
+                        'code_generation.source_generation',
+                        return_value={'generation': 'd' * 64},
+                    ):
+                        with patch('sync_result.transported', return_value=False):
+                            with self.assertRaisesRegex(ValueError, 'active source'):
+                                sync_dispatch.dispatch(command)
 
 
 if __name__ == '__main__':

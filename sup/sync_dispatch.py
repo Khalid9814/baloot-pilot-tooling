@@ -27,9 +27,9 @@ MAX_RUNTIME_JSON_BYTES = 1 * 1024 * 1024
 EXACT_SAVE_PY = '''import argparse
 import fcntl
 import json
+import jsonschema
 import os
 from pathlib import Path
-import re
 import sys
 from pr_lifecycle import save
 from state_generation import state_root, checked_member
@@ -41,9 +41,10 @@ class Arguments(argparse.ArgumentParser):
 
 def checked(pattern, message):
     def validate(value):
-        if not re.fullmatch(pattern, value):
-            raise ValueError(message)
-        return value
+        import re
+        if re.fullmatch(pattern, value):
+            return value
+        raise argparse.ArgumentTypeError(message)
     return validate
 
 parser = Arguments(exit_on_error=False)
@@ -53,6 +54,8 @@ parser.add_argument('generation', type=checked(r'[0-9a-f]{64}', 'invalid generat
 try:
     args = parser.parse_args()
 except argparse.ArgumentError as error:
+    raise ValueError(str(error)) from error
+except SystemExit as error:
     raise ValueError('invalid exact sync receipt arguments') from error
 data = sys.stdin.buffer.read(1024 * 1024 + 1)
 if len(data) > 1024 * 1024:
@@ -65,9 +68,42 @@ def unique_object(pairs):
         result[key] = value
     return result
 row = json.loads(data.decode('utf-8'), object_pairs_hook=unique_object)
-if not isinstance(row, dict) or row.get('status') not in ('ok', 'deferred', 'expected-quarantine'):
-    raise ValueError('invalid sync receipt')
-if row.get('code_generation') != args.generation or row.get('pr_revisions', {}).get(args.pr) != args.revision:
+receipt_schema = {
+    'type': 'object',
+    'required': ['version', 'attempt', 'status', 'transport', 'converged', 'deferred_names',
+                 'unresolved_prs', 'installation', 'observed_hashes', 'observed',
+                 'code_generation', 'state_revision', 'pr_revisions', 'reason'],
+    'properties': {
+        'version': {'const': 1},
+        'attempt': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'},
+        'status': {'enum': ['ok', 'deferred', 'expected-quarantine']},
+        'transport': {'enum': ['complete']},
+        'converged': {'type': 'boolean'},
+        'deferred_names': {'type': 'array', 'items': {'type': 'string'}},
+        'unresolved_prs': {'type': 'array', 'items': {'type': 'string'}},
+        'installation': {'type': 'object'},
+        'observed_hashes': {'type': 'object'},
+        'observed': {'type': 'number'},
+        'code_generation': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        'state_revision': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        'pr_revisions': {
+            'type': 'object',
+            'propertyNames': {'pattern': '^[1-9][0-9]*$'},
+            'additionalProperties': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        },
+        'reason': {'type': 'string'},
+        'expected_quarantines': {'type': 'object'},
+    },
+    'additionalProperties': False,
+}
+try:
+    jsonschema.Draft202012Validator(receipt_schema).validate(row)
+except jsonschema.ValidationError as error:
+    raise ValueError('invalid sync receipt') from error
+if row['code_generation'] != args.generation:
+    raise ValueError('sync receipt differs from exact request')
+pr_revisions = row['pr_revisions']
+if pr_revisions.get(args.pr) != args.revision:
     raise ValueError('sync receipt differs from exact request')
 if not transported(row, args.generation):
     raise ValueError('invalid transported sync receipt')
@@ -169,6 +205,8 @@ def dispatch(command):
             if row['status'] in ('ok','deferred','expected-quarantine'):
                 from code_generation import source_generation
                 if not transported(row,source_generation(root)['generation']):raise ValueError('sync receipt differs from active source')
+            if not isinstance(row.get('pr_revisions'), dict):
+                raise ValueError('invalid sync receipt')
             from state_generation import state_root,checked_member
             import fcntl
             state=state_root(os.environ.get('BALOOT_STATE',str(root/'baloot-autopilot3/baloot-state')))

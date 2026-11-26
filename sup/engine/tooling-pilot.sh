@@ -288,8 +288,9 @@ hgit() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrack
 admission() {
   python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" admission "$@"
 }
-# Planning is a bounded, read-only phase. Only a validated artifact reaches
-# the workspace writer or the pull request body.
+wc -l "$ENGINE/sup/engine/tooling-pilot.sh" | awk '$1 > 600 { exit 1 }' || task_fail "tooling pilot exceeds 600 lines"
+admission required-issue "$RUN/issue.md" 2> "$RUN/required-issue.txt" \
+  || task_fail "issue library gate: $(head -c 500 "$RUN/required-issue.txt" | tr '\n' ' ')" 2
 PHASE=plan
 cat > "$RUN/plan-request.md" <<EOF
 Return only JSON (optionally in one \`\`\`json fence). Plan the issue below without inspecting or changing a workspace.
@@ -333,6 +334,8 @@ python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/issue.md" "$RUN/plan.m
   PLAN_REASON=$(head -c 500 "$PLAN_CHECK" | tr '\n' ' ')
   task_fail "plan refused: $PLAN_REASON" 2
 }
+admission required-plan "$RUN/issue.md" "$RUN/plan.json" 2> "$RUN/required-plan.txt" \
+  || task_fail "plan library gate: $(head -c 500 "$RUN/required-plan.txt" | tr '\n' ' ')" 2
 # Render using the helper's public function without importing candidate code.
 PLAN_TEXT=$(python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/plan.json" <<'PY'
 import importlib.util, json, sys
@@ -484,6 +487,8 @@ while IFS= read -r file; do
     *.json) python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$syntax_file" >> "$GATE" 2>&1 || task_fail "invalid json: $file" ;;
   esac
 done < <(tr '\0' '\n' < "$CHANGED_FILE")
+admission required-imports "$PWD" "$BASE" "$CHECKED_TREE" "$CHANGED_FILE" 2> "$RUN/import-gate.txt" \
+  || task_fail "import publication gate: $(head -c 500 "$RUN/import-gate.txt" | tr '\n' ' ')" 2
 # Commit exactly the checked tree: no second add, and the commit's tree and
 # parent must match what the policy saw.
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null

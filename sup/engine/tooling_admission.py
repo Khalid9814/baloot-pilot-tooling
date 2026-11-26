@@ -42,6 +42,15 @@ ADMITTED_IMPORT_ALIASES = {'PyYAML': 'yaml', 'markdown-it-py': 'markdown_it'}
 
 
 def _provider_admitted(provider):
+    if provider.startswith('repo:'):
+        if os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') != '1':
+            return False
+        path = Path(__file__).with_name('library_gate.py')
+        spec = __import__('importlib.util', fromlist=['spec_from_file_location']).spec_from_file_location(
+            'library_gate_provider', path)
+        module = __import__('importlib.util', fromlist=['module_from_spec']).module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.is_repo_provider(provider)
     if '@' in provider:
         if provider.count('@') != 1:
             return False
@@ -83,11 +92,17 @@ def _parse_admission(rows):
     result = []
     has_exception = False
     for row in rows:
+        if (os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
+                and isinstance(row, str) and len(row) > 300):
+            raise ValueError('DEPENDENCY_REQUEST: normalized library admission row exceeds 300 characters')
         if (not isinstance(row, str) or len(row) > 300
                 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in row)
                 or '`' in row):
             raise ValueError('plan library admission malformed')
         clean = _neutralize(row, 300)
+        if (os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
+                and len(clean) > 300):
+            raise ValueError('DEPENDENCY_REQUEST: normalized library admission row exceeds 300 characters')
         if (len(clean) > 300
                 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in clean)
                 or '`' in clean):
@@ -144,6 +159,16 @@ def admitted_libraries():
 
 def admission_action(argv):
     action = argv[2]
+    if action in ('required-issue', 'required-plan', 'required-imports'):
+        path = Path(__file__).with_name('library_gate.py')
+        spec = __import__('importlib.util', fromlist=['spec_from_file_location']).spec_from_file_location(
+            'library_gate_action', path)
+        module = __import__('importlib.util', fromlist=['module_from_spec']).module_from_spec(spec)
+        spec.loader.exec_module(module)
+        args = argv[3:]
+        mode = {'required-issue': 'issue', 'required-plan': 'plan',
+                'required-imports': 'imports'}[action]
+        return module.action([mode, *args])
     if action == 'schema':
         print(planner_schema())
         return 0
@@ -269,14 +294,14 @@ def admission_action(argv):
     return 0
 
 
-def _admission_headings(tokens):
+def _admission_headings(tokens, heading='LIBRARY_ADMISSION'):
     return [index for index, token in enumerate(tokens)
             if token.type == 'heading_open' and token.tag == 'h2'
             and token.level == 0
             and index + 2 < len(tokens)
             and tokens[index + 1].type == 'inline'
             and ''.join(child.content for child in (tokens[index + 1].children or [])
-                        if child.type in ('text', 'code_inline')) == 'LIBRARY_ADMISSION'
+                        if child.type in ('text', 'code_inline')) == heading
             and tokens[index + 2].type == 'heading_close']
 
 

@@ -23,7 +23,7 @@ _VALUE = re.compile(r'[A-Za-z0-9_./@:+-]{1,240}')
 _REPO = re.compile(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
 _OWNER_CHANNEL = re.compile(r'[A-Za-z0-9_-]{1,64}')
 _BOT_TOKEN = re.compile(r'[0-9]+:[A-Za-z0-9_-]{20,}')
-OPTIONAL = ('PILOT_OWNER_CHANNEL',)
+OPTIONAL = ('PILOT_OWNER_CHANNEL', 'PILOT_REQUIRE_REQUIRED_LIBRARIES')
 _ALLOWED = set(REQUIRED + OPTIONAL)
 
 
@@ -66,6 +66,9 @@ def parse(text, name):
     channel = values.get('PILOT_OWNER_CHANNEL', '')
     if channel and not _OWNER_CHANNEL.fullmatch(channel):
         raise ProfileError(f'{name}: invalid PILOT_OWNER_CHANNEL')
+    if ('PILOT_REQUIRE_REQUIRED_LIBRARIES' in values
+            and values['PILOT_REQUIRE_REQUIRED_LIBRARIES'] != '1'):
+        raise ProfileError(f'{name}: PILOT_REQUIRE_REQUIRED_LIBRARIES must be 1')
     values['PILOT_OWNER_CHANNEL'] = channel
     return values
 

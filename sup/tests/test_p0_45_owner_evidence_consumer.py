@@ -286,8 +286,69 @@ class WorkerOwnerEvidenceConsumer(unittest.TestCase):
             else:
                 path.unlink()
         owner_channel.require(self.owner_block(rows), rows, state=self.state,
-                              read_file=provider, worker_decision=True)
+                              read_file=provider)
         self.assertTrue(set(contents).issubset(seen))
+
+    def test_provider_only_worker_publication_rejects_stale_rows(self):
+        self.install()
+        import owner_channel
+        _, rows = self.owner_rows()
+        stale = [list(row) for row in rows]
+        stale[-1][1] = '1-1'
+        paths = [self.state / 'decision-inventory.json',
+                 self.state / 'decision-owner-evidence.json',
+                 self.state / 'decision-owner-evidence.binding.json',
+                 self.state / 'fix-round-limit']
+        contents = {path.name: path.read_bytes() for path in paths}
+        receipt = self.fixture['receipts'][self.fixture['update_id']]
+        contents[receipt.name] = receipt.read_bytes()
+
+        def provider(path, missing=None):
+            return contents.get(path.name, missing)
+
+        for path in self.state.iterdir():
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        with self.assertRaisesRegex(ValueError, '^worker owner evidence invalid$'):
+            owner_channel.require(self.owner_block(rows), stale, state=self.state,
+                                  read_file=provider)
+
+    def test_central_owner_approval_replays_from_audit_inputs(self):
+        import owner_channel
+        _, rows = self.owner_rows()
+        block = self.owner_block(rows)
+        (self.state / 'owner-approval-mode').write_bytes(b'both\n')
+        paths = [self.state / 'owner-approval-mode',
+                 self.state / 'owner-telegram' / f"{self.fixture['update_id']}.json"]
+        inputs = {}
+
+        def live_reader(path, missing=None):
+            try:
+                data = path.read_bytes()
+            except FileNotFoundError:
+                raise
+            inputs[str(path)] = data
+            return data
+
+        owner_channel.require(block, rows, state=self.state, read_file=live_reader)
+        from plan_audit import Replay
+
+        class SavedInputs:
+            def __init__(self, values):
+                self.items = dict(values)
+
+            def read(self, source):
+                if source not in self.items:
+                    raise ValueError('input missing from snapshots: ' + source)
+                return self.items[source]
+
+        replay = Replay.__new__(Replay)
+        replay.snapshots = SavedInputs(inputs)
+        replay.inputs = {}
+        owner_channel.require(block, rows, state=self.state, read_file=replay.file)
+        self.assertEqual(replay.inputs, inputs)
 
     def test_owner_evidence_reader_does_not_reacquire_claimlock(self):
         self.install()

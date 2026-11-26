@@ -105,7 +105,7 @@ def read(path):
     return path.read_bytes()
 
 
-def require(block, rows, state=None, read_file=None, selected_span=None, worker_decision=False):
+def require(block, rows, state=None, read_file=None, selected_span=None):
     root = state_root(state)
     # Provider readers include mode, cutover and archives in admission snapshots.
     def raw(path, missing=_MISSING):
@@ -121,17 +121,65 @@ def require(block, rows, state=None, read_file=None, selected_span=None, worker_
     try:
         sidecar_path = root/'decision-owner-evidence.json'
         binding_path = root/'decision-owner-evidence.binding.json'
-        worker_publication = worker_decision or any(
-            path.exists() or path.is_symlink() for path in (sidecar_path, binding_path))
+        if read_file is None:
+            worker_publication = any(
+                path.exists() or path.is_symlink() for path in (sidecar_path, binding_path))
+        else:
+            def probe_stores():
+                stores = []
+                provider = getattr(read_file, '__self__', None)
+                inputs = getattr(provider, 'inputs', None)
+                if isinstance(inputs, dict):
+                    stores.append(inputs)
+                for cell in getattr(read_file, '__closure__', ()) or ():
+                    try:
+                        value = cell.cell_contents
+                    except ValueError:
+                        continue
+                    if isinstance(value, dict):
+                        stores.append(value)
+                return stores
+
+            def probe(path):
+                key = str(path)
+                previous = [(store, key in store) for store in probe_stores()]
+
+                def discard_absent_probe():
+                    for store, existed in previous:
+                        if not existed:
+                            store.pop(key, None)
+
+                try:
+                    value = raw(path)
+                except FileNotFoundError:
+                    discard_absent_probe()
+                    return None
+                except KeyError as error:
+                    if error.args == (key,):
+                        discard_absent_probe()
+                        return None
+                    raise
+                except ValueError as error:
+                    if str(error) == f'input missing from snapshots: {path}':
+                        discard_absent_probe()
+                        return None
+                    raise
+                if value is None:
+                    discard_absent_probe()
+                return value
+            sidecar_raw = probe(sidecar_path)
+            binding_raw = probe(binding_path)
+            worker_publication = sidecar_raw is not None or binding_raw is not None
         if worker_publication:
-            try:
-                sidecar_raw = raw(sidecar_path, missing=None)
-            except (FileNotFoundError, KeyError):
-                sidecar_raw = None
-            try:
-                binding_raw = raw(binding_path, missing=None)
-            except (FileNotFoundError, KeyError):
-                binding_raw = None
+            if read_file is None:
+                try:
+                    sidecar_raw = raw(sidecar_path, missing=None)
+                except (FileNotFoundError, KeyError):
+                    sidecar_raw = None
+                try:
+                    binding_raw = raw(binding_path, missing=None)
+                except (FileNotFoundError, KeyError):
+                    binding_raw = None
             from decision_inventory import read_worker_evidence
             inventory_raw = raw(root/'decision-inventory.json', missing=None)
             if (not isinstance(sidecar_raw, bytes) or not isinstance(binding_raw, bytes) or

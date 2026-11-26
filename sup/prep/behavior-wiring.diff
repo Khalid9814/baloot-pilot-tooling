@@ -578,19 +578,3 @@
 ++    fixpr=$cand
 ++    return 0
 ++  else
-++    local claim_status=$?
-++    if [ "$claim_status" = 75 ]; then
-++      fixpr=$cand
-++      log "PR #$cand claim cleanup release failed; stopping selection with lease tracked"
-++      return 75
-++    fi
-++  fi
-++  log "PR #$cand $(claim_outcome_description claim); trying the next"
-++  return 1
-++}
-++
-++claim_outcome_description() {
-++  case "${CLAIM_OUTCOME:-observation-failure}" in
-++    busy-lease) echo "$1 deferred: busy lease" ;;
-++    held-lease) echo "$1 deferred: lease held by another worker" ;;
-++    stopped-incident) echo "$1 refused: stopped incident requires owner disposition" ;;

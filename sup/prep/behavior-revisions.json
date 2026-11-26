@@ -352,15 +352,15 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "2ffd62c224a0490819c8177c9d5bb27139ec7489f1258ded44d34f381d209a60"
+      "sha256": "781f5b35262dd68b615911991a845578eae95ffaedb51d90b455072eb969b999"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "5b1a998fe285b7bbfb241874df5670461d2ac83d5d18ff7865cc1b7745595c25"
+      "sha256": "ec319075b5303918beda403183f0638d38736a605e08a47d567c4461141b7812"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "50e2edd6027ac0dadeb44402764f3c608a0cb3d1fb1c2201e8482b7b15c35f09"
+      "sha256": "a89cfc5ad00204f1a0356ea3f7bfb9fc4655ec9c2e8a70d56b077e47a303db7f"
     }
   ]
 }

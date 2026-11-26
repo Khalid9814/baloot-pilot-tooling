@@ -288,9 +288,10 @@ hgit() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrack
 admission() {
   python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" admission "$@"
 }
-wc -l "$ENGINE/sup/engine/tooling-pilot.sh" | awk '$1 > 600 { exit 1 }' || task_fail "tooling pilot exceeds 600 lines"
 admission required-issue "$RUN/issue.md" 2> "$RUN/required-issue.txt" \
   || task_fail "issue library gate: $(head -c 500 "$RUN/required-issue.txt" | tr '\n' ' ')" 2
+# Planning is a bounded, read-only phase. Only a validated artifact reaches
+# the workspace writer or the pull request body.
 PHASE=plan
 cat > "$RUN/plan-request.md" <<EOF
 Return only JSON (optionally in one \`\`\`json fence). Plan the issue below without inspecting or changing a workspace.

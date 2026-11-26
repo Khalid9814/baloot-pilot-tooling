@@ -1,4 +1,41 @@
 """Library admission validation and publication helpers for the tooling pilot."""
+# LIBRARY_ADMISSION: JSON | Python 3.12 stdlib json | json.loads, json.dumps |
+#   Python 3.12 Library Reference, json, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: regex | Python 3.12 stdlib re | compile, sub, fullmatch, match |
+#   Python 3.12 Library Reference, re, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: environment | Python 3.12 stdlib os | environ.get |
+#   Python 3.12 Library Reference, os, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: interpreter | Python 3.12 stdlib sys | stdlib_module_names |
+#   Python 3.12 Library Reference, sys, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: paths | Python 3.12 stdlib pathlib | Path.read_text, Path.resolve |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: named paths | Python 3.12 stdlib pathlib | Path.with_name, parents |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: GitHub | Python 3.12 stdlib subprocess | subprocess.run(argv) |
+#   Python 3.12 Library Reference, subprocess, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: spec load | Python 3.12 stdlib importlib.util | spec_from_file_location |
+#   Python 3.12 Library Reference, importlib.util, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: module load | Python 3.12 stdlib importlib.util | module_from_spec |
+#   Python 3.12 Library Reference, importlib.util, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: Markdown | markdown-it-py 3.0.0 | MarkdownIt, parse |
+#   markdown-it-py 3.0.0 API documentation, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: headings | repo tooling_admission.py | _admission_headings |
+#   source receipt origin/main 5b051c58, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: safe text | repo tooling_admission.py | _neutralize |
+#   source receipt origin/main 5b051c58, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+import importlib.util
 import json
 import os
 import re
@@ -46,9 +83,8 @@ def _provider_admitted(provider):
         if os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') != '1':
             return False
         path = Path(__file__).with_name('library_gate.py')
-        spec = __import__('importlib.util', fromlist=['spec_from_file_location']).spec_from_file_location(
-            'library_gate_provider', path)
-        module = __import__('importlib.util', fromlist=['module_from_spec']).module_from_spec(spec)
+        spec = importlib.util.spec_from_file_location('library_gate_provider', path)
+        module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module.is_repo_provider(provider)
     if '@' in provider:
@@ -92,16 +128,13 @@ def _parse_admission(rows):
     result = []
     has_exception = False
     for row in rows:
-        if (os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
-                and isinstance(row, str) and len(row) > 300):
-            raise ValueError('DEPENDENCY_REQUEST: normalized library admission row exceeds 300 characters')
-        if (not isinstance(row, str) or len(row) > 300
+        opted_in = os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
+        if (not isinstance(row, str) or (not opted_in and len(row) > 300)
                 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in row)
                 or '`' in row):
             raise ValueError('plan library admission malformed')
-        clean = _neutralize(row, 300)
-        if (os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
-                and len(clean) > 300):
+        clean = _neutralize(row, len(row) if opted_in else 300)
+        if opted_in and len(clean) > 300:
             raise ValueError('DEPENDENCY_REQUEST: normalized library admission row exceeds 300 characters')
         if (len(clean) > 300
                 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in clean)
@@ -161,9 +194,8 @@ def admission_action(argv):
     action = argv[2]
     if action in ('required-issue', 'required-plan', 'required-imports'):
         path = Path(__file__).with_name('library_gate.py')
-        spec = __import__('importlib.util', fromlist=['spec_from_file_location']).spec_from_file_location(
-            'library_gate_action', path)
-        module = __import__('importlib.util', fromlist=['module_from_spec']).module_from_spec(spec)
+        spec = importlib.util.spec_from_file_location('library_gate_action', path)
+        module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         args = argv[3:]
         mode = {'required-issue': 'issue', 'required-plan': 'plan',

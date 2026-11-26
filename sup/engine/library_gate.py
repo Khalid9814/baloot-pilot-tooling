@@ -1,4 +1,52 @@
 """Required library admission and frozen-tree import publication gate."""
+# LIBRARY_ADMISSION: AST | Python 3.12 stdlib ast | ast.parse, ast.walk |
+#   Python 3.12 Library Reference, ast, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: Git | Python 3.12 stdlib subprocess | subprocess.run(argv) |
+#   Python 3.12 Library Reference, subprocess, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: plan JSON | Python 3.12 stdlib json | json.loads |
+#   Python 3.12 Library Reference, json, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: module spec | Python 3.12 stdlib importlib.util | spec_from_file_location |
+#   Python 3.12 Library Reference, importlib.util, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: module load | Python 3.12 stdlib importlib.util | module_from_spec |
+#   Python 3.12 Library Reference, importlib.util, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: environment | Python 3.12 stdlib os | environ.get |
+#   Python 3.12 Library Reference, os, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: interpreter | Python 3.12 stdlib sys | version_info, stdlib_module_names |
+#   Python 3.12 Library Reference, sys, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: paths | Python 3.12 stdlib pathlib | Path, PurePosixPath.parts |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: path reads | Python 3.12 stdlib pathlib | Path.read_text, read_bytes, with_name |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: grammar | Python 3.12 stdlib re | re.fullmatch |
+#   Python 3.12 Library Reference, re, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: issue parser | markdown-it-py 3.0.0 | MarkdownIt, parse |
+#   markdown-it-py 3.0.0 API documentation, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: tables | markdown-it-py 3.0.0 | enable('table') |
+#   markdown-it-py 3.0.0 API documentation, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: headings | repo tooling_admission.py | _admission_headings |
+#   source receipt origin/main 5b051c58, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: providers | repo tooling_admission.py | admitted_libraries |
+#   source receipt origin/main 5b051c58, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: aliases | repo tooling_admission.py | ADMITTED_IMPORT_ALIASES |
+#   source receipt origin/main 5b051c58, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: safe text | repo tooling_admission.py | _neutralize |
+#   source receipt origin/main 5b051c58, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
 import ast
 import importlib.util
 import json
@@ -93,10 +141,12 @@ def _required_section(body):
     libraries = _admission().admitted_libraries()
     for row in data:
         if row[1] == 'exception':
+            call_file, prefix, test_text = row[3].partition('; edge-case tests: ')
+            edge_tests, bypass_prefix, bypass_tests = test_text.partition('; bypass tests: ')
             if (not row[0].startswith('exception: ') or not row[0][11:]
                     or '; spec: ' not in row[2] or not row[2].split('; spec: ', 1)[1]
-                    or '; edge-case tests: ' not in row[3]
-                    or '; bypass tests: ' not in row[3]):
+                    or not call_file or not prefix or not edge_tests
+                    or not bypass_prefix or not bypass_tests):
                 raise ValueError('DEPENDENCY_REQUEST: malformed Required libraries')
             continue
         provider = row[1]
@@ -120,7 +170,8 @@ def _dotted_identifier(value):
 
 
 def _normalize(value):
-    return _admission()._neutralize(value, 10000).strip()
+    clean = str(value).replace('\\|', 'LIBGATE_ESCAPED_PIPE')
+    return _admission()._neutralize(clean, 10000).strip()
 
 
 def validate_issue(path):
@@ -152,12 +203,11 @@ def bind_plan(issue_path, plan_path):
             need = next((r for r in section['rows'] if r[0] == 'exception: ' + fields[1]), None)
             if not need:
                 raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
-            test_match = re.fullmatch(
-                r'.+; edge-case tests: (.+); bypass tests: (.+)', need[3])
-            if not test_match:
+            call_file, edge_prefix, test_text = need[3].partition('; edge-case tests: ')
+            edge_tests, bypass_prefix, bypass_tests = test_text.partition('; bypass tests: ')
+            if not call_file or not edge_prefix or not edge_tests or not bypass_prefix or not bypass_tests:
                 raise ValueError('DEPENDENCY_REQUEST: malformed Required libraries')
-            expected_tests = (f'edge-case tests:{test_match.group(1)}; '
-                              f'bypass tests:{test_match.group(2)}')
+            expected_tests = f'edge-case tests:{edge_tests}; bypass tests:{bypass_tests}'
             expected = ['exception', need[0][len('exception: '):],
                         need[2].split('; spec: ', 1)[0],
                         need[2].split('; spec: ', 1)[1] if '; spec: ' in need[2] else '',

@@ -1,8 +1,28 @@
+# LIBRARY_ADMISSION: spec load | Python 3.12 stdlib importlib.util | spec_from_file_location |
+#   Python 3.12 Library Reference, importlib.util, checked 2026-11-26 |
+#   sup/tests/test_tooling_library_gate.py |
+# LIBRARY_ADMISSION: module load | Python 3.12 stdlib importlib.util | module_from_spec |
+#   Python 3.12 Library Reference, importlib.util, checked 2026-11-26 |
+#   sup/tests/test_tooling_library_gate.py |
+# LIBRARY_ADMISSION: fixtures | Python 3.12 stdlib json, os | dumps, environ |
+#   Python 3.12 Library Reference, os, checked 2026-11-26 |
+#   sup/tests/test_tooling_library_gate.py |
+# LIBRARY_ADMISSION: test paths | Python 3.12 stdlib pathlib | Path |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+#   sup/tests/test_tooling_library_gate.py |
+# LIBRARY_ADMISSION: test temp dirs | Python 3.12 stdlib tempfile | TemporaryDirectory |
+#   Python 3.12 Library Reference, tempfile, checked 2026-11-26 |
+#   sup/tests/test_tooling_library_gate.py |
+# LIBRARY_ADMISSION: test processes | Python 3.12 stdlib subprocess | run, PIPE |
+#   Python 3.12 Library Reference, subprocess, checked 2026-11-26 |
+#   sup/tests/test_tooling_library_gate.py |
+# LIBRARY_ADMISSION: assertions | Python 3.12 stdlib unittest | TestCase, subTest, mock.patch |
+#   Python 3.12 Library Reference, unittest, checked 2026-11-26 |
+#   sup/tests/test_tooling_library_gate.py |
 import importlib.util
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -65,6 +85,11 @@ class LibraryGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unapproved import'):
             self.check_import(base, self.changed(['module.py']))
 
+    def test_admitted_import_alias_is_accepted(self):
+        base = self.commit({'module.py': ''})
+        self.commit({'module.py': 'import markdown_it\n'})
+        self.check_import(base, self.changed(['module.py']))
+
     def test_existing_unapproved_import_is_not_new(self):
         base = self.commit({'module.py': 'import unknown_legacy\n'})
         self.commit({'module.py': 'import unknown_legacy\nvalue = 2\n'})
@@ -108,12 +133,17 @@ class LibraryGateTests(unittest.TestCase):
         self.check_import(base, self.changed(['sup/tests/check.py']))
 
     def test_import_gate_git_argv_is_hardened(self):
+        shell = (ROOT / 'sup' / 'engine' / 'tooling-pilot.sh').read_text()
+        calls = [line for line in shell.splitlines() if 'admission required-imports ' in line]
+        self.assertEqual(len(calls), 1, calls)
+        self.assertIn('"$CHANGED_FILE"', calls[0])
         prefix = GATE.GIT_PREFIX
         self.assertEqual(prefix, ['git', '-c', 'core.hooksPath=/dev/null', '-c',
                                   'core.fsmonitor=false', '-c', 'core.untrackedCache=false',
                                   '-c', 'commit.gpgsign=false'])
-        base = self.commit({'module.py': 'value = 1\n'})
-        self.commit({'module.py': 'import sys\n'})
+        base = self.commit({'module.py': 'value = 1\n', 'other.py': 'value = 1\n'})
+        self.commit({'module.py': 'import sys\n',
+                     'other.py': 'import unknown_outside_changed_file\n'})
         changed = self.changed(['module.py'])
         tree = self.git('write-tree').decode().strip()
         original = subprocess.run
@@ -130,6 +160,8 @@ class LibraryGateTests(unittest.TestCase):
             with self.subTest(argv=argv):
                 self.assertEqual(argv[:len(prefix)], prefix)
                 self.assertEqual(env.get('GIT_NO_REPLACE_OBJECTS'), '1')
+        selected = self.changed(['module.py'])
+        GATE.check_imports(self.root, base, tree, selected)
 
     def test_new_unresolved_relative_import_refuses(self):
         base = self.commit({'module.py': ''})
@@ -155,13 +187,90 @@ class LibraryGateTests(unittest.TestCase):
         self.git('commit', '-qm', 'delete')
         self.check_import(base, self.changed(['gone.py']))
 
-    def test_opted_profile_requires_table_for_new_and_repair_issues(self):
-        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
-            with tempfile.TemporaryDirectory() as temp:
-                path = Path(temp) / 'issue.md'
-                path.write_text('## no table\n')
-                with self.assertRaisesRegex(ValueError, 'malformed Required libraries'):
-                    GATE.validate_issue(path)
+    def enable_profile_gate(self, slot):
+        profile = Path(slot.env['PILOT_PROFILE_DIR']) / 'testp.env'
+        profile.write_text(profile.read_text() + 'PILOT_REQUIRE_REQUIRED_LIBRARIES=1\n')
+
+    def run_new_issue(self, body, opt_in=True, **extra):
+        from sup.tests.test_tooling_pilot import ToolingPilot
+
+        slot = ToolingPilot()
+        slot.setUp()
+        self.addCleanup(slot.doCleanups)
+        if opt_in:
+            self.enable_profile_gate(slot)
+        if extra.get('TEST_ACTION') == 'unsafe_import':
+            codex = Path(slot.env['PATH'].split(':')[0]) / 'codex'
+            text = codex.read_text()
+            needle = '  allowed) echo a > a.txt ;;\n'
+            replacement = "  unsafe_import) printf 'import totally_unknown_package\\n' > a.py ;;\n" + needle
+            self.assertIn(needle, text)
+            codex.write_text(text.replace(needle, replacement, 1))
+        result = slot.run_slot(TEST_ISSUE='7', TEST_ISSUE_BODY=body, **extra)
+        return slot, result
+
+    def test_opted_profile_issue_gate_refuses_new_issue_before_writer(self):
+        slot, result = self.run_new_issue('## Allowed files\n- `a.txt`\n')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        calls = slot.calls_made()
+        self.assertFalse(any(line.startswith('codex ') for line in calls), calls)
+        self.assertFalse(any('workspace-write' in line for line in calls), calls)
+        self.assertIn('issue library gate:', result.stderr + slot.log.read_text())
+
+    def test_opted_profile_plan_gate_refuses_before_writer(self):
+        body = ('## Allowed files\n- `a.txt`\n\n' +
+                issue([['AST', 'ast (stdlib)', 'ast.parse', 'sup/engine/library_gate.py']]))
+        slot, result = self.run_new_issue(body)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('plan library gate:', result.stderr + slot.log.read_text())
+        calls = slot.calls_made()
+        self.assertEqual(sum(line.startswith('codex ') for line in calls), 1, calls)
+        self.assertFalse(any('workspace-write' in line for line in calls), calls)
+
+    def test_opted_profile_import_gate_refuses_before_commit_or_publish(self):
+        body = ('## Allowed files\n- `a.py`\n\n' +
+                issue([['AST', 'ast (stdlib)', 'ast.parse', 'sup/engine/library_gate.py']]))
+        plan = json.dumps({
+            'files': ['a.py'],
+            'approach': 'check the new import',
+            'reuse': 'AST parsing',
+            'tests': ['import gate'],
+            'library_admission': [
+                'AST | ast | ast.parse | Python 3.12 docs | sup/engine/library_gate.py',
+            ],
+        })
+        slot, result = self.run_new_issue(body, TEST_PLAN=plan, TEST_ACTION='unsafe_import')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('import publication gate:', result.stderr + slot.log.read_text())
+        calls = slot.calls_made()
+        self.assertTrue(any('workspace-write' in line for line in calls), calls)
+        self.assertFalse(any(line.startswith(('git push ', 'gh pr create ')) for line in calls), calls)
+
+    def test_opted_profile_gate_refuses_repair_snapshot_before_writer(self):
+        from sup.tests.test_tooling_needsfix_repair import NeedsFixRepair
+
+        repair = NeedsFixRepair('test_repair_round_pushes_same_branch_and_completes_once')
+        repair.setUp()
+        self.addCleanup(repair.doCleanups)
+        self.enable_profile_gate(repair)
+        repair.snapshot = b'# Repair issue\n\n## Allowed files\n- `allowed.txt`\n'
+        (repair.state / 'issues' / f'{repair.issue}.md').write_bytes(repair.snapshot)
+        repair.write_record()
+        result = repair.run_repair()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('issue library gate:', result.stderr + repair.log.read_text())
+        calls = repair.calls_made()
+        self.assertFalse(any(line.startswith('codex ') for line in calls), calls)
+        repair.assert_no_external_repair_mutations()
+
+    def test_profile_without_opt_in_keeps_legacy_shell_fixture(self):
+        slot, result = self.run_new_issue(
+            '## Allowed files\n- `a.txt`\n',
+            opt_in=False,
+            TEST_ACTION='allowed',
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + slot.log.read_text())
+        self.assertTrue(any('--add-label pilot:prepared' in line for line in slot.calls_made()))
 
     def test_profile_without_opt_in_keeps_legacy_issue_fixtures(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -204,9 +313,9 @@ class LibraryGateTests(unittest.TestCase):
     def test_table_and_plan_fields_share_normalization(self):
         cases = [
             (['API', 'ast (stdlib)', '`ast.parse`', 'sup/x.py'],
-             "API | ast | 'ast.parse' | receipt | sup/x.py"),
+             'API | ast | `ast.parse` | receipt | sup/x.py'),
             (['API', 'ast (stdlib)', r'ast.parse\|ast.walk', 'sup/x.py'],
-             'API | ast | ast.parseLIBGATE_ESCAPED_PIPEast.walk | receipt | sup/x.py'),
+             r'API | ast | ast.parse\|ast.walk | receipt | sup/x.py'),
         ]
         for row, plan in cases:
             with self.subTest(row=row), tempfile.TemporaryDirectory() as temp:
@@ -216,6 +325,21 @@ class LibraryGateTests(unittest.TestCase):
                 pp.write_text(json.dumps({'library_admission': [plan]}))
                 with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
                     GATE.bind_plan(ip, pp)
+        row = ['API', 'ast (stdlib)', 'x' * 280, 'sup/x.py']
+        plan = ' | '.join(['API', 'ast', 'x' * 280, 'receipt', 'sup/x.py'])
+        with self.subTest(row='normalized row over 300 characters'), tempfile.TemporaryDirectory() as temp:
+            ip, pp = Path(temp) / 'issue.md', Path(temp) / 'plan.json'
+            ip.write_text(issue([row]))
+            pp.write_text(json.dumps({'library_admission': [plan]}))
+            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+                with self.assertRaisesRegex(ValueError, '300 characters'):
+                    GATE.bind_plan(ip, pp)
+        raw = 'Need | json | ' + ('x    ' * 120) + ' | docs | a.py'
+        with self.subTest(row='raw row over 300 but normalized within limit'):
+            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+                normalized = GATE._admission().validate_admission([raw])[0]
+            self.assertGreater(len(raw), 300)
+            self.assertLessEqual(len(normalized), 300)
         with tempfile.TemporaryDirectory() as temp:
             ip, pp = Path(temp) / 'issue.md', Path(temp) / 'plan.json'
             ip.write_text(issue([['x', 'ast (stdlib)', 'x', 'x.py']]))
@@ -225,8 +349,15 @@ class LibraryGateTests(unittest.TestCase):
                     GATE.bind_plan(ip, pp)
 
     def test_stdlib_table_provider_maps_to_bare_plan_module(self):
-        self.assertEqual(GATE._required_section(issue([
-            ['AST', 'ast (stdlib)', 'ast.parse', 'sup/x.py']]))['rows'][0][1], 'ast (stdlib)')
+        row = ['AST', 'ast (stdlib)', 'ast.parse', 'sup/x.py']
+        with tempfile.TemporaryDirectory() as temp:
+            ip, pp = Path(temp) / 'issue.md', Path(temp) / 'plan.json'
+            ip.write_text(issue([row]))
+            pp.write_text(json.dumps({'library_admission': [
+                'AST | ast | ast.parse | Python 3.12 docs | sup/x.py',
+            ]}))
+            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+                GATE.bind_plan(ip, pp)
 
     def test_package_table_provider_must_match_bootstrap_version(self):
         with self.assertRaisesRegex(ValueError, 'malformed Required libraries'):
@@ -240,6 +371,11 @@ class LibraryGateTests(unittest.TestCase):
             pp.write_text(json.dumps({'library_admission': ['none | no generic logic is added']}))
             with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
                 GATE.bind_plan(ip, pp)
+                pp.write_text(json.dumps({'library_admission': [
+                    'helper | repo:sup/engine/x.py#helper | helper | docs | x.py',
+                ]}))
+                with self.assertRaisesRegex(ValueError, 'does not match Required libraries'):
+                    GATE.bind_plan(ip, pp)
             exception_issue = issue([[
                 'exception: parse this format', 'exception',
                 'candidate libraries lack recovery; spec: SPEC-2 section 1',

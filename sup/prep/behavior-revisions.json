@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "5475b249545ee677e42e86ed7df38ea1683d57de126e8b77c8e99547a14198f3",
-  "closure_sha256": "d5daa9c425445f4c6f91d4c6a2a02dba777ce60622ebb356592ae52b7db8f5bc",
+  "entry_sha256": "8ba639f8770ac6d5e366163bc4a0dc243c27bf4c7aaa6368826582750a384f95",
+  "closure_sha256": "f8413fbbb82958829b116de819212c6ffe8f0be5ed781394edc553067bd6c7ba",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -81,8 +81,8 @@
       "path": "sup/prep/mirror-escalation.sh",
       "historical_path": "sup/prep/history/mirror-escalation.sh.before",
       "historical_sha256": "43b42c015f7f6823e7ac4d2d88f00bcf5ac93df2696bb6fcec11cab43b7529e6",
-      "current_sha256": "a538267ebf9066675130dde63d312df3898dab06b36b51ef9b06e65f833d8d17",
-      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts."
+      "current_sha256": "db31412fd0b9519dfb6c4934d5042153cb27d83ed7f065b394012504e2ffd9e4",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts. Review correction: use validated CLI outputs and keep wake identity fields immutable."
     },
     {
       "path": "sup/prep/owner-grants.sh",
@@ -173,8 +173,8 @@
       "path": "sup/prep/select-work.sh",
       "historical_path": "sup/prep/history/select-work.sh.before",
       "historical_sha256": "25a8775a141cc511aa0db4985d43c75e50691aa811be9b8d3eb8421513b04d47",
-      "current_sha256": "f1d068d4c6b75922ea228ded7cf5adf7d50307a6080ce9ac8a2897a493c96156",
-      "reason": "PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence Supervisor P2 4681737339: restore main adoption behavior in Slice A; move adoption refresh and typed absent-evidence handling to Slice B. P0-12: retain typed claim class, bounded diagnostics and non-generic selection status. P0-12 Round 2: typed candidate logging and incident-bound escalation wake delivery. P0-12 Round 3: generation-bound claim outcomes, real claim exit contracts, and pending claim reconciliation. P0-12 regression repair: preserve established claim exit status 1, pass held/busy classes on an explicit stderr token, release a newly acquired lease on outcome-resolution failure, and keep isolated selector source fixtures callable. P0-12 repair: failed acquisition cleanup returns a distinct escalation result, stops candidate selection, and retains the PR and lease credentials for EXIT release. P0-12 follow-up: status 75 stops fix/adoption selection while the PR remains tracked for EXIT release; initial disposition retains its lease context and status. P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts.",
+      "current_sha256": "75ff26e04fd44e8b26ca0e8b72e13f95c8c8dea5aaf6f4c04143d4892f5ff207",
+      "reason": "PR83 P2 4579975836: initial pushes bind the tracked published head and exact result head; post-create writers use central reservation, immutable guidance, completion and exact EXIT cleanup before lease release, while strict metadata binding and published-head BLOCK handoff remain distinct. Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Explicit F15/F16/F18/F19 behavior repair; not structural equivalence Supervisor P2 4681737339: restore main adoption behavior in Slice A; move adoption refresh and typed absent-evidence handling to Slice B. P0-12: retain typed claim class, bounded diagnostics and non-generic selection status. P0-12 Round 2: typed candidate logging and incident-bound escalation wake delivery. P0-12 Round 3: generation-bound claim outcomes, real claim exit contracts, and pending claim reconciliation. P0-12 regression repair: preserve established claim exit status 1, pass held/busy classes on an explicit stderr token, release a newly acquired lease on outcome-resolution failure, and keep isolated selector source fixtures callable. P0-12 repair: failed acquisition cleanup returns a distinct escalation result, stops candidate selection, and retains the PR and lease credentials for EXIT release. P0-12 follow-up: status 75 stops fix/adoption selection while the PR remains tracked for EXIT release; initial disposition retains its lease context and status. P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts. Review correction: use validated CLI outputs and keep wake identity fields immutable.",
       "prior_current_sha256": [
         "df094c39e5919bb7d7e2da240df6ae9ba2085f8f91353f7eef7a0c9f1cb826ad",
         "57f01898216aba37dceea9579493a2b6010aa7c64b3989fe7f4ed7643aeaa079",
@@ -262,8 +262,8 @@
       "path": "sup/prep/wake-supervisor.sh",
       "historical_path": "sup/prep/history/wake-supervisor.sh.before",
       "historical_sha256": "037819ebbf0ef2f2804e4d103c37a8d88bf6505be92140bd7d57786398cc3ab2",
-      "current_sha256": "2e94b35ea809ba8dc725ab54eaca29df0b864a102d424f34e91327e7b75e19b8",
-      "reason": "Unchanged extraction baseline; historical bytes match current module P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts."
+      "current_sha256": "ac57b0f86ef6622c15b227a435693373575bdbcd9fbd251d9bd912e4515f6e1d",
+      "reason": "Unchanged extraction baseline; historical bytes match current module P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts. Review correction: use validated CLI outputs and keep wake identity fields immutable. Formatting-only split of the fixed landed runner command."
     },
     {
       "path": "sup/prep/recover-publication.sh",
@@ -277,8 +277,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "e200086a838e7864a979e4abc2e5f1a74b8ccd85c7f6a204559b78beda7708b0",
-  "wiring_delta_sha256": "5a0005c5065e17b98dbba14dfc7c3b16bb6bd575c13043ed25cc61bc8d55c027",
+  "current_wiring_sha256": "4db6b5a450c9bd6adf843cb84dd1c006049fa629a51f9c9a5218ee8b07f9bbde",
+  "wiring_delta_sha256": "843b9a00d42934328d5a493242df8bee5043ce9b164c6309c9d1bf17e0473704",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -312,7 +312,8 @@
     "e3a01609e5204237f6e8bb8ce22a663a1cdf1fdcdc1310e01969d52ae2a02c2e",
     "05c53fe5faecf712a0ca3412b049832fd20e392e3847fa812c2a4d44598a9c89",
     "a0f78f151949f06423754ad7341fd710e28504230f0de3ebffb9fb06bd6c21a2",
-    "70c7e4a73e17086812be12d4601e51e35919aa7f9e23d06b19826fdede0e4848"
+    "70c7e4a73e17086812be12d4601e51e35919aa7f9e23d06b19826fdede0e4848",
+    "5475b249545ee677e42e86ed7df38ea1683d57de126e8b77c8e99547a14198f3"
   ],
   "prior_closure_sha256": [
     "eb63c4c6194499f435827ed2542bd1fef5e0b4e3451b6a2cfe78acab50625499",
@@ -348,20 +349,21 @@
     "3b3a9e237befde888d28dedd14ea4d90bbff2f8ba803ed87ba4fa84d2b5640a0",
     "228ff4796076ff4609e716b27e0086a296f3ba0553b13d6b71d47901072de205",
     "f15f26aa8e315ad69d29e5e0b3f8ed6a1332119689b7618081506c035985dd43",
-    "55dea35e63b52ecb5f59be891f4a8f787e31745cf46a3a7af17d7573299ff8d2"
+    "55dea35e63b52ecb5f59be891f4a8f787e31745cf46a3a7af17d7573299ff8d2",
+    "d5daa9c425445f4c6f91d4c6a2a02dba777ce60622ebb356592ae52b7db8f5bc"
   ],
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "a660dbdc6b615f786f3e5789236e0d7d8bdfd36b55dd0e9b8ffbcf000c82a482"
+      "sha256": "aed722ba7aadf02aa4091763bcf88f961d66facb0efcc23f92d3523ec26d94ed"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "82da27ac0dfb3e93c4330eaced3132b629774267d64a93c611167dc7023f90a9"
+      "sha256": "eccfc91fa5cb61c64515503483e22b09201193883816f3adcb049a7fb20aec96"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "d1be5fa991f249ec33e6a7881313c36b05deaec8f2e0f37afd4276c527cf3c26"
+      "sha256": "dd720b2a474321a80e968850006230d28e382937d8ed13eadaa17c2096a6fdfe"
     }
   ]
 }

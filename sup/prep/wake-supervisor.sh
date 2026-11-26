@@ -4,19 +4,12 @@
 # The message must not contain single quotes.
 wake_sup() { # <dedupe-key> <message> [pr operation incident]
   local k=$1 m=${2//\'/} pr=${3:-} operation=${4:-} incident=${5:-} row generation attempt receipt delivery
+  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] && m="$m (from sknana)"
   if [ -n "$incident" ] && [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
-    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-      m="$m (from sknana)"
-    fi
     row=$(python3 -B "$D/sup/claim_outcomes/__init__.py" wake-begin \
-      "$S" "$pr" "$operation" "$incident" "$k" "$m" 2>/dev/null) || row=''
+      "$S" "$pr" "$operation" "$incident" "$k" "$m" --shell-fields 2>/dev/null) || row=''
     if [ -n "$row" ]; then
-      generation=$(printf '%s' "$row" | python3 -c 'import json,sys; print(json.load(sys.stdin)["generation"])' \
-        2>/dev/null) || generation=''
-      attempt=$(printf '%s' "$row" | python3 -c 'import json,sys; print(json.load(sys.stdin)["attempt"])' \
-        2>/dev/null) || attempt=''
-      delivery=$(printf '%s' "$row" | python3 -c 'import json,sys; print(json.load(sys.stdin)["delivery"])' \
-        2>/dev/null) || delivery=''
+      IFS=$'\t' read -r generation attempt delivery <<< "$row"
       [ "$delivery" = pending ] || return 0
       if [[ "$generation" =~ ^[0-9a-f]{64}$ && "$attempt" =~ ^[0-9a-f]{32}$ ]]; then
         receipt="$KW_S/wake-receipts/$generation-$attempt.json"
@@ -37,7 +30,9 @@ wake_sup() { # <dedupe-key> <message> [pr operation incident]
     fi
   fi
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-    $KW_SSH "systemd-run --user --collect --quiet /usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py sup/wake-supervisor.sh '$k' '$m (from sknana)'" > /dev/null 2>&1 || true
+    local runner_path=/home/khalid/work/baloot-autopilot3/sup/run-landed.py
+    $KW_SSH "systemd-run --user --collect --quiet /usr/bin/python3 -B \
+      $runner_path sup/wake-supervisor.sh '$k' '$m'" > /dev/null 2>&1 || true
   else
     systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
   fi

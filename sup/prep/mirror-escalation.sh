@@ -23,9 +23,9 @@ mirror_esc() {
   if [ -n "$MIRROR_INCIDENT" ] && [ "$_mirror_recorded" = 1 ]; then
     _remote_digest=$($KW_SSH "sha256sum '$KW_S/ESCALATE-$p' 2>/dev/null | cut -d' ' -f1" \
       2>/dev/null) || _remote_digest=''
-    _matches=$(python3 -B "$D/sup/claim_outcomes/__init__.py" mirror-check \
-      "$S" "$p" "$MIRROR_INCIDENT" "$_remote_digest" 2>/dev/null) || _matches=''
-    if [ "$_matches" = '{"delivered": true}' ] || [ "$_matches" = '{"delivered":true}' ]; then
+    if python3 -B "$D/sup/claim_outcomes/__init__.py" mirror-check \
+      "$S" "$p" "$MIRROR_INCIDENT" "$_remote_digest" --shell-result \
+      >/dev/null 2>&1; then
       python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$p" mirror \
         "$MIRROR_INCIDENT" record - delivered >/dev/null 2>&1 || true
     fi

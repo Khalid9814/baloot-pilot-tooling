@@ -1,26 +1,3 @@
-@@ -321,2 +732,190 @@
--+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
--@@ -50 +50 @@
-++    local remote_claim
-++    remote_claim="bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-leased-v1 '$1' sknana '$$'"
-++    remote_claim+=" '$boot' '$created'"
-++    CLAIM_LEASE_RESULT=$($KW_SSH "$remote_claim" 2>"$claim_error") || {
-++      claim_status=$?
-++      claim_capture_failure "$claim_status" "$claim_error"
-++      rm -f "$claim_error"
-++      if declare -F claim_outcome_record >/dev/null; then
-++        claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
-++      fi
-++      return 1
-++    }
-++  else
-++    CLAIM_LEASE_RESULT=$(bash "$D/sup/claim.sh" claim-repair-leased-v1 "$1" khalidWorks $$ 2>"$claim_error") || {
-++      claim_status=$?
-++      claim_capture_failure "$claim_status" "$claim_error"
-++      rm -f "$claim_error"
-++      if declare -F claim_outcome_record >/dev/null; then
-++        claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
-++      fi
 ++      return 1
 ++    }
 ++  fi
@@ -191,7 +168,7 @@
 ++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
 +@@ -49,2 +275,17 @@
 +-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +923,20 @@
+@@ -324,2 +921,20 @@
 -+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
 ++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
@@ -214,7 +191,7 @@
 +@@ -52,24 +292,0 @@
 +-root, pr = Path(sys.argv[1]), sys.argv[2]
 +-def scan():
-@@ -327,2 +944,22 @@
+@@ -327,2 +942,22 @@
 -+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
@@ -239,7 +216,7 @@
 +-        raise ValueError("required authoritative evidence missing")
 +-    return result
 +@@ -77,12 +294,55 @@
-@@ -332,6 +969,7 @@
+@@ -332,6 +967,7 @@
 -+    with (root/".claimlock.mutex").open("a") as lock:
 -+        fcntl.flock(lock,fcntl.LOCK_EX)
 -+        records = scan()
@@ -253,7 +230,7 @@
 +-    sys.exit(1)
 +-PYSNAPSHOT
 +-  then rm -f "$snapshot"; return 1; fi
-@@ -340 +978,56 @@
+@@ -340 +976,56 @@
 --from pathlib import Path
 ++    row=json.loads(Path(sys.argv[1]).read_bytes())
 ++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
@@ -311,7 +288,7 @@
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
 +@@ -90,45 +350,93 @@
-@@ -383 +1076,96 @@
+@@ -383 +1074,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -409,7 +386,7 @@
 ++sys.exit(0 if valid else 1)
 ++PYWRITERFINISHED
 ++}
-@@ -391 +1179,87 @@
+@@ -391 +1177,87 @@
 -@@ -133,2 +133,2 @@
 +@@ -0,0 +1,4 @@
 ++# LIBRARY_ADMISSION: archive validation | PyYAML@6.0.1 | yaml.safe_load |
@@ -498,10 +475,10 @@
 ++    fi
 ++    return 0
 +@@ -133,2 +192,2 @@
-@@ -396 +1270 @@
+@@ -396 +1268 @@
 -@@ -136 +136 @@
 +@@ -136 +195 @@
-@@ -401 +1275,55 @@
+@@ -401 +1273,52 @@
 -@@ -113 +113 @@
 +@@ -1 +1 @@
 +-trap 'capture_existing_exit; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
@@ -513,82 +490,11 @@
 ++    claim_pr "$1" && fixpr=$1
 ++  }
 ++fi
-+@@ -89,0 +96,39 @@
++@@ -89,0 +96,36 @@
 ++_reconcile_pending_wakes() {
 ++  if declare -F KW_SSH >/dev/null; then KW_SSH=KW_SSH; fi
-++  _wake_rows=$(python3 -B "$D/sup/claim_outcomes/__init__.py" pending-wakes "$S" 2>/dev/null) || return 0
+++  _wake_rows=$(python3 -B "$D/sup/claim_outcomes/__init__.py" pending-wakes \
+++    "$S" --shell-lines 2>/dev/null) || return 0
 ++  _wake_count=0
 ++  while IFS=$'\t' read -r _pr _incident _generation _attempt _key _digest; do
 ++    [ -n "$_pr" ] || continue
-++    _wake_count=$((_wake_count + 1))
-++    [ "$_wake_count" -le 10 ] || break
-++    _receipt="$KW_S/wake-receipts/$_generation-$_attempt.json"
-++    if declare -F KW_SSH >/dev/null; then
-++      _raw=$($KW_SSH "cat -- '$_receipt'" 2>/dev/null) || _raw=''
-++    else
-++      _raw=$(timeout 20 $KW_SSH "cat -- '$_receipt'" 2>/dev/null) || _raw=''
-++    fi
-++    _status=$(printf '%s' "$_raw" | python3 -B "$D/sup/claim_outcomes/__init__.py" \
-++      wake-check --stdin "$_generation" "$_attempt" "$_key" "$_digest" 2>/dev/null) || _status=''
-++    case "$_status" in
-++      *'"status": "success"'*|*'"status":"success"'*)
-++        python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
-++          record - delivered >/dev/null 2>&1 || true ;;
-++      *'"status": "failure"'*|*'"status":"failure"'*)
-++        python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
-++          record - reconciled 'wake receipt failure' >/dev/null 2>&1 || true ;;
-++    esac
-++  done < <(printf '%s' "$_wake_rows" | python3 -c '
-++import json
-++import sys
-++for row in json.load(sys.stdin):
-++    fields = ("pr", "incident", "identity", "wake_attempt", "wake_key", "wake_message_sha256")
-++    print("\t".join(str(row.get(field, "")) for field in fields))
-++' 2>/dev/null)
-++}
-++if [ "${BALOOT_HOST:-khalidWorks}" = sknana ] && \
-++  [ -f "$D/sup/claim_outcomes/__init__.py" ] && [ -f "$S/claim-outcomes.sqlite3" ]; then
-++  export D S KW_S BALOOT_HOST KW_SSH
-++  export -f _reconcile_pending_wakes
-++  if declare -F KW_SSH >/dev/null; then export -f KW_SSH; fi
-++  timeout 30 bash -c _reconcile_pending_wakes >/dev/null 2>&1 || true
-++fi
-+@@ -104 +149,2 @@
-+-  if claim_pr "$cand"; then fixpr=$cand; WRITER_RECOVERY=$_recovery
-++  if select_claim_candidate "$cand"; then
-++    WRITER_RECOVERY=$_recovery
-+@@ -113 +159 @@
-@@ -404 +1332,32 @@
--@@ -190,7 +190 @@
-+@@ -118,2 +164,8 @@
-+-    break; fi
-+-  log "PR #$cand is claimed by another slot/host; trying the next"
-++    break
-++  else
-++    _claim_status=$?
-++    if [ "$_claim_status" = 75 ]; then
-++      claim_selection_stop=1
-++      break
-++    fi
-++  fi
-+@@ -120,0 +173 @@
-++[ "${claim_selection_stop:-0}" = 1 ] && exit 0
-+@@ -136 +189 @@
-+-  cnt=$(cat "$S/fixcount-$fixpr" 2>/dev/null || echo 0)
-++  cnt=$(repair_count_current "$fixpr") || { log "PR #$fixpr: central accounting unavailable or adoption required"; exit 0; }
-+@@ -155,4 +208,7 @@
-+-  # Lesson 143 (#1695: guidance consumed by a round on sknana stayed "unconsumed" on khalidWorks and re-armed the agent): guidance
-+-  # older than the latest fix round (fixcount-<pr> is rewritten every round, on the host that ran it, and synced) was already used.
-+-  if [ -n "$_infra_only" ] && [ -s "$S/guidance-$fixpr.md" ] && { [ ! -e "$S/fixcount-$fixpr" ] || [ "$S/guidance-$fixpr.md" -nt "$S/fixcount-$fixpr" ]; }; then  # unconsumed guidance
-+-    _infra_only=""; log "PR #$fixpr: infrastructure-only evidence, but newer supervisor guidance is waiting; the agent runs"
-++  # Guidance consumption follows the centrally reserved content digest, never
-++  # the local projection's write/replication time. It cannot extend the ceiling.
-++  if [ -n "$_infra_only" ]; then
-++    _guidance_pending=$(repair_guidance_pending "$fixpr") || exit 0
-++    if [ "$_guidance_pending" = 1 ]; then
-++      _infra_only=""; log "PR #$fixpr: infrastructure-only evidence, but new central guidance content is waiting; the agent runs"
-++    fi
-+@@ -176 +232 @@
-+-    echo "$fixpr split-checkpoint rounds=$cnt limit=$_lim: SPLIT (owner rule lesson 132) $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
-++    repair_checkpoint "$fixpr" round-limit "$S/evidence-$fixpr.md" || exit 1
-+@@ -190,7 +246 @@

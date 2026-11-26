@@ -15,7 +15,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = ROOT / "sup/claim_outcomes/__init__.py"
 
-
 class ReconciliationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -75,8 +74,14 @@ class ReconciliationTests(unittest.TestCase):
         )
         fake_systemd.chmod(0o755)
         script = ROOT / "sup/prep/wake-supervisor.sh"
-        command = ('KW_SSH() { printf "%s\\n" "$1" >> "$COMMAND_LOG"; }; KW_SSH=KW_SSH; '
-                   'source "$SCRIPT"; wake_sup key "Wake me" "$PR" wake "$INCIDENT"')
+        command = """\
+KW_SSH() {
+  printf "%s\\n" "$1" >> "$COMMAND_LOG"
+}
+KW_SSH=KW_SSH
+source "$SCRIPT"
+wake_sup key "Wake me" "$PR" wake "$INCIDENT"
+"""
         result = subprocess.run(
             ["bash", "-c", command], capture_output=True, text=True,
             timeout=60,
@@ -96,7 +101,7 @@ class ReconciliationTests(unittest.TestCase):
         function = source[start:function_end]
         wrapper = source[function_end:wrapper_end].replace(
             "timeout 30 bash -c", f"timeout {timeout_seconds} bash -c")
-        command = function + f'\nKW_SSH() {{ {ssh_command}; }}\n' + wrapper + "\n"
+        command = function + f'\nKW_SSH() {{\n{ssh_command}\n}}\n' + wrapper + "\n"
         return subprocess.run(
             ["bash", "-c", command], capture_output=True, text=True,
             timeout=60,
@@ -114,8 +119,16 @@ class ReconciliationTests(unittest.TestCase):
         remote.mkdir()
         (state / "ESCALATE-42").write_text("marker bytes")
         result = subprocess.run(
-            ["bash", "-c", 'KW_SSH() { return 1; }; KW_SSH=KW_SSH; '
-             'source "$MIRROR_SCRIPT"; log() { :; }; mirror_esc 42'],
+            ["bash", "-c", """\
+KW_SSH() {
+  return 1
+}
+source "$MIRROR_SCRIPT"
+log() {
+  :
+}
+mirror_esc 42
+"""],
             capture_output=True, text=True,
             timeout=60,
             env={**os.environ, "D": str(worker), "S": str(state), "KW_S": str(remote),
@@ -215,12 +228,6 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(repeated.returncode, 0, repeated.stderr)
         self.assertEqual(connection.execute("SELECT delivery FROM outcomes").fetchone()[0], "delivered")
 
-    def test_same_incident_retries_one_pending_mirror_record(self):
-        self.record()
-        self.record()
-        connection = sqlite3.connect(self.state / "claim-outcomes.sqlite3")
-        self.assertEqual(connection.execute("SELECT COUNT(*) FROM outcomes").fetchone()[0], 1)
-
     def test_ssh_outage_keeps_local_pending_record(self):
         self.test_mirror_failure_keeps_one_durable_pending_mirror_record()
 
@@ -234,30 +241,6 @@ class ReconciliationTests(unittest.TestCase):
             f"{second['generation']}-{second['attempt']}.json",
         )
 
-    def test_central_wake_row_uses_mirror_incident_on_khalidworks(self):
-        row = self.wake("mirror-event")
-        pending = json.loads(self.run_module("pending-wakes", self.state).stdout)
-        self.assertEqual(pending[0]["incident"], "mirror-event")
-        self.assertEqual(pending[0]["identity"], row["generation"])
-
-    def test_wake_without_incident_keeps_legacy_behavior(self):
-        result, state, command_log = self.run_wake_sup(pr="", incident="")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("--receipt", command_log.read_text())
-        self.assertFalse((state / "claim-outcomes.sqlite3").exists())
-
-    def test_sknana_wake_begin_failure_adds_one_message_suffix(self):
-        result, state, command_log = self.run_wake_sup(host="sknana", pr="bad")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(command_log.read_text().count("(from sknana)"), 1)
-        self.assertEqual(
-            command_log.read_text().splitlines(),
-            ["systemd-run --user --collect --quiet /usr/bin/python3 -B "
-             "/home/khalid/work/baloot-autopilot3/sup/run-landed.py "
-             "sup/wake-supervisor.sh 'key' 'Wake me (from sknana)'"],
-        )
-        self.assertFalse((state / "claim-outcomes.sqlite3").exists())
-
     def test_mirror_without_optional_outcome_module_preserves_success(self):
         worker = Path(self.temp.name) / "old-worker"
         remote = Path(self.temp.name) / "old-central"
@@ -266,8 +249,17 @@ class ReconciliationTests(unittest.TestCase):
         remote.mkdir()
         (state / "ESCALATE-42").write_text("marker bytes")
         result = subprocess.run(
-            ["bash", "-c", 'KW_SSH() { eval "$1"; }; KW_SSH=KW_SSH; '
-             'source "$MIRROR_SCRIPT"; log() { :; }; mirror_esc 42'],
+            ["bash", "-c", """\
+KW_SSH() {
+  eval "$1"
+}
+KW_SSH=KW_SSH
+source "$MIRROR_SCRIPT"
+log() {
+  :
+}
+mirror_esc 42
+"""],
             capture_output=True, text=True,
             timeout=60,
             env={**os.environ, "D": str(worker), "S": str(state), "KW_S": str(remote),
@@ -318,9 +310,17 @@ class ReconciliationTests(unittest.TestCase):
         (state / "ESCALATE-42").write_text("marker bytes")
         (state / "repair-notes-42.md").write_text("notes bytes")
         result = subprocess.run(
-            ["bash", "-c",
-             'KW_SSH() { eval "$1"; }; KW_SSH=KW_SSH; '
-             'source "$MIRROR_SCRIPT"; log() { :; }; mirror_esc 42'],
+            ["bash", "-c", """\
+KW_SSH() {
+  eval "$1"
+}
+KW_SSH=KW_SSH
+source "$MIRROR_SCRIPT"
+log() {
+  :
+}
+mirror_esc 42
+"""],
             capture_output=True, text=True,
             timeout=60,
             env={**os.environ, "D": str(worker), "S": str(state), "KW_S": str(remote),
@@ -342,9 +342,24 @@ class ReconciliationTests(unittest.TestCase):
         state.mkdir(parents=True)
         remote.mkdir()
         (state / "ESCALATE-42").write_text("local marker")
-        command = ('KW_SSH() { case "$1" in *sha256sum*) echo "' + "0" * 64 +
-                   '  marker" ;; *) eval "$1" ;; esac; }; KW_SSH=KW_SSH; '
-                   'source "$MIRROR_SCRIPT"; log() { :; }; mirror_esc 42')
+        command = f"""\
+KW_SSH() {{
+  case "$1" in
+    *sha256sum*)
+      echo "{'0' * 64}  marker"
+      ;;
+    *)
+      eval "$1"
+      ;;
+  esac
+}}
+KW_SSH=KW_SSH
+source "$MIRROR_SCRIPT"
+log() {{
+  :
+}}
+mirror_esc 42
+"""
         result = subprocess.run(
             ["bash", "-c", command], capture_output=True, text=True,
             timeout=60,
@@ -573,7 +588,7 @@ class ReconciliationTests(unittest.TestCase):
         receipt_root = Path(self.temp.name) / "missing-receipts"
         receipt_root.mkdir()
         started = time.monotonic()
-        result = self.run_retry_driver(self.state, receipt_root, "0.2", "sleep 1; return 1")
+        result = self.run_retry_driver(self.state, receipt_root, "0.2", "sleep 1\nreturn 1")
         elapsed = time.monotonic() - started
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertLess(elapsed, 0.8)

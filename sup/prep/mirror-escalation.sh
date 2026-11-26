@@ -1,8 +1,11 @@
 mirror_esc() {
-  local p=$1 MIRROR_INCIDENT='' _mirror_recorded='' _remote_digest=''
+  local p=$1 _mirror_recorded='' _remote_digest=''
   local _mirror_result='' _mirror_delivered=''
+  # Deliberate global: select-work.sh reads this incident after mirror_esc returns.
+  MIRROR_INCIDENT=''
   if [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
     MIRROR_INCIDENT=$(python3 -B "$D/sup/claim_outcomes/__init__.py" new-incident 2>/dev/null) || MIRROR_INCIDENT=''
+    MIRROR_INCIDENT=$(printf '%s' "$MIRROR_INCIDENT" | jq -er . 2>/dev/null) || MIRROR_INCIDENT=''
   fi
   [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
   [[ "$p" =~ ^[1-9][0-9]*$ ]] || return 1

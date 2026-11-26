@@ -1,3 +1,15 @@
+++      claim_capture_failure "$claim_status" "$claim_error"
+++      rm -f "$claim_error"
+++      if declare -F claim_outcome_record >/dev/null; then
+++        claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
+++      fi
+++      return 1
+++    }
+++  fi
+++  rm -f "$claim_error"
+++  CLAIM_OUTCOME=claimed
+++  local -a lease_values
+++  local lease_lines
 ++  lease_lines=$(printf '%s' "$CLAIM_LEASE_RESULT" | python3 -c '
 ++import json
 ++import sys
@@ -161,7 +173,7 @@
 ++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
 +@@ -49,2 +275,17 @@
 +-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +935,20 @@
+@@ -324,2 +947,20 @@
 -+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
 ++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
@@ -184,7 +196,7 @@
 +@@ -52,24 +292,0 @@
 +-root, pr = Path(sys.argv[1]), sys.argv[2]
 +-def scan():
-@@ -327,2 +956,22 @@
+@@ -327,2 +968,22 @@
 -+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
@@ -209,7 +221,7 @@
 +-        raise ValueError("required authoritative evidence missing")
 +-    return result
 +@@ -77,12 +294,55 @@
-@@ -332,6 +981,7 @@
+@@ -332,6 +993,7 @@
 -+    with (root/".claimlock.mutex").open("a") as lock:
 -+        fcntl.flock(lock,fcntl.LOCK_EX)
 -+        records = scan()
@@ -223,7 +235,7 @@
 +-    sys.exit(1)
 +-PYSNAPSHOT
 +-  then rm -f "$snapshot"; return 1; fi
-@@ -340 +990,56 @@
+@@ -340 +1002,56 @@
 --from pathlib import Path
 ++    row=json.loads(Path(sys.argv[1]).read_bytes())
 ++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
@@ -281,7 +293,7 @@
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
 +@@ -90,45 +350,93 @@
-@@ -383 +1088,96 @@
+@@ -383 +1100,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -379,7 +391,7 @@
 ++sys.exit(0 if valid else 1)
 ++PYWRITERFINISHED
 ++}
-@@ -391 +1191,87 @@
+@@ -391 +1203,87 @@
 -@@ -133,2 +133,2 @@
 +@@ -0,0 +1,4 @@
 ++# LIBRARY_ADMISSION: archive validation | PyYAML@6.0.1 | yaml.safe_load |
@@ -468,10 +480,10 @@
 ++    fi
 ++    return 0
 +@@ -133,2 +192,2 @@
-@@ -396 +1282 @@
+@@ -396 +1294 @@
 -@@ -136 +136 @@
 +@@ -136 +195 @@
-@@ -401 +1287,69 @@
+@@ -401 +1299,69 @@
 -@@ -113 +113 @@
 +@@ -1 +1 @@
 +-trap 'capture_existing_exit; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
@@ -507,15 +519,3 @@
 ++      _raw=$($KW_SSH "cat -- '$_receipt'" 2>/dev/null) || _raw=''
 ++    else
 ++      _raw=$(timeout 20 $KW_SSH "cat -- '$_receipt'" 2>/dev/null) || _raw=''
-++    fi
-++    _receipt_result=$(printf '%s' "$_raw" | python3 -B "$D/sup/claim_outcomes/__init__.py" \
-++      wake-check --stdin "$_generation" "$_attempt" "$_key" "$_digest" 2>/dev/null) || _receipt_result=''
-++    _receipt_status=$(printf '%s' "$_receipt_result" | python3 -c '
-++import json
-++import sys
-++row = json.load(sys.stdin)
-++print(row.get("status", "") if row.get("valid") else "")
-++' 2>/dev/null) || _receipt_status=''
-++    if [ "$_receipt_status" = success ]; then
-++        python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
-++          record - delivered >/dev/null 2>&1 || true

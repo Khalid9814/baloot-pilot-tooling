@@ -126,7 +126,7 @@ row = json.load(sys.stdin)
 print(row.get("status", "") if row.get("valid") else "")
 ' 2>/dev/null) || _receipt_status=''
     if [ "$_receipt_status" = success ]; then
-        python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
+      python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
           record - delivered >/dev/null 2>&1 || true
     elif [ "$_receipt_status" = failure ]; then
       python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \

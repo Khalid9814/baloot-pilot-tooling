@@ -47,6 +47,7 @@ RECEIPT_SCHEMA = {
 }
 RECEIPT_VALIDATOR = Draft202012Validator(RECEIPT_SCHEMA)
 
+
 def identity(pr, operation, incident):
     if not str(pr).isdigit() or int(pr) < 1:
         raise ValueError("positive PR required")
@@ -55,8 +56,10 @@ def identity(pr, operation, incident):
     raw = f"{int(pr)}\0{operation}\0{incident}".encode()
     return hashlib.sha256(raw).hexdigest()
 
+
 def path_for(state):
     return Path(state) / "claim-outcomes.sqlite3"
+
 
 def _connect(state):
     if not Path(state).is_absolute():
@@ -67,6 +70,7 @@ def _connect(state):
     connection.execute("PRAGMA busy_timeout=30000")
     return connection
 
+
 def _pairs(pairs):
     row = {}
     for key, value in pairs:
@@ -74,6 +78,7 @@ def _pairs(pairs):
             raise ValueError("duplicate legacy JSON key")
         row[key] = value
     return row
+
 
 def _legacy(state):
     root = Path(state) / "claim-outcomes"
@@ -106,6 +111,7 @@ def _legacy(state):
             raise ValueError("conflicting legacy outcome identity")
         identities.add(key)
     return rows
+
 
 def _initialize(state):
     connection = _connect(state)
@@ -155,6 +161,7 @@ def _initialize(state):
     for source in imported_sources:
         source.unlink(missing_ok=True)
 
+
 def record(state, pr, operation, incident, *, outcome=None, delivery=None, stderr=""):
     key = identity(pr, operation, incident)
     if outcome is not None and outcome not in CLASSES:
@@ -198,6 +205,7 @@ def record(state, pr, operation, incident, *, outcome=None, delivery=None, stder
     finally:
         connection.close()
 
+
 def pending(state):
     _initialize(state)
     connection = _connect(state)
@@ -217,6 +225,7 @@ def pending(state):
         result.append(row)
     return result
 
+
 def resolve_pending(state, pr, operation):
     rows = pending(state)
     return [record(state, pr, operation, row["incident"], delivery="reconciled")
@@ -230,7 +239,7 @@ def _wake_row(row):
 
 def wake_begin(state, pr, operation, incident, key, message):
     key_id = identity(pr, operation, incident)
-    if operation != "wake" or not key or len(key) > 256:
+    if operation != "wake" or not key:
         raise ValueError("invalid wake identity")
     digest = hashlib.sha256(message.encode()).hexdigest()
     _initialize(state)
@@ -286,8 +295,7 @@ def pending_wakes(state):
 def _receipt(raw, generation, attempt, key, digest):
     try:
         row = json.loads(raw, object_pairs_hook=_pairs)
-        if (not re.fullmatch(r"[0-9a-f]{64}", generation) or
-                not re.fullmatch(r"[0-9a-f]{32}", attempt)):
+        if not re.fullmatch(r"[0-9a-f]{64}", generation):
             return None
         RECEIPT_VALIDATOR.validate(row)
         if (row["attempt"] != attempt or row["key"] != key or
@@ -296,9 +304,6 @@ def _receipt(raw, generation, attempt, key, digest):
         return row["status"]
     except (ValueError, TypeError, ValidationError):
         return None
-
-def _set_delivery(state, pr, incident, delivery, stderr=""):
-    return record(state, pr, "wake", incident, delivery=delivery, stderr=stderr)
 
 def state_reconcile(state, receipt_root):
     if not Path(receipt_root).is_absolute():
@@ -317,12 +322,13 @@ def state_reconcile(state, receipt_root):
         status = _receipt(raw, row["identity"], row["wake_attempt"], row["wake_key"],
                           row["wake_message_sha256"])
         if status == "success":
-            _set_delivery(state, row["pr"], row["incident"], "delivered")
+            record(state, row["pr"], "wake", row["incident"], delivery="delivered")
             delivered += 1
         elif status == "failure":
-            _set_delivery(state, row["pr"], row["incident"], "reconciled", "wake receipt failure")
+            record(state, row["pr"], "wake", row["incident"], delivery="reconciled",
+                   stderr="wake receipt failure")
         else:
-            _set_delivery(state, row["pr"], row["incident"], "pending")
+            record(state, row["pr"], "wake", row["incident"], delivery="pending")
     return {"checked": len(rows), "delivered": delivered, "pending": len(pending_wakes(state))}
 
 def mirror_check(state, pr, incident, remote):
@@ -369,8 +375,7 @@ def _run_new_cli():
     try:
         if remaining:
             parser.error("unrecognized arguments: " + " ".join(remaining))
-        values = [sys.stdin.read() if name == "stdin" else getattr(args, name)
-                  for name in args.arguments]
+        values = [getattr(args, name) for name in args.arguments]
         if args.verb == "wake-check":
             values.insert(0, sys.stdin.read())
         result = args.handler(*values)

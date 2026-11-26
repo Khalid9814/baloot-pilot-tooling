@@ -526,7 +526,7 @@
     "name": "poll_once",
     "original_sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
     "adapted_sha256": "078bdabf6ed63518ea2139e31199d277d8347e9e5fbfb8fefb1cf778e0bfb9ee",
-    "reason": "Issue #493: keep intake short, sync wait=False clarification, and join only tasks submitted by this poll."
+    "reason": "Issue #493: keep intake short, sync wait=False clarification, and join only this poll's tasks."
   },
   {
     "entry": "sup/owner_telegram.py",

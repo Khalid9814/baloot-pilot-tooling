@@ -221,16 +221,19 @@ def admission_action(argv):
         mode = {'required-issue': 'issue', 'required-plan': 'plan',
                 'required-imports': 'imports'}[action]
         result = module.action([mode, *args])
-        if action == 'required-imports' and os.environ.get('PILOT_REQUIRE_NAMED_TESTS') == '1':
-            gate = _named_test_gate()
-            report = gate.check(args[0], os.environ['CAP_BASE'], args[2],
-                                Path(os.environ['RUN']) / 'issue.md')
-            _write_named_test_result(report)
-            if report['state'] == 'refuse':
-                names = ', '.join(_format_missing(item) for item in report['missing'])
-                reason = report.get('refusal_reason', 'named test requirements missing')
-                print(reason + (': ' + names if names else ''), file=sys.stderr)
-                return 1
+        if action == 'required-imports':
+            if os.environ.get('PILOT_REQUIRE_NAMED_TESTS') == '1':
+                gate = _named_test_gate()
+                report = gate.check(args[0], os.environ['CAP_BASE'], args[2],
+                                    Path(os.environ['RUN']) / 'issue.md')
+                _write_named_test_result(report)
+                if report['state'] == 'refuse':
+                    names = ', '.join(_format_missing(item) for item in report['missing'])
+                    reason = report.get('refusal_reason', 'named test requirements missing')
+                    print(reason + (': ' + names if names else ''), file=sys.stderr)
+                    return 1
+            else:
+                print('named test gate: named_test_gate_disabled', file=sys.stderr)
         return result
     if action == 'schema':
         print(planner_schema())
@@ -370,7 +373,7 @@ def _named_test_gate():
     git_spec = importlib.util.spec_from_file_location('named_test_library_gate', git_path)
     git_module = importlib.util.module_from_spec(git_spec)
     git_spec.loader.exec_module(git_module)
-    module.configure_git(git_module.GIT_PREFIX, git_module._git)
+    module.configure_git(git_module._git)
     return module
 
 
@@ -388,6 +391,8 @@ def _write_named_test_result(report):
         lines.append(report['refusal_reason'])
     lines.extend('- ' + _format_missing(item) for item in missing)
     feedback.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    if report.get('source_table_status') == 'no_named_test_table':
+        print('named test gate: no_named_test_table', file=sys.stderr)
     (run / 'named-test-report.json').write_text(
         json.dumps(report, sort_keys=True) + '\n', encoding='utf-8')
 
@@ -399,6 +404,7 @@ def _publish_named_test_check(run=None):
                   'requirements': [], 'matching_definitions': [], 'missing': []}
         (run / 'named-test-report.json').write_text(
             json.dumps(report, sort_keys=True) + '\n', encoding='utf-8')
+        print('named test gate: named_test_gate_disabled', file=sys.stderr)
         return
     report = _named_test_gate().check(
         Path.cwd(), os.environ['CAP_BASE'], os.environ['PUSH_COMMIT'], run / 'issue.md')

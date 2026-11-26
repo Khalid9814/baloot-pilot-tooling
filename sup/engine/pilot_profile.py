@@ -71,7 +71,7 @@ def parse(text, name):
             and values['PILOT_REQUIRE_REQUIRED_LIBRARIES'] != '1'):
         raise ProfileError(f'{name}: PILOT_REQUIRE_REQUIRED_LIBRARIES must be 1')
     if ('PILOT_REQUIRE_NAMED_TESTS' in values
-            and values['PILOT_REQUIRE_NAMED_TESTS'] not in ('0', '1')):
+            and re.fullmatch(r'[01]', values['PILOT_REQUIRE_NAMED_TESTS']) is None):
         raise ProfileError(f'{name}: PILOT_REQUIRE_NAMED_TESTS must be 0 or 1')
     values['PILOT_OWNER_CHANNEL'] = channel
     return values

@@ -25,7 +25,7 @@ gate = load('tooling_testgate', ENGINE / 'tooling_testgate.py')
 admission = load('tooling_admission', ENGINE / 'tooling_admission.py')
 profile = load('pilot_profile', ENGINE / 'pilot_profile.py')
 library_gate = load('library_gate', ENGINE / 'library_gate.py')
-gate.configure_git(library_gate.GIT_PREFIX, library_gate._git)
+gate.configure_git(library_gate._git)
 
 
 class NamedTestParser(unittest.TestCase):
@@ -62,6 +62,16 @@ class NamedTestParser(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'malformed name'):
             self.parse('Named test', [('', '')])
 
+    def test_raw_row_cell_count_refuses_markdown_padding_and_truncation(self):
+        malformed = (
+            '| Named test |\n|---|\n| test_a | test_b |\n',
+            '| Named test | Note |\n|---|---|\n| test_a |\n',
+        )
+        for text in malformed:
+            with self.subTest(text=text), self.assertRaisesRegex(
+                    ValueError, 'malformed rows'):
+                gate.parse_requirements(text)
+
     def test_ambiguous_header_and_file_columns_refuse(self):
         with self.assertRaisesRegex(ValueError, 'ambiguous'):
             gate.parse_requirements('| Named test | Required test |\n|---|---|\n| test_a | test_b |')
@@ -78,6 +88,10 @@ class NamedTestParser(unittest.TestCase):
                          '| test_a | sup/tests/a.py |\n| test_a | |\n')
         with self.assertRaisesRegex(ValueError, 'duplicate conflict'):
             gate.parse_requirements(unconstrained)
+        mixed_existing = ('| Named test |\n|---|\n'
+                          '| existing: test_a |\n| test_a |\n')
+        with self.assertRaisesRegex(ValueError, 'duplicate conflict'):
+            gate.parse_requirements(mixed_existing)
 
     def test_identical_duplicate_rows_collapse(self):
         result = gate.parse_requirements(
@@ -194,6 +208,102 @@ print(git('rev-parse', 'HEAD'))
             issue_path.write_text(issue, encoding='utf-8')
             report = gate.check(root, base_sha, candidate_sha, issue_path)
             return report
+
+    def required_imports_fixture(self, named_tests):
+        directory = tempfile.TemporaryDirectory()
+        root = Path(directory.name)
+
+        def git(*args):
+            return subprocess.run(['git', *args], cwd=root, check=True,
+                                  capture_output=True, text=True, timeout=10).stdout.strip()
+
+        git('init', '-q')
+        git('config', 'user.name', 'test')
+        git('config', 'user.email', 'test@example.invalid')
+        (root / 'README').write_text('fixture\n', encoding='utf-8')
+        git('add', '.')
+        git('commit', '-qm', 'base')
+        base = git('rev-parse', 'HEAD')
+        test_file = root / 'sup' / 'tests' / 'sample.py'
+        test_file.parent.mkdir(parents=True)
+        test_file.write_text('class Sample:\n    pass\n', encoding='utf-8')
+        git('add', '.')
+        git('commit', '-qm', 'candidate')
+        candidate = git('rev-parse', 'HEAD')
+        changed = root / 'changed-files'
+        changed.write_bytes(b'sup/tests/sample.py\0')
+        run = root / 'run'
+        run.mkdir()
+        (run / 'issue.md').write_text(named_tests, encoding='utf-8')
+        return directory, root, base, candidate, changed, run
+
+    def run_required_imports(self, root, base, candidate, changed):
+        return admission.admission_action([
+            'tooling_admission.py', 'admission', 'required-imports',
+            str(root), base, candidate, str(changed),
+        ])
+
+    def test_required_imports_refuses_missing_named_test(self):
+        fixture = self.required_imports_fixture(
+            '| Named test |\n|---|\n| test_missing |\n')
+        directory, root, base, candidate, changed, run = fixture
+        self.addCleanup(directory.cleanup)
+        output = io.StringIO()
+        env = {'RUN': str(run), 'CAP_BASE': base,
+               'PILOT_REQUIRE_NAMED_TESTS': '1'}
+        with mock.patch.dict(os.environ, env, clear=False):
+            with redirect_stdout(output), mock.patch('sys.stderr', new_callable=io.StringIO) as error:
+                result = self.run_required_imports(root, base, candidate, changed)
+        self.assertEqual(result, 1)
+        self.assertIn('test_missing', error.getvalue())
+        feedback = (run / 'named-test-feedback.md').read_text(encoding='utf-8')
+        self.assertIn('test_missing', feedback)
+
+    def test_required_imports_disabled_by_default(self):
+        fixture = self.required_imports_fixture(
+            '| Named test |\n|---|\n| test_missing |\n')
+        directory, root, base, candidate, changed, run = fixture
+        self.addCleanup(directory.cleanup)
+        for value in (None, '0'):
+            env = {'RUN': str(run), 'CAP_BASE': base}
+            if value is not None:
+                env['PILOT_REQUIRE_NAMED_TESTS'] = value
+            with self.subTest(value=value), mock.patch.dict(os.environ, env, clear=False):
+                if value is None:
+                    os.environ.pop('PILOT_REQUIRE_NAMED_TESTS', None)
+                with mock.patch('sys.stderr', new_callable=io.StringIO) as error:
+                    result = self.run_required_imports(root, base, candidate, changed)
+                self.assertEqual(result, 0)
+                self.assertIn('named_test_gate_disabled', error.getvalue())
+
+    def test_no_named_test_table_status_is_logged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = {'state': 'pass', 'source_table_status': 'no_named_test_table',
+                      'requirements': [], 'matching_definitions': [], 'missing': []}
+            with mock.patch.dict(os.environ, {'RUN': directory}, clear=False):
+                with mock.patch('sys.stderr', new_callable=io.StringIO) as error:
+                    admission._write_named_test_result(report)
+            self.assertIn('no_named_test_table', error.getvalue())
+
+    def test_check_malformed_table_refuses_closed(self):
+        malformed = (
+            '| Named test |\n|---|\n| test_a | test_b |\n',
+            '| Named test | Note |\n|---|---|\n| test_a |\n',
+        )
+        for issue in malformed:
+            with self.subTest(issue=issue):
+                with tempfile.TemporaryDirectory() as directory:
+                    issue_path = Path(directory) / 'issue.md'
+                    issue_path.write_text(issue, encoding='utf-8')
+                    report = gate.check(directory, 'base', 'candidate', issue_path)
+                self.assertEqual(report['state'], 'refuse')
+                self.assertIn('malformed rows', report['refusal_reason'])
+
+    def test_utf8_bom_does_not_turn_valid_test_into_syntax_error(self):
+        report = self.candidate(
+            {}, {'sup/tests/a.py': '\ufeffclass Case(Base):\n    def test_value(self): pass\n'},
+            '| Named test |\n|---|\n| test_value |\n')
+        self.assertEqual(report['state'], 'pass')
 
     def test_expected_file_restricts_definition(self):
         report = self.candidate(

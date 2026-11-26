@@ -7,29 +7,26 @@
 #   ast.parse, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef |
 #   Python 3.12 Library Reference, ast, checked 2026-11-26 |
 #   sup/engine/tooling_testgate.py |
-# LIBRARY_ADMISSION: Candidate changed-file inventory and tree reads | subprocess |
-#   subprocess.run(argv) for diff --name-status --no-renames --ignore-submodules=none -z, show <treeish>:<path> |
-#   Python 3.12 Library Reference, subprocess, checked 2026-11-26 |
+# LIBRARY_ADMISSION: Candidate changed-file inventory and tree reads | repo library_gate._git |
+#   injected _git(root, *args) for diff, ls-tree, and show |
+#   source receipt sup/engine/library_gate.py current candidate, checked 2026-11-26 |
 #   sup/engine/tooling_testgate.py |
 import ast
-import json
 from pathlib import Path, PurePosixPath
 
 from markdown_it import MarkdownIt
 
 HEADERS = {'named test', 'required test', 'named test method'}
-GIT_PREFIX = None
 _GIT = None
 
 
-def configure_git(prefix, git_function):
-    global GIT_PREFIX, _GIT
-    GIT_PREFIX = prefix
+def configure_git(git_function):
+    global _GIT
     _GIT = git_function
 
 
 def _git(root, *args):
-    if GIT_PREFIX is None or _GIT is None:
+    if _GIT is None:
         raise ValueError('named test Git helper unavailable')
     return _GIT(root, *args)
 
@@ -42,6 +39,7 @@ def _table_rows(tokens, start):
     rows = []
     current = None
     header_flags = []
+    source_maps = []
     for token in tokens[start:]:
         if token.type == 'table_close':
             break
@@ -49,12 +47,33 @@ def _table_rows(tokens, start):
             current = []
             rows.append(current)
             header_flags.append(False)
+            source_maps.append(token.map)
         elif token.type in ('th_open', 'td_open') and current is not None:
             if token.type == 'th_open':
                 header_flags[-1] = True
         elif token.type == 'inline' and current is not None:
             current.append(_plain(token.content))
-    return rows, header_flags
+    return rows, header_flags, source_maps
+
+
+def _raw_cell_count(line):
+    pipes = 0
+    backslashes = 0
+    positions = []
+    for index, char in enumerate(line):
+        if char == '|' and backslashes % 2 == 0:
+            pipes += 1
+            positions.append(index)
+        if char == '\\':
+            backslashes += 1
+        else:
+            backslashes = 0
+    has_opening = bool(positions and not line[:positions[0]].strip())
+    if has_opening:
+        pipes -= 1
+    if has_opening and not line[positions[-1] + 1:].strip():
+        pipes -= 1
+    return pipes + 1
 
 
 def _test_file(value):
@@ -81,7 +100,19 @@ def parse_requirements(text):
             if (not line_map or line_map[0] < 0 or line_map[1] > len(source_lines)
                     or line_map[0] >= line_map[1]):
                 raise ValueError('named test table malformed rows')
-            rows, header_flags = _table_rows(tokens, index + 1)
+            rows, header_flags, source_maps = _table_rows(tokens, index + 1)
+            if len(rows) != len(source_maps):
+                raise ValueError('named test table malformed rows')
+            for source_map in source_maps:
+                if (not source_map or source_map[0] < 0
+                        or source_map[1] > len(source_lines)
+                        or source_map[0] >= source_map[1]):
+                    raise ValueError('named test table malformed rows')
+            if rows:
+                header_count = _raw_cell_count(source_lines[source_maps[0][0]])
+                if any(_raw_cell_count(source_lines[source_map[0]]) != header_count
+                       for source_map in source_maps[1:]):
+                    raise ValueError('named test table malformed rows')
             if rows and header_flags[0]:
                 normalized = [_plain(cell).casefold() for cell in rows[0]]
                 matches = [i for i, cell in enumerate(normalized) if cell in HEADERS]
@@ -133,7 +164,8 @@ def parse_requirements(text):
             if key in seen:
                 if seen[key]['file'] != expected:
                     raise ValueError('named test duplicate conflict')
-                seen[key]['existing'] = seen[key]['existing'] or existing
+                if seen[key]['existing'] != existing:
+                    raise ValueError('named test duplicate conflict')
                 continue
             item = {'name': name, 'existing': existing, 'file': expected}
             seen[key] = item
@@ -191,14 +223,6 @@ def check(root, base, candidate, issue_path):
     candidate_files = {path for path in changed if path.startswith('sup/tests/')
                         and path.endswith('.py') and path in all_files}
     parsed_files = {}
-    for path in sorted(candidate_files):
-        source = _git(root, 'show', f'{candidate}:{path}')
-        try:
-            parsed_files[path] = _definitions(source.decode('utf-8'), path)
-        except (UnicodeDecodeError, SyntaxError) as error:
-            return {'state': 'refuse', 'source_table_status': parsed['status'],
-                    'requirements': parsed['requirements'], 'matching_definitions': [],
-                    'missing': [], 'refusal_reason': f'named test syntax error {path}: {error}'}
     for requirement in parsed['requirements']:
         eligible = all_files if requirement['existing'] else candidate_files
         if requirement['file']:
@@ -211,7 +235,7 @@ def check(root, base, candidate, issue_path):
             if found is None:
                 source = _git(root, 'show', f'{candidate}:{path}')
                 try:
-                    found = _definitions(source.decode('utf-8'), path)
+                    found = _definitions(source.decode('utf-8-sig'), path)
                 except (UnicodeDecodeError, SyntaxError) as error:
                     return {'state': 'refuse', 'source_table_status': parsed['status'],
                             'requirements': parsed['requirements'],
@@ -233,16 +257,3 @@ def check(root, base, candidate, issue_path):
     if report['missing']:
         report['state'] = 'refuse'
     return report
-
-
-def main(argv):
-    report = check(argv[1], argv[2], argv[3], argv[4])
-    if len(argv) > 5:
-        Path(argv[5]).write_text(json.dumps(report, sort_keys=True) + '\n', encoding='utf-8')
-    print(json.dumps(report, sort_keys=True))
-    return 1 if report['state'] == 'refuse' else 0
-
-
-if __name__ == '__main__':
-    import sys
-    raise SystemExit(main(sys.argv[1:]))

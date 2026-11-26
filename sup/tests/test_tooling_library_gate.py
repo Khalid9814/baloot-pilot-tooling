@@ -207,6 +207,55 @@ class LibraryGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unresolved relative import'):
             self.check_import(base, self.changed(['module.py']))
 
+    def test_relative_import_from_notification_transport_is_first_party(self):
+        source = 'from .notification_delivery import read, save, sha, MAX_BYTES\n'
+        base = self.commit({'sup/watchdog_parts/notification_transport.py': ''})
+        self.commit({
+            'sup/watchdog_parts/notification_transport.py': source,
+            'sup/watchdog_parts/notification_delivery.py': (
+                'MAX_BYTES = 1\n'
+                'def read():\n    pass\n'
+                'def save():\n    pass\n'
+                'def sha():\n    pass\n'),
+        })
+        self.check_import(base, self.changed(['sup/watchdog_parts/notification_transport.py']))
+
+    def test_relative_import_from_package_accepts_sibling_submodule(self):
+        base = self.commit({'pkg/__init__.py': '', 'pkg/source.py': ''})
+        self.commit({
+            'pkg/__init__.py': '',
+            'pkg/source.py': 'from . import sibling\n',
+            'pkg/sibling.py': 'value = 1\n',
+        })
+        self.check_import(base, self.changed(['pkg/source.py']))
+
+    def test_relative_import_can_resolve_at_repository_root(self):
+        base = self.commit({'a/b/source.py': ''})
+        self.commit({
+            'a/b/source.py': 'from ... import shared\n',
+            'shared.py': 'value = 1\n',
+        })
+        self.check_import(base, self.changed(['a/b/source.py']))
+
+    def test_relative_import_refuses_missing_module_member_and_overdeep_level(self):
+        base = self.commit({
+            'a/b/source.py': '',
+            'a/b/mod.py': 'present = 1\n',
+        })
+        cases = (
+            ('from .missing import x\n', 'a/b/source.py', 'unresolved relative import'),
+            ('from .mod import missing_name\n', 'a/b/source.py', 'unresolved relative import'),
+            ('from .... import x\n', 'a/b/source.py', 'relative import'),
+        )
+        for source, path, expected in cases:
+            with self.subTest(source=source):
+                self.commit({
+                    'a/b/source.py': source,
+                    'a/b/mod.py': 'present = 1\n',
+                })
+                with self.assertRaisesRegex(ValueError, expected):
+                    self.check_import(base, self.changed([path]))
+
     def test_import_gate_git_and_parse_errors_fail_closed(self):
         base = self.commit({'module.py': ''})
         self.commit({'module.py': 'def broken(:\n'})

@@ -1,5 +1,6 @@
 """Required library admission and frozen-tree import publication gate."""
-# LIBRARY_ADMISSION: AST | Python 3.12 stdlib ast | ast.parse, ast.walk |
+# LIBRARY_ADMISSION: AST | Python 3.12 stdlib ast |
+#   ast.parse, AST node classes/fields, ast.walk, ast.iter_child_nodes |
 #   Python 3.12 Library Reference, ast, checked 2026-11-26 |
 #   sup/engine/library_gate.py |
 # LIBRARY_ADMISSION: Git | Python 3.12 stdlib subprocess | subprocess.run(argv) |
@@ -20,7 +21,7 @@
 # LIBRARY_ADMISSION: interpreter | Python 3.12 stdlib sys | version_info, stdlib_module_names |
 #   Python 3.12 Library Reference, sys, checked 2026-11-26 |
 #   sup/engine/library_gate.py |
-# LIBRARY_ADMISSION: paths | Python 3.12 stdlib pathlib | Path, PurePosixPath.parts |
+# LIBRARY_ADMISSION: paths | Python 3.12 stdlib pathlib | Path, PurePosixPath.parent.parts |
 #   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
 #   sup/engine/library_gate.py |
 # LIBRARY_ADMISSION: path reads | Python 3.12 stdlib pathlib | Path.read_text, read_bytes, with_name |
@@ -287,6 +288,85 @@ def _namespace_package(source_path, name, checked):
     return False
 
 
+def _relative_location(source_path, level, module):
+    package = list(PurePosixPath(source_path).parent.parts)
+    if level > len(package) + 1:
+        return None
+    if level > 1:
+        package = package[:-(level - 1)]
+    if module:
+        package.extend(module.split('.'))
+    return '/'.join(package)
+
+
+def _location_exists(location, checked):
+    if not location:
+        return True
+    return (location + '.py' in checked or location + '/__init__.py' in checked
+            or any(path.startswith(location + '/') for path in checked))
+
+
+def _module_bindings(root, tree, location, checked):
+    candidates = ([location + '.py', location + '/__init__.py']
+                  if location else ['__init__.py'])
+    path = next((candidate for candidate in candidates if candidate in checked), None)
+    if path is None:
+        return set()
+    source = _git(root, 'show', f'{tree}:{path}').decode('utf-8')
+    module = ast.parse(source, filename=path)
+    bindings = set()
+    pending = list(module.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bindings.add(node.name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                bindings.update(_target_bindings(target))
+        elif isinstance(node, (ast.For, ast.AsyncFor)):
+            bindings.update(_target_bindings(node.target))
+            pending.extend(node.body + node.orelse)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                if item.optional_vars:
+                    bindings.update(_target_bindings(item.optional_vars))
+            pending.extend(node.body)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            bindings.update(alias.asname or alias.name.split('.')[0] for alias in node.names)
+        elif isinstance(node, ast.ExceptHandler):
+            if node.name:
+                bindings.add(node.name)
+            pending.extend(node.body)
+        elif isinstance(node, (ast.If, ast.While, ast.Try, ast.TryStar, ast.Match)):
+            pending.extend(ast.iter_child_nodes(node))
+    return bindings
+
+
+def _target_bindings(target):
+    if isinstance(target, ast.Name):
+        return {target.id}
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return set().union(*(_target_bindings(item) for item in target.elts))
+    if isinstance(target, ast.Starred):
+        return _target_bindings(target.value)
+    return set()
+
+
+def _relative_import_resolves(root, source_path, tree, checked, module, level, members):
+    location = _relative_location(source_path, level, module)
+    if location is None or not _location_exists(location, checked):
+        return False
+    if not members:
+        return True
+    bindings = _module_bindings(root, tree, location, checked)
+    for member in members:
+        child = f'{location}/{member}' if location else member
+        if member not in bindings and not _location_exists(child, checked):
+            return False
+    return True
+
+
 def check_imports(root, base, checked_tree, changed_file):
     paths = [item.decode('utf-8') for item in Path(changed_file).read_bytes().split(b'\0') if item]
     py_paths = [path for path in paths if path.endswith('.py')]
@@ -323,7 +403,12 @@ def check_imports(root, base, checked_tree, changed_file):
                 added.append(name)
         for name, members in added:
             if name.startswith('.'):
-                raise ValueError(f'DEPENDENCY_REQUEST: unresolved relative import {name} in {path}')
+                level = len(name) - len(name.lstrip('.'))
+                module = name[level:]
+                if not _relative_import_resolves(
+                        root, path, checked_tree, checked, module, level, members):
+                    raise ValueError(f'DEPENDENCY_REQUEST: unresolved relative import {name} in {path}')
+                continue
             top = name.split('.', 1)[0]
             first_party = _module_path(root, path, name, checked)
             if top not in admitted and not first_party:

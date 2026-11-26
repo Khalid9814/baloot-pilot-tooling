@@ -1,13 +1,29 @@
 """Immutable, indexed primary evidence publication and resolution."""
-# LIBRARY_ADMISSION: index serialization | sqlite3 stdlib Python 3.12 | BEGIN IMMEDIATE, parameterized SQL, constraints, commit/rollback | Python 3.12 Library Reference sqlite3 checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
-# LIBRARY_ADMISSION: shared lock | in-repo pr_lifecycle | claim_mutex(state), held-lock boundary | sup/pr_lifecycle.py origin/main 5b051c5 | sup/primary_evidence_parts/evidence.py
-# LIBRARY_ADMISSION: object validation | jsonschema 4.10.3 | Draft202012Validator.validate, required, additionalProperties false | pinned CI docs checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
-# LIBRARY_ADMISSION: JSON parsing and serialization | json stdlib Python 3.12 | object_pairs_hook, parse_constant, dumps | Python 3.12 Library Reference json checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
-# LIBRARY_ADMISSION: token grammar | re stdlib Python 3.12 | fullmatch | Python 3.12 Library Reference re checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
-# LIBRARY_ADMISSION: path derivation | pathlib stdlib Python 3.12 | Path, relative_to, parts | Python 3.12 Library Reference pathlib checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
-# LIBRARY_ADMISSION: component and bounded leaf safety | os/stat stdlib Python 3.12 | lstat, open flags, fstat, S_ISREG, read | Python 3.12 Library Reference os/stat checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
-# LIBRARY_ADMISSION: staged durable writes | tempfile/os stdlib Python 3.12 | mkstemp, replace, fsync | Python 3.12 Library Reference tempfile/os checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
-# LIBRARY_ADMISSION: hashing and response encoding | hashlib/base64 stdlib Python 3.12 | sha256, b64encode | Python 3.12 Library Reference hashlib/base64 checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: index serialization | sqlite3 stdlib Python 3.12 |
+#   BEGIN IMMEDIATE, parameterized SQL, constraints, commit/rollback |
+#   Python 3.12 Library Reference sqlite3 checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: shared lock | in-repo pr_lifecycle |
+#   claim_mutex(state), held-lock boundary | sup/pr_lifecycle.py origin/main 5b051c5 |
+#   source checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: object validation | jsonschema 4.10.3 |
+#   Draft202012Validator.validate, required, additionalProperties false |
+#   pinned CI docs checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: JSON parsing and serialization | json stdlib Python 3.12 |
+#   object_pairs_hook, parse_constant, dumps |
+#   Python 3.12 Library Reference json checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: token grammar | re stdlib Python 3.12 | fullmatch |
+#   Python 3.12 Library Reference re checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: path derivation | pathlib stdlib Python 3.12 | Path, relative_to, parts |
+#   Python 3.12 Library Reference pathlib checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: component and bounded leaf safety | os/stat stdlib Python 3.12 |
+#   lstat, open flags, fstat, S_ISREG, read |
+#   Python 3.12 Library Reference os/stat checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: staged durable writes | tempfile/os stdlib Python 3.12 |
+#   mkstemp, replace, fsync |
+#   Python 3.12 Library Reference tempfile/os checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: hashing and response encoding | hashlib/base64 stdlib Python 3.12 |
+#   sha256, b64encode |
+#   Python 3.12 Library Reference hashlib/base64 checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
 import base64
 import hashlib
 import json
@@ -15,6 +31,7 @@ import os
 import re
 import stat
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 
 import jsonschema
@@ -27,9 +44,10 @@ IDENTITY_SCHEMA = {
     'type': 'object', 'required': ['version', 'pr', 'head', 'run', 'transcript_sha256'],
     'additionalProperties': False,
     'properties': {
-        'version': {'const': 1}, 'pr': {'type': 'integer'},
-        'head': {'type': 'string'}, 'run': {'type': 'string'},
-        'transcript_sha256': {'type': 'string'},
+        'version': {'const': 1}, 'pr': {'type': 'integer', 'minimum': 1},
+        'head': {'type': 'string', 'pattern': '^[0-9a-f]{40}$'},
+        'run': {'type': 'string', 'pattern': '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'},
+        'transcript_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
     },
 }
 REFERENCE_SCHEMA = {
@@ -39,9 +57,19 @@ REFERENCE_SCHEMA = {
     'additionalProperties': False,
     'properties': {
         'schema': {'const': 'baloot-primary-evidence-reference/v1'},
-        'pr': {'type': 'integer'}, 'head': {'type': 'string'}, 'run': {'type': 'string'},
-        'transcript_path': {'type': 'string'}, 'identity_path': {'type': 'string'},
-        'transcript_sha256': {'type': 'string'}, 'identity_sha256': {'type': 'string'},
+        'pr': {'type': 'integer', 'minimum': 1},
+        'head': {'type': 'string', 'pattern': '^[0-9a-f]{40}$'},
+        'run': {'type': 'string', 'pattern': '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'},
+        'transcript_path': {
+            'type': 'string',
+            'pattern': '^evidence/[1-9][0-9]*/[0-9a-f]{40}/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}/transcript[.]md$',
+        },
+        'identity_path': {
+            'type': 'string',
+            'pattern': '^evidence/[1-9][0-9]*/[0-9a-f]{40}/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}/identity[.]json$',
+        },
+        'transcript_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        'identity_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
     },
 }
 ROW_SCHEMA = {
@@ -49,8 +77,11 @@ ROW_SCHEMA = {
     'required': ['pr', 'head', 'run', 'transcript_sha256', 'identity_sha256'],
     'additionalProperties': False,
     'properties': {
-        'pr': {'type': 'integer'}, 'head': {'type': 'string'}, 'run': {'type': 'string'},
-        'transcript_sha256': {'type': 'string'}, 'identity_sha256': {'type': 'string'},
+        'pr': {'type': 'integer', 'minimum': 1},
+        'head': {'type': 'string', 'pattern': '^[0-9a-f]{40}$'},
+        'run': {'type': 'string', 'pattern': '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'},
+        'transcript_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        'identity_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
     },
 }
 
@@ -60,6 +91,7 @@ def _refuse(message):
 
 
 def _tokens(pr, head, run):
+    # jsonschema treats 17.0 as an integer; the API requires a real int.
     if type(pr) is not int or pr <= 0:
         _refuse('invalid PR')
     if not isinstance(head, str) or not re.fullmatch(r'[0-9a-f]{40}', head):
@@ -171,6 +203,7 @@ def _connect(state):
     import sqlite3
 
     root = Path(state) / 'evidence'
+    _safe_tree(state, root)
     root.mkdir(parents=True, exist_ok=True)
     _safe_tree(state, root)
     database = root / 'index.sqlite3'
@@ -201,7 +234,9 @@ def publish(state, pr, head, run, transcript, *, claim_locked=False):
     if len(transcript) > TRANSCRIPT_LIMIT:
         _refuse('transcript oversized')
     state = Path(state)
-    lock = _null_context() if claim_locked else claim_mutex(state)
+    _safe_tree(state, state / 'evidence' / str(pr) / head / run)
+    _safe_tree(state, state / 'evidence' / 'index.sqlite3')
+    lock = nullcontext() if claim_locked else claim_mutex(state)
     with lock:
         connection = _connect(state)
         try:
@@ -249,14 +284,6 @@ def publish(state, pr, head, run, transcript, *, claim_locked=False):
             connection.close()
 
 
-class _null_context:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_args):
-        return False
-
-
 def resolve(state, pr, head, run):
     """Resolve an exact indexed tuple and return validated reference and bytes."""
     _tokens(pr, head, run)
@@ -276,8 +303,11 @@ def resolve(state, pr, head, run):
         identity_path = state / 'evidence' / str(pr) / head / run / 'identity.json'
         _safe_tree(state, transcript_path)
         _safe_tree(state, identity_path)
-        transcript = _read(transcript_path, TRANSCRIPT_LIMIT)
-        identity_bytes = _read(identity_path, 4096)
+        try:
+            transcript = _read(transcript_path, TRANSCRIPT_LIMIT)
+            identity_bytes = _read(identity_path, 4096)
+        except FileNotFoundError as error:
+            raise ValueError('indexed evidence tuple incomplete or stale') from error
         identity = _json(identity_bytes)
         jsonschema.Draft202012Validator(IDENTITY_SCHEMA).validate(identity)
         if (identity != {'version': 1, 'pr': pr, 'head': head, 'run': run,

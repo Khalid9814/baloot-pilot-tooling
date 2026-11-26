@@ -54,10 +54,6 @@ class PollingMethods:
     def ask_stopped_continuations(self, submit=None):
         from owner_continuation import ask_stopped
         paths = sorted(self.state.glob('pr-lifecycle-*.json'))
-        if paths:
-            start = getattr(self, 'continuation_cursor', 0) % len(paths)
-            self.continuation_cursor = (start + min(16, len(paths))) % len(paths)
-            paths = paths[start:] + paths[:start]
         for path in paths:
             match = self._owner_api.re.fullmatch(r'pr-lifecycle-([1-9][0-9]*)\.json', path.name)
             if not match or path.is_symlink(): continue
@@ -108,15 +104,24 @@ class PollingMethods:
             self._owner_api.os.close(fd)
 
     def dispatch_operations(self, *, wait):
-        for target, future in list(self.futures.items()):
-            if future.done():
-                del self.futures[target]
-                try: future.result()
-                except (OSError, ValueError, KeyError, TypeError, self._owner_api.subprocess.SubprocessError):
-                    self.audit('refused', reason='operation-recovery')
-        if not self.futures and self.executor is not None:
-            self.executor.shutdown(wait=True)
-            self.executor = None
+        operation_classes = ('questions', 'continue_backfills', 'scope_backfills')
+
+        def reap_operations():
+            for key, future in list(self.futures.items()):
+                if (isinstance(key, tuple) and key and key[0] in operation_classes
+                        and future.done()):
+                    del self.futures[key]
+                    try:
+                        future.result()
+                    except Exception:
+                        self.audit('refused', reason='operation-recovery')
+            if self.executor is not None and not any(
+                    isinstance(key, tuple) and key and key[0] in operation_classes
+                    for key in self.futures):
+                self.executor.shutdown(wait=True)
+                self.executor = None
+
+        reap_operations()
         with self._owner_api.locked(self.state/'.owner-telegram.lock'):
             data = self.load()
             from owner_telegram_parts import correction
@@ -125,42 +130,20 @@ class PollingMethods:
                        if q.get('status') == 'recording' or self.operation_pending(q)
                        or q.get('notification_pending') or q.get('result_notification_pending')
                        or (section == 'questions' and correction.recovery_eligible(self, q))]
-            continuations = [path for path in self.state.glob('pr-lifecycle-*.json')
-                             if not path.is_symlink() and self._owner_api.re.fullmatch(
-                                 r'pr-lifecycle-([1-9][0-9]*)\.json', path.name)]
-        operation_limit = 64 - min(16, len(continuations))
         selected = []
-        if targets:
-            start = getattr(self, 'operation_cursor', 0) % len(targets)
-            ordered = targets[start:] + targets[:start]
-        else:
-            ordered = []
-        scanned = 0
-        for index, target in enumerate(ordered):
+        for target in targets:
             if target in self.futures:
-                scanned = index + 1
                 continue
-            running = sum(not future.done() for future in self.futures.values())
-            if running >= operation_limit:
-                break
             if self.executor is None:
                 self.executor = self._owner_api.ThreadPoolExecutor(
-                    max_workers=64, thread_name_prefix='owner-operation')
+                    max_workers=48, thread_name_prefix='owner-operation')
             future = self.executor.submit(self.run_operation, *target)
             self.futures[target] = future
             selected.append(future)
-            scanned = index + 1
-        if targets and scanned:
-            self.operation_cursor = (start + scanned) % len(targets)
         if wait:
             for future in selected:
                 future.result()
-            for target, future in list(self.futures.items()):
-                if future in selected:
-                    del self.futures[target]
-        if not self.futures and self.executor is not None:
-            self.executor.shutdown(wait=True)
-            self.executor = None
+            reap_operations()
         return selected
 
     def poll_once(self, *, wait=True):
@@ -187,43 +170,49 @@ class PollingMethods:
                 # receipt exists. Per-receipt refusals are audited by adopt().
                 pass
         from owner_telegram_parts.clarification import dispatch
-        selected = list(self.dispatch_operations(wait=False))
-
         def reap():
             for key, future in list(self.futures.items()):
                 if future.done():
                     del self.futures[key]
                     try:
                         future.result()
-                    except (OSError, ValueError, KeyError, TypeError,
-                            self._owner_api.subprocess.SubprocessError):
+                    except Exception:
                         self.audit('refused', reason='operation-recovery')
-            if not self.futures and self.executor is not None:
-                self.executor.shutdown(wait=True)
-                self.executor = None
+            executors = (
+                (('ask-stopped',), getattr(self, 'continuation_executor', None),
+                 'continuation_executor'),
+                (('clarification',), getattr(self, 'clarification_executor', None),
+                 'clarification_executor'),
+            )
+            for identities, executor, attribute in executors:
+                if executor is not None and not any(
+                        isinstance(key, tuple) and key and key[0] in identities
+                        for key in self.futures):
+                    executor.shutdown(wait=True)
+                    setattr(self, attribute, None)
 
-        def submit(key, callback):
-            reap()
+        reap()
+        selected = list(self.dispatch_operations(wait=False))
+
+        def submit(class_name, key, callback):
             if key in self.futures:
                 return True
-            running = sum(not future.done() for future in self.futures.values())
-            if running >= 64:
-                self.audit('task-deferred', reason='executor-capacity', task=str(key))
-                return False
-            if self.executor is None:
-                self.executor = self._owner_api.ThreadPoolExecutor(
-                    max_workers=64, thread_name_prefix='owner-operation')
-            try:
-                future = self.executor.submit(callback)
-            except RuntimeError:
-                self.audit('task-deferred', reason='executor-submit-refused', task=str(key))
-                return False
+            attribute, workers = {
+                'continuation': ('continuation_executor', 8),
+                'clarification': ('clarification_executor', 8),
+            }[class_name]
+            executor = getattr(self, attribute, None)
+            if executor is None:
+                executor = self._owner_api.ThreadPoolExecutor(
+                    max_workers=workers, thread_name_prefix='owner-'+class_name)
+                setattr(self, attribute, executor)
+            future = executor.submit(callback)
             self.futures[key] = future
             selected.append(future)
             return True
 
         def submit_stopped(pr, callback):
-            submit(('ask-stopped', pr), callback)
+            submit('continuation', ('ask-stopped', pr), callback)
 
         if wait:
             for future in selected:
@@ -231,10 +220,8 @@ class PollingMethods:
             for key, future in list(self.futures.items()):
                 if future in selected:
                     del self.futures[key]
-            reap()
             selected = []
-            if not submit(('clarification',), lambda: dispatch(self)):
-                dispatch(self)
+            submit('clarification', ('clarification',), lambda: dispatch(self))
         else:
             dispatch(self)
         self.ask_stopped_continuations(submit=submit_stopped)

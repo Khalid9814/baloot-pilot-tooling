@@ -1,7 +1,6 @@
 """Concurrency contracts for the Telegram polling entry point."""
 import threading
 import unittest
-from concurrent.futures import Future
 from unittest.mock import patch
 
 from sup.tests import test_owner_telegram as fixture
@@ -23,11 +22,23 @@ class PollingConcurrency(unittest.TestCase):
         }
         self.f.bridge.save(data)
 
+    def add_pending_batch(self, keys):
+        data = self.f.bridge.load()
+        for key in keys:
+            data['questions'][key] = {
+                'status': 'pending',
+                'completion_pending': True,
+                'chat_id': 123,
+            }
+        self.f.bridge.save(data)
+
     def cleanup_executor(self):
         bridge = self.f.bridge
-        if bridge.executor is not None:
-            bridge.executor.shutdown(wait=True)
-            bridge.executor = None
+        for attribute in ('executor', 'continuation_executor', 'clarification_executor'):
+            executor = getattr(bridge, attribute, None)
+            if executor is not None:
+                executor.shutdown(wait=True)
+                setattr(bridge, attribute, None)
 
     def test_single_bridge_intake_advances_while_operation_is_blocked(self):
         request = self.f.scope_request()
@@ -39,7 +50,7 @@ class PollingConcurrency(unittest.TestCase):
             if not first_call.is_set():
                 first_call.set()
                 entered.set()
-                self.assertTrue(release.wait(10))
+                self.assertTrue(release.wait(60))
 
         with patch.object(tg.Bridge, 'unhold', side_effect=blocked):
             self.f.transport.updates = [self.f.update(request)]
@@ -77,6 +88,7 @@ class PollingConcurrency(unittest.TestCase):
                 self.f.bridge.dispatch_operations(wait=False)
                 for event in entered[:4]:
                     self.assertTrue(event.wait(5))
+                self.assertEqual(self.f.bridge.executor._max_workers, 48)
                 self.assertTrue(entered[4].wait(5))
                 self.assertIn(['questions', 'p5'], self.f.bridge.load()['completed_targets'])
         finally:
@@ -145,7 +157,7 @@ class PollingConcurrency(unittest.TestCase):
         def complete(_section, key):
             if key == 'first':
                 entered.set()
-                self.assertTrue(release.wait(5))
+                self.assertTrue(release.wait(60))
             else:
                 second_finished.set()
 
@@ -226,6 +238,8 @@ class PollingConcurrency(unittest.TestCase):
             thread.start()
             self.assertTrue(clarification_entered.wait(5))
             self.assertTrue(continuation_entered.wait(5))
+            self.assertEqual(self.f.bridge.clarification_executor._max_workers, 8)
+            self.assertEqual(self.f.bridge.continuation_executor._max_workers, 8)
             self.assertTrue(thread.is_alive())
             release.set()
             thread.join(5)
@@ -233,270 +247,179 @@ class PollingConcurrency(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertIsNone(self.f.bridge.executor)
 
-    def test_per_target_worker_ceiling_defers_excess_targets(self):
-        for index in range(65):
-            self.add_pending(f't{index}')
+    def test_operations_queue_all_eligible_targets_and_dedupe(self):
+        self.add_pending_batch(f't{index:03}' for index in range(100))
         entered = threading.Event()
         release = threading.Event()
+        calls = []
 
-        def blocked(*_):
+        def blocked(_section, key):
+            calls.append(key)
             entered.set()
-            self.assertTrue(release.wait(5))
+            self.assertTrue(release.wait(60))
 
         try:
             with patch.object(tg.Bridge, 'run_operation', side_effect=blocked):
-                self.f.bridge.dispatch_operations(wait=False)
+                selected = self.f.bridge.dispatch_operations(wait=False)
                 self.assertTrue(entered.wait(5))
-                self.assertEqual(len(self.f.bridge.futures), 64)
-                deferred = next(
-                    key for key in (f't{index}' for index in range(65))
-                    if ('questions', key) not in self.f.bridge.futures)
-                self.assertTrue(self.f.bridge.load()['questions'][deferred]['completion_pending'])
-                self.assertIsNotNone(self.f.bridge.executor)
-                self.f.bridge.dispatch_operations(wait=False)
-                self.assertEqual(len(self.f.bridge.futures), 64)
+                self.assertEqual(len(selected), 100)
+                self.assertEqual(len(self.f.bridge.futures), 100)
+                again = self.f.bridge.dispatch_operations(wait=False)
+                self.assertEqual(again, [])
+                self.assertEqual(len(calls), 48)
+        finally:
+            release.set()
+            for future in list(self.f.bridge.futures.values()):
+                future.result(timeout=10)
+            self.cleanup_executor()
+
+    def test_separate_queues_prevent_starvation_in_both_directions(self):
+        from pr_lifecycle import save
+        for pr in range(1, 101):
+            save(self.f.state / f'pr-lifecycle-{pr}.json', {'stopped': True})
+        self.add_pending_batch(f'op{index:03}' for index in range(100))
+        self.f.transport.updates = []
+        release = threading.Event()
+        operations = set()
+        continuations = set()
+        operation_lock = threading.Lock()
+        continuation_lock = threading.Lock()
+
+        def fail_operation(_section, key):
+            with operation_lock:
+                operations.add(key)
+            self.assertTrue(release.wait(60))
+            raise ValueError('injected retryable operation failure')
+
+        def ask_stopped(_state, pr):
+            with continuation_lock:
+                continuations.add(pr)
+            self.assertTrue(release.wait(60))
+
+        try:
+            with patch.object(tg.Bridge, 'run_operation', side_effect=fail_operation), \
+                    patch('owner_continuation.ask_stopped', side_effect=ask_stopped):
+                self.f.bridge.poll_once(wait=False)
+                self.assertTrue(self._wait_until(lambda: len(operations) >= 48))
+                self.assertTrue(self._wait_until(lambda: len(continuations) >= 8))
+                self.assertEqual(len(operations), 48)
+                self.assertEqual(len(continuations), 8)
+                self.f.bridge.poll_once(wait=False)
+                self.assertEqual(len(self.f.bridge.futures), 200)
+                saved = self.f.bridge.load()
+                self.assertTrue(all(q['completion_pending'] for q in saved['questions'].values()))
+                release.set()
+                self.assertTrue(self._wait_until(lambda: len(continuations) == 100))
+                self.assertTrue(self._wait_until(lambda: len(operations) == 100))
+                for future in list(self.f.bridge.futures.values()):
+                    try:
+                        future.result(timeout=10)
+                    except ValueError:
+                        pass
+            self.assertEqual(len(continuations), 100)
+            self.assertEqual(len(operations), 100)
         finally:
             release.set()
             self.cleanup_executor()
 
-    def test_failing_operations_cannot_starve_stopped_continuations(self):
+    def test_executor_worker_limits_sum_to_64_and_keep_class_capacity(self):
         from pr_lifecycle import save
-        stopped = set(range(1, 71))
-        for pr in stopped:
+        for pr in range(1, 21):
             save(self.f.state / f'pr-lifecycle-{pr}.json', {'stopped': True})
-        for index in range(64):
-            self.add_pending(f'op{index}')
-        scheduled = set()
-        operation_gate = [threading.Event()]
-
-        def fail_operation(*_):
-            self.assertTrue(operation_gate[0].wait(5))
-            raise ValueError('injected retryable operation failure')
-
-        def ask_stopped(_state, pr):
-            scheduled.add(pr)
-
+        self.add_pending_batch(f'op{index:03}' for index in range(80))
         self.f.transport.updates = []
+        release = threading.Event()
+        active = {'operation': 0, 'continuation': 0}
+        peak = {'operation': 0, 'continuation': 0}
+        lock = threading.Lock()
+
+        def blocked(work_class, key):
+            with lock:
+                active[work_class] += 1
+                peak[work_class] = max(peak[work_class], active[work_class])
+            self.assertTrue(release.wait(10))
+            with lock:
+                active[work_class] -= 1
+
         try:
-            with patch.object(tg.Bridge, 'run_operation', side_effect=fail_operation), \
-                    patch('owner_continuation.ask_stopped', side_effect=ask_stopped):
-                for _ in range(5):
-                    operation_gate[0] = threading.Event()
-                    self.f.bridge.poll_once(wait=False)
-                    pending = [future for key, future in self.f.bridge.futures.items()
-                               if isinstance(key, tuple) and key[0] == 'ask-stopped']
-                    for future in pending:
-                        future.result(timeout=5)
-                    operation_gate[0].set()
-                    operations = [future for key, future in self.f.bridge.futures.items()
-                                  if isinstance(key, tuple) and key[0] in
-                                  ('questions', 'continue_backfills', 'scope_backfills')]
-                    for future in operations:
-                        try:
-                            future.result(timeout=5)
-                        except ValueError:
-                            pass
-            self.assertEqual(scheduled, stopped)
-        finally:
-            self.cleanup_executor()
-
-    def test_many_continuations_leave_operation_capacity_available(self):
-        from pr_lifecycle import save
-        for pr in range(1, 81):
-            save(self.f.state / f'pr-lifecycle-{pr}.json', {'stopped': True})
-        for index in range(64):
-            self.add_pending(f'op{index}')
-        completed = set()
-
-        def complete(_section, key):
-            completed.add(key)
-
-        self.f.transport.updates = []
-        try:
-            with patch.object(tg.Bridge, 'run_operation', side_effect=complete), \
-                    patch('owner_continuation.ask_stopped'):
+            with patch.object(tg.Bridge, 'run_operation',
+                              side_effect=lambda section, key: blocked('operation', key)), \
+                    patch('owner_continuation.ask_stopped',
+                          side_effect=lambda state, pr: blocked('continuation', pr)):
                 self.f.bridge.poll_once(wait=False)
-                pending = [future for key, future in self.f.bridge.futures.items()
-                           if isinstance(key, tuple) and len(key) == 2 and
-                           key[0] in ('questions', 'continue_backfills', 'scope_backfills')]
-                for future in pending:
-                    future.result(timeout=5)
-            self.assertTrue(completed)
-            self.assertLessEqual(len(pending), 48)
+                self.assertTrue(self._wait_until(lambda: peak['operation'] == 48))
+                self.assertTrue(self._wait_until(lambda: peak['continuation'] == 8))
+                self.assertEqual(peak, {'operation': 48, 'continuation': 8})
+                self.assertEqual(48 + 8 + 8, 64)
         finally:
+            release.set()
             self.cleanup_executor()
 
-    def test_full_registry_keeps_clarification_inline_and_defers_continuation(self):
-        from owner_telegram_parts import clarification
+    def test_blocked_operations_do_not_starve_failing_continuations(self):
         from pr_lifecycle import save
-        for index in range(64):
-            self.f.bridge.futures[('occupied', str(index))] = Future()
-        save(self.f.state / 'pr-lifecycle-9.json', {'stopped': True})
-        observed = []
-        caller = threading.get_ident()
+        for pr in range(1, 101):
+            save(self.f.state / f'pr-lifecycle-{pr}.json', {'stopped': True})
+        self.add_pending_batch(f'op{index:03}' for index in range(100))
         self.f.transport.updates = []
-        with patch.object(
-            clarification,
-            'dispatch',
-            side_effect=lambda _: observed.append(threading.get_ident()),
-        ) as dispatch, patch('owner_continuation.ask_stopped') as ask:
-            self.f.bridge.poll_once(wait=True)
-        self.assertEqual(observed, [caller])
-        dispatch.assert_called_once()
-        ask.assert_not_called()
-        self.assertEqual(len(self.f.bridge.futures), 64)
+        release = threading.Event()
+        attempted_operations = set()
+        attempted_continuations = set()
+        lock = threading.Lock()
 
-    def test_recoverable_failures_rotate_deferred_targets_across_polls(self):
+        def block_operation(_section, key):
+            with lock:
+                attempted_operations.add(key)
+            self.assertTrue(release.wait(60))
+
+        def fail_continuation(_state, pr):
+            with lock:
+                attempted_continuations.add(pr)
+            raise ValueError('injected retryable continuation failure')
+
+        try:
+            with patch.object(tg.Bridge, 'run_operation', side_effect=block_operation), \
+                    patch('owner_continuation.ask_stopped', side_effect=fail_continuation):
+                self.f.bridge.poll_once(wait=False)
+                self.assertTrue(self._wait_until(lambda: len(attempted_operations) == 48))
+                self.assertTrue(self._wait_until(lambda: len(attempted_continuations) == 100))
+                self.assertEqual(len(attempted_operations), 48)
+                self.assertEqual(len(attempted_continuations), 100)
+                release.set()
+                self.assertTrue(self._wait_until(lambda: len(attempted_operations) == 100))
+        finally:
+            release.set()
+            self.cleanup_executor()
+
+    def test_each_eligible_operation_attempted_within_two_polls(self):
         attempted = []
         attempt_lock = threading.Lock()
-        first_batch_entered = threading.Event()
-        second_batch_entered = threading.Event()
-        first_release = threading.Event()
-        second_release = threading.Event()
+        self.add_pending_batch(f't{index:03}' for index in range(100))
 
-        for index in range(65):
-            self.add_pending(f't{index:02}')
-
-        def recoverably_fail(_section, _key):
+        def fail(_section, key):
             with attempt_lock:
-                attempted.append(_key)
-                if len(attempted) == 64:
-                    first_batch_entered.set()
-                if len(attempted) == 128:
-                    second_batch_entered.set()
-                attempt_number = attempted.count(_key)
-            release = first_release if attempt_number == 1 else second_release
-            self.assertTrue(release.wait(5))
-            raise ValueError('recoverable operation failure')
-
-        def join_failures(futures):
-            for future in futures:
-                with self.assertRaises(ValueError):
-                    future.result()
+                attempted.append(key)
+            raise ValueError('retryable')
 
         try:
-            with patch.object(tg.Bridge, 'run_operation', side_effect=recoverably_fail):
-                selected = self.f.bridge.dispatch_operations(wait=False)
-                self.assertTrue(first_batch_entered.wait(5))
-                self.assertEqual(len(self.f.bridge.futures), 64)
-                first_release.set()
-                join_failures(selected)
-                selected = self.f.bridge.dispatch_operations(wait=False)
-                self.assertTrue(second_batch_entered.wait(5))
-                self.assertIn('t64', attempted)
-                second_release.set()
-                join_failures(selected)
-                selected = self.f.bridge.dispatch_operations(wait=False)
-                join_failures(selected)
+            with patch.object(tg.Bridge, 'run_operation', side_effect=fail):
+                for _ in range(2):
+                    selected = self.f.bridge.dispatch_operations(wait=False)
+                    for future in selected:
+                        try:
+                            future.result(timeout=10)
+                        except ValueError:
+                            pass
+                self.assertEqual(set(attempted), {f't{index:03}' for index in range(100)})
         finally:
-            first_release.set()
-            second_release.set()
             self.cleanup_executor()
 
-        self.assertEqual(set(attempted), {f't{index:02}' for index in range(65)})
-        self.assertTrue(all(
-            self.f.bridge.load()['questions'][f't{index:02}']['completion_pending']
-            for index in range(65)
-        ))
-
-    def test_completed_failures_release_slots_during_the_same_pass(self):
-        attempted = []
-
-        for index in range(65):
-            self.add_pending(f'i{index:02}')
-
-        class InlineExecutor:
-            def __init__(self, **_kwargs):
-                pass
-
-            def submit(self, callback, *args):
-                future = Future()
-                try:
-                    future.set_result(callback(*args))
-                except BaseException as error:
-                    future.set_exception(error)
-                return future
-
-            def shutdown(self, wait=True):
-                return None
-
-        def recoverably_fail(_section, key):
-            attempted.append(key)
-            raise ValueError('recoverable operation failure')
-
-        with patch.object(tg, 'ThreadPoolExecutor', InlineExecutor), \
-                patch.object(tg.Bridge, 'run_operation', side_effect=recoverably_fail):
-            self.f.bridge.dispatch_operations(wait=False)
-
-        self.assertEqual(set(attempted), {f'i{index:02}' for index in range(65)})
-        self.assertEqual(len(self.f.bridge.futures), 65)
-        self.cleanup_executor()
-
-    def test_wait_true_dispatches_clarification_after_64_operations_drain(self):
-        from owner_telegram_parts import clarification
-        sent = threading.Event()
-        returned = threading.Event()
-        registered = threading.Event()
-        errors = []
-        selected = [Future() for _ in range(64)]
-        self.f.bridge.futures = {('operation', index): future
-                                 for index, future in enumerate(selected)}
-
-        def dispatch(_bridge):
-            sent.set()
-
-        def dispatch_operations(*, wait):
-            self.assertFalse(wait)
-            registered.set()
-            return selected
-
-        def poll():
-            try:
-                self.f.bridge.poll_once(wait=True)
-            except BaseException as error:
-                errors.append(error)
-            finally:
-                returned.set()
-
-        with patch.object(clarification, 'dispatch', side_effect=dispatch), \
-                patch.object(self.f.bridge, 'dispatch_operations', side_effect=dispatch_operations):
-            thread = threading.Thread(target=poll)
-            thread.start()
-            self.assertTrue(registered.wait(5))
-            self.assertEqual(len(self.f.bridge.futures), 64)
-            self.assertEqual(sum(not future.done() for future in self.f.bridge.futures.values()), 64)
-            self.assertFalse(sent.is_set())
-            for future in selected:
-                future.set_result(None)
-            thread.join(5)
-
-        self.assertFalse(thread.is_alive())
-        self.assertEqual(errors, [])
-        self.assertTrue(sent.is_set())
-        self.assertTrue(returned.is_set())
-
-    def test_stopped_continuations_rotate_past_64_running_callbacks(self):
-        from pr_lifecycle import save
-        scheduled = []
-
-        for pr in range(1, 66):
-            save(self.f.state / f'pr-lifecycle-{pr}.json', {'stopped': True})
-
-        for _ in range(2):
-            accepted = 0
-
-            def submit(pr, callback):
-                nonlocal accepted
-                if accepted == 64:
-                    return False
-                accepted += 1
-                scheduled.append(pr)
-                callback()
+    def _wait_until(self, predicate):
+        deadline = threading.Event()
+        for _ in range(500):
+            if predicate():
                 return True
-
-            self.f.bridge.ask_stopped_continuations(submit=submit)
-
-        self.assertEqual(set(scheduled), set(range(1, 66)))
+            deadline.wait(0.01)
+        return predicate()
 
 
 if __name__ == '__main__':

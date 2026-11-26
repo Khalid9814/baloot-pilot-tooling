@@ -455,8 +455,8 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "dispatch_operations",
     "original_sha256": "a148a3a2ad2de297f276a53f184c09d3b733683267ea1dacedba3666a23e5abc",
-    "adapted_sha256": "ce966d5670233d5aa0a266f89c8ded23e5de76a25b535cddbffeeb0cbc6a550a",
-    "reason": "Issue #496 P2: reserve executor capacity for pending lifecycle work while operations remain eligible."
+    "adapted_sha256": "343b3216cc8c3d3adb6a37c7416afce3d7261849bbee860bc6fea773bb3dcb5a",
+    "reason": "Issue #496: queue all eligible operations in their dedicated FIFO executor."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -525,8 +525,8 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "poll_once",
     "original_sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
-    "adapted_sha256": "cd4eb62510a815549fe86b13ceea569458ba2238d954139e481763ec7dead992",
-    "reason": "Issue #493 P2: drain operations before clarification and retain every deferred callback."
+    "adapted_sha256": "47df292d8ae13503ee26f3c3e902f44de7c5a9e2bf9fc7f463b2ff5c4834745f",
+    "reason": "Issue #496: keep clarification inline for wait=False and join only this poll\u2019s submissions."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -552,7 +552,7 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "ask_stopped_continuations",
     "original_sha256": "f3f25c3dce19649fb74fd61e4c5f69d57e45919e4881b33b022daac695524d9c",
-    "adapted_sha256": "60bc7eb9bf51d97ce9b5d72563ecd7bde77bb8d5176f1ea99067e54f51630fbf",
-    "reason": "Issue #496 P2: rotate lifecycle scans by their reserved executor share."
+    "adapted_sha256": "f5440fd1c70d35dfb7d3b4690a411514f069428336ca8a57d420dc319fede83a",
+    "reason": "Issue #496: queue lifecycle work in its dedicated FIFO executor."
   }
 ]

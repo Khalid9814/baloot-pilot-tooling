@@ -48,7 +48,7 @@
 # LIBRARY_ADMISSION: safe text | repo tooling_admission.py | _neutralize |
 #   source receipt origin/main 5b051c58, checked 2026-11-26 |
 #   sup/engine/library_gate.py |
-# LIBRARY_ADMISSION: row normalization | repo tooling_admission.py | normalize_admission_row |
+# LIBRARY_ADMISSION: row normalization | repo tooling_admission.py | normalize_admission_row, split_admission_fields |
 #   source receipt current candidate, checked 2026-11-26 |
 #   sup/engine/library_gate.py |
 import ast
@@ -127,7 +127,7 @@ def _required_section(body):
         elif token.type == 'tr_open':
             current = []
         elif token.type == 'inline' and current is not None:
-            value = token.content.replace('`', "'").replace('|', 'LIBGATE_ESCAPED_PIPE')
+            value = token.content.replace('`', "'").replace('|', '\\|')
             value = admission.normalize_admission_row(value)
             current.append(value)
         elif token.type == 'tr_close' and current is not None:
@@ -196,7 +196,7 @@ def bind_plan(issue_path, plan_path):
         clean = _admission().normalize_admission_row(raw)
         if len(clean) > 300:
             raise ValueError('DEPENDENCY_REQUEST: normalized library admission row exceeds 300 characters')
-        fields = [part.strip() for part in clean.split('|')]
+        fields = _admission().split_admission_fields(clean)
         if fields[0] == 'exception' and len(fields) == 5:
             need = next((r for r in section['rows'] if r[0] == 'exception: ' + fields[1]), None)
             if not need:

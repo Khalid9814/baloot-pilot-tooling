@@ -35,7 +35,7 @@
 # LIBRARY_ADMISSION: safe text | repo tooling_admission.py | _neutralize |
 #   source receipt origin/main 5b051c58, checked 2026-11-26 |
 #   sup/engine/tooling_admission.py |
-# LIBRARY_ADMISSION: row normalization | repo tooling_admission.py | normalize_admission_row |
+# LIBRARY_ADMISSION: row normalization | repo tooling_admission.py | normalize_admission_row, split_admission_fields |
 #   source receipt current candidate, checked 2026-11-26 |
 #   sup/engine/tooling_admission.py |
 import importlib.util
@@ -125,9 +125,18 @@ def _neutralize(value, limit):
 
 
 def normalize_admission_row(value, limit=10000):
-    """Normalize escaped table pipes before admission fields are split."""
-    clean = str(value).replace('\\|', 'LIBGATE_ESCAPED_PIPE')
-    return _neutralize(clean, limit).strip()
+    """Normalize an admission row while preserving escaped pipes for storage."""
+    return _neutralize(value, limit).strip()
+
+
+def split_admission_fields(row):
+    """Split row delimiters while retaining escaped pipes inside field values."""
+    text = str(row)
+    marker = 'LIBGATE_ESCAPED_PIPE'
+    while marker in text:
+        marker += '_'
+    masked = text.replace('\\|', marker)
+    return [part.replace(marker, '\\|').strip() for part in masked.split('|')]
 
 
 def _parse_admission(rows):
@@ -142,15 +151,14 @@ def _parse_admission(rows):
                 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in row)
                 or '`' in row):
             raise ValueError('plan library admission malformed')
-        limit = len(row) + row.count('\\|') * len('LIBGATE_ESCAPED_PIPE')
-        clean = normalize_admission_row(row, limit)
+        clean = normalize_admission_row(row)
         if opted_in and len(clean) > 300:
             raise ValueError('DEPENDENCY_REQUEST: normalized library admission row exceeds 300 characters')
         if (len(clean) > 300
                 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in clean)
                 or '`' in clean):
             raise ValueError('plan library admission malformed')
-        fields = [part.strip() for part in clean.split('|')]
+        fields = split_admission_fields(clean)
         kind = fields[0].casefold() if fields else ''
         if len(fields) == len(NONE_ROW_FIELDS) and kind == 'none' and fields[1]:
             if len(rows) != 1:

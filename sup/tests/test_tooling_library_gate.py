@@ -491,6 +491,25 @@ class LibraryGateTests(unittest.TestCase):
                 plan_path.write_text(json.dumps(normalized), encoding='utf-8')
                 GATE.bind_plan(issue_path, plan_path)
 
+    def test_escaped_pipe_round_trips_to_plan_prompt_and_pr_receipt(self):
+        from sup.tests.test_tooling_library_admission import LibraryAdmission, pilot
+
+        admission = LibraryAdmission()
+        row = r'Plan | json | ast.parse\|ast.walk | docs | a.py'
+        normalized = pilot.normalize(admission.plan([row]), admission.allowed)
+        self.assertEqual(normalized['library_admission'], [row])
+        self.assertNotIn('LIBGATE_ESCAPED_PIPE', json.dumps(normalized))
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'plan.json'
+            body = Path(temp) / 'body.md'
+            admission.write_json(path, normalized)
+            body.write_text('Summary\n', encoding='utf-8')
+            prompt = admission.action('prompt', path)
+            receipt = admission.action('body', body, path)
+        for rendered in (prompt, receipt):
+            self.assertIn(row, rendered)
+            self.assertNotIn('LIBGATE_ESCAPED_PIPE', rendered)
+
     def test_stdlib_table_provider_maps_to_bare_plan_module(self):
         row = ['AST', 'ast (stdlib)', 'ast.parse', 'sup/x.py']
         with tempfile.TemporaryDirectory() as temp:

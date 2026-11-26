@@ -30,9 +30,10 @@ wake_sup() { # <dedupe-key> <message> [pr operation incident]
     fi
   fi
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-    local runner_path=/home/khalid/work/baloot-autopilot3/sup/run-landed.py
-    $KW_SSH "systemd-run --user --collect --quiet /usr/bin/python3 -B \
-      $runner_path sup/wake-supervisor.sh '$k' '$m'" > /dev/null 2>&1 || true
+    _notify="systemd-run --user --collect --quiet /usr/bin/python3 -B"
+    _notify+=" /home/khalid/work/baloot-autopilot3/sup/run-landed.py"
+    _notify+=" sup/wake-supervisor.sh '$k' '$m'"
+    $KW_SSH "$_notify" > /dev/null 2>&1 || true
   else
     systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
   fi

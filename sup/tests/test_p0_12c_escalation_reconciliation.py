@@ -67,7 +67,11 @@ class ReconciliationTests(unittest.TestCase):
         binary = Path(self.python_path(worker).split(":", 1)[0])
         command_log = Path(self.temp.name) / f"wake-command-{host}-{pr}"
         fake_systemd = binary / "systemd-run"
-        fake_systemd.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{command_log}"\n')
+        fake_systemd.write_text(
+            f'#!/bin/sh\ncase "$*" in *--receipt*) '
+            f'[ -d "$EXPECTED_RECEIPTS" ] || exit 31 ;; esac\n'
+            f'printf "%s\\n" "$*" >> "{command_log}"\n'
+        )
         fake_systemd.chmod(0o755)
         script = ROOT / "sup/prep/wake-supervisor.sh"
         command = ('KW_SSH() { printf "%s\\n" "$1" >> "$COMMAND_LOG"; }; KW_SSH=KW_SSH; '
@@ -77,6 +81,7 @@ class ReconciliationTests(unittest.TestCase):
             env={**os.environ, "D": str(worker), "S": str(state), "KW_S": str(state),
                  "BALOOT_HOST": host, "PR": pr, "INCIDENT": incident, "SCRIPT": str(script),
                  "COMMAND_LOG": str(command_log),
+                 "EXPECTED_RECEIPTS": str(state / "wake-receipts"),
                  "PYTHONDONTWRITEBYTECODE": "1", "PATH": str(binary) + ":" + os.environ["PATH"]},
         )
         return result, state, command_log
@@ -141,6 +146,18 @@ class ReconciliationTests(unittest.TestCase):
         row = self.wake()
         receipt = {"attempt": row["attempt"], "key": row["key"],
                    "message_sha256": "0" * 64, "status": "success", "completed_at": 1}
+        result = self.run_module(
+            "wake-check", "--stdin", row["generation"], row["attempt"], row["key"],
+            row["message_sha256"], input_text=json.dumps(receipt),
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout), {"valid": False})
+
+    def test_wake_check_refuses_receipt_with_wrong_key(self):
+        row = self.wake()
+        receipt = {"attempt": row["attempt"], "key": "different-key",
+                   "message_sha256": row["message_sha256"], "status": "success",
+                   "completed_at": 1}
         result = self.run_module(
             "wake-check", "--stdin", row["generation"], row["attempt"], row["key"],
             row["message_sha256"], input_text=json.dumps(receipt),
@@ -227,6 +244,12 @@ class ReconciliationTests(unittest.TestCase):
         result, state, command_log = self.run_wake_sup(host="sknana", pr="bad")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(command_log.read_text().count("(from sknana)"), 1)
+        self.assertEqual(
+            command_log.read_text().splitlines(),
+            ["systemd-run --user --collect --quiet /usr/bin/python3 -B "
+             "/home/khalid/work/baloot-autopilot3/sup/run-landed.py "
+             "sup/wake-supervisor.sh 'key' 'Wake me (from sknana)'"],
+        )
         self.assertFalse((state / "claim-outcomes.sqlite3").exists())
 
     def test_mirror_without_optional_outcome_module_preserves_success(self):
@@ -324,6 +347,16 @@ class ReconciliationTests(unittest.TestCase):
         connection = sqlite3.connect(state / "claim-outcomes.sqlite3")
         self.assertEqual(connection.execute("SELECT delivery FROM outcomes").fetchone()[0], "pending")
 
+    def test_module_mirror_check_rejects_real_unmatching_digest(self):
+        marker = self.state / "ESCALATE-42"
+        marker.write_text("marker bytes")
+        wrong_digest = hashlib.sha256(b"different marker").hexdigest()
+        result = self.run_module(
+            "mirror-check", self.state, self.pr, self.incident, wrong_digest, "--shell-result",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.strip(), "pending")
+
     def test_worker_wake_retry_polls_same_central_receipt(self):
         row = self.wake()
         repeated = self.wake()
@@ -339,6 +372,15 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         connection = sqlite3.connect(self.state / "claim-outcomes.sqlite3")
         self.assertEqual(connection.execute("SELECT delivery FROM outcomes").fetchone()[0], "delivered")
+
+    def test_retry_driver_keeps_missing_receipt_pending(self):
+        self.wake()
+        receipt_root = Path(self.temp.name) / "empty-central"
+        receipt_root.mkdir()
+        result = self.run_retry_driver(self.state, receipt_root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        connection = sqlite3.connect(self.state / "claim-outcomes.sqlite3")
+        self.assertEqual(connection.execute("SELECT delivery FROM outcomes").fetchone()[0], "pending")
 
     def test_failure_receipt_is_visible_without_rescheduling(self):
         root = Path(self.temp.name) / "central"
@@ -412,11 +454,29 @@ class ReconciliationTests(unittest.TestCase):
         ).fetchone(), (pinned_attempt, pinned_key, pinned_digest))
 
     def test_sknana_message_suffix_is_part_of_the_bound_digest(self):
-        result, state, _ = self.run_wake_sup(host="sknana")
+        result, state, command_log = self.run_wake_sup(host="sknana")
         self.assertEqual(result.returncode, 0, result.stderr)
         connection = sqlite3.connect(state / "claim-outcomes.sqlite3")
         digest = connection.execute("SELECT wake_message_sha256 FROM outcomes").fetchone()[0]
         self.assertEqual(digest, hashlib.sha256(b"Wake me (from sknana)").hexdigest())
+        commands = command_log.read_text().splitlines()
+        self.assertIn("mkdir -p -- '" + str(state) + "/wake-receipts'", commands)
+        generation = hashlib.sha256(b"42\0wake\0event").hexdigest()
+        attempt = sqlite3.connect(state / "claim-outcomes.sqlite3").execute(
+            "SELECT wake_attempt FROM outcomes"
+        ).fetchone()[0]
+        self.assertEqual(
+            commands[-1],
+            "systemd-run --user --collect --quiet /usr/bin/python3 -B "
+            "/home/khalid/work/baloot-autopilot3/sup/run-landed.py "
+            "sup/wake-supervisor.sh 'key' 'Wake me (from sknana)' --receipt "
+            f"'{state}/wake-receipts/{generation}-{attempt}.json' --attempt '{attempt}'",
+        )
+
+    def test_khalidworks_wake_creates_receipt_directory_before_schedule(self):
+        result, state, _ = self.run_wake_sup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((state / "wake-receipts").is_dir())
 
     def test_hung_receipt_read_does_not_block_claim_tick(self):
         row = self.wake()

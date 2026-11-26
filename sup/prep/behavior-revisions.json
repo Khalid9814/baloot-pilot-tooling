@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "8ba639f8770ac6d5e366163bc4a0dc243c27bf4c7aaa6368826582750a384f95",
-  "closure_sha256": "f8413fbbb82958829b116de819212c6ffe8f0be5ed781394edc553067bd6c7ba",
+  "entry_sha256": "113e3ecf5d7139a81944e8c1c1aae10093b25437f603904fc83d6b40d11d8925",
+  "closure_sha256": "84aa9d1f80c69915fa19dec58ba499f84c80ba0d42673ecabefb8bfe72cc2ac1",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -262,7 +262,7 @@
       "path": "sup/prep/wake-supervisor.sh",
       "historical_path": "sup/prep/history/wake-supervisor.sh.before",
       "historical_sha256": "037819ebbf0ef2f2804e4d103c37a8d88bf6505be92140bd7d57786398cc3ab2",
-      "current_sha256": "ac57b0f86ef6622c15b227a435693373575bdbcd9fbd251d9bd912e4515f6e1d",
+      "current_sha256": "bcf2858bcae3fdb502b39e356ce33f1f1cc3e744f6497cad5ac697e9b2b14ddd",
       "reason": "Unchanged extraction baseline; historical bytes match current module P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts. Review correction: use validated CLI outputs and keep wake identity fields immutable. Formatting-only split of the fixed landed runner command."
     },
     {
@@ -277,8 +277,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "4db6b5a450c9bd6adf843cb84dd1c006049fa629a51f9c9a5218ee8b07f9bbde",
-  "wiring_delta_sha256": "843b9a00d42934328d5a493242df8bee5043ce9b164c6309c9d1bf17e0473704",
+  "current_wiring_sha256": "8a49f66c464631d72619057bbb42a9dfb27c2bdfc404a31d7488742a661f1d3d",
+  "wiring_delta_sha256": "f9ac0a2706497d2e4bdddc54463392bd89264e061808ec19e9691bcaa8183459",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -350,20 +350,20 @@
     "228ff4796076ff4609e716b27e0086a296f3ba0553b13d6b71d47901072de205",
     "f15f26aa8e315ad69d29e5e0b3f8ed6a1332119689b7618081506c035985dd43",
     "55dea35e63b52ecb5f59be891f4a8f787e31745cf46a3a7af17d7573299ff8d2",
-    "d5daa9c425445f4c6f91d4c6a2a02dba777ce60622ebb356592ae52b7db8f5bc"
+    "5a4379181a5fca2168297f033f2243f7827ad8e4092e70685b83f9ca13d9b460"
   ],
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "aed722ba7aadf02aa4091763bcf88f961d66facb0efcc23f92d3523ec26d94ed"
+      "sha256": "7927414eb7a53cc598968476bf18fb0164464e93d7f287e08ac77702a24f3608"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "eccfc91fa5cb61c64515503483e22b09201193883816f3adcb049a7fb20aec96"
+      "sha256": "1500bc965db524e8db8e77b823125e96801e627b1e9544c9bc183aee7492ec27"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "dd720b2a474321a80e968850006230d28e382937d8ed13eadaa17c2096a6fdfe"
+      "sha256": "daecf81eb180d223acfbc73c6c587e7ad57db9c1f94c763dfc1cf7924a7c9299"
     }
   ]
 }

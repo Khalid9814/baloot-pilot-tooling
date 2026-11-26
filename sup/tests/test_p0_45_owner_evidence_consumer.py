@@ -256,6 +256,31 @@ class WorkerEvidenceConsumerTests(unittest.TestCase):
             owner_channel.require(self.block, self.worker_rows(), state=self.state,
                                   selected_span=self.span)
 
+    def test_binding_duplicate_keys_refuse(self):
+        import owner_channel
+        inventory_digest = self.binding['inventory_sha256']
+        evidence_digest = self.binding['evidence_sha256']
+        raw = ('{"inventory_sha256":"' + inventory_digest +
+               '","inventory_sha256":"' + inventory_digest +
+               '","evidence_sha256":"' + evidence_digest + '"}').encode()
+        (self.state / 'decision-owner-evidence.binding.json').write_bytes(raw)
+        with self.assertRaisesRegex(ValueError, '^worker owner evidence invalid$'):
+            owner_channel.require(self.block, self.worker_rows(), state=self.state,
+                                  selected_span=self.span)
+
+    def test_binding_symlink_refuses(self):
+        import owner_channel
+        self.fixture['receipt'].chmod(0o600)
+        path = self.state / 'decision-owner-evidence.binding.json'
+        target = self.root / 'binding-target.json'
+        target.write_bytes(path.read_bytes())
+        path.unlink()
+        path.symlink_to(target)
+        with mock.patch.object(owner_channel, 'read', side_effect=lambda item: item.read_bytes()):
+            with self.assertRaisesRegex(ValueError, '^worker owner evidence invalid$'):
+                owner_channel.require(self.block, self.worker_rows(), state=self.state,
+                                      selected_span=self.span)
+
     def test_evidence_generation_mismatch_refuses(self):
         import owner_channel
         evidence = dict(self.evidence, generation='0' * 64)
@@ -263,6 +288,51 @@ class WorkerEvidenceConsumerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '^worker owner evidence invalid$'):
             owner_channel.require(self.block, self.worker_rows(), state=self.state,
                                   selected_span=self.span)
+
+    def test_envelope_rejects_additional_properties(self):
+        import decision_inventory
+        record = {
+            'version': 1,
+            'generation': self.inventory['generation'],
+            'files': self.inventory['files'],
+            'owner_evidence': self.evidence,
+            'unexpected': True,
+        }
+        with self.assertRaisesRegex(ValueError, '^worker evidence schema invalid$'):
+            decision_inventory.read_worker_evidence(self.state, record)
+
+    def test_inventory_digest_mismatch_refuses(self):
+        import decision_inventory
+        record = {
+            'version': 1,
+            'generation': '0' * 64,
+            'files': self.inventory['files'],
+            'owner_evidence': self.evidence,
+        }
+        inventory = dict(self.inventory, generation=record['generation'])
+        self.publish_evidence(self.evidence, inventory)
+        with self.assertRaisesRegex(ValueError, '^worker decision inventory invalid$'):
+            decision_inventory.read_worker_evidence(self.state, record)
+
+    def test_noncanonical_base64_refuses(self):
+        import decision_inventory
+        inventory = dict(self.inventory)
+        inventory['files'] = dict(self.inventory['files'])
+        name = next(iter(inventory['files']))
+        raw = b'f'
+        canonical = base64.b64encode(raw).decode()
+        inventory['files'][name] = canonical[:-3] + 'h=='
+        inventory['generation'] = decision_inventory.snapshot_digest(inventory['files'])
+        (self.state / name).write_bytes(raw)
+        self.publish_evidence(self.evidence, inventory)
+        record = {
+            'version': 1,
+            'generation': inventory['generation'],
+            'files': inventory['files'],
+            'owner_evidence': self.evidence,
+        }
+        with self.assertRaisesRegex(ValueError, '^worker evidence base64 invalid$'):
+            decision_inventory.read_worker_evidence(self.state, record)
 
     def test_evidence_generation_and_receipt_digest_are_checked(self):
         import owner_channel
@@ -365,6 +435,46 @@ class WorkerEvidenceConsumerTests(unittest.TestCase):
                                side_effect=ValueError('worker path selected')):
             with self.assertRaisesRegex(ValueError, '^worker owner evidence invalid$'):
                 owner_channel.require(self.block, rows, state=self.state)
+
+    def test_worker_evidence_row_count_must_match(self):
+        import decision_inventory
+        import owner_channel
+        self.fixture['receipt'].chmod(0o600)
+        validated = decision_inventory.read_worker_evidence(
+            self.state,
+            {
+                'version': 1,
+                'generation': self.inventory['generation'],
+                'files': self.inventory['files'],
+                'owner_evidence': self.evidence,
+            },
+        )
+        worker_rows = self.worker_rows()
+        longer_chain = dict(
+            validated,
+            chain_rows=validated['chain_rows'] + [list(validated['chain_rows'][-1])])
+        cases = (
+            (worker_rows, longer_chain),
+            (worker_rows + [list(worker_rows[-1])], validated),
+        )
+        for rows, evidence in cases:
+            with self.subTest(row_count=len(rows)):
+                with mock.patch.object(
+                        decision_inventory, 'read_worker_evidence', return_value=evidence):
+                    with self.assertRaisesRegex(
+                            ValueError, '^worker owner evidence invalid$'):
+                        owner_channel.require(self.block, rows, state=self.state,
+                                              selected_span=self.span)
+
+    def test_worker_origin_without_telegram_marker_refuses(self):
+        import owner_channel
+        row = next(row for row in self.rows if not owner_channel.MARKER.search(row[4]))
+        rows = [list(item) for item in self.rows]
+        selected = next(item for item in rows if item[1] == row[1])
+        selected.append('worker')
+        block = json.loads(row[4])
+        with self.assertRaisesRegex(ValueError, '^worker owner evidence invalid$'):
+            owner_channel.require(block, rows, state=self.state, selected_span=row[1])
 
     def test_sidecar_inventory_and_decision_bytes_must_match(self):
         import owner_channel
@@ -485,7 +595,6 @@ class WorkerEvidenceConsumerTests(unittest.TestCase):
                               selected_span=self.span)
         self.assertEqual(set(inputs), {
             str(mode), str(receipt), str(self.state / 'owner-telegram-state.json')})
-
 
 if __name__ == '__main__':
     unittest.main()

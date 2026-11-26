@@ -37,12 +37,22 @@ OWNER_TELEGRAM_TOTAL_BYTES=4*1024*1024
 #     Python 3.12 csv docs checked 2026-11-25 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Bounded reads | repair_lifecycle@11502d5 | records.read |
 #     source checked 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Worker evidence reads | repair_lifecycle@11502d5 |
+#     records.read(path, limit, missing=b'') | source at 6a68f438 checked
+#     2026-11-26 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Ledger locks | owner_record@11502d5 | locked |
 #     source checked 2026-11-25 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Dynamic loading | importlib@3.12 | util.spec_from_file_location |
-#     Python 3.12 importlib docs checked 2026-11-27 | sup/decision_inventory.py
-# LIBRARY_REUSE: Checkpoint receipt validation | owner-ledger-chain.py | checkpoint_head(path, read=...) |
-#     Validates head, echo_reference and recorded_at | sup/decision_inventory.py
+#     Python 3.12 importlib docs checked 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: JSON schema validation | jsonschema@4.10.3 |
+#     Draft202012Validator(schema).iter_errors(value) | versioned API docs and
+#     installed validators.py receipt checked 2026-11-26 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Checkpoint receipt validation | owner-ledger-chain@11502d5 |
+#     checkpoint_head(path, read=...) | in-repository helper source at 6a68f438
+#     checked 2026-11-26 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Text encoding | Python 3.12 str and bytes |
+#     str.encode('utf-8'), bytes.decode('utf-8', errors='strict') |
+#     Python 3.12 stdtypes docs checked 2026-11-26 | sup/decision_inventory.py
 
 def _unique_json_object(pairs):
     result={}
@@ -151,15 +161,8 @@ def read_worker_evidence(state, record, read_file=None):
     def provider(path, limit):
         if read_file is not None:
             return read_file(path, missing=b'')
-        if path.is_symlink():
-            raise ValueError('symlinked worker evidence')
-        try:
-            raw = path.read_bytes()
-        except FileNotFoundError:
-            return b''
-        if len(raw) > limit:
-            raise ValueError('worker evidence exceeds limit')
-        return raw
+        from repair_lifecycle.records import read
+        return read(path, limit, missing=b'')
 
     installed_inventory = provider(state / 'decision-inventory.json', INVENTORY_BYTES)
     installed_sidecar = provider(state / 'decision-owner-evidence.json', OWNER_WIRE_BYTES)

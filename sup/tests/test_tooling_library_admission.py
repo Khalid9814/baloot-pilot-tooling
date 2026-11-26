@@ -94,6 +94,12 @@ class LibraryAdmission(unittest.TestCase):
                 result = pilot.normalize(self.plan(rows), self.allowed)
                 self.assertEqual(result['library_admission'], rows)
 
+    def test_escaped_pipe_split_preserves_placeholder_like_api_text(self):
+        row = r'Plan | json | ast.parse\|ast.walk LIBGATE_ESCAPED_PIPE | docs | a.py'
+        fields = pilot._admission.split_admission_fields(row)
+        self.assertEqual(fields[2], r'ast.parse\|ast.walk LIBGATE_ESCAPED_PIPE')
+        self.assertEqual(pilot._admission.validate_admission([row]), [row])
+
     def test_plan_without_library_admission_refuses_before_writer(self):
         value = self.plan()
         del value['library_admission']

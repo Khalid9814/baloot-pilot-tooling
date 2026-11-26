@@ -14,10 +14,6 @@ from pathlib import Path
 import re
 import stat
 
-# LIBRARY_ADMISSION: Chain and evidence digest | hashlib | hashlib.sha256(...).hexdigest() | Python 3.12 hashlib documentation checked 2026-11-26 | sup/owner_channel.py
-# LIBRARY_ADMISSION: JSON parsing and serialization | json | json.dumps; json.loads | Python 3.12 json documentation checked 2026-11-26 | sup/owner_channel.py
-# LIBRARY_ADMISSION: Binding schema validation | jsonschema@4.10.3 | Draft202012Validator(schema).iter_errors(value) | installed validators.py receipt and versioned API documentation checked 2026-11-26 | sup/owner_channel.py
-
 MARKER = re.compile(r' TELEGRAM update_id=([0-9]+) message_id=([1-9][0-9]*) from=([1-9][0-9]*) raw_sha256=([0-9a-f]{64}) question_sha256=([0-9a-f]{64})(?= Question:)')
 TEXT_REPLY_HINT = 'رُدّ على هذه الرسالة بنص جوابك'
 MAX_TEXT_ANSWER = 2000
@@ -176,9 +172,9 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
             validated = read_worker_evidence(root, record, read_file=read_file)
             evidence_rows = validated['chain_rows']
             if (len(evidence_rows) != len(rows) or any(
-                    (list(expected) != list(actual) if len(expected) == len(actual) else
-                     [expected[index] for index in (0, 1, 2, 4)] !=
-                     [actual[index] for index in (0, 1, 2, 4)])
+                    list(expected[:5]) != list(actual[:5]) or
+                    (len(expected) == 6 and len(actual) == 6 and
+                     expected[5] != actual[5])
                     for expected, actual in zip(evidence_rows, rows))):
                 raise ValueError('worker owner evidence invalid')
             receipts = validated['receipts']

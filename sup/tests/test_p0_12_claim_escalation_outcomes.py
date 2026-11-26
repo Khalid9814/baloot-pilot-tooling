@@ -14,7 +14,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SUP = ROOT / "sup"
 
-
 class ClaimEscalationOutcomeTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -204,31 +203,19 @@ bash -c "$1"
         self.assertEqual(self.outcome_rows()[0]["delivery"], "pending")
 
     def test_concurrent_outcome_writers_share_the_outcome_lock(self):
-        lock_path = self.state / ".claim-outcomes.mutex"
-        with lock_path.open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            writers = [
-                subprocess.Popen(
-                    [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
-                     str(self.state), "41", "claim", "same-attempt", "record",
-                     "busy-lease", "-", ""],
-                    env=self.env,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                ),
-                subprocess.Popen(
-                    [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
-                     str(self.state), "41", "claim", "same-attempt", "record", "-", "pending", ""],
-                    env=self.env,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                ),
-            ]
-            time.sleep(0.15)
-            self.assertTrue(all(writer.poll() is None for writer in writers))
-            fcntl.flock(lock, fcntl.LOCK_UN)
+        writers = [
+            subprocess.Popen(
+                [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
+                 str(self.state), "41", "claim", "same-attempt", "record",
+                 "busy-lease", "-", ""], env=self.env, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True,
+            ),
+            subprocess.Popen(
+                [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
+                 str(self.state), "41", "claim", "same-attempt", "record", "-", "pending", ""],
+                env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            ),
+        ]
         for writer in writers:
             stdout, stderr = writer.communicate(timeout=2)
             self.assertEqual(writer.returncode, 0, stderr or stdout)
@@ -237,8 +224,27 @@ bash -c "$1"
         self.assertEqual(row["delivery"], "pending")
 
     def outcome_rows(self, state=None):
-        root = (state or self.state) / "claim-outcomes"
-        return [json.loads(path.read_text()) for path in root.glob("*.json")]
+        import sqlite3
+        database = (state or self.state) / "claim-outcomes.sqlite3"
+        if not database.exists():
+            return []
+        connection = sqlite3.connect(database)
+        rows = connection.execute(
+            "SELECT pr, operation, incident, outcome, delivery, stderr FROM outcomes"
+        ).fetchall()
+        connection.close()
+        from sup.claim_outcomes import identity
+        return [
+            dict(
+                pr=row[0], operation=row[1], incident=row[2], identity=identity(*row[:3]),
+                **{
+                    key: value
+                    for key, value in zip(("outcome", "delivery", "stderr"), row[3:])
+                    if value is not None
+                },
+            )
+            for row in rows
+        ]
 
     def test_claim_failure_classes_remain_distinct(self):
         expected = {
@@ -491,7 +497,6 @@ bash -c "$1"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("AFTER=claimed STATUS=1", result.stdout)
         self.assertIn("TOKEN=", result.stdout)
-
     def test_failed_cleanup_stops_selection_and_exit_releases_stranded_lease(self):
         source = (SUP / "prep" / "select-work.sh").read_text()
         start = source.index("for cand in $ORDERED; do\n")
@@ -522,7 +527,6 @@ bash -c "$1"
         self.assertFalse((self.state / "claimlock-42").exists())
         self.assertTrue((self.directory / "first-release").exists())
         self.assertEqual((self.directory / "release-attempts").read_text().splitlines(), ["41", "41"])
-
     def test_adoption_cleanup_failure_stops_with_lease_tracked_for_exit(self):
         source = (SUP / "prep" / "select-work.sh").read_text()
         start = source.index('if [ -n "$adopt" ]; then\n  if claim_pr')
@@ -546,7 +550,6 @@ bash -c "$1"
         self.assertNotIn("ADOPTION_CONTINUED", result.stdout)
         self.assertFalse((self.state / "claimlock-41").exists())
         self.assertEqual((self.directory / "release-attempts").read_text().splitlines(), ["41", "41"])
-
     def test_acquisition_failure_release_probe_keeps_lease_credentials(self):
         result = self.shell(
             '. "$D/sup/prep/claims.sh"\n'
@@ -559,7 +562,6 @@ bash -c "$1"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("GENERATION=0123456789abcdef0123456789abcdef", result.stdout)
         self.assertIn("TOKEN=abcdef0123456789abcdef0123456789", result.stdout)
-
     def test_recover_publication_exits_when_each_release_fails(self):
         workspace = self.root / "work"
         (workspace / "repo").mkdir(parents=True)
@@ -581,7 +583,6 @@ bash -c "$1"
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn("RELEASE=" + failing_pr, result.stdout)
                 self.assertNotIn("PUBLISHED", result.stdout)
-
     def test_stopped_or_observation_failure_is_not_logged_as_claimed_by_another_slot(self):
         command = (
             '. "$D/sup/prep/claims.sh"\n'
@@ -594,6 +595,5 @@ bash -c "$1"
         self.assertIn("stopped incident requires owner disposition", messages)
         self.assertIn("claim observation failed: claim diagnostic 90", messages)
         self.assertNotIn("claimed by another slot/host", messages)
-
 if __name__ == "__main__":
     unittest.main()

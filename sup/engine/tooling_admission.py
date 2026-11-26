@@ -48,6 +48,8 @@ from pathlib import Path
 from markdown_it import MarkdownIt
 
 MAX_ITEMS = 50
+PLAN_MAX_FIELD = 240
+PLAN_MAX_RENDERED = 4000
 MAX_ADMISSION_SECTION = 10000
 ADMISSION_KEY = 'library_admission'
 LIBRARY_ROW_FIELDS = (
@@ -443,9 +445,19 @@ def planner_schema():
     none_format = NONE_ROW_FIELDS[0] + ' | ' + ' | '.join(
         f'<{field}>' for field in NONE_ROW_FIELDS[1:])
     return (
-        f'Return plan keys files, approach, reuse, tests, and the exact lowercase '
-        f'JSON key "{ADMISSION_KEY}" as a nonempty '
-        'array of strings. Each row must use one format below, with fields in order:\n'
+        'Return one JSON object with these exact keys and contracts:\n'
+        f'- files: nonempty array of 1 to {MAX_ITEMS} unique strings; each string must be '
+        'an exact, safe, repository-relative path from the issue Allowed files list '
+        '(no absolute paths, backslashes, drive prefixes, empty, dot, or dot-dot path parts).\n'
+        f'- approach: nonempty string; normalized text is neutralized and limited to '
+        f'{PLAN_MAX_FIELD} characters.\n'
+        f'- reuse: nonempty string naming existing code/library, or saying none; '
+        f'normalized text is neutralized and limited to {PLAN_MAX_FIELD} characters.\n'
+        f'- tests: nonempty array of 1 to {MAX_ITEMS} nonempty strings, each a proposed '
+        'test command or test name.\n'
+        f'- "{ADMISSION_KEY}": nonempty array of 1 to {MAX_ITEMS} strings; each string '
+        'must be exactly one admission row in one of the formats below.\n'
+        f'The complete normalized plan must render to at most {PLAN_MAX_RENDERED} characters.\n'
         f'- Library row: {library_format}\n'
         f'  Provider: {LIBRARY_PROVIDER_GUIDANCE}\n'
         f'  Example: {LIBRARY_ROW_EXAMPLE}\n'

@@ -7,15 +7,15 @@ from pathlib import Path
 from markdown_it import MarkdownIt
 
 MAX_PLAN_BYTES = 65536
-MAX_ITEMS = 50
-MAX_FIELD = 240
-MAX_RENDERED = 4000
 MAX_NEEDS_FIX_BYTES = 65536
 MAX_NEEDS_FIX_TEXT_BYTES = 4000
 _admission_spec = importlib.util.spec_from_file_location(
     'tooling_admission', Path(__file__).with_name('tooling_admission.py'))
 _admission = importlib.util.module_from_spec(_admission_spec)
 _admission_spec.loader.exec_module(_admission)
+MAX_ITEMS = _admission.MAX_ITEMS
+MAX_FIELD = _admission.PLAN_MAX_FIELD
+MAX_RENDERED = _admission.PLAN_MAX_RENDERED
 admitted_libraries = _admission.admitted_libraries
 admission_action = _admission.admission_action
 validate_admission = _admission.validate_admission

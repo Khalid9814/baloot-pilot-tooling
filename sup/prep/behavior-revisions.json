@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "e3a01609e5204237f6e8bb8ce22a663a1cdf1fdcdc1310e01969d52ae2a02c2e",
-  "closure_sha256": "3b3a9e237befde888d28dedd14ea4d90bbff2f8ba803ed87ba4fa84d2b5640a0",
+  "entry_sha256": "70c7e4a73e17086812be12d4601e51e35919aa7f9e23d06b19826fdede0e4848",
+  "closure_sha256": "55dea35e63b52ecb5f59be891f4a8f787e31745cf46a3a7af17d7573299ff8d2",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -70,8 +70,12 @@
       "path": "sup/prep/library-admission.sh",
       "historical_path": "sup/prep/history/library-admission.sh.before",
       "historical_sha256": "739a578144e4ad99f0cf1ff95ad49cd0ed31cea51fe7980a0b4332b847618a63",
-      "current_sha256": "fbe783c2427524a91257ea356c21c093cb8aac4470e31919a83336047c9642f7",
-      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
+      "current_sha256": "767648e0aa62685a2e0f951dfad41a77993cbdc35cc799b30c345b0b17a52e77",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; P0-09(a): retain typed writer body assembly refusals and classify admission authority lookup outcomes; successful assembly and later checks retain existing behavior. P2 4703330401: non-regular admission archive and mapping lookups (status 45) classify as authority-invalid. P2 4703330403: expanded added compact statements to one statement per line.",
+      "prior_current_sha256": [
+        "cafbfc690bd61a2bc4da0d47d139826fe08d0644aa38a8a425041a761006dd68",
+        "be15e5d44c62844ff2c97b5c68d28dc68f0ae049a3e54abb2bbd998929f4d213"
+      ]
     },
     {
       "path": "sup/prep/mirror-escalation.sh",
@@ -190,8 +194,11 @@
       "path": "sup/prep/writer-verification.sh",
       "historical_path": "sup/prep/history/writer-verification.sh.before",
       "historical_sha256": "d61c9f72d8c05d13f3747a048e69c088bf861389bb8d2972aa2a4bcc4262ec7e",
-      "current_sha256": "4c4b8d093503a30bb06ad9965995bec182cb3ef852bb182cb00c1082a92e4fce",
-      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence"
+      "current_sha256": "713a5c4db9f7f62478352e101274901f3c4f00d8debb763e797e42549f015a58",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; P0-09(a): retain typed writer body assembly refusals and classify admission authority lookup outcomes; successful assembly and later checks retain existing behavior. P2 4703330403: expanded added compact statements to one statement per line.",
+      "prior_current_sha256": [
+        "4af4d8405fc3e4d6daa480cbea0fb6b9ca81807ce91ec482fb6a93ebaa4a327c"
+      ]
     },
     {
       "path": "sup/prep/initial-publication.sh",
@@ -269,8 +276,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "e4401318ff8e975fca0a47e81d6c3b3e1d6a91d40cdb7176f4edd20aefc9f111",
-  "wiring_delta_sha256": "817e12fd544ac3bde793f1831291ea161eb980760be2f09f6825e081749ac00e",
+  "current_wiring_sha256": "ab2c117abc89ceb4316d67418a56cd2064aaeee9cebd71f457c66d2e9bf49b7d",
+  "wiring_delta_sha256": "aa403165998636729dac6898b7fda4851e13df48b0ecddf09cc2682fb7a0a958",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -300,7 +307,10 @@
     "fc6f380b255b6312ba038789b105c51e6f78a84745d764828b2a4b55020bf4e5",
     "77f6335a9f04c3e34e79c5494cb0318bb31b8e8c5f70b2f7973379b3c4d34515",
     "28fc427a6494b4e9a62973c279bd53bd7b0a0cd02ca760dfac8222d3f6344eab",
-    "8789157c8bd73be204b8844edb2607de7b259fe26fb6bc02d80198a90cdb13ff"
+    "8789157c8bd73be204b8844edb2607de7b259fe26fb6bc02d80198a90cdb13ff",
+    "e3a01609e5204237f6e8bb8ce22a663a1cdf1fdcdc1310e01969d52ae2a02c2e",
+    "05c53fe5faecf712a0ca3412b049832fd20e392e3847fa812c2a4d44598a9c89",
+    "a0f78f151949f06423754ad7341fd710e28504230f0de3ebffb9fb06bd6c21a2"
   ],
   "prior_closure_sha256": [
     "eb63c4c6194499f435827ed2542bd1fef5e0b4e3451b6a2cfe78acab50625499",
@@ -332,20 +342,23 @@
     "6e1ca5dfbd12d465df87166b54fbd69b7c81ec28a1e0c67f95d53c1a152299ba",
     "7930cc8c6f4ad17382bae570c3db03e67ec4a921b2a99c0be5eae0491b74d288",
     "83c2a83273ef4a8963cb28feff7b94c05f4626a9f613d808558e422dca8efa67",
-    "d9e4b3d7933fdd9802a30419c8e3628b66b94fd5cf66427cc6a08b9b109f5f66"
+    "d9e4b3d7933fdd9802a30419c8e3628b66b94fd5cf66427cc6a08b9b109f5f66",
+    "3b3a9e237befde888d28dedd14ea4d90bbff2f8ba803ed87ba4fa84d2b5640a0",
+    "228ff4796076ff4609e716b27e0086a296f3ba0553b13d6b71d47901072de205",
+    "f15f26aa8e315ad69d29e5e0b3f8ed6a1332119689b7618081506c035985dd43"
   ],
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "cdad92a9d766be0f9f731c815ab843cc3f88043c4d9f8f748c0c878b49aa8d54"
+      "sha256": "d4cf0c92774e2abc4f42ff137500d914f2ed90a5277bd449465dfda4fa4a7fe3"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "dbe1e433810e4e0e467866b1ebd92e72f7360bba6f1de636d11bd07b7447a235"
+      "sha256": "ec319075b5303918beda403183f0638d38736a605e08a47d567c4461141b7812"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "049dc2391d3d7f6567123b3c66f1e6acc5c0b0c56d7e24b8baffda5d5bf3756d"
+      "sha256": "a89cfc5ad00204f1a0356ea3f7bfb9fc4655ec9c2e8a70d56b077e47a303db7f"
     }
   ]
 }

@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '3b3a9e237befde888d28dedd14ea4d90bbff2f8ba803ed87ba4fa84d2b5640a0':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '55dea35e63b52ecb5f59be891f4a8f787e31745cf46a3a7af17d7573299ff8d2':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -216,7 +216,69 @@
 ++    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
 +@@ -109,0 +124 @@
 ++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
-@@ -302 +484,16 @@
+@@ -281 +463,57 @@
+-@@ -224 +224 @@
++@@ -0,0 +1,8 @@
+++# LIBRARY_ADMISSION: attempt receipts | Python@3.12 json | json.dumps/json.loads |
+++#   Python 3.12 Library Reference, json, checked 2026-11-26 | sup/prep/writer-verification.sh
+++# LIBRARY_ADMISSION: input digests | Python@3.12 hashlib | hashlib.sha256 |
+++#   Python 3.12 Library Reference, hashlib, checked 2026-11-26 | sup/prep/writer-verification.sh
+++# LIBRARY_ADMISSION: custody copies | Python@3.12 shutil | shutil.copy2 |
+++#   Python 3.12 Library Reference, shutil, checked 2026-11-26 | sup/prep/writer-verification.sh
+++# LIBRARY_ADMISSION: git identity | Python@3.12 subprocess | subprocess.check_output |
+++#   Python 3.12 Library Reference, subprocess, checked 2026-11-26 | sup/prep/writer-verification.sh
++@@ -169 +177,45 @@
++-    "$W/body-assembly.json" .autopilot/pr-body-current.md || return 1
+++    "$W/body-assembly.json" .autopilot/pr-body-current.md 2> "$W/writer-verification-checks.log"
+++  rc=$?
+++  if [ "$rc" != 0 ]; then
+++    la_load_pr "$fixpr"
+++    local load_rc=$?
+++    local authority=0
+++    if [ "$load_rc" = 0 ]; then
+++      case "$LA_LOAD_RESULT" in
+++        modern)
+++          if [ -n "$LA_TC" ] && cmp -s "$W/libadmit-frozen.md" ".autopilot/$LA_TC-libadmit.md"; then
+++            authority=1
+++          fi
+++          ;;
+++        legacy)
+++          if [ -z "$LA_TC" ] && [ -s "$W/admission-legacy-$fixpr" ] &&
+++            [ -s "$W/libadmit-frozen.md" ]
+++          then
+++            authority=1
+++          fi
+++          ;;
+++      esac
+++    else
+++      case "$LA_LOAD_RESULT" in
+++        transport-error)
+++          return 1
+++          ;;
+++      esac
+++    fi
+++    local refusal=ADMISSION_AUTHORITY_MISSING
+++    if [ "$authority" = 1 ]; then
+++      refusal=ADMISSION_BODY_REPAIR_UNAVAILABLE
+++    fi
+++    WRITER_ATTEMPT=$(writer_verification_attempt begin)
+++    rc=$?
+++    if [ "$rc" = 3 ]; then
+++      TASK_INCIDENT=${WRITER_RECOVERY:-${TASK_INCIDENT:-}}
+++      log "PR #$fixpr: identical verification attempt blocked: $WRITER_ATTEMPT"
+++      writer_verification_alert "$refusal"
+++      return 1
+++    fi
+++    [ "$rc" = 0 ] || return 1
+++    writer_verification_attempt finish "$refusal" || return 1
+++    log "PR #$fixpr: body assembly refused; retained $refusal attempt $WRITER_ATTEMPT"
+++    return 1
+++  fi
++@@ -224 +276 @@
+@@ -284 +522 @@
+-@@ -273 +273 @@
++@@ -273 +325 @@
+@@ -302 +540,16 @@
 -@@ -105 +105 @@
 +@@ -91,2 +91,2 @@
 +-  local draft_pr=${fixpr:-${adopt:-${newpr:-}}}
@@ -234,7 +296,7 @@
 ++    }
 ++  fi
 +@@ -105 +112 @@
-@@ -304,0 +502,20 @@
+@@ -304,0 +558,20 @@
 +@@ -114,0 +122,19 @@
 ++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
 ++        local _staged_head _fresh_head _fresh_body
@@ -255,11 +317,11 @@
 ++        mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 1
 ++        rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 1
 ++      fi
-@@ -310 +527,2 @@
+@@ -310 +583,2 @@
 -@@ -11 +11 @@
 +@@ -10,2 +10,10 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -311,0 +530,9 @@
+@@ -311,0 +586,9 @@
 ++  if [ "$op" = ask-scope ]; then
 ++    local encoded
 ++    encoded=$(printf '%s' "$sig" | base64 | tr -d '\n') || return 1
@@ -269,7 +331,7 @@
 ++    return
 ++  fi
 ++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -313 +540,51 @@
+@@ -313 +596,51 @@
 -@@ -32 +32 @@
 +@@ -15 +23 @@
 +-  local pr=${fixpr:-${adopt:-}}
@@ -322,7 +384,7 @@
 ++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
 +@@ -31,3 +67,9 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -315,2 +592,18 @@
+@@ -315,2 +648,18 @@
 -+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
 -@@ -40 +40 @@
 +-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
@@ -343,13 +405,13 @@
 ++  local boot created claim_error claim_status
 ++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
 +@@ -40,5 +86,183 @@
-@@ -318,2 +611,3 @@
+@@ -318,2 +667,3 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 +-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 +-}
-@@ -321,2 +615,190 @@
+@@ -321,2 +671,190 @@
 -+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
 ++    local remote_claim
@@ -516,65 +578,3 @@
 ++    fixpr=$cand
 ++    return 0
 ++  else
-++    local claim_status=$?
-++    if [ "$claim_status" = 75 ]; then
-++      fixpr=$cand
-++      log "PR #$cand claim cleanup release failed; stopping selection with lease tracked"
-++      return 75
-++    fi
-++  fi
-++  log "PR #$cand $(claim_outcome_description claim); trying the next"
-++  return 1
-++}
-++
-++claim_outcome_description() {
-++  case "${CLAIM_OUTCOME:-observation-failure}" in
-++    busy-lease) echo "$1 deferred: busy lease" ;;
-++    held-lease) echo "$1 deferred: lease held by another worker" ;;
-++    stopped-incident) echo "$1 refused: stopped incident requires owner disposition" ;;
-++    *) echo "$1 observation failed: ${CLAIM_DIAGNOSTIC:-details unavailable}" ;;
-++  esac
-++}
-+@@ -47 +271,3 @@
-+-  local snapshot rc
-++  local snapshot baseline rc receipt
-++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] || return 0
-++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
-+@@ -49,2 +275,17 @@
-+-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +806,20 @@
--+import base64, fcntl, hashlib, json, sys
--@@ -54 +54 @@
-++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
-++  if ! python3 "$D/sup/claim_snapshot.py" baseline "$S" "$1" > "$baseline"; then
-++    rm -f "$snapshot" "$baseline"; return 1
-++  fi
-++  if ! $KW_SSH "python3 '${KW_S%/baloot-state}/sup/claim_snapshot.py' central-snapshot '$KW_S' '$1'" > "$snapshot"; then
-++    rm -f "$snapshot" "$baseline"; return 1
-++  fi
-++  if ! claim_fence "$1"; then
-++    rm -f "$snapshot" "$baseline"; echo 'claim no longer held' >&2; return 1
-++  fi
-++  rm -f -- "$S/.claim-refresh-receipt-$1.json" || { rm -f "$snapshot" "$baseline"; return 1; }
-++  if ! python3 "$D/sup/claim_snapshot.py" install-if-current "$snapshot" "$S" "$1" "$baseline" "$CLAIM_GENERATION"; then
-++    rm -f "$snapshot" "$baseline"; return 1
-++  fi
-++  receipt="$S/.claim-refresh-receipt-$1.json"
-++  if ! python3 - "$receipt" "$snapshot" "$baseline" "$1" "$CLAIM_GENERATION" <<'PYRECEIPT'
-++import json,re,sys
-+@@ -52,24 +292,0 @@
-+-root, pr = Path(sys.argv[1]), sys.argv[2]
-+-def scan():
-@@ -327,2 +827,22 @@
--+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
--@@ -77,3 +77,5 @@
-+-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
-+-             f"ESCALATE-{pr}"]
-+-    names += sorted(p.name for p in root.glob(f"guidance-used-{pr}-*.md"))
-+-    result = {}
-+-    for name in names:
-+-        path = root / name
-+-        if path.is_symlink():
-+-            raise ValueError("symlink state")
-+-        try:
-+-            before = path.stat()

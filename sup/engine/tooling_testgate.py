@@ -8,7 +8,7 @@
 #   Python 3.12 Library Reference, types, checked 2026-11-26 |
 #   sup/engine/tooling_testgate.py |
 # LIBRARY_ADMISSION: Python test definition parsing | ast |
-#   ast.parse, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef |
+#   ast.parse, ast.unparse, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef |
 #   Python 3.12 Library Reference, ast, checked 2026-11-26 |
 #   sup/engine/tooling_testgate.py |
 # LIBRARY_ADMISSION: Candidate changed-file inventory and tree reads | repo library_gate._git |
@@ -210,6 +210,98 @@ def _files(root, tree):
     return {item.decode('utf-8') for item in raw.split(b'\0') if item}
 
 
+_MAX_BASE_DEPTH = 12
+
+
+def _module_name(path):
+    parts = PurePosixPath(path).with_suffix('').parts
+    return '.'.join(parts[:-1] if parts[-1] == '__init__' else parts)
+
+
+def _module_imports(tree, module_name):
+    imports = {}
+    package = module_name.rpartition('.')[0]
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                local = alias.asname or alias.name.split('.')[0]
+                imports[local] = alias.name if alias.asname else local
+        elif isinstance(node, ast.ImportFrom):
+            prefix = node.module or ''
+            if node.level:
+                parent = package.split('.')
+                prefix = '.'.join(parent[:len(parent) - node.level + 1] +
+                                  ([prefix] if prefix else []))
+            if prefix != 'unittest' and not prefix.startswith('sup.tests'):
+                continue
+            for alias in node.names:
+                local = alias.asname or alias.name
+                imports[local] = f'{prefix}.{alias.name}'
+    return imports
+
+
+def _resolve_base(node, module, imports, classes):
+    name = ast.unparse(node) if isinstance(node, (ast.Name, ast.Attribute)) else None
+    if not name:
+        return None
+    head, dot, tail = name.partition('.')
+    target = imports.get(head, module + '.' + head) + ('.' + tail if dot else '')
+    return target if target in classes or target in ('object', 'unittest.TestCase') else None
+
+
+def _class_index(sources):
+    classes = {}
+    imports = {}
+    for path, source in sources.items():
+        module = _module_name(path)
+        tree = ast.parse(source, filename=path)
+        imports[module] = _module_imports(tree, module)
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef):
+                methods = {member.name for member in node.body if
+                           isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+                           and member.name.startswith('test')}
+                classes[f'{module}.{node.name}'] = {
+                    'node': node, 'methods': methods, 'path': path, 'bases': []}
+    for key, record in classes.items():
+        module = key.rpartition('.')[0]
+        record['bases'] = [_resolve_base(base, module, imports[module], classes)
+                           for base in record['node'].bases]
+    return classes
+
+
+def _test_definitions(classes, key):
+    active = set()
+
+    def walk(base_key, depth):
+        if depth > _MAX_BASE_DEPTH or base_key in active:
+            return False, set(), False
+        record = classes.get(base_key)
+        if record is None:
+            return False, set(), False
+        active.add(base_key)
+        is_testcase = False
+        methods = set(record['methods'])
+        complete = True
+        for base in record['bases']:
+            if base is None:
+                complete = False
+                continue
+            if base in ('object', 'unittest.TestCase'):
+                is_testcase = is_testcase or base == 'unittest.TestCase'
+                continue
+            valid, inherited, resolved = walk(base, depth + 1)
+            is_testcase = is_testcase or valid
+            complete = complete and resolved
+            if resolved:
+                methods.update(inherited)
+        active.remove(base_key)
+        return is_testcase, methods, complete
+
+    valid, methods, _ = walk(key, 0)
+    return methods if valid else None
+
+
 def _definitions(source, path):
     tree = ast.parse(source, filename=path)
     definitions = set()
@@ -239,7 +331,28 @@ def check(root, base, candidate, issue_path):
     all_files = _files(root, candidate)
     candidate_files = {path for path in changed if path.startswith('sup/tests/')
                         and path.endswith('.py') and path in all_files}
-    parsed_files = {}
+    try:
+        sources = {}
+        for path in sorted(all_files):
+            if path.startswith('sup/tests/') and path.endswith('.py'):
+                raw = _git(root, 'show', f'{candidate}:{path}')
+                source = raw.decode('utf-8-sig')
+                try:
+                    ast.parse(source, filename=path)
+                except SyntaxError as error:
+                    return {'state': 'refuse', 'source_table_status': parsed['status'],
+                            'requirements': parsed['requirements'],
+                            'matching_definitions': report['matching_definitions'],
+                            'missing': report['missing'],
+                            'refusal_reason': f'named test syntax error {path}: {error}'}
+                sources[path] = source
+        classes = _class_index(sources)
+    except (UnicodeDecodeError, SyntaxError) as error:
+        return {'state': 'refuse', 'source_table_status': parsed['status'],
+                'requirements': parsed['requirements'],
+                'matching_definitions': report['matching_definitions'],
+                'missing': report['missing'],
+                'refusal_reason': f'named test syntax error: {error}'}
     for requirement in parsed['requirements']:
         eligible = all_files if requirement['existing'] else candidate_files
         if requirement['file']:
@@ -248,24 +361,18 @@ def check(root, base, candidate, issue_path):
         for path in sorted(eligible):
             if not path.startswith('sup/tests/') or not path.endswith('.py'):
                 continue
-            found = parsed_files.get(path)
-            if found is None:
-                source = _git(root, 'show', f'{candidate}:{path}')
-                try:
-                    found = _definitions(source.decode('utf-8-sig'), path)
-                except (UnicodeDecodeError, SyntaxError) as error:
-                    return {'state': 'refuse', 'source_table_status': parsed['status'],
-                            'requirements': parsed['requirements'],
-                            'matching_definitions': report['matching_definitions'],
-                            'missing': report['missing'],
-                            'refusal_reason': f'named test syntax error {path}: {error}'}
-                parsed_files[path] = found
             class_name, method_name = (requirement['name'].split('.', 1)
                                        if '.' in requirement['name']
                                        else (None, requirement['name']))
-            if any(method == method_name and (class_name is None or cls == class_name)
-                   for cls, method in found):
-                matches.append(path)
+            for candidate_class, record in classes.items():
+                if record['path'] != path:
+                    continue
+                if class_name is not None and candidate_class.rpartition('.')[2] != class_name:
+                    continue
+                definitions = _test_definitions(classes, candidate_class)
+                if definitions is not None and method_name in definitions:
+                    matches.append(path)
+                    break
         if matches:
             report['matching_definitions'].append(
                 {'name': requirement['name'], 'files': matches})

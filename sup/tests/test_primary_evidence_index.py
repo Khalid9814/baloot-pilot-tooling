@@ -7,11 +7,16 @@
 # LIBRARY_ADMISSION: database mutation fixtures | Python@3.12 stdlib sqlite3 |
 #   connect, parameterized execute |
 #   Python Library Reference checked 2026-11-26 | sup/tests/test_primary_evidence_index.py
+# LIBRARY_ADMISSION: in-process CLI capture | Python@3.12 stdlib runpy/contextlib |
+#   run_path, redirect_stderr | Python 3.12 Library Reference checked 2026-11-26 |
+#   sup/tests/test_primary_evidence_index.py
 """Regression coverage for indexed immutable primary evidence."""
 import base64
+import contextlib
 import io
 import json
 import os
+import runpy
 import sqlite3
 import subprocess
 import sys
@@ -268,6 +273,62 @@ class PrimaryEvidenceIndexTests(unittest.TestCase):
             file_stream.stream.close()
         self.assertEqual(file_stream.sizes, [evidence.TRANSCRIPT_LIMIT + 1])
         self.assertEqual(stdin_stream.sizes, [evidence.TRANSCRIPT_LIMIT + 1])
+
+    def test_cli_entry_bounds_oversized_file_and_stdin_before_publish(self):
+        class BoundedReadSpy:
+            def __init__(self, raw):
+                self.stream = io.BytesIO(raw)
+                self.sizes = []
+
+            def read(self, size=-1):
+                self.sizes.append(size)
+                if size < 0 or size > evidence.TRANSCRIPT_LIMIT + 1:
+                    raise AssertionError(f'unbounded transcript read: {size}')
+                return self.stream.read(size)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                self.stream.close()
+
+        class StdinSpy:
+            def __init__(self, stream):
+                self.buffer = stream
+
+        oversized = b'x' * (evidence.TRANSCRIPT_LIMIT + 1)
+        transcript_path = self.state.parent / 'bounded-cli-transcript.md'
+        transcript_path.write_bytes(oversized)
+        for source in (str(transcript_path), '-'):
+            with self.subTest(source=source):
+                state = self.state / ('stdin-entry' if source == '-' else 'file-entry')
+                state.mkdir()
+                stream = BoundedReadSpy(oversized)
+                real_open = Path.open
+
+                def guarded_open(path, *args, **kwargs):
+                    if path == transcript_path:
+                        return stream
+                    return real_open(path, *args, **kwargs)
+
+                argv = [str(ROOT / 'sup' / 'primary_evidence.py'), 'publish', str(state),
+                        '17', HEAD, 'gate', source]
+                stderr = io.StringIO()
+                with patch.object(sys, 'argv', argv):
+                    with patch.object(Path, 'open', guarded_open):
+                        with patch.object(Path, 'read_bytes', side_effect=AssertionError(
+                                'Path.read_bytes must not read CLI transcripts')):
+                            with patch.object(sys, 'stdin', StdinSpy(stream)):
+                                with patch.object(evidence, 'publish') as publish:
+                                    with contextlib.redirect_stderr(stderr):
+                                        with self.assertRaises(SystemExit) as exit_result:
+                                            runpy.run_path(str(ROOT / 'sup' / 'primary_evidence.py'),
+                                                           run_name='__main__')
+                self.assertEqual(exit_result.exception.code, 1)
+                self.assertEqual(stderr.getvalue(), 'transcript oversized\n')
+                self.assertEqual(stream.sizes, [evidence.TRANSCRIPT_LIMIT + 1])
+                publish.assert_not_called()
+                self.assertFalse((state / 'evidence').exists())
 
     def test_cli_rejects_noncanonical_pr(self):
         result = subprocess.run(

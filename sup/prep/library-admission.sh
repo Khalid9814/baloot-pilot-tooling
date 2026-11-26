@@ -46,7 +46,9 @@ la_get() { # 44 = established absent record; all observation/transport errors re
   local file="$LA_ARCH/$1"
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
     $KW_SSH "test -r '${file%/*}' && test -x '${file%/*}' || exit 1
-      if [ ! -e '$file' ] && [ ! -L '$file' ]; then exit 44; fi
+      if [ ! -e '$file' ] && [ ! -L '$file' ]; then
+        exit 44
+      fi
       test -f '$file' || exit 45
       cat '$file'" 2>/dev/null
   else
@@ -72,7 +74,10 @@ try:
 except ValueError:
     sys.exit(1)
 PYLEGACY
-) || { LA_LOAD_RESULT=authority-invalid; return 1; }
+) || {
+    LA_LOAD_RESULT=authority-invalid
+    return 1
+  }
   la_get "by-pr/$pr" > "$W/libadmit-legacy-mapping"; lookup_rc=$?
   if [ "$legacy" = 1 ] && [ "$lookup_rc" = 44 ]; then
     printf '%s %s pre-lesson-209\n' "$pr" "$created" > "$W/admission-legacy-$pr" || return 1
@@ -83,13 +88,18 @@ PYLEGACY
     LA_LOAD_RESULT=authority-missing
     return 1
   fi
+  if [ "$lookup_rc" = 45 ]; then
+    LA_LOAD_RESULT=authority-invalid
+    return 1
+  fi
   [ "$lookup_rc" = 0 ] || return 1
   tc=$(cat "$W/libadmit-legacy-mapping") || return 1
   if ! [[ "$tc" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
     LA_LOAD_RESULT=authority-invalid
     return 1
   fi
-  la_get "$tc/latest.md" > "$W/libadmit-retrieved.md"; lookup_rc=$?
+  la_get "$tc/latest.md" > "$W/libadmit-retrieved.md"
+  lookup_rc=$?
   if [ "$lookup_rc" = 44 ]; then
     LA_LOAD_RESULT=authority-missing
     return 1
@@ -99,7 +109,8 @@ PYLEGACY
     return 1
   fi
   [ "$lookup_rc" = 0 ] || return 1
-  la_get "$tc/latest.meta" > "$W/libadmit-retrieved.meta"; lookup_rc=$?
+  la_get "$tc/latest.meta" > "$W/libadmit-retrieved.meta"
+  lookup_rc=$?
   if [ "$lookup_rc" = 44 ]; then
     LA_LOAD_RESULT=authority-missing
     return 1

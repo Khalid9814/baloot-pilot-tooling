@@ -52,21 +52,47 @@ R=owner/repo
 LA_ARCH={self.archive!s}
 . {LIBRARY!s}
 gh() {{
-  [ "{case}" != gh-failure ] || return 1
-  if [ "{case}" = bad-created ]; then printf 'bad-date';
-  elif [ "{case}" = legacy ]; then printf '2020-01-01T00:00:00Z';
-  else printf '2026-11-20T00:00:00Z'; fi
+          [ "{case}" != gh-failure ] || return 1
+  if [ "{case}" = bad-created ]; then
+    printf 'bad-date'
+  elif [ "{case}" = legacy ]; then
+    printf '2020-01-01T00:00:00Z'
+  else
+    printf '2026-11-20T00:00:00Z'
+  fi
 }}
 mkdir -p .autopilot
 la_get() {{
   case "$1" in
     by-pr/7)
-      case "{case}" in map-44|legacy) return 44;; map-255|unreadable) return 255;; esac
-      printf '%s' "${{MAP_TEXT:-TASK}}" ;;
-    TASK/latest.md) case "{case}" in archive-44) return 44;; archive-45) return 45;; esac; printf 'admission';;
+      case "{case}" in
+        map-44|legacy)
+          return 44
+          ;;
+        map-255|unreadable)
+          return 255
+          ;;
+      esac
+      printf '%s' "${{MAP_TEXT:-TASK}}"
+      ;;
+    TASK/latest.md)
+      case "{case}" in
+        archive-44)
+          return 44
+          ;;
+        archive-45)
+          return 45
+          ;;
+      esac
+      printf 'admission'
+      ;;
     TASK/latest.meta)
-      if [ "{case}" = bad-meta ]; then printf 'not: [valid';
-      else printf 'task_code: TASK\\nsha256: %s\\n' "$(printf admission | sha256sum | cut -d' ' -f1)"; fi;;
+      if [ "{case}" = bad-meta ]; then
+        printf 'not: [valid'
+      else
+        printf 'task_code: TASK\\nsha256: %s\\n' "$(printf admission | sha256sum | cut -d' ' -f1)"
+      fi
+      ;;
   esac
 }}
 {command}
@@ -102,8 +128,12 @@ printf '%s|%s|%s' "$status" "$LA_LOAD_RESULT" "$LA_TC"
         target.mkdir()
         (target / "marker").write_text("directory")
         script = (
-            f"W={self.work}; LA_ARCH={self.archive}; BALOOT_HOST=khalidWorks; "
-            f". {LIBRARY}; la_get leaf; echo $?"
+            f"W={self.work}\n"
+            f"LA_ARCH={self.archive}\n"
+            "BALOOT_HOST=khalidWorks\n"
+            f". {LIBRARY}\n"
+            "la_get leaf\n"
+            "echo $?"
         )
         result = subprocess.run(
             ["bash", "-c", script],
@@ -113,8 +143,20 @@ printf '%s|%s|%s' "$status" "$LA_LOAD_RESULT" "$LA_TC"
         self.assert_result("archive-45", "1|authority-invalid|")
         remote = subprocess.run(
             ["bash", "-c", f'''
-W={self.work}; LA_ARCH={self.archive}; BALOOT_HOST=sknana; KW_SSH=kw_ssh
-kw_ssh() {{ case "$1" in *'test -f'*'exit 45'*) return 45;; *) return 1;; esac; }}
+W={self.work}
+LA_ARCH={self.archive}
+BALOOT_HOST=sknana
+KW_SSH=kw_ssh
+kw_ssh() {{
+  case "$1" in
+    *'test -f'*'exit 45'*)
+      return 45
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}}
 . {LIBRARY}
 la_get leaf
 printf '%s|%s' "$?" "$BALOOT_HOST"
@@ -130,15 +172,23 @@ printf '%s|%s' "$?" "$BALOOT_HOST"
 
     def test_both_admission_copy_failures_are_transport_errors(self):
         # Exercise the la_load_pr retrieval copy and transition frozen copy.
-        self.assert_result("valid", "1|transport-error|", 'cp() { return 1; }')
+        self.assert_result("valid", "1|transport-error|", "cp() {\n  return 1\n}")
         script = f'''
 W={self.work}
 R=owner/repo
 LA_ARCH={self.archive}
 . {LIBRARY}
-la_get() {{ printf TASK; }}
-la_load_pr() {{ LA_TC=TASK; LA_LOAD_RESULT=modern; return 0; }}
-cp() {{ return 1; }}
+la_get() {{
+  printf TASK
+}}
+la_load_pr() {{
+  LA_TC=TASK
+  LA_LOAD_RESULT=modern
+  return 0
+}}
+cp() {{
+  return 1
+}}
 la_transition_pr 7 legacy
 printf '%s|%s' "$?" "$LA_LOAD_RESULT"
 '''
@@ -240,39 +290,87 @@ class WriterAssemblyRefusal(unittest.TestCase):
             "writer_verification_alert", "writer_verification_capture", "task_incident", "setup_tree"))
         script = r'''
 set -uo pipefail
-S="$CASE/state"; W="$CASE/work"; D="$CASE/tools"; R=owner/repo
-LA_ARCH="$CASE/archive"; BALOOT_HOST=khalidWorks
-fixpr=7; br=work; FIX_START_HEAD=BASE; WRITER_VERIFICATION_BASE=$FIX_START_HEAD
-log(){ echo "$*" >> "$S/events"; }
-claim_fence(){ :; }
-timeout(){ shift; echo checker >> "$S/events"; "$@"; }
-codex_run(){ echo codex-run >> "$S/events"; }
-writer_admission_before(){ echo writer-admission-before >> "$S/events"; }
-writer_admission_after(){ echo writer-admission-after >> "$S/events"; }
-wake_sup(){ echo "wake $*" >> "$S/events"; }
-local_gate(){ echo gate >> "$S/events"; return 1; }
-fix_escalate(){ echo "escalate $*" >> "$S/events"; }
+S="$CASE/state"
+W="$CASE/work"
+D="$CASE/tools"
+R=owner/repo
+LA_ARCH="$CASE/archive"
+BALOOT_HOST=khalidWorks
+fixpr=7
+br=work
+FIX_START_HEAD=BASE
+WRITER_VERIFICATION_BASE=$FIX_START_HEAD
+log(){
+  echo "$*" >> "$S/events"
+}
+claim_fence(){
+  :
+}
+timeout(){
+  shift
+  echo checker >> "$S/events"
+  "$@"
+}
+codex_run(){
+  echo codex-run >> "$S/events"
+}
+writer_admission_before(){
+  echo writer-admission-before >> "$S/events"
+}
+writer_admission_after(){
+  echo writer-admission-after >> "$S/events"
+}
+wake_sup(){
+  echo "wake $*" >> "$S/events"
+}
+local_gate(){
+  echo gate >> "$S/events"
+  return 1
+}
+fix_escalate(){
+  echo "escalate $*" >> "$S/events"
+}
 . "$LIBRARY"
 gh(){
-  if [ "$CASE_KIND" = legacy ]; then printf '2020-01-01T00:00:00Z';
-  else printf '2026-11-20T00:00:00Z'; fi
+  if [ "$CASE_KIND" = legacy ]; then
+    printf '2020-01-01T00:00:00Z'
+  else
+    printf '2026-11-20T00:00:00Z'
+  fi
 }
 la_get(){
   echo "archive-read $1" >> "$S/events"
   case "$1" in
     by-pr/7)
       case "$CASE_KIND" in
-        missing|legacy) return 44 ;;
-        transport) return 255 ;;
-        invalid) printf '../bad'; return 0 ;;
-        *) printf 'TASK'; return 0 ;;
-      esac ;;
-    TASK/latest.md) cat "$CASE/archive/TASK/latest.md" ;;
-    TASK/latest.meta) cat "$CASE/archive/TASK/latest.meta" ;;
+        missing|legacy)
+          return 44
+          ;;
+        transport)
+          return 255
+          ;;
+        invalid)
+          printf '../bad'
+          return 0
+          ;;
+        *)
+          printf 'TASK'
+          return 0
+          ;;
+      esac
+      ;;
+    TASK/latest.md)
+      cat "$CASE/archive/TASK/latest.md"
+      ;;
+    TASK/latest.meta)
+      cat "$CASE/archive/TASK/latest.meta"
+      ;;
   esac
 }
 writer_verification_capture(){
-  TASK_INCIDENT="$S/custody"; mkdir -p "$TASK_INCIDENT"; echo capture >> "$S/events"
+  TASK_INCIDENT="$S/custody"
+  mkdir -p "$TASK_INCIDENT"
+  echo capture >> "$S/events"
 }
 '''
         script += helpers + r'''
@@ -280,7 +378,9 @@ _attempt_fn=$(declare -f writer_verification_attempt |
   sed '1s/writer_verification_attempt/_writer_verification_attempt_real/')
 eval "$_attempt_fn"
 writer_verification_attempt(){
-  if [ "$1" = finish ]; then echo finish >> "$S/events"; fi
+  if [ "$1" = finish ]; then
+    echo finish >> "$S/events"
+  fi
   _writer_verification_attempt_real "$@"
 }
 ''' + before + r'''
@@ -324,7 +424,7 @@ printf 'round_rc=%s\n' "$?"
                          "ADMISSION_BODY_REPAIR_UNAVAILABLE")
 
     def test_admission_authority_check_never_calls_codex(self):
-        p = self.run_round("missing", 'codex_run(){ echo forbidden >> "$S/events"; }\n')
+        p = self.run_round("missing", 'codex_run(){\n  echo forbidden >> "$S/events"\n}\n')
         self.assertEqual(p.returncode, 0, p.stderr)
         events = (self.root / "state/events").read_text()
         self.assertNotIn("codex-run", events)
@@ -362,7 +462,10 @@ printf 'round_rc=%s\n' "$?"
         self.assertTrue((recovery[0] / "incident").is_file())
 
     def test_assembly_refusal_never_reaches_checks_or_publish(self):
-        p = self.run_round("missing", 'local_gate(){ echo forbidden >> "$S/events"; return 0; }\n')
+        p = self.run_round(
+            "missing",
+            'local_gate(){\n  echo forbidden >> "$S/events"\n  return 0\n}\n',
+        )
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("round_rc=1", p.stdout)
         row = json.loads(self.attempts()[0].read_text())

@@ -189,21 +189,25 @@ writer_verification_round() { # Run once outside the writer sandbox; no second w
           ;;
         legacy)
           if [ -z "$LA_TC" ] && [ -s "$W/admission-legacy-$fixpr" ] &&
-            [ -s "$W/libadmit-frozen.md" ]; then
+            [ -s "$W/libadmit-frozen.md" ]
+          then
             authority=1
           fi
           ;;
       esac
     else
       case "$LA_LOAD_RESULT" in
-        transport-error) return 1 ;;
+        transport-error)
+          return 1
+          ;;
       esac
     fi
     local refusal=ADMISSION_AUTHORITY_MISSING
     if [ "$authority" = 1 ]; then
       refusal=ADMISSION_BODY_REPAIR_UNAVAILABLE
     fi
-    WRITER_ATTEMPT=$(writer_verification_attempt begin); rc=$?
+    WRITER_ATTEMPT=$(writer_verification_attempt begin)
+    rc=$?
     if [ "$rc" = 3 ]; then
       TASK_INCIDENT=${WRITER_RECOVERY:-${TASK_INCIDENT:-}}
       log "PR #$fixpr: identical verification attempt blocked: $WRITER_ATTEMPT"

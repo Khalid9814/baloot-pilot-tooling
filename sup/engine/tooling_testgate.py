@@ -319,13 +319,18 @@ def _test_definitions(classes, key):
     return methods
 
 
+def _refusal(status, requirements, reason, matching=None, missing=None):
+    return {'state': 'refuse', 'source_table_status': status,
+            'requirements': requirements, 'matching_definitions': matching or [],
+            'missing': requirements if missing is None else missing,
+            'refusal_reason': reason}
+
+
 def check(root, base, candidate, issue_path):
     try:
         parsed = parse_requirements(Path(issue_path).read_text(encoding='utf-8'))
     except ValueError as error:
-        return {'state': 'refuse', 'source_table_status': 'malformed_named_test_table',
-                'requirements': [], 'matching_definitions': [], 'missing': [],
-                'refusal_reason': str(error)}
+        return _refusal('malformed_named_test_table', [], str(error))
     report = {'state': 'pass', 'source_table_status': parsed['status'],
               'requirements': parsed['requirements'], 'matching_definitions': [],
               'missing': []}
@@ -333,10 +338,8 @@ def check(root, base, candidate, issue_path):
         return report
     changed = _diff_paths(root, base, candidate)
     if _TREE_PATHS is None:
-        return {'state': 'refuse', 'source_table_status': parsed['status'],
-                'requirements': parsed['requirements'], 'matching_definitions': [],
-                'missing': parsed['requirements'],
-                'refusal_reason': 'named test tree path helper unavailable'}
+        return _refusal(parsed['status'], parsed['requirements'],
+                        'named test tree path helper unavailable')
     all_files = _TREE_PATHS(root, candidate)
     test_files = {path for path in all_files if path.startswith('sup/tests/')
                   and PurePosixPath(path).name.startswith('test_') and path.endswith('.py')}
@@ -346,30 +349,20 @@ def check(root, base, candidate, issue_path):
             if path.startswith('sup/tests/') and path.endswith('.py'):
                 raw = _git(root, 'show', f'{candidate}:{path}')
                 source = raw.decode('utf-8-sig')
-                try:
-                    ast.parse(source, filename=path)
-                except SyntaxError as error:
-                    return {'state': 'refuse', 'source_table_status': parsed['status'],
-                            'requirements': parsed['requirements'],
-                            'matching_definitions': report['matching_definitions'],
-                            'missing': report['missing'],
-                            'refusal_reason': f'named test syntax error {path}: {error}'}
                 sources[path] = source
         classes = _class_index(sources)
     except (UnicodeDecodeError, SyntaxError) as error:
-        return {'state': 'refuse', 'source_table_status': parsed['status'],
-                'requirements': parsed['requirements'],
-                'matching_definitions': report['matching_definitions'],
-                'missing': report['missing'],
-                'refusal_reason': f'named test syntax error: {error}'}
+        reason = (f'named test syntax error {error.filename}: {error}'
+                  if isinstance(error, SyntaxError) else f'named test syntax error: {error}')
+        return _refusal(
+            parsed['status'], parsed['requirements'], reason,
+            report['matching_definitions'], report['missing'])
     for requirement in parsed['requirements']:
         eligible = test_files
         if requirement['file']:
             eligible = {path for path in eligible if path == requirement['file']}
         matches = []
         for path in sorted(eligible):
-            if path not in test_files:
-                continue
             class_name, method_name = (requirement['name'].split('.', 1)
                                        if '.' in requirement['name']
                                        else (None, requirement['name']))

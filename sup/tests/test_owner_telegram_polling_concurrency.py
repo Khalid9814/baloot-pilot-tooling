@@ -259,6 +259,93 @@ class PollingConcurrency(unittest.TestCase):
             release.set()
             self.cleanup_executor()
 
+    def test_failing_operations_cannot_starve_stopped_continuations(self):
+        from pr_lifecycle import save
+        stopped = set(range(1, 71))
+        for pr in stopped:
+            save(self.f.state / f'pr-lifecycle-{pr}.json', {'stopped': True})
+        for index in range(64):
+            self.add_pending(f'op{index}')
+        scheduled = set()
+        operation_gate = [threading.Event()]
+
+        def fail_operation(*_):
+            self.assertTrue(operation_gate[0].wait(5))
+            raise ValueError('injected retryable operation failure')
+
+        def ask_stopped(_state, pr):
+            scheduled.add(pr)
+
+        self.f.transport.updates = []
+        try:
+            with patch.object(tg.Bridge, 'run_operation', side_effect=fail_operation), \
+                    patch('owner_continuation.ask_stopped', side_effect=ask_stopped):
+                for _ in range(5):
+                    operation_gate[0] = threading.Event()
+                    self.f.bridge.poll_once(wait=False)
+                    pending = [future for key, future in self.f.bridge.futures.items()
+                               if isinstance(key, tuple) and key[0] == 'ask-stopped']
+                    for future in pending:
+                        future.result(timeout=5)
+                    operation_gate[0].set()
+                    operations = [future for key, future in self.f.bridge.futures.items()
+                                  if isinstance(key, tuple) and key[0] in
+                                  ('questions', 'continue_backfills', 'scope_backfills')]
+                    for future in operations:
+                        try:
+                            future.result(timeout=5)
+                        except ValueError:
+                            pass
+            self.assertEqual(scheduled, stopped)
+        finally:
+            self.cleanup_executor()
+
+    def test_many_continuations_leave_operation_capacity_available(self):
+        from pr_lifecycle import save
+        for pr in range(1, 81):
+            save(self.f.state / f'pr-lifecycle-{pr}.json', {'stopped': True})
+        for index in range(64):
+            self.add_pending(f'op{index}')
+        completed = set()
+
+        def complete(_section, key):
+            completed.add(key)
+
+        self.f.transport.updates = []
+        try:
+            with patch.object(tg.Bridge, 'run_operation', side_effect=complete), \
+                    patch('owner_continuation.ask_stopped'):
+                self.f.bridge.poll_once(wait=False)
+                pending = [future for key, future in self.f.bridge.futures.items()
+                           if isinstance(key, tuple) and len(key) == 2 and
+                           key[0] in ('questions', 'continue_backfills', 'scope_backfills')]
+                for future in pending:
+                    future.result(timeout=5)
+            self.assertTrue(completed)
+            self.assertLessEqual(len(pending), 48)
+        finally:
+            self.cleanup_executor()
+
+    def test_full_registry_keeps_clarification_inline_and_defers_continuation(self):
+        from owner_telegram_parts import clarification
+        from pr_lifecycle import save
+        for index in range(64):
+            self.f.bridge.futures[('occupied', str(index))] = Future()
+        save(self.f.state / 'pr-lifecycle-9.json', {'stopped': True})
+        observed = []
+        caller = threading.get_ident()
+        self.f.transport.updates = []
+        with patch.object(
+            clarification,
+            'dispatch',
+            side_effect=lambda _: observed.append(threading.get_ident()),
+        ) as dispatch, patch('owner_continuation.ask_stopped') as ask:
+            self.f.bridge.poll_once(wait=True)
+        self.assertEqual(observed, [caller])
+        dispatch.assert_called_once()
+        ask.assert_not_called()
+        self.assertEqual(len(self.f.bridge.futures), 64)
+
     def test_recoverable_failures_rotate_deferred_targets_across_polls(self):
         attempted = []
         attempt_lock = threading.Lock()

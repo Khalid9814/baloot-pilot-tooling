@@ -56,7 +56,7 @@ class PollingMethods:
         paths = sorted(self.state.glob('pr-lifecycle-*.json'))
         if paths:
             start = getattr(self, 'continuation_cursor', 0) % len(paths)
-            self.continuation_cursor = (start + min(64, len(paths))) % len(paths)
+            self.continuation_cursor = (start + min(16, len(paths))) % len(paths)
             paths = paths[start:] + paths[:start]
         for path in paths:
             match = self._owner_api.re.fullmatch(r'pr-lifecycle-([1-9][0-9]*)\.json', path.name)
@@ -125,22 +125,33 @@ class PollingMethods:
                        if q.get('status') == 'recording' or self.operation_pending(q)
                        or q.get('notification_pending') or q.get('result_notification_pending')
                        or (section == 'questions' and correction.recovery_eligible(self, q))]
+            continuations = [path for path in self.state.glob('pr-lifecycle-*.json')
+                             if not path.is_symlink() and self._owner_api.re.fullmatch(
+                                 r'pr-lifecycle-([1-9][0-9]*)\.json', path.name)]
+        operation_limit = 64 - min(16, len(continuations))
         selected = []
         if targets:
             start = getattr(self, 'operation_cursor', 0) % len(targets)
-            self.operation_cursor = (start + min(64, len(targets))) % len(targets)
             ordered = targets[start:] + targets[:start]
         else:
             ordered = []
-        for target in ordered:
+        scanned = 0
+        for index, target in enumerate(ordered):
+            if target in self.futures:
+                scanned = index + 1
+                continue
             running = sum(not future.done() for future in self.futures.values())
-            if target not in self.futures and running < 64:
-                if self.executor is None:
-                    self.executor = self._owner_api.ThreadPoolExecutor(
-                        max_workers=64, thread_name_prefix='owner-operation')
-                future = self.executor.submit(self.run_operation, *target)
-                self.futures[target] = future
-                selected.append(future)
+            if running >= operation_limit:
+                break
+            if self.executor is None:
+                self.executor = self._owner_api.ThreadPoolExecutor(
+                    max_workers=64, thread_name_prefix='owner-operation')
+            future = self.executor.submit(self.run_operation, *target)
+            self.futures[target] = future
+            selected.append(future)
+            scanned = index + 1
+        if targets and scanned:
+            self.operation_cursor = (start + scanned) % len(targets)
         if wait:
             for future in selected:
                 future.result()

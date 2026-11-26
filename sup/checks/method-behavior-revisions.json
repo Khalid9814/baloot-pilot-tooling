@@ -455,8 +455,8 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "dispatch_operations",
     "original_sha256": "a148a3a2ad2de297f276a53f184c09d3b733683267ea1dacedba3666a23e5abc",
-    "adapted_sha256": "92dddcfbee733bb4d10a7b604b077278bab3ae6f6d0495a900bbbe1cf9620077",
-    "reason": "Issue #493 P2: reuse finished slots and rotate deferred target scans between polls."
+    "adapted_sha256": "ce966d5670233d5aa0a266f89c8ded23e5de76a25b535cddbffeeb0cbc6a550a",
+    "reason": "Issue #496 P2: reserve executor capacity for pending lifecycle work while operations remain eligible."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -552,7 +552,7 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "ask_stopped_continuations",
     "original_sha256": "f3f25c3dce19649fb74fd61e4c5f69d57e45919e4881b33b022daac695524d9c",
-    "adapted_sha256": "1964e66a9252dd046eb13e74840f7678894f9e3d200642da8c64945b88dabda6",
-    "reason": "Issue #493 P2: rotate lifecycle scans and retry source-backed deferred asks."
+    "adapted_sha256": "60bc7eb9bf51d97ce9b5d72563ecd7bde77bb8d5176f1ea99067e54f51630fbf",
+    "reason": "Issue #496 P2: rotate lifecycle scans by their reserved executor share."
   }
 ]

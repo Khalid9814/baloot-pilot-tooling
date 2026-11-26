@@ -525,8 +525,8 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "poll_once",
     "original_sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
-    "adapted_sha256": "078bdabf6ed63518ea2139e31199d277d8347e9e5fbfb8fefb1cf778e0bfb9ee",
-    "reason": "Issue #493: keep intake short, sync wait=False clarification, and join only this poll's tasks."
+    "adapted_sha256": "cd4eb62510a815549fe86b13ceea569458ba2238d954139e481763ec7dead992",
+    "reason": "Issue #493 P2: drain operations before clarification and retain every deferred callback."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -552,7 +552,7 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "ask_stopped_continuations",
     "original_sha256": "f3f25c3dce19649fb74fd61e4c5f69d57e45919e4881b33b022daac695524d9c",
-    "adapted_sha256": "24401b197999fa561f00a0121cefc77cc210e4a5d67a8bb2dcf4440cde30b4f9",
-    "reason": "Issue #493: schedule validated stopped-PR asks independently; preserve inline no-argument calls."
+    "adapted_sha256": "1964e66a9252dd046eb13e74840f7678894f9e3d200642da8c64945b88dabda6",
+    "reason": "Issue #493 P2: rotate lifecycle scans and retry source-backed deferred asks."
   }
 ]

@@ -53,7 +53,12 @@ class PollingMethods:
 
     def ask_stopped_continuations(self, submit=None):
         from owner_continuation import ask_stopped
-        for path in self.state.glob('pr-lifecycle-*.json'):
+        paths = sorted(self.state.glob('pr-lifecycle-*.json'))
+        if paths:
+            start = getattr(self, 'continuation_cursor', 0) % len(paths)
+            self.continuation_cursor = (start + min(64, len(paths))) % len(paths)
+            paths = paths[start:] + paths[:start]
+        for path in paths:
             match = self._owner_api.re.fullmatch(r'pr-lifecycle-([1-9][0-9]*)\.json', path.name)
             if not match or path.is_symlink(): continue
             pr = int(match[1])
@@ -188,20 +193,37 @@ class PollingMethods:
 
         def submit(key, callback):
             reap()
-            if key in self.futures or len(self.futures) >= 64:
-                return
+            if key in self.futures:
+                return True
+            running = sum(not future.done() for future in self.futures.values())
+            if running >= 64:
+                self.audit('task-deferred', reason='executor-capacity', task=str(key))
+                return False
             if self.executor is None:
                 self.executor = self._owner_api.ThreadPoolExecutor(
                     max_workers=64, thread_name_prefix='owner-operation')
-            future = self.executor.submit(callback)
+            try:
+                future = self.executor.submit(callback)
+            except RuntimeError:
+                self.audit('task-deferred', reason='executor-submit-refused', task=str(key))
+                return False
             self.futures[key] = future
             selected.append(future)
+            return True
 
         def submit_stopped(pr, callback):
             submit(('ask-stopped', pr), callback)
 
         if wait:
-            submit(('clarification',), lambda: dispatch(self))
+            for future in selected:
+                future.result()
+            for key, future in list(self.futures.items()):
+                if future in selected:
+                    del self.futures[key]
+            reap()
+            selected = []
+            if not submit(('clarification',), lambda: dispatch(self)):
+                dispatch(self)
         else:
             dispatch(self)
         self.ask_stopped_continuations(submit=submit_stopped)

@@ -345,6 +345,72 @@ class PollingConcurrency(unittest.TestCase):
         self.assertEqual(len(self.f.bridge.futures), 65)
         self.cleanup_executor()
 
+    def test_wait_true_dispatches_clarification_after_64_operations_drain(self):
+        from owner_telegram_parts import clarification
+        sent = threading.Event()
+        returned = threading.Event()
+        registered = threading.Event()
+        errors = []
+        selected = [Future() for _ in range(64)]
+        self.f.bridge.futures = {('operation', index): future
+                                 for index, future in enumerate(selected)}
+
+        def dispatch(_bridge):
+            sent.set()
+
+        def dispatch_operations(*, wait):
+            self.assertFalse(wait)
+            registered.set()
+            return selected
+
+        def poll():
+            try:
+                self.f.bridge.poll_once(wait=True)
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                returned.set()
+
+        with patch.object(clarification, 'dispatch', side_effect=dispatch), \
+                patch.object(self.f.bridge, 'dispatch_operations', side_effect=dispatch_operations):
+            thread = threading.Thread(target=poll)
+            thread.start()
+            self.assertTrue(registered.wait(5))
+            self.assertEqual(len(self.f.bridge.futures), 64)
+            self.assertEqual(sum(not future.done() for future in self.f.bridge.futures.values()), 64)
+            self.assertFalse(sent.is_set())
+            for future in selected:
+                future.set_result(None)
+            thread.join(5)
+
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertTrue(sent.is_set())
+        self.assertTrue(returned.is_set())
+
+    def test_stopped_continuations_rotate_past_64_running_callbacks(self):
+        from pr_lifecycle import save
+        scheduled = []
+
+        for pr in range(1, 66):
+            save(self.f.state / f'pr-lifecycle-{pr}.json', {'stopped': True})
+
+        for _ in range(2):
+            accepted = 0
+
+            def submit(pr, callback):
+                nonlocal accepted
+                if accepted == 64:
+                    return False
+                accepted += 1
+                scheduled.append(pr)
+                callback()
+                return True
+
+            self.f.bridge.ask_stopped_continuations(submit=submit)
+
+        self.assertEqual(set(scheduled), set(range(1, 66)))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -4,11 +4,13 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
 from pathlib import Path
 
+import sup.claim_outcomes as claim_outcomes
 from sup.claim_outcomes import _connect, identity, pending, record, resolve_pending
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -210,6 +212,120 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
         self.assertTrue(source.exists())
         self.assertEqual(len(pending(self.state)), 1)
         self.assertFalse(source.exists())
+
+    def test_cleanup_tolerates_source_removed_after_import_commit(self):
+        legacy = self.state / "claim-outcomes"
+        legacy.mkdir()
+        source = legacy / "committed.json"
+        row = {
+            "pr": 41,
+            "operation": "claim",
+            "incident": "committed",
+            "identity": identity(41, "claim", "committed"),
+            "delivery": "pending",
+        }
+        source.write_text(json.dumps(row))
+        original_connect = _connect
+
+        class RemoveSourceAfterCommit:
+            def __init__(self, connection):
+                self.connection = connection
+
+            def execute(self, statement, parameters=()):
+                return self.connection.execute(statement, parameters)
+
+            def commit(self):
+                self.connection.commit()
+                source.unlink()
+
+            def rollback(self):
+                self.connection.rollback()
+
+            def close(self):
+                self.connection.close()
+
+        with patch(
+            "sup.claim_outcomes._connect",
+            side_effect=lambda state: RemoveSourceAfterCommit(original_connect(state)),
+        ):
+            self.assertEqual([item["pr"] for item in pending(self.state)], [41])
+        self.assertFalse(source.exists())
+
+    def test_concurrent_first_opens_serialize_legacy_snapshot_and_cleanup(self):
+        legacy = self.state / "claim-outcomes"
+        legacy.mkdir()
+        imported_source = legacy / "imported.json"
+        imported_row = {
+            "pr": 41,
+            "operation": "claim",
+            "incident": "one",
+            "identity": identity(41, "claim", "one"),
+            "delivery": "pending",
+        }
+        imported_source.write_text(json.dumps(imported_row))
+        late_source = legacy / "late.json"
+        late_row = {
+            "pr": 42,
+            "operation": "claim",
+            "incident": "late",
+            "identity": identity(42, "claim", "late"),
+            "delivery": "pending",
+        }
+        first_read = threading.Event()
+        release_first = threading.Event()
+        second_started = threading.Event()
+        second_read = threading.Event()
+        read_lock = threading.Lock()
+        read_count = 0
+        original_legacy = claim_outcomes._legacy
+
+        def paused_legacy(state):
+            nonlocal read_count
+            with read_lock:
+                read_count += 1
+                current_read = read_count
+            rows = original_legacy(state)
+            if current_read == 1:
+                first_read.set()
+                if not release_first.wait(5):
+                    raise TimeoutError("first legacy snapshot was not released")
+            else:
+                second_read.set()
+            return rows
+
+        errors = []
+
+        def open_store(is_second=False):
+            if is_second:
+                second_started.set()
+            try:
+                pending(self.state)
+            except BaseException as error:
+                errors.append(error)
+
+        with patch("sup.claim_outcomes._legacy", side_effect=paused_legacy):
+            first = threading.Thread(target=open_store)
+            first.start()
+            self.assertTrue(first_read.wait(5), "first open did not read legacy sources")
+            late_source.write_text(json.dumps(late_row))
+            second = threading.Thread(target=open_store, kwargs={"is_second": True})
+            second.start()
+            self.assertTrue(second_started.wait(5), "second open did not start")
+            second_read.wait(0.1)
+            release_first.set()
+            first.join(5)
+            second.join(5)
+
+        self.assertFalse(first.is_alive(), "first open did not finish")
+        self.assertFalse(second.is_alive(), "second open did not finish")
+        self.assertEqual(errors, [])
+        with sqlite3.connect(self.state / "claim-outcomes.sqlite3") as connection:
+            rows = connection.execute(
+                "SELECT pr, operation, incident FROM outcomes"
+            ).fetchall()
+        self.assertEqual(rows, [(41, "claim", "one")])
+        self.assertFalse(imported_source.exists(), "imported legacy source was not cleaned up")
+        self.assertTrue(late_source.exists(), "unimported legacy source was deleted")
 
     def test_late_legacy_row_after_marker_is_preserved(self):
         record(self.state, 41, "claim", "one", delivery="pending")

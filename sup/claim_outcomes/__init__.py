@@ -92,7 +92,9 @@ def _legacy(state):
 
 
 def _initialize(state):
-    sources = _legacy(state)
+    database_path = path_for(state)
+    database_existed = database_path.exists()
+    legacy_read_failed = False
     connection = _connect(state)
     imported_sources = []
     try:
@@ -106,6 +108,11 @@ def _initialize(state):
         )
         connection.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         imported = connection.execute("SELECT value FROM metadata WHERE key='legacy_import_v1'").fetchone()
+        try:
+            sources = _legacy(state)
+        except BaseException:
+            legacy_read_failed = True
+            raise
         if imported is None:
             for source, row in sources:
                 connection.execute(
@@ -132,8 +139,10 @@ def _initialize(state):
         raise
     finally:
         connection.close()
+        if legacy_read_failed and not database_existed:
+            database_path.unlink(missing_ok=True)
     for source in imported_sources:
-        source.unlink()
+        source.unlink(missing_ok=True)
 
 
 def record(state, pr, operation, incident, *, outcome=None, delivery=None, stderr=""):

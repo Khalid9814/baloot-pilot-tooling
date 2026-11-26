@@ -9,6 +9,7 @@
 #   Python Library Reference checked 2026-11-26 | sup/tests/test_primary_evidence_index.py
 """Regression coverage for indexed immutable primary evidence."""
 import base64
+import io
 import json
 import os
 import sqlite3
@@ -24,6 +25,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'sup'))
 from primary_evidence_parts import evidence
+import primary_evidence
 
 
 HEAD = 'a' * 40
@@ -189,6 +191,83 @@ class PrimaryEvidenceIndexTests(unittest.TestCase):
         self.assertTrue(completed.is_set())
         self.assertEqual(errors, [])
         self.assertEqual(evidence.resolve(self.state, 17, HEAD, 'gate')['reference']['run'], 'gate')
+
+    def test_publish_persists_new_directory_chain_before_commit(self):
+        durable_calls = []
+        real_ensure = evidence.ensure_durable_directory
+        real_connect = evidence._connect
+        test_case = self
+
+        def ensure(state, path):
+            durable_calls.append(Path(path))
+            real_ensure(state, path)
+
+        class ConnectionSpy:
+            def __init__(self, connection):
+                self.connection = connection
+
+            @property
+            def in_transaction(self):
+                return self.connection.in_transaction
+
+            def execute(self, sql, *args):
+                if sql == 'COMMIT':
+                    test_case.assertEqual(
+                        durable_calls,
+                        [test_case.state / 'evidence' / '17' / HEAD / 'gate'],
+                    )
+                return self.connection.execute(sql, *args)
+
+            def close(self):
+                self.connection.close()
+
+        def connect(state):
+            return ConnectionSpy(real_connect(state))
+
+        with patch.object(evidence, 'ensure_durable_directory', side_effect=ensure):
+            with patch.object(evidence, '_connect', side_effect=connect):
+                self.publish()
+
+    def test_cli_oversized_transcript_refuses_before_publish_for_file_and_stdin(self):
+        oversized = b'x' * (evidence.TRANSCRIPT_LIMIT + 1)
+        transcript_path = self.state.parent / 'oversized-transcript.md'
+        transcript_path.write_bytes(oversized)
+        for source in (str(transcript_path), '-'):
+            with self.subTest(source=source):
+                state = self.state / ('stdin' if source == '-' else 'file')
+                state.mkdir()
+                result = subprocess.run(
+                    [sys.executable, '-B', str(ROOT / 'sup' / 'primary_evidence.py'), 'publish',
+                     str(state), '17', HEAD, 'gate', source],
+                    input=oversized if source == '-' else None,
+                    capture_output=True,
+                    env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'),
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(b'transcript oversized', result.stderr)
+                self.assertFalse((state / 'evidence').exists())
+
+    def test_cli_transcript_reader_bounds_file_and_stdin(self):
+        class ReadSpy:
+            def __init__(self, stream):
+                self.stream = stream
+                self.sizes = []
+
+            def read(self, size=-1):
+                self.sizes.append(size)
+                return self.stream.read(size)
+
+        transcript_path = self.state.parent / 'bounded-transcript.md'
+        transcript_path.write_bytes(b'transcript')
+        file_stream = ReadSpy(transcript_path.open('rb'))
+        stdin_stream = ReadSpy(io.BytesIO(b'transcript'))
+        try:
+            self.assertEqual(primary_evidence.read_transcript(file_stream), b'transcript')
+            self.assertEqual(primary_evidence.read_transcript(stdin_stream), b'transcript')
+        finally:
+            file_stream.stream.close()
+        self.assertEqual(file_stream.sizes, [evidence.TRANSCRIPT_LIMIT + 1])
+        self.assertEqual(stdin_stream.sizes, [evidence.TRANSCRIPT_LIMIT + 1])
 
     def test_cli_rejects_noncanonical_pr(self):
         result = subprocess.run(

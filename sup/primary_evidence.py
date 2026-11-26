@@ -93,6 +93,15 @@ def verify(path,pr,head):
         raise ValueError('primary evidence missing/stale/unbound')
     return True
 
+def read_transcript(stream):
+    """Read a CLI transcript without consuming more than its accepted bound."""
+    from primary_evidence_parts.evidence import TRANSCRIPT_LIMIT
+
+    raw = stream.read(TRANSCRIPT_LIMIT + 1)
+    if len(raw) > TRANSCRIPT_LIMIT:
+        raise ValueError('transcript oversized')
+    return raw
+
 def collection(path,pr,head,op,reason=''):
     state=Path(path).parent
     from pr_lifecycle import claim_mutex
@@ -273,7 +282,11 @@ if __name__=='__main__':
             args = parser.parse_args()
             pr = json.loads(args.pr) if re.fullmatch(r'[1-9][0-9]*', args.pr) else args.pr
             if args.command == 'publish':
-                raw = sys.stdin.buffer.read() if args.transcript == '-' else Path(args.transcript).read_bytes()
+                if args.transcript == '-':
+                    raw = read_transcript(sys.stdin.buffer)
+                else:
+                    with Path(args.transcript).open('rb') as stream:
+                        raw = read_transcript(stream)
                 result = publish(args.state, pr, args.head, args.run, raw)
             else:
                 result = resolve(args.state, pr, args.head, args.run)

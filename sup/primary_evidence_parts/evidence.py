@@ -5,6 +5,9 @@
 # LIBRARY_ADMISSION: shared lock | in-repo pr_lifecycle |
 #   claim_mutex(state), held-lock boundary | sup/pr_lifecycle.py origin/main 5b051c5 |
 #   source checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: durable evidence directory chain | in-repo pr_lifecycle |
+#   ensure_durable_directory(state, tuple_directory) | sup/pr_lifecycle.py source checked 2026-11-26 |
+#   sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: object validation | jsonschema 4.10.3 |
 #   Draft202012Validator.validate, required, additionalProperties false |
 #   pinned CI docs checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
@@ -36,7 +39,7 @@ from pathlib import Path
 
 import jsonschema
 
-from pr_lifecycle import claim_mutex
+from pr_lifecycle import claim_mutex, ensure_durable_directory
 
 
 TRANSCRIPT_LIMIT = 32 * 1024 * 1024
@@ -266,7 +269,7 @@ def publish(state, pr, head, run, transcript, *, claim_locked=False):
             transcript_path = directory / 'transcript.md'
             identity_path = directory / 'identity.json'
             _safe_tree(state, directory)
-            directory.mkdir(parents=True, exist_ok=True)
+            ensure_durable_directory(state, directory)
             _ensure_file(state, transcript_path, transcript)
             _ensure_file(state, identity_path, identity_bytes)
             if not existing:

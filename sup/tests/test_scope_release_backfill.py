@@ -127,19 +127,82 @@ class ScopeReleaseBackfill(unittest.TestCase):
     def test_legacy_question_row_is_adopted_in_place(self):
         f = self.f
         receipt, _ = self.seed_scope()
+        incident = (f.state/'ESCALATE-1726').read_bytes()
         f.bridge.connect()
         f.bridge.save({'offset': 0, 'questions': {'legacy-row': {
-            'question': 'old question', 'receipt': receipt, 'application': 'recorded-only',
-            'pending': {'update_id': 88, 'answer': 'اعتمد'}, 'chat_id': 123,
+            'question': 'Add to EXPECTED_FILES for Khalid9814/baloot-platform #1726: '
+                        '["scripts/a.py"]?',
+            'receipt': receipt, 'application': 'recorded-only',
+            'pending': {'update_id': 88, 'answer': 'اعتمد', 'raw': 'saved update'}, 'chat_id': 123,
+            'scope_incident_sha256': hashlib.sha256(incident).hexdigest(),
         }}})
-        with f.bridge._owner_api.locked(f.state/'.owner-telegram.lock'):
-            data = f.bridge.load()
-            adopt(f.bridge, data)
+        calls = []
+
+        def defer(pr, binding):
+            calls.append((pr, dict(binding)))
+            raise telegram.ReleaseDeferred('fixture deferral')
+
+        with patch.object(f.bridge, 'unhold', side_effect=defer):
+            f.bridge.poll_once()
         saved = f.bridge.load()
         row = saved['questions']['legacy-row']
         self.assertEqual(row['release_binding']['operation'], 'scope')
         self.assertEqual(row['pending']['update_id'], 88)
         self.assertEqual(saved.get('scope_backfills', {}), {})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(row['release_binding']['escalation_sha256'], hashlib.sha256(incident).hexdigest())
+        self.assertEqual(row['pending']['raw'], 'saved update')
+        self.assertEqual(row['chat_id'], 123)
+
+    def test_recorded_scope_row_with_replaced_incident_is_not_adopted(self):
+        f = self.f
+        receipt, _ = self.seed_scope()
+        original = (f.state/'ESCALATE-1726').read_bytes()
+        saved_digest = hashlib.sha256(original).hexdigest()
+        (f.state/'ESCALATE-1726').write_bytes(b'1726 SCOPE_UPDATE_REQUIRED scripts/a.py')
+        row = {
+            'question': 'Add to EXPECTED_FILES for Khalid9814/baloot-platform #1726: '
+                        '["scripts/a.py"]?',
+            'receipt': receipt,
+            'application': 'recorded-only',
+            'pending': {'update_id': 88, 'answer': 'اعتمد'},
+            'chat_id': 123,
+            'scope_incident_sha256': saved_digest,
+        }
+        f.bridge.save({'offset': 0, 'questions': {'legacy-row': row}})
+
+        with patch.object(f.bridge, 'unhold', side_effect=AssertionError('replacement incident released')):
+            f.bridge.poll_once()
+
+        saved = f.bridge.load()
+        self.assertEqual(saved['questions']['legacy-row'], row)
+        self.assertEqual(saved.get('scope_backfills', {}), {})
+        audits = [json.loads(line) for line in
+                  (f.state/'owner-telegram.audit.jsonl').read_text().splitlines()]
+        self.assertIn('legacy-scope-incident-changed', [item.get('reason') for item in audits])
+
+    def test_existing_scope_backfill_row_is_not_replaced(self):
+        f = self.f
+        receipt, _ = self.seed_scope()
+        original = (f.state/'ESCALATE-1726').read_bytes()
+        row = {
+            'question': 'Add to EXPECTED_FILES for Khalid9814/baloot-platform #1726: '
+                        '["scripts/a.py"]?',
+            'receipt': receipt,
+            'application': 'recorded-only',
+            'pending': {'update_id': 88, 'answer': 'اعتمد'},
+            'chat_id': 123,
+            'scope_incident_sha256': hashlib.sha256(original).hexdigest(),
+            'preserve_me': 'saved backfill data',
+        }
+        f.bridge.save({'offset': 0, 'scope_backfills': {receipt['reference']: row}})
+        (f.state/'ESCALATE-1726').write_bytes(b'1726 SCOPE_UPDATE_REQUIRED scripts/a.py')
+
+        with patch.object(f.bridge, 'unhold', side_effect=AssertionError('replacement incident released')):
+            f.bridge.poll_once()
+
+        saved = f.bridge.load()
+        self.assertEqual(saved['scope_backfills'][receipt['reference']], row)
 
     def test_class_oracle_skips_controls_and_continues_after_malformed(self):
         f = self.f

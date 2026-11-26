@@ -47,11 +47,22 @@ def adopt(bridge, data):
             continue
         ref = saved['reference']
         prior = known.get(ref)
-        if prior and prior[1].get('release_binding'):
+        if prior and 'release_binding' in prior[1]:
             continue
-        question_row = prior[1] if prior and prior[0] == 'questions' else None
-        if question_row and question_row.get('application') not in (
+        existing_row = prior[1] if prior else None
+        if existing_row and existing_row.get('application') not in (
                 'failed', 'release-deferred', 'release-unrelated', 'recorded-only'):
+            continue
+        question = pair[2]
+        previous_pending = existing_row.get('pending', {}) if existing_row else {}
+        if existing_row and (
+                existing_row.get('receipt') != saved or
+                ('question' in existing_row and existing_row['question'] != question) or
+                (not isinstance(previous_pending, dict)) or
+                previous_pending.get('answer', pair[3]) != pair[3] or
+                ('update_id' in previous_pending and
+                 (type(previous_pending['update_id']) is not int or previous_pending['update_id'] < 0))):
+            bridge.audit('refused', reason='legacy-scope-row-mismatch', line=saved['line'])
             continue
         pr = fields['pr']
         identity = bridge._owner_api.hashlib.sha256(block.encode()).hexdigest()
@@ -77,20 +88,22 @@ def adopt(bridge, data):
             bridge.audit('refused', reason='legacy-scope-unbound', line=saved['line'])
             continue
 
-        question = pair[2]
-        previous_pending = question_row.get('pending', {}) if question_row else {}
+        if existing_row and 'scope_incident_sha256' in existing_row:
+            if existing_row['scope_incident_sha256'] != digest:
+                bridge.audit('refused', reason='legacy-scope-incident-changed', line=saved['line'])
+                continue
         update_id = previous_pending.get('update_id')
         if type(update_id) is not int or update_id < 0:
             update_id = 'ledger-'+str(saved['line'])
-        pending = dict(update_id=update_id, answer=pair[3])
+        pending = dict(previous_pending, update_id=update_id, answer=pair[3])
         binding = dict(grant=identity, epoch='', operation='scope',
                        paths=sorted(fields['paths']), escalation_sha256=digest)
-        row = question_row or dict(question=question, receipt=saved, chat_id=bridge.chat,
+        row = existing_row or dict(question=question, receipt=saved, chat_id=bridge.chat,
                                    pending=pending)
         row.update(question=question, receipt=saved, pending=pending,
                    release_binding=binding, application='release-deferred',
                    release_exit_code=3, completion_pending=True)
-        if question_row is None:
+        if prior is None:
             backfills[ref] = row
         bridge.save(data)
-        known[ref] = ('questions' if question_row else 'scope_backfills', row)
+        known[ref] = prior or ('scope_backfills', row)

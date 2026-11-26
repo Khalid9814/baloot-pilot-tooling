@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '85a2ae3e4c8fb3e0bb441201fda0744d1867ee05b8dc476ee74108be0131c499':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '228ff4796076ff4609e716b27e0086a296f3ba0553b13d6b71d47901072de205':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -216,9 +216,18 @@
 ++    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
 +@@ -109,0 +124 @@
 ++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
-@@ -281 +463,44 @@
+@@ -281 +463,53 @@
 -@@ -224 +224 @@
-+@@ -169 +169,41 @@
++@@ -0,0 +1,8 @@
+++# LIBRARY_ADMISSION: attempt receipts | Python@3.12 json | json.dumps/json.loads |
+++#   Python 3.12 Library Reference, json, checked 2026-11-26 | sup/prep/writer-verification.sh
+++# LIBRARY_ADMISSION: input digests | Python@3.12 hashlib | hashlib.sha256 |
+++#   Python 3.12 Library Reference, hashlib, checked 2026-11-26 | sup/prep/writer-verification.sh
+++# LIBRARY_ADMISSION: custody copies | Python@3.12 shutil | shutil.copy2 |
+++#   Python 3.12 Library Reference, shutil, checked 2026-11-26 | sup/prep/writer-verification.sh
+++# LIBRARY_ADMISSION: git identity | Python@3.12 subprocess | subprocess.check_output |
+++#   Python 3.12 Library Reference, subprocess, checked 2026-11-26 | sup/prep/writer-verification.sh
++@@ -169 +177,41 @@
 +-    "$W/body-assembly.json" .autopilot/pr-body-current.md || return 1
 ++    "$W/body-assembly.json" .autopilot/pr-body-current.md 2> "$W/writer-verification-checks.log"
 ++  rc=$?
@@ -261,11 +270,11 @@
 ++    log "PR #$fixpr: body assembly refused; retained $refusal attempt $WRITER_ATTEMPT"
 ++    return 1
 ++  fi
-+@@ -224 +264 @@
-@@ -284 +509 @@
++@@ -224 +272 @@
+@@ -284 +518 @@
 -@@ -273 +273 @@
-+@@ -273 +313 @@
-@@ -302 +527,16 @@
++@@ -273 +321 @@
+@@ -302 +536,16 @@
 -@@ -105 +105 @@
 +@@ -91,2 +91,2 @@
 +-  local draft_pr=${fixpr:-${adopt:-${newpr:-}}}
@@ -283,7 +292,7 @@
 ++    }
 ++  fi
 +@@ -105 +112 @@
-@@ -304,0 +545,20 @@
+@@ -304,0 +554,20 @@
 +@@ -114,0 +122,19 @@
 ++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
 ++        local _staged_head _fresh_head _fresh_body
@@ -304,11 +313,11 @@
 ++        mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 1
 ++        rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 1
 ++      fi
-@@ -310 +570,2 @@
+@@ -310 +579,2 @@
 -@@ -11 +11 @@
 +@@ -10,2 +10,10 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -311,0 +573,9 @@
+@@ -311,0 +582,9 @@
 ++  if [ "$op" = ask-scope ]; then
 ++    local encoded
 ++    encoded=$(printf '%s' "$sig" | base64 | tr -d '\n') || return 1
@@ -318,7 +327,7 @@
 ++    return
 ++  fi
 ++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -313 +583,51 @@
+@@ -313 +592,51 @@
 -@@ -32 +32 @@
 +@@ -15 +23 @@
 +-  local pr=${fixpr:-${adopt:-}}
@@ -371,7 +380,7 @@
 ++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
 +@@ -31,3 +67,9 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -315,2 +635,18 @@
+@@ -315,2 +644,18 @@
 -+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
 -@@ -40 +40 @@
 +-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
@@ -392,13 +401,13 @@
 ++  local boot created claim_error claim_status
 ++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
 +@@ -40,5 +86,183 @@
-@@ -318,2 +654,3 @@
+@@ -318,2 +663,3 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 +-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 +-}
-@@ -321,2 +658,190 @@
+@@ -321,2 +667,190 @@
 -+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
 ++    local remote_claim

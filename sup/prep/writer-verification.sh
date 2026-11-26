@@ -1,3 +1,11 @@
+# LIBRARY_ADMISSION: attempt receipts | Python@3.12 json | json.dumps/json.loads |
+#   Python 3.12 Library Reference, json, checked 2026-11-26 | sup/prep/writer-verification.sh
+# LIBRARY_ADMISSION: input digests | Python@3.12 hashlib | hashlib.sha256 |
+#   Python 3.12 Library Reference, hashlib, checked 2026-11-26 | sup/prep/writer-verification.sh
+# LIBRARY_ADMISSION: custody copies | Python@3.12 shutil | shutil.copy2 |
+#   Python 3.12 Library Reference, shutil, checked 2026-11-26 | sup/prep/writer-verification.sh
+# LIBRARY_ADMISSION: git identity | Python@3.12 subprocess | subprocess.check_output |
+#   Python 3.12 Library Reference, subprocess, checked 2026-11-26 | sup/prep/writer-verification.sh
 fix_verdict() {
   python3 - "$1" <<'PYVERDICT'
 import json, posixpath, sys

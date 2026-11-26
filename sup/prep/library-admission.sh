@@ -1,3 +1,7 @@
+# LIBRARY_ADMISSION: archive validation | PyYAML@6.0.1 | yaml.safe_load |
+#   PyYAML documentation, safe_load, checked 2026-11-26 | sup/prep/library-admission.sh
+# LIBRARY_ADMISSION: archive digest | Python@3.12 hashlib | hashlib.sha256 |
+#   Python 3.12 Library Reference, hashlib, checked 2026-11-26 | sup/prep/library-admission.sh
 phase_a_identity() { # Immutable input bytes, including ignored authority and already-dirty source.
   python3 - "$W" "$@" <<'PYPURITY'
 import hashlib, json, os, stat, subprocess, sys

@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "216bb0e9d17011dc785be486dd69edca95abaed2e23659c2972c353176be86e0",
-  "closure_sha256": "85a2ae3e4c8fb3e0bb441201fda0744d1867ee05b8dc476ee74108be0131c499",
+  "entry_sha256": "05c53fe5faecf712a0ca3412b049832fd20e392e3847fa812c2a4d44598a9c89",
+  "closure_sha256": "228ff4796076ff4609e716b27e0086a296f3ba0553b13d6b71d47901072de205",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -70,7 +70,7 @@
       "path": "sup/prep/library-admission.sh",
       "historical_path": "sup/prep/history/library-admission.sh.before",
       "historical_sha256": "739a578144e4ad99f0cf1ff95ad49cd0ed31cea51fe7980a0b4332b847618a63",
-      "current_sha256": "a82b0d392859766145f0f225569dd59a866926de6b53e72afeb7e5770f3a5f77",
+      "current_sha256": "cafbfc690bd61a2bc4da0d47d139826fe08d0644aa38a8a425041a761006dd68",
       "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; P0-09(a): retain typed writer body assembly refusals and classify admission authority lookup outcomes; successful assembly and later checks retain existing behavior."
     },
     {
@@ -190,7 +190,7 @@
       "path": "sup/prep/writer-verification.sh",
       "historical_path": "sup/prep/history/writer-verification.sh.before",
       "historical_sha256": "d61c9f72d8c05d13f3747a048e69c088bf861389bb8d2972aa2a4bcc4262ec7e",
-      "current_sha256": "b79f1a881b99321be6e421ab25e5864c4896501462f26ccc2db2fd117f872fe5",
+      "current_sha256": "4af4d8405fc3e4d6daa480cbea0fb6b9ca81807ce91ec482fb6a93ebaa4a327c",
       "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; P0-09(a): retain typed writer body assembly refusals and classify admission authority lookup outcomes; successful assembly and later checks retain existing behavior."
     },
     {
@@ -269,8 +269,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "9dea025baa8bd0c38c2dd969891f571768639a963d8392950dbd9e762ae65827",
-  "wiring_delta_sha256": "bc01f47fd747f362cc6694fd7d7ce0951fa80132724fbff2bde13da34772e268",
+  "current_wiring_sha256": "ae3c08e48733b78d05bfff598c79c5b8e93f30243c21463e0b4941b1ee822faf",
+  "wiring_delta_sha256": "83e5f07b8771d359dadbe711f29349a8eab96c3cb5fd12d1b11dbe57694fba1a",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -339,15 +339,15 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "eaab34352df903247d2094fcba2f486e5d9ec5fdc6fed47ca218c0f4fba89635"
+      "sha256": "6183d9f8b4a7ab0d7d228c75cf9e275157b2a27fada237ac56bb851d03154970"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "66c21e68d2030d9e2a335dbd850c3784318a0e39a4d1e510d77d4d8333c7ed90"
+      "sha256": "d81e982ba08671433da6344da6be67975f054801f7fbce9c0322d16efdd269c2"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "406b1cf39e3739d8850388f118d1299267d381b8a436bbc6353fe330f8d6856b"
+      "sha256": "5788e0efb3f65b8e3ed18d84061d49570fe9458817c327acc826e122174d5823"
     }
   ]
 }

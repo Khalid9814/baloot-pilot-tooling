@@ -93,6 +93,45 @@ _writer_recoveries=$(writer_verification_candidates)
 for _rp in $(printf '%s\n' "$_writer_recoveries" | awk '{print $1}'); do
   case " $ORDERED " in *" $_rp "*) ;; *) ORDERED="$ORDERED $_rp" ;; esac
 done
+_reconcile_pending_wakes() {
+  if declare -F KW_SSH >/dev/null; then KW_SSH=KW_SSH; fi
+  _wake_rows=$(python3 -B "$D/sup/claim_outcomes/__init__.py" pending-wakes "$S" 2>/dev/null) || return 0
+  _wake_count=0
+  while IFS=$'\t' read -r _pr _incident _generation _attempt _key _digest; do
+    [ -n "$_pr" ] || continue
+    _wake_count=$((_wake_count + 1))
+    [ "$_wake_count" -le 10 ] || break
+    _receipt="$KW_S/wake-receipts/$_generation-$_attempt.json"
+    if declare -F KW_SSH >/dev/null; then
+      _raw=$($KW_SSH "cat -- '$_receipt'" 2>/dev/null) || _raw=''
+    else
+      _raw=$(timeout 20 $KW_SSH "cat -- '$_receipt'" 2>/dev/null) || _raw=''
+    fi
+    _status=$(printf '%s' "$_raw" | python3 -B "$D/sup/claim_outcomes/__init__.py" \
+      wake-check --stdin "$_generation" "$_attempt" "$_key" "$_digest" 2>/dev/null) || _status=''
+    case "$_status" in
+      *'"status": "success"'*|*'"status":"success"'*)
+        python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
+          record - delivered >/dev/null 2>&1 || true ;;
+      *'"status": "failure"'*|*'"status":"failure"'*)
+        python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
+          record - reconciled 'wake receipt failure' >/dev/null 2>&1 || true ;;
+    esac
+  done < <(printf '%s' "$_wake_rows" | python3 -c '
+import json
+import sys
+for row in json.load(sys.stdin):
+    fields = ("pr", "incident", "identity", "wake_attempt", "wake_key", "wake_message_sha256")
+    print("\t".join(str(row.get(field, "")) for field in fields))
+' 2>/dev/null)
+}
+if [ "${BALOOT_HOST:-khalidWorks}" = sknana ] && \
+  [ -f "$D/sup/claim_outcomes/__init__.py" ] && [ -f "$S/claim-outcomes.sqlite3" ]; then
+  export D S KW_S BALOOT_HOST KW_SSH
+  export -f _reconcile_pending_wakes
+  if declare -F KW_SSH >/dev/null; then export -f KW_SSH; fi
+  timeout 30 bash -c _reconcile_pending_wakes >/dev/null 2>&1 || true
+fi
 for cand in $ORDERED; do
   _recovery=$(printf '%s\n' "$_writer_recoveries" | awk -v pr="$cand" '$1==pr {print $2; exit}')
   # gh pr list --label uses the search index, which lags; confirm the labels directly before claiming.
@@ -207,7 +246,7 @@ if [ -n "$fixpr" ] && [ -z "${WRITER_RECOVERY:-}" ] && [ "${EVIDENCE_RETIRED:-0}
     # mirror_esc above sends the control marker/notes; paired evidence uses its own publisher.
     log "PR #$fixpr escalated to supervisor after $cnt fix rounds"
     # Owner 2026-11-08: wake the supervisor session directly instead of waiting for its next watch (no-op without supervisor-session)
-    _incident=$(sha256sum "$S/ESCALATE-$fixpr" | cut -d' ' -f1)
+    _incident=${MIRROR_INCIDENT:-}
     _message="PR #$fixpr ESCALATED after $cnt fix rounds on ${BALOOT_HOST:-khalidWorks}. "
     _message+="Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."
     wake_sup "esc-$fixpr" "$_message" "$fixpr" wake "$_incident"

@@ -1,4 +1,44 @@
 """Library admission validation and publication helpers for the tooling pilot."""
+# LIBRARY_ADMISSION: JSON | Python 3.12 stdlib json | json.loads |
+#   Python 3.12 Library Reference, json, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: regex | Python 3.12 stdlib re | compile, sub |
+#   Python 3.12 Library Reference, re, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: environment | Python 3.12 stdlib os | environ.get |
+#   Python 3.12 Library Reference, os, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: interpreter | Python 3.12 stdlib sys | stdlib_module_names |
+#   Python 3.12 Library Reference, sys, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: paths | Python 3.12 stdlib pathlib | Path.read_text, Path.resolve |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: named paths | Python 3.12 stdlib pathlib | Path.with_name, parents |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: GitHub | Python 3.12 stdlib subprocess | subprocess.run(argv) |
+#   Python 3.12 Library Reference, subprocess, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: spec load | Python 3.12 stdlib importlib.util | spec_from_file_location |
+#   Python 3.12 Library Reference, importlib.util, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: module load | Python 3.12 stdlib importlib.util | module_from_spec |
+#   Python 3.12 Library Reference, importlib.util, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: Markdown | markdown-it-py 3.0.0 | MarkdownIt, parse |
+#   markdown-it-py 3.0.0 API documentation, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: headings | repo tooling_admission.py | _admission_headings |
+#   source receipt origin/main 5b051c58, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: safe text | repo tooling_admission.py | _neutralize |
+#   source receipt origin/main 5b051c58, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: row normalization | repo tooling_admission.py | normalize_admission_row, split_admission_fields |
+#   source receipt current candidate, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+import importlib.util
 import json
 import os
 import re
@@ -8,6 +48,8 @@ from pathlib import Path
 from markdown_it import MarkdownIt
 
 MAX_ITEMS = 50
+PLAN_MAX_FIELD = 240
+PLAN_MAX_RENDERED = 4000
 MAX_ADMISSION_SECTION = 10000
 ADMISSION_KEY = 'library_admission'
 LIBRARY_ROW_FIELDS = (
@@ -42,6 +84,14 @@ ADMITTED_IMPORT_ALIASES = {'PyYAML': 'yaml', 'markdown-it-py': 'markdown_it'}
 
 
 def _provider_admitted(provider):
+    if provider.startswith('repo:'):
+        if os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') != '1':
+            return False
+        path = Path(__file__).with_name('library_gate.py')
+        spec = importlib.util.spec_from_file_location('library_gate_provider', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.is_repo_provider(provider)
     if '@' in provider:
         if provider.count('@') != 1:
             return False
@@ -76,6 +126,21 @@ def _neutralize(value, limit):
     return text
 
 
+def normalize_admission_row(value, limit=10000):
+    """Normalize an admission row while preserving escaped pipes for storage."""
+    return _neutralize(value, limit).strip()
+
+
+def split_admission_fields(row):
+    """Split row delimiters while retaining escaped pipes inside field values."""
+    text = str(row)
+    marker = 'LIBGATE_ESCAPED_PIPE'
+    while marker in text:
+        marker += '_'
+    masked = text.replace('\\|', marker)
+    return [part.replace(marker, '\\|').strip() for part in masked.split('|')]
+
+
 def _parse_admission(rows):
     """Return neutralized canonical rows and validate their stored form."""
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ITEMS:
@@ -83,16 +148,19 @@ def _parse_admission(rows):
     result = []
     has_exception = False
     for row in rows:
-        if (not isinstance(row, str) or len(row) > 300
+        opted_in = os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
+        if (not isinstance(row, str) or (not opted_in and len(row) > 300)
                 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in row)
                 or '`' in row):
             raise ValueError('plan library admission malformed')
-        clean = _neutralize(row, 300)
+        clean = normalize_admission_row(row)
+        if opted_in and len(clean) > 300:
+            raise ValueError('DEPENDENCY_REQUEST: normalized library admission row exceeds 300 characters')
         if (len(clean) > 300
                 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in clean)
                 or '`' in clean):
             raise ValueError('plan library admission malformed')
-        fields = [part.strip() for part in clean.split('|')]
+        fields = split_admission_fields(clean)
         kind = fields[0].casefold() if fields else ''
         if len(fields) == len(NONE_ROW_FIELDS) and kind == 'none' and fields[1]:
             if len(rows) != 1:
@@ -144,6 +212,15 @@ def admitted_libraries():
 
 def admission_action(argv):
     action = argv[2]
+    if action in ('required-issue', 'required-plan', 'required-imports'):
+        path = Path(__file__).with_name('library_gate.py')
+        spec = importlib.util.spec_from_file_location('library_gate_action', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        args = argv[3:]
+        mode = {'required-issue': 'issue', 'required-plan': 'plan',
+                'required-imports': 'imports'}[action]
+        return module.action([mode, *args])
     if action == 'schema':
         print(planner_schema())
         return 0
@@ -269,14 +346,14 @@ def admission_action(argv):
     return 0
 
 
-def _admission_headings(tokens):
+def _admission_headings(tokens, heading='LIBRARY_ADMISSION'):
     return [index for index, token in enumerate(tokens)
             if token.type == 'heading_open' and token.tag == 'h2'
             and token.level == 0
             and index + 2 < len(tokens)
             and tokens[index + 1].type == 'inline'
             and ''.join(child.content for child in (tokens[index + 1].children or [])
-                        if child.type in ('text', 'code_inline')) == 'LIBRARY_ADMISSION'
+                        if child.type in ('text', 'code_inline')) == heading
             and tokens[index + 2].type == 'heading_close']
 
 
@@ -368,9 +445,19 @@ def planner_schema():
     none_format = NONE_ROW_FIELDS[0] + ' | ' + ' | '.join(
         f'<{field}>' for field in NONE_ROW_FIELDS[1:])
     return (
-        f'Return plan keys files, approach, reuse, tests, and the exact lowercase '
-        f'JSON key "{ADMISSION_KEY}" as a nonempty '
-        'array of strings. Each row must use one format below, with fields in order:\n'
+        'Return one JSON object with these exact keys and contracts:\n'
+        f'- files: nonempty array of 1 to {MAX_ITEMS} unique strings; each string must be '
+        'an exact, safe, repository-relative path from the issue Allowed files list '
+        '(no absolute paths, backslashes, drive prefixes, empty, dot, or dot-dot path parts).\n'
+        f'- approach: nonempty string; normalized text is neutralized and limited to '
+        f'{PLAN_MAX_FIELD} characters.\n'
+        f'- reuse: nonempty string naming existing code/library, or saying none; '
+        f'normalized text is neutralized and limited to {PLAN_MAX_FIELD} characters.\n'
+        f'- tests: nonempty array of 1 to {MAX_ITEMS} nonempty strings, each a proposed '
+        'test command or test name.\n'
+        f'- "{ADMISSION_KEY}": nonempty array of 1 to {MAX_ITEMS} strings; each string '
+        'must be exactly one admission row in one of the formats below.\n'
+        f'The complete normalized plan must render to at most {PLAN_MAX_RENDERED} characters.\n'
         f'- Library row: {library_format}\n'
         f'  Provider: {LIBRARY_PROVIDER_GUIDANCE}\n'
         f'  Example: {LIBRARY_ROW_EXAMPLE}\n'
@@ -379,3 +466,7 @@ def planner_schema():
         f'- Sole no-generic-logic row: {none_format}\n'
         '  Example: none | no generic logic is added'
     )
+
+
+if __name__ == '__main__':
+    raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))

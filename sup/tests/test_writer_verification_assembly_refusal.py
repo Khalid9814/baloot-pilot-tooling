@@ -328,6 +328,7 @@ printf 'round_rc=%s\n' "$?"
         self.assertEqual(p.returncode, 0, p.stderr)
         events = (self.root / "state/events").read_text()
         self.assertNotIn("codex-run", events)
+        self.assertNotIn("forbidden", events)
         self.assertNotIn("writer-admission-before", events)
         self.assertNotIn("writer-admission-after", events)
 
@@ -366,7 +367,10 @@ printf 'round_rc=%s\n' "$?"
         self.assertIn("round_rc=1", p.stdout)
         row = json.loads(self.attempts()[0].read_text())
         self.assertEqual(row["status"], "ADMISSION_AUTHORITY_MISSING")
-        self.assertNotIn("gate", (self.root / "state/events").read_text())
+        events = (self.root / "state/events").read_text()
+        self.assertNotIn("gate", events)
+        self.assertNotIn("forbidden", events)
+        self.assertNotIn("checker", events.splitlines())
 
     def test_checker_failure_keeps_checks_failed_status(self):
         admission = "LIBRARY_ADMISSION: frozen\n"

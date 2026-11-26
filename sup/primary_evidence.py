@@ -239,6 +239,36 @@ def reconcile(state,now):
     return alerts
 
 if __name__=='__main__':
+    if len(sys.argv) > 1 and sys.argv[1] in ('publish', 'resolve'):
+        import argparse
+        from primary_evidence_parts.evidence import publish, resolve
+
+        parser = argparse.ArgumentParser()
+        commands = parser.add_subparsers(dest='command', required=True)
+        publish_parser = commands.add_parser('publish')
+        publish_parser.add_argument('state')
+        publish_parser.add_argument('pr')
+        publish_parser.add_argument('head')
+        publish_parser.add_argument('run')
+        publish_parser.add_argument('transcript')
+        resolve_parser = commands.add_parser('resolve')
+        resolve_parser.add_argument('state')
+        resolve_parser.add_argument('pr')
+        resolve_parser.add_argument('head')
+        resolve_parser.add_argument('run')
+        try:
+            args = parser.parse_args()
+            pr = int(args.pr) if re.fullmatch(r'[1-9][0-9]*', args.pr) else args.pr
+            if args.command == 'publish':
+                raw = sys.stdin.buffer.read() if args.transcript == '-' else Path(args.transcript).read_bytes()
+                result = publish(args.state, pr, args.head, args.run, raw)
+            else:
+                result = resolve(args.state, pr, args.head, args.run)
+            print(json.dumps(result, sort_keys=True, separators=(',', ':')))
+            sys.exit(0)
+        except (OSError, ValueError, KeyError, IndexError) as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
     try:
         op,path,pr,head,*run=sys.argv[1:]
         if op in ('begin','fail','done','published'):

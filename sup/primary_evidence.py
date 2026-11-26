@@ -93,6 +93,15 @@ def verify(path,pr,head):
         raise ValueError('primary evidence missing/stale/unbound')
     return True
 
+def read_transcript(stream):
+    """Read a CLI transcript without consuming more than its accepted bound."""
+    from primary_evidence_parts.evidence import TRANSCRIPT_LIMIT
+
+    raw = stream.read(TRANSCRIPT_LIMIT + 1)
+    if len(raw) > TRANSCRIPT_LIMIT:
+        raise ValueError('transcript oversized')
+    return raw
+
 def collection(path,pr,head,op,reason=''):
     state=Path(path).parent
     from pr_lifecycle import claim_mutex
@@ -239,6 +248,54 @@ def reconcile(state,now):
     return alerts
 
 if __name__=='__main__':
+    if len(sys.argv) > 1 and sys.argv[1] in ('publish', 'resolve'):
+        import argparse
+        import sqlite3
+        import jsonschema
+        from primary_evidence_parts.evidence import publish, resolve
+
+        # LIBRARY_ADMISSION: CLI parsing | Python@3.12 argparse | ArgumentParser, add_subparsers, parse_args |
+        #   Python Library Reference checked 2026-11-26 | sup/primary_evidence.py
+        # LIBRARY_ADMISSION: CLI output and canonical PR parsing | Python@3.12 json |
+        #   dumps, loads after fullmatch | Python Library Reference checked 2026-11-26 | sup/primary_evidence.py
+        # LIBRARY_ADMISSION: schema and database refusals | jsonschema@4.10.3, Python@3.12 sqlite3 |
+        #   ValidationError, Error | pinned CI docs checked 2026-11-26 | sup/primary_evidence.py
+        class EvidenceParser(argparse.ArgumentParser):
+            def error(self, message):
+                print(message, file=sys.stderr)
+                self.exit(1)
+
+        parser = EvidenceParser()
+        commands = parser.add_subparsers(dest='command', required=True)
+        publish_parser = commands.add_parser('publish')
+        publish_parser.add_argument('state')
+        publish_parser.add_argument('pr')
+        publish_parser.add_argument('head')
+        publish_parser.add_argument('run')
+        publish_parser.add_argument('transcript')
+        resolve_parser = commands.add_parser('resolve')
+        resolve_parser.add_argument('state')
+        resolve_parser.add_argument('pr')
+        resolve_parser.add_argument('head')
+        resolve_parser.add_argument('run')
+        try:
+            args = parser.parse_args()
+            pr = json.loads(args.pr) if re.fullmatch(r'[1-9][0-9]*', args.pr) else args.pr
+            if args.command == 'publish':
+                if args.transcript == '-':
+                    raw = read_transcript(sys.stdin.buffer)
+                else:
+                    with Path(args.transcript).open('rb') as stream:
+                        raw = read_transcript(stream)
+                result = publish(args.state, pr, args.head, args.run, raw)
+            else:
+                result = resolve(args.state, pr, args.head, args.run)
+            print(json.dumps(result, sort_keys=True, separators=(',', ':')))
+            sys.exit(0)
+        except (OSError, ValueError, KeyError, IndexError,
+                jsonschema.ValidationError, sqlite3.Error) as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
     try:
         op,path,pr,head,*run=sys.argv[1:]
         if op in ('begin','fail','done','published'):

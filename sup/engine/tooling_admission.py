@@ -220,7 +220,18 @@ def admission_action(argv):
         args = argv[3:]
         mode = {'required-issue': 'issue', 'required-plan': 'plan',
                 'required-imports': 'imports'}[action]
-        return module.action([mode, *args])
+        result = module.action([mode, *args])
+        if action == 'required-imports' and os.environ.get('PILOT_REQUIRE_NAMED_TESTS') == '1':
+            gate = _named_test_gate()
+            report = gate.check(args[0], os.environ['CAP_BASE'], args[2],
+                                Path(os.environ['RUN']) / 'issue.md')
+            _write_named_test_result(report)
+            if report['state'] == 'refuse':
+                names = ', '.join(_format_missing(item) for item in report['missing'])
+                reason = report.get('refusal_reason', 'named test requirements missing')
+                print(reason + (': ' + names if names else ''), file=sys.stderr)
+                return 1
+        return result
     if action == 'schema':
         print(planner_schema())
         return 0
@@ -268,6 +279,9 @@ def admission_action(argv):
             raise ValueError('library exception label update failed')
         return 0
     elif action == 'publish':
+        run_dir = Path(os.environ.get('RUN', source.parent))
+        (run_dir / 'named-test-feedback.md').write_text(
+            'publish failed\n', encoding='utf-8')
         body = source.read_text(encoding='utf-8')
         plan = json.loads(Path(argv[4]).read_text(encoding='utf-8'))
         rows, has_exception = _parse_admission(plan['library_admission'])
@@ -283,6 +297,7 @@ def admission_action(argv):
         ]
         if os.environ.get('LIB_LABEL'):
             args.extend(['--label', os.environ['LIB_LABEL']])
+        _publish_named_test_check(run_dir)
         result = subprocess.run(
             args,
             cwd=source.parent,
@@ -344,6 +359,54 @@ def admission_action(argv):
     else:
         raise ValueError('unknown admission action')
     return 0
+
+
+def _named_test_gate():
+    path = Path(__file__).with_name('tooling_testgate.py')
+    spec = importlib.util.spec_from_file_location('tooling_testgate', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    git_path = Path(__file__).with_name('library_gate.py')
+    git_spec = importlib.util.spec_from_file_location('named_test_library_gate', git_path)
+    git_module = importlib.util.module_from_spec(git_spec)
+    git_spec.loader.exec_module(git_module)
+    module.configure_git(git_module.GIT_PREFIX, git_module._git)
+    return module
+
+
+def _format_missing(item):
+    suffix = f" (expected file: {item['file']})" if item['file'] else ''
+    return item['name'] + suffix
+
+
+def _write_named_test_result(report):
+    run = Path(os.environ['RUN'])
+    feedback = run / 'named-test-feedback.md'
+    missing = report['missing']
+    lines = ['Named test gate: ' + report['state']]
+    if report.get('refusal_reason'):
+        lines.append(report['refusal_reason'])
+    lines.extend('- ' + _format_missing(item) for item in missing)
+    feedback.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    (run / 'named-test-report.json').write_text(
+        json.dumps(report, sort_keys=True) + '\n', encoding='utf-8')
+
+
+def _publish_named_test_check(run=None):
+    run = Path(run or os.environ.get('RUN', Path.cwd()))
+    if os.environ.get('PILOT_REQUIRE_NAMED_TESTS') != '1':
+        report = {'state': 'pass', 'source_table_status': 'named_test_gate_disabled',
+                  'requirements': [], 'matching_definitions': [], 'missing': []}
+        (run / 'named-test-report.json').write_text(
+            json.dumps(report, sort_keys=True) + '\n', encoding='utf-8')
+        return
+    report = _named_test_gate().check(
+        Path.cwd(), os.environ['CAP_BASE'], os.environ['PUSH_COMMIT'], run / 'issue.md')
+    _write_named_test_result(report)
+    if report['state'] == 'refuse':
+        names = ', '.join(_format_missing(item) for item in report['missing'])
+        reason = report.get('refusal_reason', 'named test requirements missing')
+        raise ValueError(reason + (': ' + names if names else ''))
 
 
 def _admission_headings(tokens, heading='LIBRARY_ADMISSION'):

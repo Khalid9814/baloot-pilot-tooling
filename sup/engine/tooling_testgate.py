@@ -1,0 +1,248 @@
+"""Parse named-test requirements and verify them against an immutable tree."""
+# LIBRARY_ADMISSION: Markdown table parsing | markdown-it-py@3.0.0 |
+#   MarkdownIt('commonmark').enable('table').parse and table token structure/maps |
+#   markdown-it-py 3.0.0 API documentation, checked 2026-11-26 |
+#   sup/engine/tooling_testgate.py |
+# LIBRARY_ADMISSION: Python test definition parsing | ast |
+#   ast.parse, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef |
+#   Python 3.12 Library Reference, ast, checked 2026-11-26 |
+#   sup/engine/tooling_testgate.py |
+# LIBRARY_ADMISSION: Candidate changed-file inventory and tree reads | subprocess |
+#   subprocess.run(argv) for diff --name-status --no-renames --ignore-submodules=none -z, show <treeish>:<path> |
+#   Python 3.12 Library Reference, subprocess, checked 2026-11-26 |
+#   sup/engine/tooling_testgate.py |
+import ast
+import json
+from pathlib import Path, PurePosixPath
+
+from markdown_it import MarkdownIt
+
+HEADERS = {'named test', 'required test', 'named test method'}
+GIT_PREFIX = None
+_GIT = None
+
+
+def configure_git(prefix, git_function):
+    global GIT_PREFIX, _GIT
+    GIT_PREFIX = prefix
+    _GIT = git_function
+
+
+def _git(root, *args):
+    if GIT_PREFIX is None or _GIT is None:
+        raise ValueError('named test Git helper unavailable')
+    return _GIT(root, *args)
+
+
+def _plain(value):
+    return ' '.join(value.split())
+
+
+def _table_rows(tokens, start):
+    rows = []
+    current = None
+    header_flags = []
+    for token in tokens[start:]:
+        if token.type == 'table_close':
+            break
+        if token.type == 'tr_open':
+            current = []
+            rows.append(current)
+            header_flags.append(False)
+        elif token.type in ('th_open', 'td_open') and current is not None:
+            if token.type == 'th_open':
+                header_flags[-1] = True
+        elif token.type == 'inline' and current is not None:
+            current.append(_plain(token.content))
+    return rows, header_flags
+
+
+def _test_file(value):
+    if not value:
+        return None
+    if '\\' in value or value.startswith('/'):
+        raise ValueError('named test malformed file path')
+    parts = value.split('/')
+    path = PurePosixPath(value)
+    if (any(part in ('', '.', '..') for part in parts) or path.is_absolute()
+            or not value.startswith('sup/tests/') or not value.endswith('.py')):
+        raise ValueError('named test malformed file path')
+    return value
+
+
+def parse_requirements(text):
+    tokens = MarkdownIt('commonmark').enable('table').parse(text)
+    source_lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    tables = []
+    index = 0
+    while index < len(tokens):
+        if tokens[index].type == 'table_open':
+            line_map = tokens[index].map
+            if (not line_map or line_map[0] < 0 or line_map[1] > len(source_lines)
+                    or line_map[0] >= line_map[1]):
+                raise ValueError('named test table malformed rows')
+            rows, header_flags = _table_rows(tokens, index + 1)
+            if rows and header_flags[0]:
+                normalized = [_plain(cell).casefold() for cell in rows[0]]
+                matches = [i for i, cell in enumerate(normalized) if cell in HEADERS]
+                if matches:
+                    tables.append((rows, matches))
+            index += 1
+        index += 1
+    if not tables:
+        return {'status': 'no_named_test_table', 'requirements': []}
+    requirements = []
+    seen = {}
+    for rows, matches in tables:
+        if len(rows) < 2:
+            raise ValueError('named test table malformed rows')
+        if len(matches) != 1:
+            raise ValueError('named test table ambiguous')
+        test_index = matches[0]
+        header = [_plain(cell).casefold() for cell in rows[0]]
+        file_columns = [i for i, cell in enumerate(header) if cell in {'test file', 'file'}]
+        if len(file_columns) > 1:
+            raise ValueError('named test table ambiguous')
+        file_index = file_columns[0] if file_columns else None
+        for row in rows[1:]:
+            if len(row) != len(header):
+                raise ValueError('named test table malformed rows')
+            value = row[test_index].strip()
+            if value.startswith('`') and value.endswith('`') and len(value) >= 2:
+                value = value[1:-1]
+            existing = value.startswith('existing: ')
+            if existing:
+                value = value[len('existing: '):]
+            parts = value.split('.')
+            if len(parts) == 1:
+                class_name = None
+                method_name = parts[0]
+            elif len(parts) == 2:
+                class_name, method_name = parts
+            else:
+                class_name, method_name = '', ''
+            if (not method_name.startswith('test') or not method_name.isidentifier()
+                    or (class_name is not None and not class_name.isidentifier())):
+                raise ValueError('named test table malformed name')
+            name = f'{class_name}.{method_name}' if class_name else method_name
+            file_value = row[file_index].strip() if file_index is not None else ''
+            if file_value.startswith('`') and file_value.endswith('`') and len(file_value) >= 2:
+                file_value = file_value[1:-1]
+            expected = _test_file(file_value) if file_index is not None else None
+            key = name
+            if key in seen:
+                if seen[key]['file'] != expected:
+                    raise ValueError('named test duplicate conflict')
+                seen[key]['existing'] = seen[key]['existing'] or existing
+                continue
+            item = {'name': name, 'existing': existing, 'file': expected}
+            seen[key] = item
+            requirements.append(item)
+    return {'status': 'named_test_table', 'requirements': requirements}
+
+
+def _diff_paths(root, base, candidate):
+    raw = _git(root, 'diff', '--name-status', '--no-renames',
+                '--ignore-submodules=none', '-z', base, candidate)
+    fields = raw.split(b'\0')
+    changed = set()
+    for index in range(0, len(fields) - 1, 2):
+        status = fields[index]
+        path = fields[index + 1]
+        if not status or not path:
+            continue
+        if status[:1] in (b'A', b'M'):
+            changed.add(path.decode('utf-8'))
+    return changed
+
+
+def _files(root, tree):
+    raw = _git(root, 'ls-tree', '-r', '--name-only', '-z', tree)
+    return {item.decode('utf-8') for item in raw.split(b'\0') if item}
+
+
+def _definitions(source, path):
+    tree = ast.parse(source, filename=path)
+    definitions = set()
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef) or not node.bases:
+            continue
+        for member in node.body:
+            if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if member.name.startswith('test'):
+                    definitions.add((node.name, member.name))
+    return definitions
+
+
+def check(root, base, candidate, issue_path):
+    try:
+        parsed = parse_requirements(Path(issue_path).read_text(encoding='utf-8'))
+    except ValueError as error:
+        return {'state': 'refuse', 'source_table_status': 'malformed_named_test_table',
+                'requirements': [], 'matching_definitions': [], 'missing': [],
+                'refusal_reason': str(error)}
+    report = {'state': 'pass', 'source_table_status': parsed['status'],
+              'requirements': parsed['requirements'], 'matching_definitions': [],
+              'missing': []}
+    if parsed['status'] == 'no_named_test_table':
+        return report
+    changed = _diff_paths(root, base, candidate)
+    all_files = _files(root, candidate)
+    candidate_files = {path for path in changed if path.startswith('sup/tests/')
+                        and path.endswith('.py') and path in all_files}
+    parsed_files = {}
+    for path in sorted(candidate_files):
+        source = _git(root, 'show', f'{candidate}:{path}')
+        try:
+            parsed_files[path] = _definitions(source.decode('utf-8'), path)
+        except (UnicodeDecodeError, SyntaxError) as error:
+            return {'state': 'refuse', 'source_table_status': parsed['status'],
+                    'requirements': parsed['requirements'], 'matching_definitions': [],
+                    'missing': [], 'refusal_reason': f'named test syntax error {path}: {error}'}
+    for requirement in parsed['requirements']:
+        eligible = all_files if requirement['existing'] else candidate_files
+        if requirement['file']:
+            eligible = {path for path in eligible if path == requirement['file']}
+        matches = []
+        for path in sorted(eligible):
+            if not path.startswith('sup/tests/') or not path.endswith('.py'):
+                continue
+            found = parsed_files.get(path)
+            if found is None:
+                source = _git(root, 'show', f'{candidate}:{path}')
+                try:
+                    found = _definitions(source.decode('utf-8'), path)
+                except (UnicodeDecodeError, SyntaxError) as error:
+                    return {'state': 'refuse', 'source_table_status': parsed['status'],
+                            'requirements': parsed['requirements'],
+                            'matching_definitions': report['matching_definitions'],
+                            'missing': report['missing'],
+                            'refusal_reason': f'named test syntax error {path}: {error}'}
+                parsed_files[path] = found
+            class_name, method_name = (requirement['name'].split('.', 1)
+                                       if '.' in requirement['name']
+                                       else (None, requirement['name']))
+            if any(method == method_name and (class_name is None or cls == class_name)
+                   for cls, method in found):
+                matches.append(path)
+        if matches:
+            report['matching_definitions'].append(
+                {'name': requirement['name'], 'files': matches})
+        else:
+            report['missing'].append(requirement)
+    if report['missing']:
+        report['state'] = 'refuse'
+    return report
+
+
+def main(argv):
+    report = check(argv[1], argv[2], argv[3], argv[4])
+    if len(argv) > 5:
+        Path(argv[5]).write_text(json.dumps(report, sort_keys=True) + '\n', encoding='utf-8')
+    print(json.dumps(report, sort_keys=True))
+    return 1 if report['state'] == 'refuse' else 0
+
+
+if __name__ == '__main__':
+    import sys
+    raise SystemExit(main(sys.argv[1:]))

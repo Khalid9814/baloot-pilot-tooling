@@ -1,3 +1,7 @@
+# LIBRARY_ADMISSION: archive validation | PyYAML@6.0.1 | yaml.safe_load |
+#   PyYAML documentation, safe_load, checked 2026-11-26 | sup/prep/library-admission.sh
+# LIBRARY_ADMISSION: archive digest | Python@3.12 hashlib | hashlib.sha256 |
+#   Python 3.12 Library Reference, hashlib, checked 2026-11-26 | sup/prep/library-admission.sh
 phase_a_identity() { # Immutable input bytes, including ignored authority and already-dirty source.
   python3 - "$W" "$@" <<'PYPURITY'
 import hashlib, json, os, stat, subprocess, sys
@@ -41,16 +45,23 @@ la_put() { # <local file> <path relative to LA_ARCH>: the archive always lands o
 la_get() { # 44 = established absent record; all observation/transport errors retain their nonzero status.
   local file="$LA_ARCH/$1"
   if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-    $KW_SSH "test -r '${file%/*}' && test -x '${file%/*}' || exit 1; if [ ! -e '$file' ] && [ ! -L '$file' ]; then exit 44; fi; test -f '$file' && cat '$file'" 2>/dev/null
+    $KW_SSH "test -r '${file%/*}' && test -x '${file%/*}' || exit 1
+      if [ ! -e '$file' ] && [ ! -L '$file' ]; then
+        exit 44
+      fi
+      test -f '$file' || exit 45
+      cat '$file'" 2>/dev/null
   else
     [ -r "${file%/*}" ] && [ -x "${file%/*}" ] || return 1
     [ -e "$file" ] || [ -L "$file" ] || return 44
-    [ -f "$file" ] && cat "$file" 2>/dev/null
+    [ -f "$file" ] || return 45
+    cat "$file" 2>/dev/null
   fi
 }
 la_load_pr() { # Establish legacy eligibility explicitly, otherwise retrieve and validate the modern archive.
   local pr=$1 created legacy tc lookup_rc
   LA_TC=""
+  LA_LOAD_RESULT=transport-error
   created=$(GH_NOCACHE=1 gh pr view "$pr" -R "$R" --json createdAt --jq .createdAt) || return 1
   legacy=$(python3 - "$created" <<'PYLEGACY'
 from datetime import datetime, timezone
@@ -63,15 +74,52 @@ try:
 except ValueError:
     sys.exit(1)
 PYLEGACY
-) || return 1
+) || {
+    LA_LOAD_RESULT=authority-invalid
+    return 1
+  }
   la_get "by-pr/$pr" > "$W/libadmit-legacy-mapping"; lookup_rc=$?
   if [ "$legacy" = 1 ] && [ "$lookup_rc" = 44 ]; then
     printf '%s %s pre-lesson-209\n' "$pr" "$created" > "$W/admission-legacy-$pr" || return 1
+    LA_LOAD_RESULT=legacy
     return 0
   fi
+  if [ "$lookup_rc" = 44 ]; then
+    LA_LOAD_RESULT=authority-missing
+    return 1
+  fi
+  if [ "$lookup_rc" = 45 ]; then
+    LA_LOAD_RESULT=authority-invalid
+    return 1
+  fi
   [ "$lookup_rc" = 0 ] || return 1
-  tc=$(cat "$W/libadmit-legacy-mapping") && [[ "$tc" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 1
-  la_get "$tc/latest.md" > "$W/libadmit-retrieved.md" && la_get "$tc/latest.meta" > "$W/libadmit-retrieved.meta" || return 1
+  tc=$(cat "$W/libadmit-legacy-mapping") || return 1
+  if ! [[ "$tc" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    LA_LOAD_RESULT=authority-invalid
+    return 1
+  fi
+  la_get "$tc/latest.md" > "$W/libadmit-retrieved.md"
+  lookup_rc=$?
+  if [ "$lookup_rc" = 44 ]; then
+    LA_LOAD_RESULT=authority-missing
+    return 1
+  fi
+  if [ "$lookup_rc" = 45 ]; then
+    LA_LOAD_RESULT=authority-invalid
+    return 1
+  fi
+  [ "$lookup_rc" = 0 ] || return 1
+  la_get "$tc/latest.meta" > "$W/libadmit-retrieved.meta"
+  lookup_rc=$?
+  if [ "$lookup_rc" = 44 ]; then
+    LA_LOAD_RESULT=authority-missing
+    return 1
+  fi
+  if [ "$lookup_rc" = 45 ]; then
+    LA_LOAD_RESULT=authority-invalid
+    return 1
+  fi
+  [ "$lookup_rc" = 0 ] || return 1
   python3 - "$tc" "$W/libadmit-retrieved.md" "$W/libadmit-retrieved.meta" <<'PYADMISSION'
 import hashlib, sys, yaml
 from pathlib import Path
@@ -83,16 +131,27 @@ try:
 except (OSError, ValueError, yaml.YAMLError):
     sys.exit(1)
 PYADMISSION
-  [ "$?" = 0 ] || return 1
-  cp "$W/libadmit-retrieved.md" ".autopilot/$tc-libadmit.md" || return 1
+  if [ "$?" != 0 ]; then
+    LA_LOAD_RESULT=authority-invalid
+    return 1
+  fi
+  if ! cp "$W/libadmit-retrieved.md" ".autopilot/$tc-libadmit.md"; then
+    return 1
+  fi
   LA_TC=$tc
+  LA_LOAD_RESULT=modern
 }
 la_transition_pr() { # Explicit initial admission for adopted or already-verified legacy work.
   local pr=$1 mode=$2 lookup before tc
   LA_TRANSITION_NEW=""
   la_get "by-pr/$pr" > "$W/transition-mapping"; lookup=$?
   if [ "$lookup" = 0 ]; then
-    la_load_pr "$pr" && cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-frozen.md"; return
+    la_load_pr "$pr" || return 1
+    if ! cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-frozen.md"; then
+      LA_LOAD_RESULT=transport-error
+      return 1
+    fi
+    return 0
   fi
   [ "$lookup" = 44 ] || return 1
   case "$mode" in

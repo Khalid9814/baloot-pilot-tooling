@@ -1,3 +1,11 @@
+# LIBRARY_ADMISSION: attempt receipts | Python@3.12 json | json.dumps/json.loads |
+#   Python 3.12 Library Reference, json, checked 2026-11-26 | sup/prep/writer-verification.sh
+# LIBRARY_ADMISSION: input digests | Python@3.12 hashlib | hashlib.sha256 |
+#   Python 3.12 Library Reference, hashlib, checked 2026-11-26 | sup/prep/writer-verification.sh
+# LIBRARY_ADMISSION: custody copies | Python@3.12 shutil | shutil.copy2 |
+#   Python 3.12 Library Reference, shutil, checked 2026-11-26 | sup/prep/writer-verification.sh
+# LIBRARY_ADMISSION: git identity | Python@3.12 subprocess | subprocess.check_output |
+#   Python 3.12 Library Reference, subprocess, checked 2026-11-26 | sup/prep/writer-verification.sh
 fix_verdict() {
   python3 - "$1" <<'PYVERDICT'
 import json, posixpath, sys
@@ -166,7 +174,51 @@ writer_verification_round() { # Run once outside the writer sandbox; no second w
   [ ! -s .autopilot/pr-body-update.md ] || body=.autopilot/pr-body-update.md
   setup_tree || return 1
   python3 "$D/sup/author_selfcheck.py" --assemble "$body" "$W/libadmit-frozen.md" \
-    "$W/body-assembly.json" .autopilot/pr-body-current.md || return 1
+    "$W/body-assembly.json" .autopilot/pr-body-current.md 2> "$W/writer-verification-checks.log"
+  rc=$?
+  if [ "$rc" != 0 ]; then
+    la_load_pr "$fixpr"
+    local load_rc=$?
+    local authority=0
+    if [ "$load_rc" = 0 ]; then
+      case "$LA_LOAD_RESULT" in
+        modern)
+          if [ -n "$LA_TC" ] && cmp -s "$W/libadmit-frozen.md" ".autopilot/$LA_TC-libadmit.md"; then
+            authority=1
+          fi
+          ;;
+        legacy)
+          if [ -z "$LA_TC" ] && [ -s "$W/admission-legacy-$fixpr" ] &&
+            [ -s "$W/libadmit-frozen.md" ]
+          then
+            authority=1
+          fi
+          ;;
+      esac
+    else
+      case "$LA_LOAD_RESULT" in
+        transport-error)
+          return 1
+          ;;
+      esac
+    fi
+    local refusal=ADMISSION_AUTHORITY_MISSING
+    if [ "$authority" = 1 ]; then
+      refusal=ADMISSION_BODY_REPAIR_UNAVAILABLE
+    fi
+    WRITER_ATTEMPT=$(writer_verification_attempt begin)
+    rc=$?
+    if [ "$rc" = 3 ]; then
+      TASK_INCIDENT=${WRITER_RECOVERY:-${TASK_INCIDENT:-}}
+      log "PR #$fixpr: identical verification attempt blocked: $WRITER_ATTEMPT"
+      writer_verification_alert "$refusal"
+      return 1
+    fi
+    [ "$rc" = 0 ] || return 1
+    writer_verification_attempt finish "$refusal" || return 1
+    log "PR #$fixpr: body assembly refused; retained $refusal attempt $WRITER_ATTEMPT"
+    return 1
+  fi
   WRITER_ATTEMPT=$(writer_verification_attempt begin); rc=$?
   if [ "$rc" = 3 ]; then
     # The original incident/repair remains authoritative. No new incident,

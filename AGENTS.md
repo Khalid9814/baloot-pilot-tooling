@@ -47,14 +47,15 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
   that formatting; packing code to fit a cap is a cap violation. These caps
   apply to every open PR and every new spec. `pr-size.py` still enforces its
   own older changed-line limits until it is updated.
-- **Library first (owner decisions 11 and 43):** follow
+- **Library first (owner decisions 11 (2026-11-22) and 43):** follow
   [`LIBRARIES.md`](LIBRARIES.md) before implementing generic logic. Check
   existing repository helpers, the standard library and admitted packages.
   Record each generic-logic need in the applicable pre-code record and PR
   body using five fields: need, provider, exact API, documentation receipt
   and calling file. Use the applicable issue and plan formats in LIBRARIES.md.
   If no admitted provider fits, stop the affected implementation and report
-  `DEPENDENCY_REQUEST`. A hand-written generic exception requires a recorded
+  `DEPENDENCY_REQUEST`; never use a hand-written substitute. A hand-written
+  generic exception requires a recorded
   `LIBRARY_ADMISSION: exception`, a reason each candidate does not cover the
   need, the cited specification, edge-case and bypass tests, and non-author
   approval before merge. A missing or untrue admission is P1 in verifier,

@@ -1,3 +1,5 @@
+# Library catalog
+
 Owner decisions 11, 31 and 43. This catalog applies to Baloot pilot tooling.
 Before implementing generic logic, look for a repository helper or an API in
 the standard library or an admitted package that meets the task contract.
@@ -57,8 +59,7 @@ record using the Phase A prompt's syntax. The pilot archives it before
 implementation. Phase B uses the frozen record and repeats its entries in
 the PR body. Repair additions go through the append-only Phase A procedure.
 
-## Admitted packages (pinned in `sup/ci/qualify_python.sh` and
-`BOOTSTRAP_LIBRARIES`)
+## Admitted packages (pinned in `sup/ci/qualify_python.sh` and `BOOTSTRAP_LIBRARIES`)
 
 - **`jsonschema@4.10.3` (`jsonschema`)** - Structural validation against a
   declared JSON Schema dialect. Reuse the existing validator and schema for the
@@ -70,9 +71,9 @@ the PR body. Repair additions go through the append-only Phase A procedure.
 - **`markdown-it-py@3.0.0` (`markdown_it`)** - Reading Markdown structure:
   headings, sections, tables, lists, code spans in issue and PR bodies.
   - Main API: `MarkdownIt('commonmark').enable('table').parse`, token `map`.
-- **`PyYAML@6.0.1` (`yaml`)** - Read and write supported YAML values. Where
-  the contract requires duplicate-key refusal, use the existing strict loader
-  or request an approved solution.
+- **`PyYAML@6.0.1` (`yaml`)** - Read and write supported YAML values.
+  Duplicate-key refusal, where a contract requires it, needs an approved
+  `DEPENDENCY_REQUEST` or exception.
   - Main API: `yaml.safe_load`, `yaml.safe_dump`.
 - **`pyparsing@3.1.1` (`pyparsing`)** - Parse a documented custom grammar when
   existing format parsers do not cover it. Require complete consumption for a
@@ -122,7 +123,7 @@ the PR body. Repair additions go through the append-only Phase A procedure.
   cross-class fairness, quotas or borrowing. Request a suitable scheduler when existing primitives and helpers
   cannot meet the required policy.
 - **Thread coordination and process leases** - use `threading.Event` and `threading.Lock` for threads.
-  `fcntl.flock(fd, fcntl.LOCK_EX)` or `fcntl.flock(fd, fcntl.LOCK_EX \| fcntl.LOCK_NB)` for Unix file locks.
+  `fcntl.flock(fd, fcntl.LOCK_EX)` or `fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)` for Unix file locks.
   - Limits: Reuse existing lease helpers. Keep the descriptor and stable lock inode for the required lifetime. Keep
   persistent ownership and recovery rules where the protocol requires them.
 - **New local transactional state** - use `sqlite3.connect`, parameterized `execute`, constraints, and explicit
@@ -166,7 +167,7 @@ the PR body. Repair additions go through the append-only Phase A procedure.
   - Limits: Apply the task's allowed scheme, host, port and path policy separately.
 - **HTTP headers and dates** - use `http.client.parse_headers`, `email.utils.parsedate_to_datetime`
   - Limits: Keep status, retry budgets and refusal policy in the transport contract.
-- **Retry and backoff** - use Reuse the admitted repository transport for the same operation. If a new generic
+- **Retry and backoff** - use the admitted repository transport for the same operation. If a new generic
   engine is needed, evaluate `tenacity.Retrying` through `DEPENDENCY_REQUEST`.
   - Limits: Specify retryable outcomes, attempt or time bounds, server delays and idempotency.
 - **Tests** - use `unittest.TestCase`, `subTest`, `unittest.mock.patch`, and `sys.executable` for a child that

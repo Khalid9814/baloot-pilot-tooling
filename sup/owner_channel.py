@@ -14,6 +14,13 @@ from pathlib import Path
 import re
 import stat
 
+# LIBRARY_ADMISSION: Binding schema validation | jsonschema@4.10.3 | Draft202012Validator |
+#     installed validators.py receipt and versioned validate docs checked 2026-11-25 | sup/owner_channel.py
+# LIBRARY_ADMISSION: Evidence JSON parsing | Python 3.12 stdlib | json.loads(object_pairs_hook=...) |
+#     Python 3.12 json docs checked 2026-11-25 | sup/owner_channel.py
+# LIBRARY_ADMISSION: Evidence digest verification | hashlib@3.12 | sha256 |
+#     Python 3.12 hashlib docs checked 2026-11-25 | sup/owner_channel.py
+
 MARKER = re.compile(r' TELEGRAM update_id=([0-9]+) message_id=([1-9][0-9]*) from=([1-9][0-9]*) raw_sha256=([0-9a-f]{64}) question_sha256=([0-9a-f]{64})(?= Question:)')
 TEXT_REPLY_HINT = 'رُدّ على هذه الرسالة بنص جوابك'
 MAX_TEXT_ANSWER = 2000
@@ -130,14 +137,23 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
                     len(binding_raw) > 4096 or len(inventory_raw) > 1024 * 1024):
                 raise ValueError('worker owner evidence invalid')
             from decision_inventory import _unique_json_object, _reject_json_constant
+            from jsonschema import Draft202012Validator
             binding = json.loads(binding_raw, object_pairs_hook=_unique_json_object,
                                  parse_constant=_reject_json_constant)
             inventory = json.loads(inventory_raw, object_pairs_hook=_unique_json_object,
                                    parse_constant=_reject_json_constant)
             evidence = json.loads(sidecar_raw, object_pairs_hook=_unique_json_object,
                                   parse_constant=_reject_json_constant)
-            if (not isinstance(binding, dict) or
-                    set(binding) != {'inventory_sha256', 'evidence_sha256'} or
+            binding_schema = {
+                'type': 'object',
+                'required': ['inventory_sha256', 'evidence_sha256'],
+                'additionalProperties': False,
+                'properties': {
+                    'inventory_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                    'evidence_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                },
+            }
+            if (list(Draft202012Validator(binding_schema).iter_errors(binding)) or
                     binding['inventory_sha256'] != hashlib.sha256(inventory_raw).hexdigest() or
                     binding['evidence_sha256'] != hashlib.sha256(sidecar_raw).hexdigest()):
                 raise ValueError('worker owner evidence invalid')

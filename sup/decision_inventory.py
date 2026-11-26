@@ -374,6 +374,16 @@ def reconcile_worker(state,record):
             installed=json.loads(inventory)
             if installed.get('generation')!=record['generation']:
                 raise ValueError('decision inventory changed during reconcile')
+            # LIBRARY_ADMISSION: exception | decision-generation binding record | candidates: sqlite3 transactions
+            #     (decision 30), jsonschema 4.10.3, tempfile/os.replace via existing pr_lifecycle.save | sqlite3 cannot
+            #     cover the need because the P0-44 wire contract and every reader (decision_inventory.read_view,
+            #     claim_snapshot, central_snapshot, decision-sync.sh) consume decision-inventory.json and
+            #     decision-owner-evidence.json as separate files whose bytes must stay exactly as P0-44 publishes
+            #     them; jsonschema validates shape, not publication ordering | specification: POSIX rename(2) atomic
+            #     replace and the P0-44 envelope contract (spec-P0-44, PR #472) | edge-case and bypass tests:
+            #     interrupted reconcile after each step (no binding, binding only, sidecar only, inventory only),
+            #     stale binding next to new inventory, replaced sidecar, concurrent publish_current between reconcile
+            #     and binding write | approver: non-author spec reviewer, recorded in the PR before push
             save(state/'decision-owner-evidence.binding.json',{
                 'inventory_sha256':hashlib.sha256(inventory).hexdigest(),
                 'evidence_sha256':hashlib.sha256(evidence).hexdigest()})

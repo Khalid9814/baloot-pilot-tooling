@@ -134,6 +134,24 @@ class WorkerOwnerEvidenceConsumer(unittest.TestCase):
         (self.state / 'decision-owner-evidence.binding.json').unlink()
         self.assert_worker_refusal()
 
+    def test_worker_binding_schema_refuses_extra_missing_and_nonhex(self):
+        self.install()
+        import owner_channel
+        _, rows = self.owner_rows()
+        path = self.state / 'decision-owner-evidence.binding.json'
+        valid = json.loads(path.read_bytes())
+        mutations = (
+            dict(valid, extra='value'),
+            {'inventory_sha256': valid['inventory_sha256']},
+            dict(valid, evidence_sha256='g' + valid['evidence_sha256'][1:]),
+        )
+        for binding in mutations:
+            with self.subTest(binding=binding):
+                path.write_text(json.dumps(binding))
+                with self.assertRaisesRegex(ValueError, '^worker owner evidence invalid$'):
+                    owner_channel.require(self.owner_block(rows), rows, state=self.state)
+        path.write_text(json.dumps(valid))
+
     def test_interrupted_publications_refuse(self):
         import owner_channel
         _, rows = self.owner_rows()

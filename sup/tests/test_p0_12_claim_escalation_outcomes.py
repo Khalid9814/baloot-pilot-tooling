@@ -4,12 +4,14 @@ import json
 import os
 import psutil
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from sup.claim_outcomes import identity
 
 ROOT = Path(__file__).resolve().parents[2]
 SUP = ROOT / "sup"
@@ -203,32 +205,20 @@ bash -c "$1"
         self.assertLess(time.monotonic() - started, 0.8)
         self.assertEqual(self.outcome_rows()[0]["delivery"], "pending")
 
-    def test_concurrent_outcome_writers_share_the_outcome_lock(self):
-        lock_path = self.state / ".claim-outcomes.mutex"
-        with lock_path.open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            writers = [
-                subprocess.Popen(
-                    [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
-                     str(self.state), "41", "claim", "same-attempt", "record",
-                     "busy-lease", "-", ""],
-                    env=self.env,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                ),
-                subprocess.Popen(
-                    [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
-                     str(self.state), "41", "claim", "same-attempt", "record", "-", "pending", ""],
-                    env=self.env,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                ),
-            ]
-            time.sleep(0.15)
-            self.assertTrue(all(writer.poll() is None for writer in writers))
-            fcntl.flock(lock, fcntl.LOCK_UN)
+    def test_concurrent_outcome_writers_preserve_merged_fields(self):
+        writers = [
+            subprocess.Popen(
+                [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
+                 str(self.state), "41", "claim", "same-attempt", "record",
+                 "busy-lease", "-", ""], env=self.env, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True,
+            ),
+            subprocess.Popen(
+                [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
+                 str(self.state), "41", "claim", "same-attempt", "record", "-", "pending", ""],
+                env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            ),
+        ]
         for writer in writers:
             stdout, stderr = writer.communicate(timeout=2)
             self.assertEqual(writer.returncode, 0, stderr or stdout)
@@ -237,8 +227,17 @@ bash -c "$1"
         self.assertEqual(row["delivery"], "pending")
 
     def outcome_rows(self, state=None):
-        root = (state or self.state) / "claim-outcomes"
-        return [json.loads(path.read_text()) for path in root.glob("*.json")]
+        database = (state or self.state) / "claim-outcomes.sqlite3"
+        if not database.exists():
+            return []
+        with sqlite3.connect(database) as connection:
+            rows = connection.execute("SELECT * FROM outcomes").fetchall()
+        names = ("pr", "operation", "incident", "outcome", "delivery", "stderr")
+        return [
+            dict(zip(names[:3], row[:3]), identity=identity(*row[:3]),
+                 **{key: value for key, value in zip(names[3:], row[3:]) if value is not None})
+            for row in rows
+        ]
 
     def test_claim_failure_classes_remain_distinct(self):
         expected = {
@@ -594,6 +593,7 @@ bash -c "$1"
         self.assertIn("stopped incident requires owner disposition", messages)
         self.assertIn("claim observation failed: claim diagnostic 90", messages)
         self.assertNotIn("claimed by another slot/host", messages)
+
 
 if __name__ == "__main__":
     unittest.main()

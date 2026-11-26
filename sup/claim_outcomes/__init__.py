@@ -1,20 +1,34 @@
 """Durable, identity-bound claim and escalation delivery outcomes."""
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
 import re
+import sqlite3
 import stat
 import sys
-import tempfile
-from contextlib import contextmanager
 from pathlib import Path
 
+from jsonschema import Draft202012Validator
 
 CLASSES = {"busy-lease", "held-lease", "stopped-incident", "observation-failure"}
 DELIVERY = {"pending", "delivered", "reconciled"}
+SCHEMA = {
+    "type": "object",
+    "required": ["pr", "operation", "incident", "identity"],
+    "properties": {
+        "pr": {"type": "integer", "minimum": 1},
+        "operation": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
+        "incident": {"type": "string", "minLength": 1},
+        "identity": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "outcome": {"enum": sorted(CLASSES)},
+        "delivery": {"enum": sorted(DELIVERY)},
+        "stderr": {"type": "string", "maxLength": 2048},
+    },
+    "additionalProperties": False,
+}
+VALIDATOR = Draft202012Validator(SCHEMA)
 
 
 def identity(pr, operation, incident):
@@ -26,89 +40,170 @@ def identity(pr, operation, incident):
     return hashlib.sha256(raw).hexdigest()
 
 
-def path_for(state, pr, operation, incident):
-    key = identity(pr, operation, incident)
-    return Path(state) / "claim-outcomes" / f"{int(pr)}-{operation}-{key}.json"
+def path_for(state):
+    return Path(state) / "claim-outcomes.sqlite3"
 
 
-@contextmanager
-def outcome_record_lock(state):
-    path = Path(state) / ".claim-outcomes.mutex"
-    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+def _connect(state):
+    path = path_for(state)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path, timeout=30)
+    connection.execute("PRAGMA busy_timeout=30000")
+    return connection
+
+
+def _pairs(pairs):
+    row = {}
+    for key, value in pairs:
+        if key in row:
+            raise ValueError("duplicate legacy JSON key")
+        row[key] = value
+    return row
+
+
+def _legacy(state):
+    root = Path(state) / "claim-outcomes"
+    if not root.exists():
+        return []
+    rows = []
+    for source in sorted(root.glob("*.json")):
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        try:
+            fd = os.open(source, flags)
+        except FileNotFoundError:
+            continue
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("regular legacy outcome required")
+            with os.fdopen(fd, "r") as stream:
+                fd = -1
+                row = json.loads(stream.read(), object_pairs_hook=_pairs)
+        finally:
+            if fd >= 0:
+                os.close(fd)
+        VALIDATOR.validate(row)
+        if row["identity"] != identity(row["pr"], row["operation"], row["incident"]):
+            raise ValueError("legacy outcome identity mismatch")
+        rows.append((source, row))
+    identities = set()
+    for _, row in rows:
+        key = (row["pr"], row["operation"], row["incident"])
+        if key in identities:
+            raise ValueError("conflicting legacy outcome identity")
+        identities.add(key)
+    return rows
+
+
+def _initialize(state):
+    connection = _connect(state)
+    imported_sources = []
     try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise ValueError("regular outcome lock required")
-        with os.fdopen(descriptor, "a") as lock:
-            descriptor = -1
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            yield lock
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS outcomes ("
+            "pr INTEGER NOT NULL, operation TEXT NOT NULL, incident TEXT NOT NULL, "
+            "outcome TEXT, delivery TEXT, stderr TEXT, "
+            "updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+            "PRIMARY KEY (pr, operation, incident))"
+        )
+        connection.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        imported = connection.execute("SELECT value FROM metadata WHERE key='legacy_import_v1'").fetchone()
+        sources = _legacy(state)
+        if imported is None:
+            for source, row in sources:
+                connection.execute(
+                    "INSERT INTO outcomes (pr,operation,incident,outcome,delivery,stderr) VALUES (?,?,?,?,?,?)",
+                    (row["pr"], row["operation"], row["incident"], row.get("outcome"),
+                     row.get("delivery"), row.get("stderr", "")),
+                )
+                imported_sources.append(source)
+            connection.execute("INSERT INTO metadata(key,value) VALUES('legacy_import_v1','done')")
+        else:
+            for source, row in sources:
+                existing = connection.execute(
+                    "SELECT outcome,delivery,stderr FROM outcomes WHERE pr=? AND operation=? AND incident=?",
+                    (row["pr"], row["operation"], row["incident"]),
+                ).fetchone()
+                values = (row.get("outcome"), row.get("delivery"), row.get("stderr", ""))
+                if existing is not None and existing != values:
+                    raise ValueError("conflicting legacy outcome identity")
+                if existing == values:
+                    imported_sources.append(source)
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
     finally:
-        if descriptor >= 0:
-            os.close(descriptor)
+        connection.close()
+    for source in imported_sources:
+        source.unlink(missing_ok=True)
 
 
 def record(state, pr, operation, incident, *, outcome=None, delivery=None, stderr=""):
-    target = path_for(state, pr, operation, incident)
-    target.parent.mkdir(parents=True, exist_ok=True)
+    key = identity(pr, operation, incident)
     if outcome is not None and outcome not in CLASSES:
         raise ValueError("invalid claim outcome")
     if delivery is not None and delivery not in DELIVERY:
         raise ValueError("invalid delivery outcome")
-    # Lock order is lifecycle/claim mutexes before this lock when nested.
-    # Outcome updates never acquire either lifecycle or claim mutex.
-    with outcome_record_lock(state):
-        if target.is_symlink():
-            raise ValueError("symlink outcome record")
-        previous = json.loads(target.read_bytes()) if target.exists() else {}
-        row = dict(previous)
-        row.update(pr=int(pr), operation=operation, incident=incident,
-                   identity=identity(pr, operation, incident))
-        if outcome is not None:
-            row["outcome"] = outcome
-        if delivery is not None:
-            row["delivery"] = delivery
-        if stderr:
-            row["stderr"] = str(stderr)[-2048:]
-        elif "stderr" not in row:
-            row["stderr"] = ""
-        fd, temporary = tempfile.mkstemp(dir=target.parent, prefix="." + target.name)
-        try:
-            with os.fdopen(fd, "w") as stream:
-                json.dump(row, stream, sort_keys=True)
-                stream.write("\n")
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, target)
-            directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+    _initialize(state)
+    connection = _connect(state)
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        previous = connection.execute(
+            "SELECT outcome,delivery,stderr FROM outcomes WHERE pr=? AND operation=? AND incident=?",
+            (int(pr), operation, incident),
+        ).fetchone()
+        old = previous or (None, None, "")
+        row = {"pr": int(pr), "operation": operation, "incident": incident, "identity": key}
+        merged_outcome = outcome if outcome is not None else old[0]
+        merged_delivery = delivery if delivery is not None else old[1]
+        merged_stderr = str(stderr)[-2048:] if stderr else old[2] or ""
+        if merged_outcome is not None:
+            row["outcome"] = merged_outcome
+        if merged_delivery is not None:
+            row["delivery"] = merged_delivery
+        row["stderr"] = merged_stderr
+        VALIDATOR.validate(row)
+        connection.execute(
+            "INSERT INTO outcomes(pr,operation,incident,outcome,delivery,stderr) "
+            "VALUES(?,?,?,?,?,?) ON CONFLICT(pr,operation,incident) DO UPDATE SET "
+            "outcome=excluded.outcome,delivery=excluded.delivery,stderr=excluded.stderr, "
+            "updated_at=CURRENT_TIMESTAMP",
+            (int(pr), operation, incident, merged_outcome, merged_delivery, merged_stderr),
+        )
+        connection.commit()
         return row
+    except BaseException:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def pending(state):
-    root = Path(state) / "claim-outcomes"
-    if not root.is_dir():
-        return []
-    rows = []
-    for target in sorted(root.glob("*.json")):
-        if target.is_symlink():
-            continue
-        row = json.loads(target.read_bytes())
-        if row.get("delivery") == "pending":
-            rows.append(row)
-    return rows
+    _initialize(state)
+    connection = _connect(state)
+    try:
+        rows = connection.execute(
+            "SELECT pr,operation,incident,outcome,delivery,stderr "
+            "FROM outcomes WHERE delivery='pending'"
+        ).fetchall()
+    finally:
+        connection.close()
+    result = []
+    for pr, operation, incident, outcome, delivery, stderr in rows:
+        row = {"pr": pr, "operation": operation, "incident": incident, "identity": identity(pr, operation, incident)}
+        for name, value in (("outcome", outcome), ("delivery", delivery), ("stderr", stderr)):
+            if value is not None:
+                row[name] = value
+        result.append(row)
+    return result
 
 
 def resolve_pending(state, pr, operation):
     rows = pending(state)
     return [record(state, pr, operation, row["incident"], delivery="reconciled")
             for row in rows if row.get("pr") == int(pr) and row.get("operation") == operation]
-
 
 
 if __name__ == "__main__":
@@ -127,8 +222,7 @@ if __name__ == "__main__":
         stderr = sys.stdin.read() if args.stderr_stdin else args.diagnostic or ""
         result = record(args.state, args.pr, args.operation, args.incident,
                         outcome=args.outcome if args.outcome != "-" else None,
-                        delivery=args.delivery if args.delivery != "-" else None,
-                        stderr=stderr)
+                        delivery=args.delivery if args.delivery != "-" else None, stderr=stderr)
         print(json.dumps(result, sort_keys=True))
     elif args.action == "resolve":
         print(json.dumps(resolve_pending(args.state, args.pr, args.operation), sort_keys=True))

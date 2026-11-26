@@ -20,6 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 EXCLUDED={'load-level','watchdog','.last-clean','.last-deep-clean','host-capacity','claims','priority-queue','dedicated-queue','merged','current','main-baseline.json','sknana-log.txt','gh-status.txt','sync-result.json','state-generation.json'}
+EXCLUDED.update({'claim-outcomes.sqlite3','claim-outcomes.sqlite3-journal',
+    'claim-outcomes.sqlite3-wal','claim-outcomes.sqlite3-shm'})
 # These are observations/artifacts of this host, not shared PR records. In
 # particular isolation contains large, actively written proxy/command traces.
 EXCLUDED.update({'pr-creations','isolation','gh','gate-logs','git-config-guards','owner-telegram',
@@ -41,7 +43,8 @@ def central_replica(name):
 def selected(name):
     p=Path(name)
     return (bool(p.parts) and not p.is_absolute() and '..' not in p.parts and p.parts[0] not in EXCLUDED and
-        not any(x.startswith('.') or x.endswith(('.lock','.mutex','.tmp','.log')) for x in p.parts) and
+        not any(x == 'wake-receipts' or x.startswith('.') or
+            x.endswith(('.lock','.mutex','.tmp','.log')) for x in p.parts) and
         not p.parts[0].startswith(('priority-task','ALERTS','claimlock-','working-','ESCALATE-','botreq','ready-at-','gatepass-','arwait-','mainred-','load-paused-','choose-','github-ci-only','owner-approved-github-')) and
         p.parts[0] not in ('focus-only.txt','no-light-gate-codes','decision-generation.json','decision-current.json'))
 def sha(raw):return hashlib.sha256(raw).hexdigest()

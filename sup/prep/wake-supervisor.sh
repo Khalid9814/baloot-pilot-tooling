@@ -7,8 +7,15 @@ wake_sup() { # <dedupe-key> <message> [pr operation incident]
   [ "${BALOOT_HOST:-khalidWorks}" = sknana ] && m="$m (from sknana)"
   if [ -n "$incident" ] && [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
     row=$(python3 -B "$D/sup/claim_outcomes/__init__.py" wake-begin \
-      "$S" "$pr" "$operation" "$incident" "$k" "$m" --shell-fields 2>/dev/null) || row=''
+      "$S" "$pr" "$operation" "$incident" "$k" "$m" 2>/dev/null) || row=''
     if [ -n "$row" ]; then
+      row=$(printf '%s' "$row" | python3 -c '
+import json
+import sys
+row = json.load(sys.stdin)
+fields = ("generation", "attempt", "delivery")
+print("\t".join(str(row[field]) for field in fields))
+') || row=''
       IFS=$'\t' read -r generation attempt delivery <<< "$row"
       [ "$delivery" = pending ] || return 0
       if [[ "$generation" =~ ^[0-9a-f]{64}$ && "$attempt" =~ ^[0-9a-f]{32}$ ]]; then

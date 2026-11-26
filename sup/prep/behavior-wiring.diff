@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '84aa9d1f80c69915fa19dec58ba499f84c80ba0d42673ecabefb8bfe72cc2ac1':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '01d56005e9592e414bac92a09e83a125fe25998e87b7928b17d08c5cdc82df40':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -149,34 +149,40 @@
 ++  elif [ -n "${TASK_INCIDENT:-}" ]; then task_lease update "$sid" "$generation" "{\"phase\":\"terminal-held\",\"incident\":\"$TASK_INCIDENT\"}" >/dev/null || return 1
 ++  elif [ -n "${TASK_START_HEAD:-}${TASK_HAS_EFFECTS:-}" ]; then task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null || return 1
 ++  else task_lease update "$sid" "$generation" '{"phase":"recovery-required"}' >/dev/null || return 1; fi
-@@ -248 +370,7 @@
+@@ -248 +370,8 @@
 -@@ -4,3 +4,8 @@
 +@@ -1,0 +2,5 @@
-++  MIRROR_INCIDENT=''
-++  _mirror_recorded=''
+++  local p=$1 MIRROR_INCIDENT='' _mirror_recorded='' _remote_digest=''
+++  local _mirror_result='' _mirror_delivered=''
 ++  if [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
 ++    MIRROR_INCIDENT=$(python3 -B "$D/sup/claim_outcomes/__init__.py" new-incident 2>/dev/null) || MIRROR_INCIDENT=''
 ++  fi
-+@@ -4,3 +9,24 @@
-@@ -254,0 +383,6 @@
++@@ -3,4 +8,29 @@
++-  local p=$1
+@@ -254,0 +384,6 @@
 ++  if [ -n "$MIRROR_INCIDENT" ]; then
 ++    if python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$p" mirror \
 ++      "$MIRROR_INCIDENT" record - pending >/dev/null 2>&1; then
 ++      _mirror_recorded=1
 ++    fi
 ++  fi
-@@ -259,0 +394,10 @@
+@@ -259,0 +395,15 @@
 ++  if [ -n "$MIRROR_INCIDENT" ] && [ "$_mirror_recorded" = 1 ]; then
 ++    _remote_digest=$($KW_SSH "sha256sum '$KW_S/ESCALATE-$p' 2>/dev/null | cut -d' ' -f1" \
 ++      2>/dev/null) || _remote_digest=''
-++    if python3 -B "$D/sup/claim_outcomes/__init__.py" mirror-check \
-++      "$S" "$p" "$MIRROR_INCIDENT" "$_remote_digest" --shell-result \
-++      >/dev/null 2>&1; then
+++    _mirror_result=$(python3 -B "$D/sup/claim_outcomes/__init__.py" mirror-check \
+++      "$S" "$p" "$MIRROR_INCIDENT" "$_remote_digest" 2>/dev/null) || _mirror_result=''
+++    _mirror_delivered=$(printf '%s' "$_mirror_result" | python3 -c '
+++import json
+++import sys
+++print("yes" if json.load(sys.stdin).get("delivered") else "no")
+++' 2>/dev/null) || _mirror_delivered='no'
+++    if [ "$_mirror_delivered" = yes ]; then
 ++      python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$p" mirror \
 ++        "$MIRROR_INCIDENT" record - delivered >/dev/null 2>&1 || true
 ++    fi
 ++  fi
-@@ -273 +417,20 @@
+@@ -273 +423,20 @@
 -@@ -94 +94 @@
 +@@ -35 +35 @@
 +-  local pr=$1 v pid base review_head
@@ -198,10 +204,10 @@
 ++    mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 2
 ++    rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 2
 +@@ -94 +104 @@
-@@ -276 +439 @@
+@@ -276 +445 @@
 -@@ -128 +128 @@
 +@@ -128 +138 @@
-@@ -278,0 +442,41 @@
+@@ -278,0 +448,41 @@
 +@@ -160 +170,3 @@
 +-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
 ++    # A review BLOCK on the published head remains a needs-fix handoff. Local
@@ -243,7 +249,7 @@
 ++    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
 +@@ -109,0 +124 @@
 ++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
-@@ -281 +485,57 @@
+@@ -281 +491,57 @@
 -@@ -224 +224 @@
 +@@ -0,0 +1,8 @@
 ++# LIBRARY_ADMISSION: attempt receipts | Python@3.12 json | json.dumps/json.loads |
@@ -302,10 +308,10 @@
 ++    return 1
 ++  fi
 +@@ -224 +276 @@
-@@ -284 +544 @@
+@@ -284 +550 @@
 -@@ -273 +273 @@
 +@@ -273 +325 @@
-@@ -302 +562,16 @@
+@@ -302 +568,16 @@
 -@@ -105 +105 @@
 +@@ -91,2 +91,2 @@
 +-  local draft_pr=${fixpr:-${adopt:-${newpr:-}}}
@@ -323,7 +329,7 @@
 ++    }
 ++  fi
 +@@ -105 +112 @@
-@@ -304,0 +580,58 @@
+@@ -304,0 +586,65 @@
 +@@ -114,0 +122,19 @@
 ++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
 ++        local _staged_head _fresh_head _fresh_body
@@ -346,7 +352,7 @@
 ++      fi
 +--- parent range -> sup/prep/wake-supervisor.sh
 ++++ sup/prep/wake-supervisor.sh
-+@@ -5,2 +5,27 @@
++@@ -5,2 +5,34 @@
 +-wake_sup() { # <dedupe-key> <message>
 +-  local k=$1 m=${2//\'/}
 ++wake_sup() { # <dedupe-key> <message> [pr operation incident]
@@ -354,8 +360,15 @@
 ++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] && m="$m (from sknana)"
 ++  if [ -n "$incident" ] && [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
 ++    row=$(python3 -B "$D/sup/claim_outcomes/__init__.py" wake-begin \
-++      "$S" "$pr" "$operation" "$incident" "$k" "$m" --shell-fields 2>/dev/null) || row=''
+++      "$S" "$pr" "$operation" "$incident" "$k" "$m" 2>/dev/null) || row=''
 ++    if [ -n "$row" ]; then
+++      row=$(printf '%s' "$row" | python3 -c '
+++import json
+++import sys
+++row = json.load(sys.stdin)
+++fields = ("generation", "attempt", "delivery")
+++print("\t".join(str(row[field]) for field in fields))
+++') || row=''
 ++      IFS=$'\t' read -r generation attempt delivery <<< "$row"
 ++      [ "$delivery" = pending ] || return 0
 ++      if [[ "$generation" =~ ^[0-9a-f]{64}$ && "$attempt" =~ ^[0-9a-f]{32}$ ]]; then
@@ -376,17 +389,17 @@
 ++      fi
 ++    fi
 ++  fi
-+@@ -8 +33,4 @@
++@@ -8 +40,4 @@
 +-    $KW_SSH "systemd-run --user --collect --quiet /usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py sup/wake-supervisor.sh '$k' '$m (from sknana)'" > /dev/null 2>&1 || true
 ++    _notify="systemd-run --user --collect --quiet /usr/bin/python3 -B"
 ++    _notify+=" /home/khalid/work/baloot-autopilot3/sup/run-landed.py"
 ++    _notify+=" sup/wake-supervisor.sh '$k' '$m'"
 ++    $KW_SSH "$_notify" > /dev/null 2>&1 || true
-@@ -310 +643,2 @@
+@@ -310 +656,2 @@
 -@@ -11 +11 @@
 +@@ -10,2 +10,10 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -311,0 +646,9 @@
+@@ -311,0 +659,9 @@
 ++  if [ "$op" = ask-scope ]; then
 ++    local encoded
 ++    encoded=$(printf '%s' "$sig" | base64 | tr -d '\n') || return 1
@@ -396,7 +409,7 @@
 ++    return
 ++  fi
 ++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -313 +656,51 @@
+@@ -313 +669,51 @@
 -@@ -32 +32 @@
 +@@ -15 +23 @@
 +-  local pr=${fixpr:-${adopt:-}}
@@ -449,7 +462,7 @@
 ++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
 +@@ -31,3 +67,9 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -315,2 +708,18 @@
+@@ -315,2 +721,18 @@
 -+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
 -@@ -40 +40 @@
 +-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
@@ -470,13 +483,13 @@
 ++  local boot created claim_error claim_status
 ++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
 +@@ -40,5 +86,183 @@
-@@ -318,2 +727,3 @@
+@@ -318,2 +740,3 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 +-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 +-}
-@@ -321,2 +731,190 @@
+@@ -321,2 +744,190 @@
 -+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
 ++    local remote_claim
@@ -506,95 +519,3 @@
 ++  CLAIM_OUTCOME=claimed
 ++  local -a lease_values
 ++  local lease_lines
-++  lease_lines=$(printf '%s' "$CLAIM_LEASE_RESULT" | python3 -c '
-++import json
-++import sys
-++record=json.load(sys.stdin)
-++print(record["holder"]["claim_generation"])
-++print(record["token"])
-++') || return 1
-++  mapfile -t lease_values <<< "$lease_lines"
-++  [ "${#lease_values[@]}" = 2 ] || return 1
-++  CLAIM_GENERATION=${lease_values[0]}
-++  CLAIM_TOKEN=${lease_values[1]}
-++  if declare -F claim_outcome_resolve >/dev/null; then
-++    claim_outcome_resolve "$1" || {
-++      claim_release_after_acquisition_failure "$1"
-++      return $?
-++    }
-++  fi
-++  unset CLAIM_LEASE_RESULT
-++  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]] && [[ "$CLAIM_TOKEN" =~ ^[0-9a-f]{32}$ ]] || return 1
-++  if ! claim_fence "$1"; then
-++    claim_release_after_acquisition_failure "$1"
-++  fi
-++}
-++claim_capture_failure() {
-++  local claim_status=$1 error=$2 claim_class
-++  CLAIM_DIAGNOSTIC=$(tail -c 2048 "$error")
-++  claim_class=$(sed -n 's/^CLAIM_OUTCOME=//p' "$error" | tail -n 1)
-++  case "$claim_class:$claim_status" in
-++    held-lease:*) CLAIM_OUTCOME=held-lease ;;
-++    busy-lease:*) CLAIM_OUTCOME=busy-lease ;;
-++    *:12) CLAIM_OUTCOME=stopped-incident ;;
-++    *) CLAIM_OUTCOME=observation-failure ;;
-++  esac
-++  [ "$CLAIM_OUTCOME" = observation-failure ] || CLAIM_DIAGNOSTIC=""
-++}
-++claim_release_after_acquisition_failure() {
-++  if release_pr "$1"; then
-++    unset CLAIM_TOKEN CLAIM_GENERATION CLAIM_LEASE_RESULT
-++    return 1
-++  fi
-++  CLAIM_OUTCOME=cleanup-release-failure
-++  return 75
-++}
-++release_pr() {
-++  [ -n "${1:-}" ] || return 0
-++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
-++  local release_status=0 release_error
-++  release_error=$(mktemp "${S:-/tmp}/.release-error.XXXXXX") || return 1
-++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-++    local remote_release
-++    remote_release="bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$"
-++    remote_release+=" ${CLAIM_GENERATION:-} lease"
-++    if printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_release" 2>"$release_error"; then
-++      :
-++    else
-++      release_status=$?
-++      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$release_error")
-++    fi
-++  else
-++    local -a release_args=(release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}" lease)
-++    if printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" "${release_args[@]}" 2>"$release_error"; then
-++      :
-++    else
-++      release_status=$?
-++      CLAIM_DIAGNOSTIC=$(tail -c 2048 "$release_error")
-++    fi
-++  fi
-++  rm -f "$release_error"
-++  if [ "$release_status" != 0 ]; then
-++    claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" observation-failure pending "$CLAIM_DIAGNOSTIC"
-++    return "$release_status"
-++  fi
-++  if declare -F claim_outcome_record >/dev/null; then
-++    claim_outcome_record "$1" release "${CLAIM_GENERATION:-$1}" - delivered "" || return 1
-++  fi
-++  return 0
-++}
-++
-++claim_outcomes_availability() {
-++  local remote_probe
-++  remote_probe="if [ -f '${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py' ]"
-++  remote_probe+=$'\nthen\n  printf PRESENT\nelse\n  printf MISSING\nfi'
-++  $KW_SSH "$remote_probe"
-++}
-++
-++claim_outcome_record() {
-++  local pr=$1 operation=$2 incident=$3 outcome=$4 delivery=$5 diagnostic=${6:-}
-++  [ -n "$pr" ] || return 0
-++  local state=${S:-/tmp}
-++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-++    if [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
-++      python3 -B "$D/sup/claim_outcomes/__init__.py" "$state" "$pr" "$operation" "$incident" record \

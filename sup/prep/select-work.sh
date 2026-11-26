@@ -94,9 +94,18 @@ for _rp in $(printf '%s\n' "$_writer_recoveries" | awk '{print $1}'); do
   case " $ORDERED " in *" $_rp "*) ;; *) ORDERED="$ORDERED $_rp" ;; esac
 done
 _reconcile_pending_wakes() {
-  if declare -F KW_SSH >/dev/null; then KW_SSH=KW_SSH; fi
-  _wake_rows=$(python3 -B "$D/sup/claim_outcomes/__init__.py" pending-wakes \
-    "$S" --shell-lines 2>/dev/null) || return 0
+  if declare -F KW_SSH >/dev/null; then
+    KW_SSH=KW_SSH
+  fi
+  _wake_json=$(python3 -B "$D/sup/claim_outcomes/__init__.py" pending-wakes \
+    "$S" 2>/dev/null) || return 0
+  _wake_rows=$(printf '%s' "$_wake_json" | python3 -c '
+import json
+import sys
+fields = ("pr", "incident", "identity", "wake_attempt", "wake_key", "wake_message_sha256")
+for row in json.load(sys.stdin):
+    print("\t".join(str(row.get(field, "")) for field in fields))
+') || return 0
   _wake_count=0
   while IFS=$'\t' read -r _pr _incident _generation _attempt _key _digest; do
     [ -n "$_pr" ] || continue
@@ -108,17 +117,23 @@ _reconcile_pending_wakes() {
     else
       _raw=$(timeout 20 $KW_SSH "cat -- '$_receipt'" 2>/dev/null) || _raw=''
     fi
-    if printf '%s' "$_raw" | python3 -B "$D/sup/claim_outcomes/__init__.py" \
-      wake-check --stdin "$_generation" "$_attempt" "$_key" "$_digest" \
-      --shell-result >/dev/null 2>&1; then
+    _receipt_result=$(printf '%s' "$_raw" | python3 -B "$D/sup/claim_outcomes/__init__.py" \
+      wake-check --stdin "$_generation" "$_attempt" "$_key" "$_digest" 2>/dev/null) || _receipt_result=''
+    _receipt_status=$(printf '%s' "$_receipt_result" | python3 -c '
+import json
+import sys
+row = json.load(sys.stdin)
+print(row.get("status", "") if row.get("valid") else "")
+' 2>/dev/null) || _receipt_status=''
+    if [ "$_receipt_status" = success ]; then
         python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
           record - delivered >/dev/null 2>&1 || true
+    elif [ "$_receipt_status" = failure ]; then
+      python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
+        record - reconciled 'wake receipt failure' >/dev/null 2>&1 || true
     else
-      _receipt_status=$?
-      if [ "$_receipt_status" = 3 ]; then
-        python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
-          record - reconciled 'wake receipt failure' >/dev/null 2>&1 || true
-      fi
+      python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake \
+        "$_incident" record - pending >/dev/null 2>&1 || true
     fi
   done <<< "$_wake_rows"
 }
@@ -126,7 +141,9 @@ if [ "${BALOOT_HOST:-khalidWorks}" = sknana ] && \
   [ -f "$D/sup/claim_outcomes/__init__.py" ] && [ -f "$S/claim-outcomes.sqlite3" ]; then
   export D S KW_S BALOOT_HOST KW_SSH
   export -f _reconcile_pending_wakes
-  if declare -F KW_SSH >/dev/null; then export -f KW_SSH; fi
+  if declare -F KW_SSH >/dev/null; then
+    export -f KW_SSH
+  fi
   timeout 30 bash -c _reconcile_pending_wakes >/dev/null 2>&1 || true
 fi
 for cand in $ORDERED; do

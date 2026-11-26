@@ -1,64 +1,58 @@
 {
   "files": {
-    "gate-summary.sh": "05a061b611090d97f7531139abaff4a4c6d1c116675780b6ef7825bdb6c93b7b",
-    "gate.sh": "0bb8595471540b88a53fddb09e5b8504b27e98b8050d4b3db48419cd139f4dd6",
-    "premerge.sh": "8e64dd382c1fe8f27a4174ccb96969acdedafd8cbb7f1fb9dbfafb9444ea7cdc",
-    "sup/claim.sh": "b13637d9165a84d83f561a7607c23807153a6a9c93fbdec20678df5869ffa6c7",
-    "sup/claim_identity.py": "b00cf13aa57cae4f38fb460137d82878a1cf0e5784b4653a1cd59654d1868084",
-    "sup/claim_outcomes/__init__.py": "ef462079d84f4732eb075321d34076cb3b2012659e2a6e61e3467b71f3c9be91",
-    "sup/ghwrap.sh": "fc2a321ba9e4d15eb82d19135d2feea16e1ec2690db0b227504a6d3bb7c3f229",
-    "sup/patch-id.sh": "0251e152f3b9099ff59d68f94f24ccec715b180967d26f0ebd6e8e1fadd6ca4f",
-    "sup/prep/adopt-existing.sh": "20316b96977d1347e4080637b4f57f76dd269c40c65b5c5722add881c49038b7",
-    "sup/prep/author-selfcheck.sh": "ed7531000434373be4e59b0bc0f6a0d0b3e60454801ab5fd881978fd0f69aa6b",
-    "sup/prep/claims.sh": "868c08528b849e6dcb688abe53c9243f7b38ad5f1c8f769bbb7fa1f6848cede5",
-    "sup/prep/clone.sh": "2d4eaf20a034ed6e4108baf16834ef2fc86b86321bb36c16f07057af1f41dced",
-    "sup/prep/docs.sh": "1d58f5eaf976ab92212e4cb82a00fc687911aabbdd03a9a964383025881905ef",
+    "sup/prep/runtime.sh": "bab905d7d2b3a17378f0487c5a8b4df452c3ef5782d6b378ac3b129b9e028c91",
     "sup/prep/guidance.sh": "bbfaf7c10be7ceb4801c9d99e98987d991954f21072f5cd8013745a707be381c",
-    "sup/prep/implement-task.sh": "6cd6e87a0ba2fdd006ace4f333d68a09e197dfd6113bc890551cdffd63a30552",
-    "sup/prep/incidents.sh": "0f178a6e9b221ef3c957f6615d79228ce18737ee06a7ae3d23316802f41d6e08",
-    "sup/prep/initial-publication.sh": "93c97aed1c92728545cd1f10777f18dc75841a6a3d32056e55e462b6bb0cf664",
-    "sup/prep/journal.py": "d5a9b75a8747017ad9edc73456e42f4d899015c872fce55433c10325ebc2c516",
-    "sup/prep/library-admission.sh": "767648e0aa62685a2e0f951dfad41a77993cbdc35cc799b30c345b0b17a52e77",
-    "sup/prep/load-admission.sh": "3729262d82f2fd712fbc3e023fec16c72b49e1131cc797d7e93e8cabe1effde1",
-    "sup/prep/mirror-escalation.sh": "db31412fd0b9519dfb6c4934d5042153cb27d83ed7f065b394012504e2ffd9e4",
-    "sup/prep/owner-grants.sh": "7e2019f929e21cd202c6fba881e5a0d464692a0a5c27c432178006fe6ab243b0",
+    "sup/prep/primary-evidence.sh": "b4744ee64d651f9b7608be37856660ce7cfdbc94d6476074519b0b90304a1d0a",
+    "sup/prep/repair-rounds.sh": "01539875ac704527263dc30fe345b8c89e83f6e8b5a68bbb8b3ec075b5b46105",
+    "sup/prep/author-selfcheck.sh": "ed7531000434373be4e59b0bc0f6a0d0b3e60454801ab5fd881978fd0f69aa6b",
+    "sup/prep/premerge-runtime.sh": "3164829962a01162432a507d0df764aab54d22c8c52ec664f832831ad7cc88d8",
     "sup/prep/packet-admission.sh": "45b456adc420edda04b70dd3887b95d15720b1a15b50d4ce1d2de4a29570d5b6",
     "sup/prep/packet-reservation.sh": "24234689907f3c6f09e4eac7d84880965e265b0ede06da686dce39e30a3a2090",
-    "sup/prep/postgres.sh": "612e36b84160980fd10206d95c697c5aca133ee7b19e9f8cec98d0b16159a965",
-    "sup/prep/premerge-runtime.sh": "3164829962a01162432a507d0df764aab54d22c8c52ec664f832831ad7cc88d8",
-    "sup/prep/primary-evidence.sh": "b4744ee64d651f9b7608be37856660ce7cfdbc94d6476074519b0b90304a1d0a",
-    "sup/prep/publication.sh": "2ca6fc5041ccb0ca104cd7f131adb4dbff405c140eae6e0889d6c6a40611d913",
-    "sup/prep/publish-task.sh": "93e26f5a7e403cbda4a68c4b875762c8f92bc6549a80f3255d2562719edf2e69",
-    "sup/prep/recover-publication.sh": "54825c391c973a588ac0da75957ffc422c2b9c0206137a2b346047cdaab64b1b",
-    "sup/prep/repair-existing.sh": "004680bbd400a62cdc7d7dca4ee46da06a2a22b1ee2808cffb431645db1364ee",
-    "sup/prep/repair-exit.sh": "7241834ed505ba8f74101d3cd644ffbe9f5047aa914ef4ebf6609ae87467254f",
-    "sup/prep/repair-rounds.sh": "01539875ac704527263dc30fe345b8c89e83f6e8b5a68bbb8b3ec075b5b46105",
-    "sup/prep/review.sh": "7f29a891dcb53aa67078160345bc3cbe5092e4071068f58ea187142dcc39fb41",
-    "sup/prep/runtime.sh": "bab905d7d2b3a17378f0487c5a8b4df452c3ef5782d6b378ac3b129b9e028c91",
-    "sup/prep/select-task.sh": "0bbe3fd088892eaf5fb66ae351edd049a81ee22dedde6118aeb7312c6821e37e",
-    "sup/prep/select-work.sh": "75ff26e04fd44e8b26ca0e8b72e13f95c8c8dea5aaf6f4c04143d4892f5ff207",
-    "sup/prep/setup.sh": "2423d99dcf5504409d314c287e9956475965858e6d50ffc64c9bbbbaf6acefa0",
-    "sup/prep/snapshot.py": "b2143587845d138058140e5eece12bba6c1a718fe5e9ed4f0ba89f0c707e854b",
-    "sup/prep/snapshot.sh": "03b93085c3359f68113487ceb791cfeaf161336514ed6b9cc26abb4e15b81053",
+    "sup/prep/mirror-escalation.sh": "b896c5cc2536604c267fceef8a0e35707048e3f4598f9367c5ed6be7359a2ae5",
     "sup/prep/startup.sh": "44e3770abe36dcd5be99fa5c11d2b14501858629cc3d4f8fa62aea9c82537bd2",
-    "sup/prep/wake-supervisor.sh": "bcf2858bcae3fdb502b39e356ce33f1f1cc3e744f6497cad5ac697e9b2b14ddd",
-    "sup/prep/workload-admission.sh": "b25626c6425422fb473e821a160afb72fdbcc0b184f255257bdca0d333eed1ea",
+    "sup/prep/postgres.sh": "612e36b84160980fd10206d95c697c5aca133ee7b19e9f8cec98d0b16159a965",
+    "sup/prep/load-admission.sh": "3729262d82f2fd712fbc3e023fec16c72b49e1131cc797d7e93e8cabe1effde1",
+    "sup/prep/review.sh": "7f29a891dcb53aa67078160345bc3cbe5092e4071068f58ea187142dcc39fb41",
+    "sup/prep/docs.sh": "1d58f5eaf976ab92212e4cb82a00fc687911aabbdd03a9a964383025881905ef",
+    "sup/prep/incidents.sh": "0f178a6e9b221ef3c957f6615d79228ce18737ee06a7ae3d23316802f41d6e08",
     "sup/prep/writer-admission.sh": "140150002d0c878ab124e38a4937d99a42e711b9ccc49936e2036266aad0dbcc",
     "sup/prep/writer-verification.sh": "713a5c4db9f7f62478352e101274901f3c4f00d8debb763e797e42549f015a58",
-    "sup/primary-evidence.sh": "830c0ed3f4dfabb143cf3625bad1e9713e65107d5dd4ff4f6f1469b4d3100e5e",
+    "sup/prep/repair-exit.sh": "7241834ed505ba8f74101d3cd644ffbe9f5047aa914ef4ebf6609ae87467254f",
+    "sup/prep/workload-admission.sh": "b25626c6425422fb473e821a160afb72fdbcc0b184f255257bdca0d333eed1ea",
+    "sup/prep/publication.sh": "2ca6fc5041ccb0ca104cd7f131adb4dbff405c140eae6e0889d6c6a40611d913",
+    "sup/prep/wake-supervisor.sh": "9ed717bf1448687173a712f45d724f6ad27c069f41eba8ac1d618cf30a9960e9",
+    "sup/prep/claims.sh": "868c08528b849e6dcb688abe53c9243f7b38ad5f1c8f769bbb7fa1f6848cede5",
+    "sup/prep/owner-grants.sh": "7e2019f929e21cd202c6fba881e5a0d464692a0a5c27c432178006fe6ab243b0",
+    "sup/prep/library-admission.sh": "767648e0aa62685a2e0f951dfad41a77993cbdc35cc799b30c345b0b17a52e77",
+    "sup/prep/select-work.sh": "4efd264ac6c6c18222fbe817a06e5eac1befd06fe065d5f4272e4fd754418d9c",
+    "sup/prep/clone.sh": "2d4eaf20a034ed6e4108baf16834ef2fc86b86321bb36c16f07057af1f41dced",
+    "sup/prep/setup.sh": "2423d99dcf5504409d314c287e9956475965858e6d50ffc64c9bbbbaf6acefa0",
+    "sup/prep/initial-publication.sh": "93c97aed1c92728545cd1f10777f18dc75841a6a3d32056e55e462b6bb0cf664",
+    "sup/prep/recover-publication.sh": "54825c391c973a588ac0da75957ffc422c2b9c0206137a2b346047cdaab64b1b",
+    "sup/prep/repair-existing.sh": "004680bbd400a62cdc7d7dca4ee46da06a2a22b1ee2808cffb431645db1364ee",
+    "sup/prep/adopt-existing.sh": "20316b96977d1347e4080637b4f57f76dd269c40c65b5c5722add881c49038b7",
+    "sup/prep/select-task.sh": "0bbe3fd088892eaf5fb66ae351edd049a81ee22dedde6118aeb7312c6821e37e",
+    "sup/prep/implement-task.sh": "6cd6e87a0ba2fdd006ace4f333d68a09e197dfd6113bc890551cdffd63a30552",
+    "sup/prep/publish-task.sh": "93e26f5a7e403cbda4a68c4b875762c8f92bc6549a80f3255d2562719edf2e69",
+    "sup/patch-id.sh": "0251e152f3b9099ff59d68f94f24ccec715b180967d26f0ebd6e8e1fadd6ca4f",
+    "sup/ghwrap.sh": "fc2a321ba9e4d15eb82d19135d2feea16e1ec2690db0b227504a6d3bb7c3f229",
     "sup/resource-lifetime.sh": "020cb0ddd62e39e1a0810da61ff844bc4fed7b08cd2355f3ab4e1eb4cea5fe5b",
+    "sup/primary-evidence.sh": "830c0ed3f4dfabb143cf3625bad1e9713e65107d5dd4ff4f6f1469b4d3100e5e",
+    "premerge.sh": "8e64dd382c1fe8f27a4174ccb96969acdedafd8cbb7f1fb9dbfafb9444ea7cdc",
+    "gate.sh": "0bb8595471540b88a53fddb09e5b8504b27e98b8050d4b3db48419cd139f4dd6",
+    "gate-summary.sh": "05a061b611090d97f7531139abaff4a4c6d1c116675780b6ef7825bdb6c93b7b",
     "sup/review-batch.sh": "3545bcd49bdb7857a9d734d66da1b6892bc7bfc8eb788ef4ff78623464a3fd2c",
-    "sup/review_batch/findings.py": "f5ec926db9c580b619c91bbb2a40c3709c3be3130f1cd29a2bdd4cdcb2e18e01",
+    "sup/shadow.sh": "bf064d9c5b2c9f71364fa051faddfe93400005f5eade99cf51f9cf32eeea8fd9",
+    "sup/prep/snapshot.py": "b2143587845d138058140e5eece12bba6c1a718fe5e9ed4f0ba89f0c707e854b",
+    "sup/prep/snapshot.sh": "03b93085c3359f68113487ceb791cfeaf161336514ed6b9cc26abb4e15b81053",
+    "sup/prep/journal.py": "d5a9b75a8747017ad9edc73456e42f4d899015c872fce55433c10325ebc2c516",
     "sup/review_batch/sources.py": "4b085edaa2a23d0d4758a66921c8ddc2f6725b74d54c0325a06ad6dfc66e08c0",
-    "sup/shadow.sh": "bf064d9c5b2c9f71364fa051faddfe93400005f5eade99cf51f9cf32eeea8fd9"
+    "sup/review_batch/findings.py": "f5ec926db9c580b619c91bbb2a40c3709c3be3130f1cd29a2bdd4cdcb2e18e01",
+    "sup/claim_outcomes/__init__.py": "64f4eeeef2c5060b52b8a36860a5af6755855c03ff8e6417fb90b8ff6cb39423",
+    "sup/claim.sh": "b13637d9165a84d83f561a7607c23807153a6a9c93fbdec20678df5869ffa6c7",
+    "sup/claim_identity.py": "b00cf13aa57cae4f38fb460137d82878a1cf0e5784b4653a1cd59654d1868084"
   },
   "source_wiring": {
-    "gate-summary.sh": [
-      [
-        "\"$D/sup/primary-evidence.sh\"",
-        "\"${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
-      ]
-    ],
     "gate.sh": [
       [
         "/home/khalid/work/baloot-autopilot3/gate-summary.sh",
@@ -67,6 +61,30 @@
       [
         "\"$D/sup/primary-evidence.sh\"",
         "\"${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
+      ]
+    ],
+    "gate-summary.sh": [
+      [
+        "\"$D/sup/primary-evidence.sh\"",
+        "\"${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
+      ]
+    ],
+    "sup/review-batch.sh": [
+      [
+        "\"$D/sup/primary-evidence.sh\"",
+        "\"${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
+      ]
+    ],
+    "sup/shadow.sh": [
+      [
+        "/home/khalid/work/baloot-autopilot3/sup/ghwrap.sh",
+        "\"$PREP_SOURCE_ROOT/sup/ghwrap.sh\""
+      ]
+    ],
+    "sup/resource-lifetime.sh": [
+      [
+        "\"${BASH_SOURCE[0]%/*}/resource_lifetime.py\"",
+        "\"$D/sup/resource_lifetime.py\""
       ]
     ],
     "premerge.sh": [
@@ -81,24 +99,6 @@
       [
         "\"$(dirname \"${BASH_SOURCE[0]}\")/sup/integration_scope.py\"",
         "\"$D/sup/integration_scope.py\""
-      ]
-    ],
-    "sup/resource-lifetime.sh": [
-      [
-        "\"${BASH_SOURCE[0]%/*}/resource_lifetime.py\"",
-        "\"$D/sup/resource_lifetime.py\""
-      ]
-    ],
-    "sup/review-batch.sh": [
-      [
-        "\"$D/sup/primary-evidence.sh\"",
-        "\"${PREP_SOURCE_ROOT:-$D}/sup/primary-evidence.sh\""
-      ]
-    ],
-    "sup/shadow.sh": [
-      [
-        "/home/khalid/work/baloot-autopilot3/sup/ghwrap.sh",
-        "\"$PREP_SOURCE_ROOT/sup/ghwrap.sh\""
       ]
     ]
   }

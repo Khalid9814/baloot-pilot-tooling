@@ -33,6 +33,7 @@ class ReconciliationTests(unittest.TestCase):
             input=input_text,
             text=True,
             capture_output=True,
+            timeout=60,
             env={"PYTHONDONTWRITEBYTECODE": "1"},
         )
 
@@ -78,6 +79,7 @@ class ReconciliationTests(unittest.TestCase):
                    'source "$SCRIPT"; wake_sup key "Wake me" "$PR" wake "$INCIDENT"')
         result = subprocess.run(
             ["bash", "-c", command], capture_output=True, text=True,
+            timeout=60,
             env={**os.environ, "D": str(worker), "S": str(state), "KW_S": str(state),
                  "BALOOT_HOST": host, "PR": pr, "INCIDENT": incident, "SCRIPT": str(script),
                  "COMMAND_LOG": str(command_log),
@@ -97,6 +99,7 @@ class ReconciliationTests(unittest.TestCase):
         command = function + f'\nKW_SSH() {{ {ssh_command}; }}\n' + wrapper + "\n"
         return subprocess.run(
             ["bash", "-c", command], capture_output=True, text=True,
+            timeout=60,
             env={**os.environ, "D": str(ROOT), "S": str(state), "KW_S": str(receipt_root),
                  "BALOOT_HOST": "sknana", "PYTHONDONTWRITEBYTECODE": "1"},
         )
@@ -114,6 +117,7 @@ class ReconciliationTests(unittest.TestCase):
             ["bash", "-c", 'KW_SSH() { return 1; }; KW_SSH=KW_SSH; '
              'source "$MIRROR_SCRIPT"; log() { :; }; mirror_esc 42'],
             capture_output=True, text=True,
+            timeout=60,
             env={**os.environ, "D": str(worker), "S": str(state), "KW_S": str(remote),
                  "BALOOT_HOST": "sknana", "MIRROR_SCRIPT": str(ROOT / "sup/prep/mirror-escalation.sh"),
                  "PYTHONDONTWRITEBYTECODE": "1", "PATH": self.python_path(worker)},
@@ -139,6 +143,7 @@ class ReconciliationTests(unittest.TestCase):
         reconcile = subprocess.run(
             [sys.executable, "-B", str(MODULE), "state-reconcile", str(state),
              str(state / "wake-receipts")], capture_output=True, text=True,
+            timeout=60,
         )
         self.assertEqual(json.loads(reconcile.stdout), {"checked": 1, "delivered": 0, "pending": 1})
 
@@ -176,6 +181,7 @@ class ReconciliationTests(unittest.TestCase):
             [sys.executable, "-B", str(module), "wake-begin", str(state), self.pr,
              "wake", self.incident, "wake-key", "Wake me"],
             capture_output=True, text=True,
+            timeout=60,
         )
         self.assertEqual(row.returncode, 0, row.stderr)
         row = json.loads(row.stdout)
@@ -194,7 +200,7 @@ class ReconciliationTests(unittest.TestCase):
         fake_gh.write_text("#!/bin/sh\nexit 0\n")
         fake_gh.chmod(0o755)
         result = subprocess.run(
-            ["bash", str(script)], capture_output=True, text=True,
+            ["bash", str(script)], capture_output=True, text=True, timeout=60,
             env={**os.environ, "PATH": f"{binary}:{os.environ['PATH']}",
                  "PYTHONDONTWRITEBYTECODE": "1"},
         )
@@ -202,7 +208,7 @@ class ReconciliationTests(unittest.TestCase):
         connection = sqlite3.connect(state / "claim-outcomes.sqlite3")
         self.assertEqual(connection.execute("SELECT delivery FROM outcomes").fetchone()[0], "delivered")
         repeated = subprocess.run(
-            ["bash", str(script)], capture_output=True, text=True,
+            ["bash", str(script)], capture_output=True, text=True, timeout=60,
             env={**os.environ, "PATH": f"{binary}:{os.environ['PATH']}",
                  "PYTHONDONTWRITEBYTECODE": "1"},
         )
@@ -263,6 +269,7 @@ class ReconciliationTests(unittest.TestCase):
             ["bash", "-c", 'KW_SSH() { eval "$1"; }; KW_SSH=KW_SSH; '
              'source "$MIRROR_SCRIPT"; log() { :; }; mirror_esc 42'],
             capture_output=True, text=True,
+            timeout=60,
             env={**os.environ, "D": str(worker), "S": str(state), "KW_S": str(remote),
                  "BALOOT_HOST": "sknana", "MIRROR_SCRIPT": str(ROOT / "sup/prep/mirror-escalation.sh"),
                  "PYTHONDONTWRITEBYTECODE": "1", "PATH": self.python_path(worker)},
@@ -290,7 +297,7 @@ class ReconciliationTests(unittest.TestCase):
             fake_gh.write_text("#!/bin/sh\nexit 0\n")
             fake_gh.chmod(0o755)
             result = subprocess.run(
-                ["bash", str(script)], capture_output=True, text=True,
+                ["bash", str(script)], capture_output=True, text=True, timeout=60,
                 env={**os.environ, "PATH": f"{binary}:/usr/bin:/bin",
                      "PYTHONDONTWRITEBYTECODE": "1"},
             )
@@ -315,6 +322,7 @@ class ReconciliationTests(unittest.TestCase):
              'KW_SSH() { eval "$1"; }; KW_SSH=KW_SSH; '
              'source "$MIRROR_SCRIPT"; log() { :; }; mirror_esc 42'],
             capture_output=True, text=True,
+            timeout=60,
             env={**os.environ, "D": str(worker), "S": str(state), "KW_S": str(remote),
                  "BALOOT_HOST": "sknana", "MIRROR_SCRIPT": str(ROOT / "sup/prep/mirror-escalation.sh"),
                  "PYTHONDONTWRITEBYTECODE": "1", "PATH": self.python_path(worker)},
@@ -339,6 +347,7 @@ class ReconciliationTests(unittest.TestCase):
                    'source "$MIRROR_SCRIPT"; log() { :; }; mirror_esc 42')
         result = subprocess.run(
             ["bash", "-c", command], capture_output=True, text=True,
+            timeout=60,
             env={**os.environ, "D": str(worker), "S": str(state), "KW_S": str(remote),
                  "BALOOT_HOST": "sknana", "MIRROR_SCRIPT": str(ROOT / "sup/prep/mirror-escalation.sh"),
                  "PYTHONDONTWRITEBYTECODE": "1", "PATH": self.python_path(worker)},
@@ -352,10 +361,10 @@ class ReconciliationTests(unittest.TestCase):
         marker.write_text("marker bytes")
         wrong_digest = hashlib.sha256(b"different marker").hexdigest()
         result = self.run_module(
-            "mirror-check", self.state, self.pr, self.incident, wrong_digest, "--shell-result",
+            "mirror-check", self.state, self.pr, self.incident, wrong_digest,
         )
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout.strip(), "pending")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout), {"delivered": False})
 
     def test_worker_wake_retry_polls_same_central_receipt(self):
         row = self.wake()
@@ -381,6 +390,87 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         connection = sqlite3.connect(self.state / "claim-outcomes.sqlite3")
         self.assertEqual(connection.execute("SELECT delivery FROM outcomes").fetchone()[0], "pending")
+
+    def test_retry_driver_rotates_past_ten_missing_receipts(self):
+        rows = [self.wake(f"event-{index}") for index in range(11)]
+        connection = sqlite3.connect(self.state / "claim-outcomes.sqlite3")
+        connection.execute("UPDATE outcomes SET updated_at='2020-01-01 00:00:00'")
+        connection.execute(
+            "UPDATE outcomes SET updated_at='2021-01-01 00:00:00' WHERE incident=?",
+            ("event-10",),
+        )
+        connection.commit()
+        connection.close()
+        receipt_root = Path(self.temp.name) / "central"
+        receipts = receipt_root / "wake-receipts"
+        receipts.mkdir(parents=True)
+        newest = rows[-1]
+        receipt = {"attempt": newest["attempt"], "key": newest["key"],
+                   "message_sha256": newest["message_sha256"], "status": "success",
+                   "completed_at": "now"}
+        (receipts / f"{newest['generation']}-{newest['attempt']}.json").write_text(
+            json.dumps(receipt))
+        for _ in range(2):
+            result = self.run_retry_driver(self.state, receipt_root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        connection = sqlite3.connect(self.state / "claim-outcomes.sqlite3")
+        self.assertEqual(connection.execute(
+            "SELECT delivery FROM outcomes WHERE incident=?", ("event-10",)
+        ).fetchone(), ("delivered",))
+
+    def test_cli_rejects_unrequested_shell_output_options(self):
+        commands = (
+            ("mirror-check", self.state, self.pr, self.incident, "0" * 64, "--shell-result"),
+            ("wake-begin", self.state, self.pr, "wake", self.incident,
+             "wake-key", "Wake me", "--shell-fields"),
+            ("pending-wakes", self.state, "--shell-lines"),
+        )
+        for command in commands:
+            result = self.run_module(*command)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('"error"', result.stderr)
+
+    def test_state_reconcile_keeps_uncertain_receipt_pending(self):
+        row = self.wake()
+        receipt_root = self.state / "wake-receipts"
+        receipt_root.mkdir()
+        receipt = {"attempt": row["attempt"], "key": row["key"],
+                   "message_sha256": row["message_sha256"], "status": "uncertain",
+                   "completed_at": "now"}
+        (receipt_root / f"{row['generation']}-{row['attempt']}.json").write_text(
+            json.dumps(receipt))
+        result = self.run_module("state-reconcile", self.state, receipt_root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"checked": 1, "delivered": 0, "pending": 1})
+
+    def test_state_reconcile_records_failure_receipt_as_reconciled(self):
+        row = self.wake()
+        receipt_root = self.state / "wake-receipts"
+        receipt_root.mkdir()
+        receipt = {"attempt": row["attempt"], "key": row["key"],
+                   "message_sha256": row["message_sha256"], "status": "failure",
+                   "completed_at": "now"}
+        (receipt_root / f"{row['generation']}-{row['attempt']}.json").write_text(
+            json.dumps(receipt))
+        result = self.run_module("state-reconcile", self.state, receipt_root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"checked": 1, "delivered": 0, "pending": 0})
+        connection = sqlite3.connect(self.state / "claim-outcomes.sqlite3")
+        self.assertEqual(connection.execute(
+            "SELECT delivery,stderr FROM outcomes"
+        ).fetchone(), ("reconciled", "wake receipt failure"))
+
+    def test_wake_begin_refuses_rebinding_key_or_message(self):
+        row = self.wake()
+        for key, message in (("changed-key", "Wake me"), ("wake-key", "Changed message")):
+            result = self.run_module("wake-begin", self.state, self.pr, "wake", self.incident,
+                                     key, message)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("wake identity already bound", result.stderr)
+        connection = sqlite3.connect(self.state / "claim-outcomes.sqlite3")
+        self.assertEqual(connection.execute(
+            "SELECT wake_attempt,wake_key,wake_message_sha256 FROM outcomes"
+        ).fetchone(), (row["attempt"], row["key"], row["message_sha256"]))
 
     def test_failure_receipt_is_visible_without_rescheduling(self):
         root = Path(self.temp.name) / "central"

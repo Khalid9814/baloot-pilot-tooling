@@ -46,13 +46,6 @@ class Proof(unittest.TestCase):
             root = Path(temp)
             shutil.copytree(ROOT/'sup/prep', root/'sup/prep')
             shutil.copy2(ROOT/'prep.sh', root/'prep.sh')
-            closure = json.loads((root/'sup/prep/closure.json').read_bytes())
-            for name in closure['files']:
-                source = ROOT/name
-                target = root/name
-                if not target.exists():
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(source, target)
             path = root/'sup/prep/publication.sh'
             path.write_bytes(path.read_bytes()+b'echo UNACCOUNTED\n')
             with self.assertRaises(ValueError):

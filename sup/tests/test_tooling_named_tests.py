@@ -62,7 +62,7 @@ class NamedTestParser(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'malformed name'):
             self.parse('Named test', [('', '')])
 
-    def test_raw_row_cell_count_refuses_markdown_padding_and_truncation(self):
+    def test_raw_row_widths_refuse(self):
         malformed = (
             '| Named test |\n|---|\n| test_a | test_b |\n',
             '| Named test | Note |\n|---|---|\n| test_a |\n',
@@ -71,6 +71,28 @@ class NamedTestParser(unittest.TestCase):
             with self.subTest(text=text), self.assertRaisesRegex(
                     ValueError, 'malformed rows'):
                 gate.parse_requirements(text)
+
+    def test_table_rule_captures_raw_cell_widths(self):
+        texts = (
+            '| Named test | Note |\n|---|---|\n| test_a | `a\\|b` |\n',
+            '| Named test | Note |\n|---|---|\n| test_a | a\\\\|b |\n',
+        )
+        for text in texts:
+            with self.subTest(text=text):
+                self.assertEqual(gate.parse_requirements(text)['requirements'][0]['name'],
+                                 'test_a')
+                tokens = gate._markdown_with_raw_cell_counts().parse(text)
+                table = next(token for token in tokens if token.type == 'table_open')
+                self.assertEqual(table.meta['raw_cell_counts'], [2, 2])
+
+    def test_multi_name_cell_refuses(self):
+        with self.assertRaisesRegex(ValueError, 'malformed name'):
+            self.parse('Named test', [('test_a, test_b', '')])
+
+    def test_missing_cell_refuses(self):
+        text = '| Named test | Note |\n|---|---|\n| test_a |\n'
+        with self.assertRaisesRegex(ValueError, 'malformed rows'):
+            gate.parse_requirements(text)
 
     def test_ambiguous_header_and_file_columns_refuse(self):
         with self.assertRaisesRegex(ValueError, 'ambiguous'):

@@ -1,7 +1,11 @@
 """Parse named-test requirements and verify them against an immutable tree."""
 # LIBRARY_ADMISSION: Markdown table parsing | markdown-it-py@3.0.0 |
-#   MarkdownIt('commonmark').enable('table').parse and table token structure/maps |
-#   markdown-it-py 3.0.0 API documentation, checked 2026-11-26 |
+#   MarkdownIt.parse, block.ruler.at, table rule's escapedSplit capture |
+#   markdown-it-py 3.0.0 Ruler API docs and rules_block/table.py source, checked 2026-11-26 |
+#   sup/engine/tooling_testgate.py |
+# LIBRARY_ADMISSION: Table rule wrapper | Python 3.12 stdlib types |
+#   FunctionType with copied globals |
+#   Python 3.12 Library Reference, types, checked 2026-11-26 |
 #   sup/engine/tooling_testgate.py |
 # LIBRARY_ADMISSION: Python test definition parsing | ast |
 #   ast.parse, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef |
@@ -13,8 +17,11 @@
 #   sup/engine/tooling_testgate.py |
 import ast
 from pathlib import Path, PurePosixPath
+from types import FunctionType
 
 from markdown_it import MarkdownIt
+from markdown_it.rules_block.table import escapedSplit as _markdown_escaped_split
+from markdown_it.rules_block.table import table as _markdown_table_rule
 
 HEADERS = {'named test', 'required test', 'named test method'}
 _GIT = None
@@ -56,24 +63,33 @@ def _table_rows(tokens, start):
     return rows, header_flags, source_maps
 
 
-def _raw_cell_count(line):
-    pipes = 0
-    backslashes = 0
-    positions = []
-    for index, char in enumerate(line):
-        if char == '|' and backslashes % 2 == 0:
-            pipes += 1
-            positions.append(index)
-        if char == '\\':
-            backslashes += 1
-        else:
-            backslashes = 0
-    has_opening = bool(positions and not line[:positions[0]].strip())
-    if has_opening:
-        pipes -= 1
-    if has_opening and not line[positions[-1] + 1:].strip():
-        pipes -= 1
-    return pipes + 1
+def _markdown_with_raw_cell_counts():
+    markdown = MarkdownIt('commonmark').enable('table')
+
+    def capture_table_cells(state, start_line, end_line, silent):
+        raw_cell_counts = []
+
+        def capture_split(line):
+            cells = _markdown_escaped_split(line)
+            count = len(cells)
+            if cells and cells[0] == '':
+                count -= 1
+            if cells and cells[-1] == '':
+                count -= 1
+            raw_cell_counts.append(count)
+            return cells
+
+        table_globals = _markdown_table_rule.__globals__.copy()
+        table_globals['escapedSplit'] = capture_split
+        table_rule = FunctionType(_markdown_table_rule.__code__, table_globals)
+        token_start = len(state.tokens)
+        matched = table_rule(state, start_line, end_line, silent)
+        if matched and not silent:
+            state.tokens[token_start].meta = {'raw_cell_counts': raw_cell_counts}
+        return matched
+
+    markdown.block.ruler.at('table', capture_table_cells)
+    return markdown
 
 
 def _test_file(value):
@@ -90,7 +106,8 @@ def _test_file(value):
 
 
 def parse_requirements(text):
-    tokens = MarkdownIt('commonmark').enable('table').parse(text)
+    markdown = _markdown_with_raw_cell_counts()
+    tokens = markdown.parse(text)
     source_lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
     tables = []
     index = 0
@@ -108,11 +125,11 @@ def parse_requirements(text):
                         or source_map[1] > len(source_lines)
                         or source_map[0] >= source_map[1]):
                     raise ValueError('named test table malformed rows')
-            if rows:
-                header_count = _raw_cell_count(source_lines[source_maps[0][0]])
-                if any(_raw_cell_count(source_lines[source_map[0]]) != header_count
-                       for source_map in source_maps[1:]):
-                    raise ValueError('named test table malformed rows')
+            raw_cell_counts = tokens[index].meta.get('raw_cell_counts', [])
+            if rows and (len(rows) != len(raw_cell_counts)
+                         or any(count != raw_cell_counts[0]
+                                for count in raw_cell_counts[1:])):
+                raise ValueError('named test table malformed rows')
             if rows and header_flags[0]:
                 normalized = [_plain(cell).casefold() for cell in rows[0]]
                 matches = [i for i, cell in enumerate(normalized) if cell in HEADERS]

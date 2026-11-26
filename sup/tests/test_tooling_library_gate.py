@@ -256,6 +256,41 @@ class LibraryGateTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, expected):
                     self.check_import(base, self.changed([path]))
 
+    def test_relative_import_refuses_overdeep_level_with_root_member_present(self):
+        base = self.commit({
+            'a/b/source.py': '',
+            'shared.py': 'value = 1\n',
+        })
+        self.commit({
+            'a/b/source.py': 'from .... import shared\n',
+            'shared.py': 'value = 1\n',
+        })
+        with self.assertRaisesRegex(ValueError, 'relative import'):
+            self.check_import(base, self.changed(['a/b/source.py']))
+
+    def test_relative_import_refuses_missing_module_without_members(self):
+        base = self.commit({'a/b/source.py': ''})
+        self.commit({'a/b/source.py': 'from .missing import *\n'})
+        with self.assertRaisesRegex(ValueError, 'unresolved relative import'):
+            self.check_import(base, self.changed(['a/b/source.py']))
+
+    def test_relative_import_refuses_function_and_class_local_names(self):
+        base = self.commit({'pkg/source.py': '', 'pkg/m.py': ''})
+        cases = (
+            ('from .m import inner\n', 'inner'),
+            ('from .m import attr\n', 'attr'),
+        )
+        module = (
+            'def f():\n'
+            '    inner = 1\n'
+            'class C:\n'
+            '    attr = 1\n')
+        for source, name in cases:
+            with self.subTest(name=name):
+                self.commit({'pkg/source.py': source, 'pkg/m.py': module})
+                with self.assertRaisesRegex(ValueError, 'unresolved relative import'):
+                    self.check_import(base, self.changed(['pkg/source.py']))
+
     def test_import_gate_git_and_parse_errors_fail_closed(self):
         base = self.commit({'module.py': ''})
         self.commit({'module.py': 'def broken(:\n'})

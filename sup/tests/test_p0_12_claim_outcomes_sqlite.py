@@ -1,12 +1,43 @@
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from sup.claim_outcomes import identity, pending, record, resolve_pending
+from sup.claim_outcomes import _connect, identity, pending, record, resolve_pending
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class ConnectionProxy:
+    def __init__(self, connection, fail_insert=None, fail_commit=False):
+        self.connection = connection
+        self.fail_insert = fail_insert
+        self.fail_commit = fail_commit
+        self.inserts = 0
+
+    def execute(self, statement, parameters=()):
+        if statement.startswith("INSERT INTO outcomes"):
+            self.inserts += 1
+            if self.inserts == self.fail_insert:
+                raise sqlite3.IntegrityError("injected outcome insert failure")
+        return self.connection.execute(statement, parameters)
+
+    def commit(self):
+        if self.fail_commit:
+            raise sqlite3.OperationalError("injected commit failure")
+        self.connection.commit()
+
+    def rollback(self):
+        self.connection.rollback()
+
+    def close(self):
+        self.connection.close()
 
 
 class ClaimOutcomeSQLiteTests(unittest.TestCase):
@@ -24,6 +55,25 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
         self.assertEqual(second["stderr"], "diagnostic")
         self.assertEqual(second["identity"], identity(41, "claim", "one"))
         self.assertEqual([p.name for p in self.state.iterdir()], ["claim-outcomes.sqlite3"])
+
+    def test_first_record_includes_empty_stderr_in_api_and_cli(self):
+        row = record(self.state, 41, "claim", "one", delivery="pending")
+        self.assertEqual(row["stderr"], "")
+        result = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "sup/claim_outcomes/__init__.py"),
+             str(self.state), "41", "claim", "two", "record", "-", "pending", ""],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(result.stdout)["stderr"], "")
+
+    def test_stderr_bound_and_invalid_class_refuse(self):
+        long_stderr = "x" * 2050
+        row = record(self.state, 41, "claim", "one", delivery="pending", stderr=long_stderr)
+        self.assertEqual(len(row["stderr"]), 2048)
+        with self.assertRaises(ValueError):
+            record(self.state, 41, "claim", "two", outcome="not-a-class")
 
     def test_pending_and_resolve_keep_public_row_shape(self):
         record(self.state, 41, "claim", "one", outcome="busy-lease", delivery="pending")
@@ -44,15 +94,24 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
             "identity": identity(41, "claim", "one"),
             "delivery": "pending",
         }
+        second = dict(row, incident="two", identity=identity(41, "claim", "two"))
         (legacy / "a.json").write_text(json.dumps(row))
-        (legacy / "b.json").write_text("{")
-        with self.assertRaises(ValueError):
-            pending(self.state)
-        self.assertFalse((self.state / "claim-outcomes.sqlite3").exists())
+        (legacy / "b.json").write_text(json.dumps(second))
+        original_connect = _connect
+
+        def connect(*args, **kwargs):
+            return ConnectionProxy(original_connect(*args, **kwargs), fail_insert=2)
+
+        with patch("sup.claim_outcomes._connect", side_effect=connect):
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "injected"):
+                pending(self.state)
+        with sqlite3.connect(self.state / "claim-outcomes.sqlite3") as connection:
+            tables = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='outcomes'"
+            ).fetchall()
+            self.assertEqual(tables, [])
         self.assertTrue((legacy / "a.json").exists())
-        (legacy / "b.json").unlink()
-        self.assertEqual(len(pending(self.state)), 1)
-        self.assertEqual(list(legacy.iterdir()), [])
+        self.assertTrue((legacy / "b.json").exists())
 
     def test_invalid_schema_refuses_legacy_row(self):
         legacy = self.state / "claim-outcomes"
@@ -68,21 +127,31 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
         legacy = self.state / "claim-outcomes"
         legacy.mkdir()
         target = self.state / "target.json"
-        target.write_text("{}")
+        row = {"pr": 41, "operation": "claim", "incident": "one"}
+        row["identity"] = identity(41, "claim", "one")
+        row["delivery"] = "pending"
+        target.write_text(json.dumps(row))
         (legacy / "link.json").symlink_to(target)
         with self.assertRaises(OSError):
             pending(self.state)
         self.assertFalse((self.state / "claim-outcomes.sqlite3").exists())
         self.assertTrue(target.exists())
 
-    def test_duplicate_keys_refuse_without_partial_import(self):
+    def test_legacy_duplicate_keys_refuse_without_partial_import(self):
         legacy = self.state / "claim-outcomes"
         legacy.mkdir()
-        (legacy / "row.json").write_text('{"pr":41,"pr":42}')
-        with self.assertRaises(ValueError):
+        row = json.dumps({
+            "pr": 41,
+            "operation": "claim",
+            "incident": "one",
+            "identity": identity(41, "claim", "one"),
+        })
+        source = legacy / "row.json"
+        source.write_text(row[:-1] + ',"delivery":"pending","delivery":"delivered"}')
+        with self.assertRaisesRegex(ValueError, "duplicate"):
             pending(self.state)
         self.assertFalse((self.state / "claim-outcomes.sqlite3").exists())
-        self.assertTrue((legacy / "row.json").exists())
+        self.assertTrue(source.exists())
 
     def test_concurrent_writers_serialize_with_begin_immediate(self):
         statements = []
@@ -106,13 +175,17 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
         valid = {"pr": 41, "operation": "claim", "incident": "one", "identity": identity(41, "claim", "one")}
         first = legacy / "a.json"
         first.write_text(json.dumps(valid))
-        (legacy / "z.json").write_text("not-json")
-        with self.assertRaises(ValueError):
-            pending(self.state)
+        original_connect = _connect
+
+        def connect(*args, **kwargs):
+            return ConnectionProxy(original_connect(*args, **kwargs), fail_commit=True)
+
+        with patch("sup.claim_outcomes._connect", side_effect=connect):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "commit failure"):
+                pending(self.state)
         self.assertTrue(first.exists(), "legacy source was deleted before failed import")
 
     def test_import_is_idempotent_after_cleanup_retry(self):
-        record(self.state, 41, "claim", "one", delivery="pending")
         legacy = self.state / "claim-outcomes"
         legacy.mkdir()
         row = {
@@ -124,18 +197,152 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
         }
         source = legacy / "retry.json"
         source.write_text(json.dumps(row))
+        original_unlink = Path.unlink
+
+        def fail_unlink(path, *args, **kwargs):
+            if path == source:
+                raise OSError("injected crash after import commit")
+            return original_unlink(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", fail_unlink):
+            with self.assertRaisesRegex(OSError, "after import commit"):
+                pending(self.state)
+        self.assertTrue(source.exists())
         self.assertEqual(len(pending(self.state)), 1)
         self.assertFalse(source.exists())
-        self.assertEqual(len(pending(self.state)), 1)
+
+    def test_late_legacy_row_after_marker_is_preserved(self):
+        record(self.state, 41, "claim", "one", delivery="pending")
+        legacy = self.state / "claim-outcomes"
+        legacy.mkdir()
+        row = {
+            "pr": 42,
+            "operation": "claim",
+            "incident": "late",
+            "identity": identity(42, "claim", "late"),
+            "delivery": "pending",
+        }
+        source = legacy / "late.json"
+        source.write_text(json.dumps(row))
+        self.assertEqual([item["pr"] for item in pending(self.state)], [41])
+        self.assertTrue(source.exists())
+
+    def test_conflicting_legacy_identities_refuse_without_partial_import(self):
+        legacy = self.state / "claim-outcomes"
+        legacy.mkdir()
+        identity_value = identity(41, "claim", "one")
+        rows = [
+            {"pr": 41, "operation": "claim", "incident": "one", "identity": identity_value,
+             "outcome": "busy-lease"},
+            {"pr": 41, "operation": "claim", "incident": "one", "identity": identity_value,
+             "outcome": "held-lease"},
+        ]
+        for index, row in enumerate(rows):
+            (legacy / f"{index}.json").write_text(json.dumps(row))
+        with self.assertRaisesRegex(ValueError, "conflicting legacy"):
+            pending(self.state)
+        self.assertFalse((self.state / "claim-outcomes.sqlite3").exists())
+        self.assertEqual(len(list(legacy.glob("*.json"))), 2)
 
     def test_import_marker_and_rows_commit_together(self):
-        record(self.state, 41, "claim", "one", delivery="pending")
+        legacy = self.state / "claim-outcomes"
+        legacy.mkdir()
+        row = {
+            "pr": 41,
+            "operation": "claim",
+            "incident": "one",
+            "identity": identity(41, "claim", "one"),
+            "delivery": "pending",
+        }
+        source = legacy / "row.json"
+        source.write_text(json.dumps(row))
+        original_connect = _connect
+
+        def connect(*args, **kwargs):
+            return ConnectionProxy(original_connect(*args, **kwargs), fail_insert=1)
+
+        with patch("sup.claim_outcomes._connect", side_effect=connect):
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "injected"):
+                pending(self.state)
+        with sqlite3.connect(self.state / "claim-outcomes.sqlite3") as connection:
+            metadata = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='metadata'"
+            ).fetchone()
+            marker = None if metadata is None else connection.execute(
+                "SELECT value FROM metadata WHERE key='legacy_import_v1'"
+            ).fetchone()
+            self.assertIsNone(marker, "marker committed without imported rows")
+        self.assertTrue(source.exists())
+        self.assertEqual(len(pending(self.state)), 1)
         with sqlite3.connect(self.state / "claim-outcomes.sqlite3") as connection:
             marker = connection.execute(
                 "SELECT value FROM metadata WHERE key='legacy_import_v1'"
             ).fetchone()[0]
             self.assertEqual(marker, "done")
             self.assertEqual(connection.execute("SELECT count(*) FROM outcomes").fetchone()[0], 1)
+
+    def test_two_process_read_modify_write_preserves_both_fields(self):
+        ready = self.state / "first-read-ready"
+        release = self.state / "release-first"
+        code = (
+            "import sys,time\n"
+            f"sys.path.insert(0, {str(ROOT)!r})\n"
+            "import sup.claim_outcomes as store\n"
+            "from pathlib import Path\n"
+            "state=Path(sys.argv[1])\n"
+            "ready=Path(sys.argv[2])\n"
+            "release=Path(sys.argv[3])\n"
+            "role=sys.argv[4]\n"
+            "original=store._connect\n"
+            "class Proxy:\n"
+            " def __init__(self, connection):\n"
+            "  self.connection=connection\n"
+            " def execute(self, statement, parameters=()):\n"
+            "  result=self.connection.execute(statement,parameters)\n"
+            "  if role == 'first' and statement.startswith('SELECT outcome,delivery,stderr'):\n"
+            "   ready.touch()\n"
+            "   while not release.exists(): time.sleep(0.001)\n"
+            "  return result\n"
+            " def commit(self):\n"
+            "  self.connection.commit()\n"
+            " def rollback(self):\n"
+            "  self.connection.rollback()\n"
+            " def close(self):\n"
+            "  self.connection.close()\n"
+            "store._connect=lambda path: Proxy(original(path))\n"
+            "if role == 'first':\n"
+            " store.record(state,41,'claim','shared',outcome='busy-lease')\n"
+            "else:\n"
+            " store.record(state,41,'claim','shared',delivery='pending')\n"
+        )
+        record(self.state, 41, "claim", "shared", stderr="base")
+        first = subprocess.Popen(
+            [sys.executable, "-B", "-c", code, str(self.state), str(ready), str(release), "first"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        deadline = time.monotonic() + 5
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertTrue(ready.exists(), "first writer did not reach its read-modify-write window")
+        second = subprocess.Popen(
+            [sys.executable, "-B", "-c", code, str(self.state), str(ready), str(release), "second"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        second_deadline = time.monotonic() + 1
+        while second.poll() is None and time.monotonic() < second_deadline:
+            time.sleep(0.005)
+        release.touch()
+        for writer in (first, second):
+            stdout, stderr = writer.communicate(timeout=10)
+            self.assertEqual(writer.returncode, 0, stderr or stdout)
+        row = record(self.state, 41, "claim", "shared")
+        self.assertEqual(row["outcome"], "busy-lease")
+        self.assertEqual(row["delivery"], "pending")
+        self.assertEqual(row["stderr"], "base")
 
 
 if __name__ == "__main__":

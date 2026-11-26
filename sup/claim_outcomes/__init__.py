@@ -40,13 +40,12 @@ def identity(pr, operation, incident):
     return hashlib.sha256(raw).hexdigest()
 
 
-def path_for(state, pr, operation, incident):
-    key = identity(pr, operation, incident)
+def path_for(state):
     return Path(state) / "claim-outcomes.sqlite3"
 
 
 def _connect(state):
-    path = path_for(state, 1, "claim", "schema")
+    path = path_for(state)
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path, timeout=30)
     connection.execute("PRAGMA busy_timeout=30000")
@@ -83,12 +82,19 @@ def _legacy(state):
         if row["identity"] != identity(row["pr"], row["operation"], row["incident"]):
             raise ValueError("legacy outcome identity mismatch")
         rows.append((source, row))
+    identities = set()
+    for _, row in rows:
+        key = (row["pr"], row["operation"], row["incident"])
+        if key in identities:
+            raise ValueError("conflicting legacy outcome identity")
+        identities.add(key)
     return rows
 
 
 def _initialize(state):
     sources = _legacy(state)
     connection = _connect(state)
+    imported_sources = []
     try:
         connection.execute("BEGIN IMMEDIATE")
         connection.execute(
@@ -101,25 +107,32 @@ def _initialize(state):
         connection.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         imported = connection.execute("SELECT value FROM metadata WHERE key='legacy_import_v1'").fetchone()
         if imported is None:
-            for _, row in sources:
+            for source, row in sources:
                 connection.execute(
-                    "INSERT INTO outcomes (pr,operation,incident,outcome,delivery,stderr) "
-                    "VALUES (?,?,?,?,?,?) ON CONFLICT(pr,operation,incident) DO UPDATE SET "
-                    "outcome=COALESCE(excluded.outcome,outcomes.outcome), "
-                    "delivery=COALESCE(excluded.delivery,outcomes.delivery), "
-                    "stderr=COALESCE(excluded.stderr,outcomes.stderr), "
-                    "updated_at=CURRENT_TIMESTAMP",
+                    "INSERT INTO outcomes (pr,operation,incident,outcome,delivery,stderr) VALUES (?,?,?,?,?,?)",
                     (row["pr"], row["operation"], row["incident"], row.get("outcome"),
                      row.get("delivery"), row.get("stderr", "")),
                 )
+                imported_sources.append(source)
             connection.execute("INSERT INTO metadata(key,value) VALUES('legacy_import_v1','done')")
+        else:
+            for source, row in sources:
+                existing = connection.execute(
+                    "SELECT outcome,delivery,stderr FROM outcomes WHERE pr=? AND operation=? AND incident=?",
+                    (row["pr"], row["operation"], row["incident"]),
+                ).fetchone()
+                values = (row.get("outcome"), row.get("delivery"), row.get("stderr", ""))
+                if existing is not None and existing != values:
+                    raise ValueError("conflicting legacy outcome identity")
+                if existing == values:
+                    imported_sources.append(source)
         connection.commit()
     except BaseException:
         connection.rollback()
         raise
     finally:
         connection.close()
-    for source, _ in sources:
+    for source in imported_sources:
         source.unlink()
 
 
@@ -146,8 +159,7 @@ def record(state, pr, operation, incident, *, outcome=None, delivery=None, stder
             row["outcome"] = merged_outcome
         if merged_delivery is not None:
             row["delivery"] = merged_delivery
-        if merged_stderr or previous:
-            row["stderr"] = merged_stderr
+        row["stderr"] = merged_stderr
         VALIDATOR.validate(row)
         connection.execute(
             "INSERT INTO outcomes(pr,operation,incident,outcome,delivery,stderr) "
@@ -209,5 +221,5 @@ if __name__ == "__main__":
                         outcome=args.outcome if args.outcome != "-" else None,
                         delivery=args.delivery if args.delivery != "-" else None, stderr=stderr)
         print(json.dumps(result, sort_keys=True))
-    else:
+    elif args.action == "resolve":
         print(json.dumps(resolve_pending(args.state, args.pr, args.operation), sort_keys=True))

@@ -14,13 +14,19 @@ class ClaimOutcomeStateGenerationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             state = Path(temporary) / "baloot-state"
             state.mkdir()
-            for name in ("claim-outcomes.sqlite3", "claim-outcomes.sqlite3-journal"):
+            names = (
+                "claim-outcomes.sqlite3",
+                "claim-outcomes.sqlite3-journal",
+                "claim-outcomes.sqlite3-wal",
+                "claim-outcomes.sqlite3-shm",
+            )
+            for name in names:
                 (state / name).write_bytes(b"private database")
             (state / "wake-receipts").mkdir()
             (state / "wake-receipts" / "receipt.json").write_text("{}")
             result = snapshot(state)
             self.assertFalse(set(result["files"]) & {
-                "claim-outcomes.sqlite3", "claim-outcomes.sqlite3-journal",
+                *names,
                 "wake-receipts/receipt.json",
             })
 

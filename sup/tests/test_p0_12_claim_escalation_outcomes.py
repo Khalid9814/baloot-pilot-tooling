@@ -4,15 +4,18 @@ import json
 import os
 import psutil
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from sup.claim_outcomes import identity
 
 ROOT = Path(__file__).resolve().parents[2]
 SUP = ROOT / "sup"
+
 
 class ClaimEscalationOutcomeTests(unittest.TestCase):
     def setUp(self):
@@ -202,7 +205,7 @@ bash -c "$1"
         self.assertLess(time.monotonic() - started, 0.8)
         self.assertEqual(self.outcome_rows()[0]["delivery"], "pending")
 
-    def test_concurrent_outcome_writers_share_the_outcome_lock(self):
+    def test_concurrent_outcome_writers_preserve_merged_fields(self):
         writers = [
             subprocess.Popen(
                 [sys.executable, "-B", str(SUP / "claim_outcomes" / "__init__.py"),
@@ -224,25 +227,15 @@ bash -c "$1"
         self.assertEqual(row["delivery"], "pending")
 
     def outcome_rows(self, state=None):
-        import sqlite3
         database = (state or self.state) / "claim-outcomes.sqlite3"
         if not database.exists():
             return []
-        connection = sqlite3.connect(database)
-        rows = connection.execute(
-            "SELECT pr, operation, incident, outcome, delivery, stderr FROM outcomes"
-        ).fetchall()
-        connection.close()
-        from sup.claim_outcomes import identity
+        with sqlite3.connect(database) as connection:
+            rows = connection.execute("SELECT * FROM outcomes").fetchall()
+        names = ("pr", "operation", "incident", "outcome", "delivery", "stderr")
         return [
-            dict(
-                pr=row[0], operation=row[1], incident=row[2], identity=identity(*row[:3]),
-                **{
-                    key: value
-                    for key, value in zip(("outcome", "delivery", "stderr"), row[3:])
-                    if value is not None
-                },
-            )
+            dict(zip(names[:3], row[:3]), identity=identity(*row[:3]),
+                 **{key: value for key, value in zip(names[3:], row[3:]) if value is not None})
             for row in rows
         ]
 
@@ -497,6 +490,7 @@ bash -c "$1"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("AFTER=claimed STATUS=1", result.stdout)
         self.assertIn("TOKEN=", result.stdout)
+
     def test_failed_cleanup_stops_selection_and_exit_releases_stranded_lease(self):
         source = (SUP / "prep" / "select-work.sh").read_text()
         start = source.index("for cand in $ORDERED; do\n")
@@ -527,6 +521,7 @@ bash -c "$1"
         self.assertFalse((self.state / "claimlock-42").exists())
         self.assertTrue((self.directory / "first-release").exists())
         self.assertEqual((self.directory / "release-attempts").read_text().splitlines(), ["41", "41"])
+
     def test_adoption_cleanup_failure_stops_with_lease_tracked_for_exit(self):
         source = (SUP / "prep" / "select-work.sh").read_text()
         start = source.index('if [ -n "$adopt" ]; then\n  if claim_pr')
@@ -550,6 +545,7 @@ bash -c "$1"
         self.assertNotIn("ADOPTION_CONTINUED", result.stdout)
         self.assertFalse((self.state / "claimlock-41").exists())
         self.assertEqual((self.directory / "release-attempts").read_text().splitlines(), ["41", "41"])
+
     def test_acquisition_failure_release_probe_keeps_lease_credentials(self):
         result = self.shell(
             '. "$D/sup/prep/claims.sh"\n'
@@ -562,6 +558,7 @@ bash -c "$1"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("GENERATION=0123456789abcdef0123456789abcdef", result.stdout)
         self.assertIn("TOKEN=abcdef0123456789abcdef0123456789", result.stdout)
+
     def test_recover_publication_exits_when_each_release_fails(self):
         workspace = self.root / "work"
         (workspace / "repo").mkdir(parents=True)
@@ -583,6 +580,7 @@ bash -c "$1"
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn("RELEASE=" + failing_pr, result.stdout)
                 self.assertNotIn("PUBLISHED", result.stdout)
+
     def test_stopped_or_observation_failure_is_not_logged_as_claimed_by_another_slot(self):
         command = (
             '. "$D/sup/prep/claims.sh"\n'
@@ -595,5 +593,7 @@ bash -c "$1"
         self.assertIn("stopped incident requires owner disposition", messages)
         self.assertIn("claim observation failed: claim diagnostic 90", messages)
         self.assertNotIn("claimed by another slot/host", messages)
+
+
 if __name__ == "__main__":
     unittest.main()

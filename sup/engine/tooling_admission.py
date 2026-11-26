@@ -373,7 +373,7 @@ def _named_test_gate():
     git_spec = importlib.util.spec_from_file_location('named_test_library_gate', git_path)
     git_module = importlib.util.module_from_spec(git_spec)
     git_spec.loader.exec_module(git_module)
-    module.configure_git(git_module._git)
+    module.configure_git(git_module._git, git_module._tree_paths)
     return module
 
 

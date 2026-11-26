@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 from contextlib import redirect_stdout
+from importlib.metadata import version
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / 'sup' / 'engine'
@@ -71,6 +72,30 @@ class NamedTestParser(unittest.TestCase):
             with self.subTest(text=text), self.assertRaisesRegex(
                     ValueError, 'malformed rows'):
                 gate.parse_requirements(text)
+
+    def test_unrelated_malformed_table_does_not_hide_named_test_table(self):
+        text = ('| Item | Notes |\n|---|---|\n| example |\n\n'
+                '| Named test |\n|---|\n| test_required |\n')
+        result = gate.parse_requirements(text)
+        self.assertEqual(result['status'], 'named_test_table')
+        self.assertEqual([item['name'] for item in result['requirements']],
+                         ['test_required'])
+
+    def test_malformed_named_test_table_still_refuses_with_unrelated_table(self):
+        text = ('| Item | Notes |\n|---|---|\n| example |\n\n'
+                '| Named test | Note |\n|---|---|\n| test_required |\n')
+        with self.assertRaisesRegex(ValueError, 'malformed rows'):
+            gate.parse_requirements(text)
+
+    def test_unrelated_malformed_table_alone_has_no_named_test_table(self):
+        text = '| Item | Notes |\n|---|---|\n| example |\n'
+        self.assertEqual(gate.parse_requirements(text),
+                         {'status': 'no_named_test_table', 'requirements': []})
+
+    def test_markdown_table_rule_capture_is_version_pinned(self):
+        self.assertEqual(version('markdown-it-py'), '3.0.0')
+        self.assertIs(gate._markdown_table_rule.__globals__.get('escapedSplit'),
+                      gate._markdown_escaped_split)
 
     def test_table_rule_captures_raw_cell_widths(self):
         texts = (

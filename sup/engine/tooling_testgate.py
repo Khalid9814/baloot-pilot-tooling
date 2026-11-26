@@ -125,15 +125,15 @@ def parse_requirements(text):
                         or source_map[1] > len(source_lines)
                         or source_map[0] >= source_map[1]):
                     raise ValueError('named test table malformed rows')
-            raw_cell_counts = tokens[index].meta.get('raw_cell_counts', [])
-            if rows and (len(rows) != len(raw_cell_counts)
-                         or any(count != raw_cell_counts[0]
-                                for count in raw_cell_counts[1:])):
-                raise ValueError('named test table malformed rows')
             if rows and header_flags[0]:
                 normalized = [_plain(cell).casefold() for cell in rows[0]]
                 matches = [i for i, cell in enumerate(normalized) if cell in HEADERS]
                 if matches:
+                    raw_cell_counts = tokens[index].meta.get('raw_cell_counts', [])
+                    if (len(rows) != len(raw_cell_counts)
+                            or any(count != raw_cell_counts[0]
+                                   for count in raw_cell_counts[1:])):
+                        raise ValueError('named test table malformed rows')
                     tables.append((rows, matches))
             index += 1
         index += 1

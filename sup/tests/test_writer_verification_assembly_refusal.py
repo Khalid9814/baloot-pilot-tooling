@@ -331,6 +331,8 @@ fix_escalate(){
   echo "escalate $*" >> "$S/events"
 }
 . "$LIBRARY"
+_la_get_fn=$(declare -f la_get | sed '1s/la_get/la_get_real/')
+eval "$_la_get_fn"
 gh(){
   if [ "$CASE_KIND" = legacy ]; then
     printf '2020-01-01T00:00:00Z'
@@ -340,6 +342,12 @@ gh(){
 }
 la_get(){
   echo "archive-read $1" >> "$S/events"
+  case "$CASE_KIND:$1" in
+    mapping-*:by-pr/7)
+      la_get_real "$1"
+      return $?
+      ;;
+  esac
   case "$1" in
     by-pr/7)
       case "$CASE_KIND" in
@@ -395,6 +403,35 @@ printf 'round_rc=%s\n' "$?"
 
     def attempts(self):
         return list((self.root / "state/writer-verification/7").glob("*.json"))
+
+    def assert_mapping_refusal_alerted(self, process):
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(len(self.attempts()), 1)
+        row = json.loads(self.attempts()[0].read_text())
+        self.assertEqual(row["status"], "ADMISSION_AUTHORITY_MISSING")
+        events = (self.root / "state/events").read_text().splitlines()
+        self.assertEqual(sum(event.startswith("wake ") for event in events), 1)
+
+    def run_mapping_round(self):
+        return self.run_round("mapping-malformed")
+
+    def test_mapping_directory_is_typed_and_alerted(self):
+        mapping = self.root / "archive/by-pr/7"
+        mapping.unlink()
+        mapping.mkdir()
+        self.assert_mapping_refusal_alerted(self.run_mapping_round())
+
+    def test_mapping_fifo_is_typed_and_alerted(self):
+        mapping = self.root / "archive/by-pr/7"
+        mapping.unlink()
+        os.mkfifo(mapping)
+        self.assert_mapping_refusal_alerted(self.run_mapping_round())
+
+    def test_mapping_dangling_symlink_is_typed_and_alerted(self):
+        mapping = self.root / "archive/by-pr/7"
+        mapping.unlink()
+        mapping.symlink_to("missing-mapping-target")
+        self.assert_mapping_refusal_alerted(self.run_mapping_round())
 
     def test_missing_frozen_authority_is_typed_and_retained(self):
         p = self.run_round()

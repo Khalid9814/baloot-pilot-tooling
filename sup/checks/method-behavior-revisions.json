@@ -455,8 +455,8 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "dispatch_operations",
     "original_sha256": "a148a3a2ad2de297f276a53f184c09d3b733683267ea1dacedba3666a23e5abc",
-    "adapted_sha256": "4b20b20874fd0967607c21b3effe9d47c23afea4cbf5f640b7c3895a36451fbb",
-    "reason": "B15-07: schedule the exact eligible answered LR119-F0 text question for one correction-binding edit. Issue #478: adopt only fully evidenced legacy affirmative scope receipts and dispatch durable scope releases through existing custody."
+    "adapted_sha256": "49864dfe14b1f23968c39e65b493f2d1bea39f4898be9274d57098b960c89b87",
+    "reason": "Issue #493: schedule per-target operations on a lazy 64-task Bridge executor and join only work selected by this call."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -525,8 +525,8 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "poll_once",
     "original_sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
-    "adapted_sha256": "c027b2f63bf5b9ab24fdffe7f2325fa2b55c4fc632afdf6dec8a78a19e2694c1",
-    "reason": "Issue #463: dispatch audited clarification children from the unlocked poll thread. Issue #478: adopt only fully evidenced legacy affirmative scope receipts and dispatch durable scope releases through existing custody. Ignore whole-inventory failures without a matching legacy receipt; audit per-receipt refusals only."
+    "adapted_sha256": "810ecec4fabb67606fc084d195d2dc90062b406e473b2c950f772b7752da0ec9",
+    "reason": "Issue #493: keep intake short, preserve synchronous wait=False clarification dispatch, and join only tasks submitted by this poll."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -545,5 +545,14 @@
     "original_sha256": "5cb581ed37112432b2e0a2bbf7de93625057b63ec359f3336d6ee8fa1a0f7d44",
     "adapted_sha256": "eb3ac310d5385fce8e48ab272e39d084d606012f0db3853f9e023e3fffb74c9e",
     "reason": "Issue #478: include scope backfills in the exact grant-bound operator recovery search."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/polling.py",
+    "name": "ask_stopped_continuations",
+    "original_sha256": "f3f25c3dce19649fb74fd61e4c5f69d57e45919e4881b33b022daac695524d9c",
+    "adapted_sha256": "8bcceb62a2bd8728fb01a85c9a13a1e2eeb0f41562d3714e987353e052fa1a1b",
+    "reason": "Issue #493: schedule validated stopped-PR continuation asks independently while preserving inline no-argument calls."
   }
 ]

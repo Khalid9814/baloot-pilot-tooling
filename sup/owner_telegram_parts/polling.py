@@ -51,14 +51,20 @@ class PollingMethods:
             if process: self.notify_result(data, q)
             self.save(data)
 
-    def ask_stopped_continuations(self):
+    def ask_stopped_continuations(self, submit=None):
         from owner_continuation import ask_stopped
         for path in self.state.glob('pr-lifecycle-*.json'):
             match = self._owner_api.re.fullmatch(r'pr-lifecycle-([1-9][0-9]*)\.json', path.name)
             if not match or path.is_symlink(): continue
-            try: ask_stopped(self.state, int(match[1]))
-            except (OSError, ValueError, KeyError, TypeError, self._owner_api.subprocess.SubprocessError):
-                self.audit('continue-ask-refused', pr=int(match[1]))
+            pr = int(match[1])
+            def run(pr=pr):
+                try: ask_stopped(self.state, pr)
+                except (OSError, ValueError, KeyError, TypeError, self._owner_api.subprocess.SubprocessError):
+                    self.audit('continue-ask-refused', pr=pr)
+            if submit is None:
+                run()
+            else:
+                submit(pr, run)
 
     def operation_pending(self, q):
         if q.get('status') in ('sending', 'sent', 'uncertain'): return False
@@ -102,6 +108,9 @@ class PollingMethods:
                 try: future.result()
                 except (OSError, ValueError, KeyError, TypeError, self._owner_api.subprocess.SubprocessError):
                     self.audit('refused', reason='operation-recovery')
+        if not self.futures and self.executor is not None:
+            self.executor.shutdown(wait=True)
+            self.executor = None
         with self._owner_api.locked(self.state/'.owner-telegram.lock'):
             data = self.load()
             from owner_telegram_parts import correction
@@ -110,17 +119,25 @@ class PollingMethods:
                        if q.get('status') == 'recording' or self.operation_pending(q)
                        or q.get('notification_pending') or q.get('result_notification_pending')
                        or (section == 'questions' and correction.recovery_eligible(self, q))]
-        if targets and self.executor is None:
-            self.executor = self._owner_api.ThreadPoolExecutor(max_workers=4, thread_name_prefix='owner-operation')
+        selected = []
         for target in targets:
-            if target not in self.futures:
-                self.futures[target] = self.executor.submit(self.run_operation, *target)
-        if wait and self.executor:
-            try:
-                for future in self.futures.values(): future.result()
-            finally:
-                self.executor.shutdown(wait=True)
-                self.executor = None; self.futures = {}
+            if target not in self.futures and len(self.futures) < 64:
+                if self.executor is None:
+                    self.executor = self._owner_api.ThreadPoolExecutor(
+                        max_workers=64, thread_name_prefix='owner-operation')
+                future = self.executor.submit(self.run_operation, *target)
+                self.futures[target] = future
+                selected.append(future)
+        if wait:
+            for future in selected:
+                future.result()
+            for target, future in list(self.futures.items()):
+                if future in selected:
+                    del self.futures[target]
+        if not self.futures and self.executor is not None:
+            self.executor.shutdown(wait=True)
+            self.executor = None
+        return selected
 
     def poll_once(self, *, wait=True):
         self.connect()
@@ -145,10 +162,47 @@ class PollingMethods:
                 # Inventory failures do not establish that a legacy scope
                 # receipt exists. Per-receipt refusals are audited by adopt().
                 pass
-        self.dispatch_operations(wait=wait)
         from owner_telegram_parts.clarification import dispatch
-        dispatch(self)
-        self.ask_stopped_continuations()
+        selected = list(self.dispatch_operations(wait=False))
+
+        def reap():
+            for key, future in list(self.futures.items()):
+                if future.done():
+                    del self.futures[key]
+                    try: future.result()
+                    except (OSError, ValueError, KeyError, TypeError,
+                            self._owner_api.subprocess.SubprocessError):
+                        self.audit('refused', reason='operation-recovery')
+            if not self.futures and self.executor is not None:
+                self.executor.shutdown(wait=True)
+                self.executor = None
+
+        def submit(key, callback):
+            reap()
+            if key in self.futures or len(self.futures) >= 64:
+                return
+            if self.executor is None:
+                self.executor = self._owner_api.ThreadPoolExecutor(
+                    max_workers=64, thread_name_prefix='owner-operation')
+            future = self.executor.submit(callback)
+            self.futures[key] = future
+            selected.append(future)
+
+        def submit_stopped(pr, callback):
+            submit(('ask-stopped', pr), callback)
+
+        if wait:
+            submit(('clarification',), lambda: dispatch(self))
+        else:
+            dispatch(self)
+        self.ask_stopped_continuations(submit=submit_stopped)
+        if wait:
+            for future in selected:
+                future.result()
+            for key, future in list(self.futures.items()):
+                if future in selected:
+                    del self.futures[key]
+            reap()
 
     def receive_updates(self, updates):
         data = self.load()

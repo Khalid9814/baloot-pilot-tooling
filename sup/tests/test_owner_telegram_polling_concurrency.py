@@ -1,0 +1,259 @@
+"""Concurrency contracts for the Telegram polling entry point."""
+import threading
+import unittest
+from unittest.mock import patch
+
+from sup.tests import test_owner_telegram as fixture
+import owner_telegram as tg
+
+
+class PollingConcurrency(unittest.TestCase):
+    def setUp(self):
+        self.f = fixture.Telegram()
+        self.f.setUp()
+        self.addCleanup(self.f.doCleanups)
+
+    def add_pending(self, key):
+        data = self.f.bridge.load()
+        data['questions'][key] = {
+            'status': 'pending',
+            'completion_pending': True,
+            'chat_id': 123,
+        }
+        self.f.bridge.save(data)
+
+    def cleanup_executor(self):
+        bridge = self.f.bridge
+        if bridge.executor is not None:
+            bridge.executor.shutdown(wait=True)
+            bridge.executor = None
+
+    def test_single_bridge_intake_advances_while_operation_is_blocked(self):
+        request = self.f.scope_request()
+        entered = threading.Event()
+        release = threading.Event()
+        first_call = threading.Event()
+
+        def blocked(*_):
+            if not first_call.is_set():
+                first_call.set()
+                entered.set()
+                self.assertTrue(release.wait(5))
+
+        with patch.object(tg.Bridge, 'unhold', side_effect=blocked):
+            self.f.transport.updates = [self.f.update(request)]
+            self.f.bridge.poll_once(wait=False)
+            self.assertTrue(entered.wait(5))
+            self.f.question = 'Authorize same Bridge follow-up?'
+            next_request = self.f.bridge.ask('FOLLOW-UP', self.f.question)
+            self.f.transport.updates = [self.f.update(next_request, n=11)]
+            self.f.bridge.poll_once(wait=True)
+            saved = self.f.bridge.load()
+            self.assertEqual(saved['offset'], 12)
+            self.assertIn('cb11', saved['callback_acks'])
+            self.assertEqual(saved['questions'][next_request['id']]['status'], 'answered')
+        release.set()
+        self.cleanup_executor()
+
+    def test_fifth_pr_operation_runs_while_first_four_are_blocked(self):
+        entered = [threading.Event() for _ in range(5)]
+        release = threading.Event()
+
+        def complete(section, key):
+            index = int(key[1:]) - 1
+            if index < 4:
+                entered[index].set()
+                self.assertTrue(release.wait(5))
+            data = self.f.bridge.load()
+            data.setdefault('completed_targets', []).append((section, key))
+            self.f.bridge.save(data)
+            entered[index].set()
+
+        for index in range(1, 6):
+            self.add_pending(f'p{index}')
+        try:
+            with patch.object(tg.Bridge, 'run_operation', side_effect=complete):
+                self.f.bridge.dispatch_operations(wait=False)
+                for event in entered[:4]:
+                    self.assertTrue(event.wait(5))
+                self.assertTrue(entered[4].wait(5))
+                self.assertIn(['questions', 'p5'], self.f.bridge.load()['completed_targets'])
+        finally:
+            release.set()
+            self.cleanup_executor()
+
+    def test_blocked_stopped_continuation_does_not_block_other_pr_or_intake(self):
+        from pr_lifecycle import save
+        first_entered = threading.Event()
+        second_finished = threading.Event()
+        operation_finished = threading.Event()
+        release = threading.Event()
+
+        for pr in (1, 2):
+            save(self.f.state / f'pr-lifecycle-{pr}.json', {'stopped': True})
+
+        def ask(_state, pr):
+            if pr == 1:
+                first_entered.set()
+                self.assertTrue(release.wait(5))
+            else:
+                second_finished.set()
+
+        request = self.f.request()
+        self.f.transport.updates = [self.f.update(request)]
+        original_operation = tg.Bridge.run_operation
+
+        def complete_operation(section, key):
+            original_operation(self.f.bridge, section, key)
+            operation_finished.set()
+
+        try:
+            with patch('owner_continuation.ask_stopped', side_effect=ask), \
+                    patch.object(tg.Bridge, 'run_operation', side_effect=complete_operation):
+                self.f.bridge.poll_once(wait=False)
+                self.assertTrue(first_entered.wait(5))
+                self.assertTrue(second_finished.wait(5))
+                self.assertTrue(operation_finished.wait(5))
+                saved = self.f.bridge.load()
+                self.assertEqual(saved['offset'], 11)
+                self.assertIn('cb10', saved['callback_acks'])
+                self.assertEqual(saved['questions'][request['id']]['status'], 'answered')
+        finally:
+            release.set()
+            self.cleanup_executor()
+
+    def test_wait_false_runs_clarification_dispatch_on_calling_thread(self):
+        from owner_telegram_parts import clarification
+        caller = threading.get_ident()
+        observed = []
+        self.f.transport.updates = []
+        with patch.object(clarification, 'dispatch', side_effect=lambda _: observed.append(threading.get_ident())) as send:
+            self.f.bridge.poll_once(wait=False)
+        self.assertEqual(observed, [caller])
+        send.assert_called_once()
+
+    def test_wait_true_does_not_join_unrelated_blocked_future(self):
+        entered = threading.Event()
+        release = threading.Event()
+        second_finished = threading.Event()
+
+        def complete(_section, key):
+            if key == 'first':
+                entered.set()
+                self.assertTrue(release.wait(5))
+            else:
+                second_finished.set()
+
+        self.add_pending('first')
+        self.add_pending('second')
+        try:
+            with patch.object(tg.Bridge, 'run_operation', side_effect=complete):
+                self.f.bridge.dispatch_operations(wait=False)
+                self.assertTrue(entered.wait(5))
+                self.f.bridge.poll_once(wait=True)
+                self.assertTrue(second_finished.is_set())
+                self.assertFalse(release.is_set())
+                self.assertIn(('questions', 'first'), self.f.bridge.futures)
+        finally:
+            release.set()
+            self.cleanup_executor()
+
+    def test_wait_true_drains_its_selected_work(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def complete(section, key):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            data = self.f.bridge.load()
+            data.setdefault('completed_targets', []).append((section, key))
+            self.f.bridge.save(data)
+
+        self.add_pending('selected')
+        errors = []
+        returned = threading.Event()
+
+        def poll():
+            try:
+                self.f.bridge.poll_once(wait=True)
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                returned.set()
+
+        with patch.object(tg.Bridge, 'run_operation', side_effect=complete):
+            thread = threading.Thread(target=poll)
+            thread.start()
+            self.assertTrue(entered.wait(5))
+            self.assertTrue(thread.is_alive())
+            self.assertFalse(returned.wait(0.2))
+            release.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(self.f.bridge.load()['completed_targets'], [['questions', 'selected']])
+
+    def test_wait_true_joins_clarification_and_continuation_tasks(self):
+        from pr_lifecycle import save
+        from owner_telegram_parts import clarification
+        clarification_entered = threading.Event()
+        continuation_entered = threading.Event()
+        release = threading.Event()
+        save(self.f.state / 'pr-lifecycle-2.json', {'stopped': True})
+
+        def blocked(event, *_):
+            event.set()
+            self.assertTrue(release.wait(5))
+
+        errors = []
+
+        def poll():
+            try:
+                self.f.bridge.poll_once(wait=True)
+            except BaseException as error:
+                errors.append(error)
+
+        with patch.object(clarification, 'dispatch',
+                          side_effect=lambda bridge: blocked(clarification_entered, bridge)), \
+                patch('owner_continuation.ask_stopped',
+                      side_effect=lambda state, pr: blocked(continuation_entered, state, pr)):
+            thread = threading.Thread(target=poll)
+            thread.start()
+            self.assertTrue(clarification_entered.wait(5))
+            self.assertTrue(continuation_entered.wait(5))
+            self.assertTrue(thread.is_alive())
+            release.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertIsNone(self.f.bridge.executor)
+
+    def test_per_target_worker_ceiling_defers_excess_targets(self):
+        for index in range(65):
+            self.add_pending(f't{index}')
+        entered = threading.Event()
+        release = threading.Event()
+
+        def blocked(*_):
+            entered.set()
+            self.assertTrue(release.wait(5))
+
+        try:
+            with patch.object(tg.Bridge, 'run_operation', side_effect=blocked):
+                self.f.bridge.dispatch_operations(wait=False)
+                self.assertTrue(entered.wait(5))
+                self.assertEqual(len(self.f.bridge.futures), 64)
+                deferred = next(
+                    key for key in (f't{index}' for index in range(65))
+                    if ('questions', key) not in self.f.bridge.futures)
+                self.assertTrue(self.f.bridge.load()['questions'][deferred]['completion_pending'])
+                self.assertIsNotNone(self.f.bridge.executor)
+                self.f.bridge.dispatch_operations(wait=False)
+                self.assertEqual(len(self.f.bridge.futures), 64)
+        finally:
+            release.set()
+            self.cleanup_executor()
+
+
+if __name__ == '__main__':
+    unittest.main()

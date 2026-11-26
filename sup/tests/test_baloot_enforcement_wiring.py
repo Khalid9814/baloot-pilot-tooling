@@ -12,6 +12,8 @@ sha=lambda raw:hashlib.sha256(raw).hexdigest()
 
 class EnforcementWiring(unittest.TestCase):
     setUp=original.CurrentBalootWiring.setUp
+    restore_chained_baseline=original.CurrentBalootWiring.restore_chained_baseline
+    _save_generic_and_repin=original.CurrentBalootWiring._save_generic_and_repin
     row=original.CurrentBalootWiring.row
     save_row=original.CurrentBalootWiring.save_row
     repin_current=original.CurrentBalootWiring.repin_current

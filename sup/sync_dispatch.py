@@ -24,6 +24,202 @@ import sys
 MAX_RUNTIME_LOG_BYTES = 8 * 1024 * 1024
 MAX_RUNTIME_JSON_BYTES = 1 * 1024 * 1024
 
+EXACT_SAVE_PY = '''import argparse
+import fcntl
+import json
+# LIBRARY_ADMISSION: shape | jsonschema@4.10.3 | Draft202012Validator.validate | docs 2026-11-26 | sync_dispatch.py
+# LIBRARY_ADMISSION: argv grammar | argparse@3.12 | ArgumentParser(exit_on_error=False), add_argument(type=) |
+#     Python 3.12 argparse docs checked 2026-11-25 | sup/sync_dispatch.py
+# LIBRARY_ADMISSION: token grammar | re@3.12 | re.fullmatch |
+#     Python 3.12 re docs checked 2026-11-25 | sup/sync_dispatch.py
+# LIBRARY_ADMISSION: duplicate keys | json@3.12 | loads/object_pairs_hook |
+#     Python 3.12 json docs checked 2026-11-25 | sup/sync_dispatch.py
+import jsonschema
+import os
+from pathlib import Path
+import sys
+from pr_lifecycle import save
+from state_generation import state_root, checked_member
+from sync_result import transported, validate_central_exception
+
+class Arguments(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
+
+def checked(pattern, message):
+    def validate(value):
+        import re
+        if re.fullmatch(pattern, value):
+            return value
+        raise argparse.ArgumentTypeError(message)
+    return validate
+
+parser = Arguments(exit_on_error=False)
+parser.add_argument('pr', type=checked(r'[1-9][0-9]*', 'invalid PR'))
+parser.add_argument('revision', type=checked(r'[0-9a-f]{64}', 'invalid revision'))
+parser.add_argument('generation', type=checked(r'[0-9a-f]{64}', 'invalid generation'))
+try:
+    args = parser.parse_args()
+except argparse.ArgumentError as error:
+    raise ValueError(str(error)) from error
+except SystemExit as error:
+    raise ValueError('invalid exact sync receipt arguments') from error
+data = sys.stdin.buffer.read(1024 * 1024 + 1)
+if len(data) > 1024 * 1024:
+    raise ValueError('sync receipt exceeds byte limit')
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate JSON key')
+        result[key] = value
+    return result
+row = json.loads(data.decode('utf-8'), object_pairs_hook=unique_object)
+receipt_schema = {
+    'type': 'object',
+    'required': ['version', 'attempt', 'status', 'transport', 'converged', 'deferred_names',
+                 'unresolved_prs', 'installation', 'observed_hashes', 'observed',
+                 'code_generation', 'state_revision', 'pr_revisions', 'reason'],
+    'properties': {
+        'version': {'const': 1},
+        'attempt': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'},
+        'status': {'enum': ['ok', 'deferred', 'expected-quarantine']},
+        'transport': {'enum': ['complete']},
+        'converged': {'type': 'boolean'},
+        'deferred_names': {'type': 'array', 'items': {'type': 'string'}},
+        'unresolved_prs': {'type': 'array', 'items': {'type': 'string'}},
+        'installation': {'type': 'object'},
+        'observed_hashes': {'type': 'object'},
+        'observed': {'type': 'number'},
+        'code_generation': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        'state_revision': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        'pr_revisions': {
+            'type': 'object',
+            'propertyNames': {'pattern': '^[1-9][0-9]*$'},
+            'additionalProperties': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        },
+        'reason': {'type': 'string'},
+        'expected_quarantines': {
+            'type': 'object',
+            'propertyNames': {'pattern': '^[1-9][0-9]*$'},
+            'additionalProperties': {
+                'type': 'object',
+                'required': ['version', 'pr', 'basis', 'hold_sha256', 'worker_hashes', 'central_hashes'],
+                'properties': {
+                    'version': {'const': 1},
+                    'pr': {'type': 'string', 'pattern': '^[1-9][0-9]*$'},
+                    'basis': {'const': 'central-owner-hold'},
+                    'hold_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                    'worker_hashes': {
+                        'type': 'object',
+                        'additionalProperties': {
+                            'anyOf': [
+                                {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                                {'type': 'null'},
+                            ],
+                        },
+                    },
+                    'central_hashes': {
+                        'type': 'object',
+                        'additionalProperties': {
+                            'anyOf': [
+                                {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                                {'type': 'null'},
+                            ],
+                        },
+                    },
+                },
+                'additionalProperties': False,
+            },
+        },
+        'pr': {'anyOf': [{'type': 'string', 'pattern': '^[1-9][0-9]*$'}, {'type': 'null'}]},
+        'requested_revision': {
+            'anyOf': [{'type': 'string', 'pattern': '^[0-9a-f]{64}$'}, {'type': 'null'}],
+        },
+        'previous': {'type': 'string', 'pattern': '^(|[0-9a-f]{64})$'},
+        'supersedes': {'type': 'array', 'items': {'type': 'string'}},
+        'overflow_resolves': {'type': 'array', 'items': {'type': 'string'}},
+        'chain_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        'history': {
+            'type': 'object',
+            'required': ['version', 'rows'],
+            'properties': {
+                'version': {'const': 1},
+                'rows': {
+                    'type': 'array',
+                    'items': {
+                        'type': 'object',
+                        'required': ['attempt', 'reason', 'previous', 'chain_sha256'],
+                        'properties': {
+                            'attempt': {'type': 'string'},
+                            'kind': {'enum': ['legacy', 'periodic', 'pr', 'overflow']},
+                            'status': {'enum': ['failed', 'deferred', 'ok', 'expected-quarantine']},
+                            'reason': {'type': 'string'},
+                            'pr': {
+                                'anyOf': [{'type': 'string', 'pattern': '^[1-9][0-9]*$'}, {'type': 'null'}],
+                            },
+                            'requested_revision': {
+                                'anyOf': [{'type': 'string', 'pattern': '^[0-9a-f]{64}$'}, {'type': 'null'}],
+                            },
+                            'supersedes': {'type': 'array', 'items': {'type': 'string'}},
+                            'omitted_failures': {
+                                'type': 'array',
+                                'items': {
+                                    'type': 'object',
+                                    'required': ['attempt', 'pr', 'requested_revision'],
+                                    'properties': {
+                                        'attempt': {'type': 'string'},
+                                        'kind': {'enum': ['legacy', 'periodic', 'pr']},
+                                        'pr': {
+                                            'anyOf': [
+                                                {'type': 'string', 'pattern': '^[1-9][0-9]*$'},
+                                                {'type': 'null'},
+                                            ],
+                                        },
+                                        'requested_revision': {
+                                            'anyOf': [
+                                                {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                                                {'type': 'null'},
+                                            ],
+                                        },
+                                    },
+                                    'additionalProperties': False,
+                                },
+                            },
+                            'coverage_required': {'type': 'boolean'},
+                            'previous': {'type': 'string', 'pattern': '^(|[0-9a-f]{64})$'},
+                            'chain_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                        },
+                        'additionalProperties': False,
+                    },
+                },
+            },
+            'additionalProperties': False,
+        },
+    },
+    'additionalProperties': False,
+}
+try:
+    jsonschema.Draft202012Validator(receipt_schema).validate(row)
+except jsonschema.ValidationError as error:
+    raise ValueError('invalid sync receipt') from error
+if row['code_generation'] != args.generation:
+    raise ValueError('sync receipt differs from exact request')
+pr_revisions = row['pr_revisions']
+if pr_revisions.get(args.pr) != args.revision:
+    raise ValueError('sync receipt differs from exact request')
+if not transported(row, args.generation):
+    raise ValueError('invalid transported sync receipt')
+root = Path('/home/khalid/work')
+state = state_root(os.environ.get('BALOOT_STATE', str(root / 'baloot-autopilot3/baloot-state')))
+with checked_member(state, state / '.claimlock.mutex', 'state mutex').open('a') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    if row['status'] == 'expected-quarantine':
+        validate_central_exception(state, row)
+    save(checked_member(state, state / 'sync-result.json', 'sync result'), row)
+print('SYNC-RESULT-SAVED')
+'''
+
 
 def _unique_object(pairs):
     result = {}
@@ -92,6 +288,15 @@ def dispatch(command):
             if not permitted:raise ValueError('unreviewed remote sync payload operation')
             sys.argv=['sync-remote',*words[3:]]
             exec(compile(words[2],'<reviewed cmdlink sync>','exec'),{'__name__':'__main__'})
+            return 0
+        if words[2] == EXACT_SAVE_PY:
+            if len(words) != 6:
+                raise ValueError('invalid exact sync receipt arguments')
+            sys.argv = ['-c', *words[3:]]
+            try:
+                exec(compile(EXACT_SAVE_PY, '<reviewed exact sync save>', 'exec'), {'__name__': '__main__'})
+            except SystemExit as error:
+                raise ValueError('invalid exact sync receipt arguments') from error
             return 0
         if 'from pr_lifecycle import save;save(Path(' in words[2]:
             # Result is data on stdin; never execute the submitted save program.

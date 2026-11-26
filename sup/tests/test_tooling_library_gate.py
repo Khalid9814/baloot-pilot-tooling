@@ -13,7 +13,7 @@
 # LIBRARY_ADMISSION: test temp dirs | Python 3.12 stdlib tempfile | TemporaryDirectory |
 #   Python 3.12 Library Reference, tempfile, checked 2026-11-26 |
 #   sup/tests/test_tooling_library_gate.py |
-# LIBRARY_ADMISSION: test processes | Python 3.12 stdlib subprocess | run, PIPE |
+# LIBRARY_ADMISSION: test processes | Python 3.12 stdlib subprocess, sys | run, PIPE, executable |
 #   Python 3.12 Library Reference, subprocess, checked 2026-11-26 |
 #   sup/tests/test_tooling_library_gate.py |
 # LIBRARY_ADMISSION: assertions | Python 3.12 stdlib unittest | TestCase, subTest, mock.patch |
@@ -23,6 +23,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -72,6 +73,18 @@ class LibraryGateTests(unittest.TestCase):
     def check_import(self, base, changed):
         tree = self.git('write-tree').decode().strip()
         return GATE.check_imports(self.root, base, tree, changed)
+
+    def test_shell_admission_script_entry_runs_every_action_argv(self):
+        script = ROOT / 'sup' / 'engine' / 'tooling_admission.py'
+        result = subprocess.run(
+            [sys.executable, '-I', '-B', str(script), 'schema'],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Sole no-generic-logic row', result.stdout)
 
     def test_publication_gate_rejects_new_unknown_import(self):
         base = self.commit({'module.py': 'value = 1\n'})

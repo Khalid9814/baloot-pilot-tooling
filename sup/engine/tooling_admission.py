@@ -428,10 +428,6 @@ def _validate_admission_section_size(
     return size
 
 
-if __name__ == '__main__':
-    raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))
-
-
 def planner_schema():
     library_format = ' | '.join(f'<{field}>' for field in LIBRARY_ROW_FIELDS)
     exception_format = EXCEPTION_ROW_FIELDS[0] + ' | ' + ' | '.join(
@@ -450,3 +446,7 @@ def planner_schema():
         f'- Sole no-generic-logic row: {none_format}\n'
         '  Example: none | no generic logic is added'
     )
+
+
+if __name__ == '__main__':
+    raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))

@@ -48,7 +48,7 @@
     "sup/prep/journal.py": "d5a9b75a8747017ad9edc73456e42f4d899015c872fce55433c10325ebc2c516",
     "sup/review_batch/sources.py": "4b085edaa2a23d0d4758a66921c8ddc2f6725b74d54c0325a06ad6dfc66e08c0",
     "sup/review_batch/findings.py": "f5ec926db9c580b619c91bbb2a40c3709c3be3130f1cd29a2bdd4cdcb2e18e01",
-    "sup/claim_outcomes/__init__.py": "d1ceff78b343ed52eff140deb80e8d59a0f65890d4a48efce524d944c7f54388",
+    "sup/claim_outcomes/__init__.py": "87efafca129e05521e99026601c06c35b061cc0049c26a8f9a83324f18b8c0d9",
     "sup/claim.sh": "b13637d9165a84d83f561a7607c23807153a6a9c93fbdec20678df5869ffa6c7",
     "sup/claim_identity.py": "b00cf13aa57cae4f38fb460137d82878a1cf0e5784b4653a1cd59654d1868084"
   },

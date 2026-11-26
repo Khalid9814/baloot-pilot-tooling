@@ -126,6 +126,31 @@ class LibraryGateTests(unittest.TestCase):
                      'sup/nochange_preflight.py': 'value = 1\n'})
         self.check_import(base, self.changed(['sup/author_selfcheck.py']))
 
+    def test_namespace_package_importfrom_members_are_first_party(self):
+        base = self.commit({'sup/tests/check.py': ''})
+        self.commit({
+            'sup/tests/check.py': (
+                'from sup.engine import diff_size\n'
+                'from sup import lesson_index\n'),
+            'sup/engine/diff_size.py': 'value = 1\n',
+            'sup/lesson_index.py': 'value = 1\n',
+        })
+        self.check_import(base, self.changed(['sup/tests/check.py']))
+
+    def test_namespace_package_unknown_member_and_module_refuse(self):
+        base = self.commit({'sup/engine/existing.py': 'value = 1\n',
+                            'sup/tests/check.py': ''})
+        cases = [
+            ('from sup.engine import missing_member\n', 'sup.engine.missing_member'),
+            ('import sup.engine.missing_module\n', 'sup.engine.missing_module'),
+        ]
+        for source, unknown in cases:
+            with self.subTest(unknown=unknown):
+                self.commit({'sup/tests/check.py': source,
+                             'sup/engine/existing.py': 'value = 1\n'})
+                with self.assertRaisesRegex(ValueError, 'unapproved import'):
+                    self.check_import(base, self.changed(['sup/tests/check.py']))
+
     def test_sup_rooted_import_from_tests_is_first_party(self):
         base = self.commit({'sup/tests/check.py': ''})
         self.commit({'sup/tests/check.py': 'import existing_helper\n',
@@ -347,6 +372,27 @@ class LibraryGateTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
                 with self.assertRaisesRegex(ValueError, '300 characters'):
                     GATE.bind_plan(ip, pp)
+
+    def test_escaped_pipe_survives_full_planner_validation_path(self):
+        from sup.tests.test_tooling_library_admission import pilot
+
+        table_row = ['API', 'ast (stdlib)', r'ast.parse\|ast.walk', 'sup/x.py']
+        raw_row = r'API | ast | ast.parse\|ast.walk | receipt | sup/x.py'
+        raw_plan = {
+            'files': ['sup/x.py'],
+            'approach': 'reuse existing parser',
+            'reuse': 'ast',
+            'tests': ['planner validation'],
+            'library_admission': [raw_row],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            issue_path = Path(temp) / 'issue.md'
+            plan_path = Path(temp) / 'plan.json'
+            issue_path.write_text(issue([table_row]), encoding='utf-8')
+            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+                normalized = pilot.normalize(raw_plan, ['sup/x.py'])
+                plan_path.write_text(json.dumps(normalized), encoding='utf-8')
+                GATE.bind_plan(issue_path, plan_path)
 
     def test_stdlib_table_provider_maps_to_bare_plan_module(self):
         row = ['AST', 'ast (stdlib)', 'ast.parse', 'sup/x.py']

@@ -47,6 +47,9 @@
 # LIBRARY_ADMISSION: safe text | repo tooling_admission.py | _neutralize |
 #   source receipt origin/main 5b051c58, checked 2026-11-26 |
 #   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: row normalization | repo tooling_admission.py | normalize_admission_row |
+#   source receipt current candidate, checked 2026-11-26 |
+#   sup/engine/library_gate.py |
 import ast
 import importlib.util
 import json
@@ -123,9 +126,8 @@ def _required_section(body):
         elif token.type == 'tr_open':
             current = []
         elif token.type == 'inline' and current is not None:
-            value = token.content.replace('`', "'").replace('\\|', 'LIBGATE_ESCAPED_PIPE')
-            value = value.replace('|', 'LIBGATE_ESCAPED_PIPE')
-            value = admission._neutralize(value, 10000).strip()
+            value = token.content.replace('`', "'").replace('|', 'LIBGATE_ESCAPED_PIPE')
+            value = admission.normalize_admission_row(value)
             current.append(value)
         elif token.type == 'tr_close' and current is not None:
             rows.append(current)
@@ -169,11 +171,6 @@ def _dotted_identifier(value):
     return bool(parts) and all(part.isidentifier() for part in parts)
 
 
-def _normalize(value):
-    clean = str(value).replace('\\|', 'LIBGATE_ESCAPED_PIPE')
-    return _admission()._neutralize(clean, 10000).strip()
-
-
 def validate_issue(path):
     if os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') != '1':
         return 0
@@ -195,7 +192,7 @@ def bind_plan(issue_path, plan_path):
         raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
     used = set()
     for raw in rows:
-        clean = _normalize(raw)
+        clean = _admission().normalize_admission_row(raw)
         if len(clean) > 300:
             raise ValueError('DEPENDENCY_REQUEST: normalized library admission row exceeds 300 characters')
         fields = [part.strip() for part in clean.split('|')]
@@ -258,20 +255,35 @@ def _imports(source, path):
     names = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            names.extend(alias.name for alias in node.names)
+            names.extend((alias.name, ()) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            names.append('.' * node.level + (node.module or ''))
+            module = '.' * node.level + (node.module or '')
+            members = tuple(alias.name for alias in node.names if alias.name != '*')
+            names.append((module, members))
     return names
 
 
-def _module_path(root, source_path, name, checked):
+def _module_locations(source_path, name):
     dotted = name.replace('.', '/')
     directories = [str(PurePosixPath(source_path).parent), '.', 'sup', 'sup/engine']
     for directory in dict.fromkeys(directories):
         prefix = '' if directory == '.' else directory + '/'
-        for candidate in (prefix + dotted + '.py', prefix + dotted + '/__init__.py'):
-            if candidate in checked:
-                return True
+        yield prefix + dotted
+
+
+def _module_path(root, source_path, name, checked):
+    for location in _module_locations(source_path, name):
+        if (location + '.py' in checked or location + '/__init__.py' in checked
+                or any(path.startswith(location + '/') for path in checked)):
+            return True
+    return False
+
+
+def _namespace_package(source_path, name, checked):
+    for location in _module_locations(source_path, name):
+        if (location + '/__init__.py' not in checked
+                and any(path.startswith(location + '/') for path in checked)):
+            return True
     return False
 
 
@@ -309,12 +321,19 @@ def check_imports(root, base, checked_tree, changed_file):
                 remaining.remove(name)
             else:
                 added.append(name)
-        for name in added:
+        for name, members in added:
             if name.startswith('.'):
                 raise ValueError(f'DEPENDENCY_REQUEST: unresolved relative import {name} in {path}')
             top = name.split('.', 1)[0]
-            if top not in admitted and not _module_path(root, path, name, checked):
+            first_party = _module_path(root, path, name, checked)
+            if top not in admitted and not first_party:
                 raise ValueError(f'DEPENDENCY_REQUEST: unapproved import {name} in {path}')
+            if top not in admitted and first_party and _namespace_package(path, name, checked):
+                for member in members:
+                    child = f'{name}.{member}'
+                    if not _module_path(root, path, child, checked):
+                        raise ValueError(
+                            f'DEPENDENCY_REQUEST: unapproved import {child} in {path}')
     return 0
 
 

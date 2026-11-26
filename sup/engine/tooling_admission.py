@@ -1,8 +1,8 @@
 """Library admission validation and publication helpers for the tooling pilot."""
-# LIBRARY_ADMISSION: JSON | Python 3.12 stdlib json | json.loads, json.dumps |
+# LIBRARY_ADMISSION: JSON | Python 3.12 stdlib json | json.loads |
 #   Python 3.12 Library Reference, json, checked 2026-11-26 |
 #   sup/engine/tooling_admission.py |
-# LIBRARY_ADMISSION: regex | Python 3.12 stdlib re | compile, sub, fullmatch, match |
+# LIBRARY_ADMISSION: regex | Python 3.12 stdlib re | compile, sub |
 #   Python 3.12 Library Reference, re, checked 2026-11-26 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: environment | Python 3.12 stdlib os | environ.get |
@@ -34,6 +34,9 @@
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: safe text | repo tooling_admission.py | _neutralize |
 #   source receipt origin/main 5b051c58, checked 2026-11-26 |
+#   sup/engine/tooling_admission.py |
+# LIBRARY_ADMISSION: row normalization | repo tooling_admission.py | normalize_admission_row |
+#   source receipt current candidate, checked 2026-11-26 |
 #   sup/engine/tooling_admission.py |
 import importlib.util
 import json
@@ -121,6 +124,12 @@ def _neutralize(value, limit):
     return text
 
 
+def normalize_admission_row(value, limit=10000):
+    """Normalize escaped table pipes before admission fields are split."""
+    clean = str(value).replace('\\|', 'LIBGATE_ESCAPED_PIPE')
+    return _neutralize(clean, limit).strip()
+
+
 def _parse_admission(rows):
     """Return neutralized canonical rows and validate their stored form."""
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ITEMS:
@@ -133,7 +142,8 @@ def _parse_admission(rows):
                 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in row)
                 or '`' in row):
             raise ValueError('plan library admission malformed')
-        clean = _neutralize(row, len(row) if opted_in else 300)
+        limit = len(row) + row.count('\\|') * len('LIBGATE_ESCAPED_PIPE')
+        clean = normalize_admission_row(row, limit)
         if opted_in and len(clean) > 300:
             raise ValueError('DEPENDENCY_REQUEST: normalized library admission row exceeds 300 characters')
         if (len(clean) > 300
@@ -416,6 +426,10 @@ def _validate_admission_section_size(
     if size > MAX_ADMISSION_SECTION:
         raise ValueError(error)
     return size
+
+
+if __name__ == '__main__':
+    raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))
 
 
 def planner_schema():

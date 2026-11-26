@@ -50,6 +50,15 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def assert_no_imported_database_rows(self):
+        database = self.state / "claim-outcomes.sqlite3"
+        self.assertTrue(database.exists(), "failed initialization deleted its database")
+        with sqlite3.connect(database) as connection:
+            tables = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='outcomes'"
+            ).fetchall()
+        self.assertEqual(tables, [])
+
     def test_upsert_preserves_omitted_fields_and_uses_sqlite_only(self):
         first = record(self.state, 41, "claim", "one", outcome="busy-lease", delivery="pending", stderr="diagnostic")
         second = record(self.state, 41, "claim", "one", delivery="delivered")
@@ -122,7 +131,7 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
         source.write_text(json.dumps({"pr": 41, "operation": "claim"}))
         with self.assertRaises(Exception):
             pending(self.state)
-        self.assertFalse((self.state / "claim-outcomes.sqlite3").exists())
+        self.assert_no_imported_database_rows()
         self.assertTrue(source.exists())
 
     def test_symlinked_legacy_row_refuses_without_import(self):
@@ -136,8 +145,26 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
         (legacy / "link.json").symlink_to(target)
         with self.assertRaises(OSError):
             pending(self.state)
-        self.assertFalse((self.state / "claim-outcomes.sqlite3").exists())
+        self.assert_no_imported_database_rows()
         self.assertTrue(target.exists())
+
+    def test_legacy_source_vanishing_after_glob_is_skipped(self):
+        legacy = self.state / "claim-outcomes"
+        legacy.mkdir()
+        source = legacy / "vanishing.json"
+        source.write_text("{}")
+        original_glob = Path.glob
+
+        def remove_after_glob(path, pattern):
+            matches = list(original_glob(path, pattern))
+            if path == legacy and pattern == "*.json":
+                source.unlink()
+            return matches
+
+        with patch.object(Path, "glob", remove_after_glob):
+            self.assertEqual(pending(self.state), [])
+        self.assertFalse(source.exists())
+        self.assertTrue((self.state / "claim-outcomes.sqlite3").exists())
 
     def test_legacy_duplicate_keys_refuse_without_partial_import(self):
         legacy = self.state / "claim-outcomes"
@@ -152,7 +179,7 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
         source.write_text(row[:-1] + ',"delivery":"pending","delivery":"delivered"}')
         with self.assertRaisesRegex(ValueError, "duplicate"):
             pending(self.state)
-        self.assertFalse((self.state / "claim-outcomes.sqlite3").exists())
+        self.assert_no_imported_database_rows()
         self.assertTrue(source.exists())
 
     def test_concurrent_writers_serialize_with_begin_immediate(self):
@@ -327,6 +354,59 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
         self.assertFalse(imported_source.exists(), "imported legacy source was not cleaned up")
         self.assertTrue(late_source.exists(), "unimported legacy source was deleted")
 
+    def test_late_symlink_failure_preserves_concurrent_first_commit(self):
+        legacy = self.state / "claim-outcomes"
+        legacy.mkdir()
+        source = legacy / "late.json"
+        target = self.state / "target.json"
+        target.write_text("{}")
+        original_legacy = claim_outcomes._legacy
+        original_connect = _connect
+        calls = 0
+        legacy_calls = 0
+        state = self.state
+
+        class CommitAfterRollback:
+            def __init__(self, connection):
+                self.connection = connection
+
+            def execute(self, statement, parameters=()):
+                return self.connection.execute(statement, parameters)
+
+            def commit(self):
+                return self.connection.commit()
+
+            def rollback(self):
+                self.connection.rollback()
+                source.unlink(missing_ok=True)
+                record(state, 43, "claim", "concurrent", delivery="pending")
+
+            def close(self):
+                self.connection.close()
+
+        def connect(state):
+            nonlocal calls
+            calls += 1
+            connection = original_connect(state)
+            if calls == 1:
+                return CommitAfterRollback(connection)
+            return connection
+
+        def add_late_symlink(state):
+            nonlocal legacy_calls
+            legacy_calls += 1
+            if legacy_calls == 1:
+                source.symlink_to(target)
+            return original_legacy(state)
+
+        with patch("sup.claim_outcomes._connect", side_effect=connect):
+            with patch("sup.claim_outcomes._legacy", side_effect=add_late_symlink):
+                with self.assertRaises(OSError):
+                    pending(self.state)
+
+        self.assertFalse(source.exists())
+        self.assertEqual([row["pr"] for row in pending(self.state)], [43])
+
     def test_late_legacy_row_after_marker_is_preserved(self):
         record(self.state, 41, "claim", "one", delivery="pending")
         legacy = self.state / "claim-outcomes"
@@ -357,7 +437,7 @@ class ClaimOutcomeSQLiteTests(unittest.TestCase):
             (legacy / f"{index}.json").write_text(json.dumps(row))
         with self.assertRaisesRegex(ValueError, "conflicting legacy"):
             pending(self.state)
-        self.assertFalse((self.state / "claim-outcomes.sqlite3").exists())
+        self.assert_no_imported_database_rows()
         self.assertEqual(len(list(legacy.glob("*.json"))), 2)
 
     def test_import_marker_and_rows_commit_together(self):

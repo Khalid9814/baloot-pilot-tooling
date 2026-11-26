@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '30224a4d4d21abd1bc44dcd4920850543eb227b75461b5da858bd93d153e1f48':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '5a4379181a5fca2168297f033f2243f7827ad8e4092e70685b83f9ca13d9b460':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -578,3 +578,19 @@
 ++    fixpr=$cand
 ++    return 0
 ++  else
+++    local claim_status=$?
+++    if [ "$claim_status" = 75 ]; then
+++      fixpr=$cand
+++      log "PR #$cand claim cleanup release failed; stopping selection with lease tracked"
+++      return 75
+++    fi
+++  fi
+++  log "PR #$cand $(claim_outcome_description claim); trying the next"
+++  return 1
+++}
+++
+++claim_outcome_description() {
+++  case "${CLAIM_OUTCOME:-observation-failure}" in
+++    busy-lease) echo "$1 deferred: busy lease" ;;
+++    held-lease) echo "$1 deferred: lease held by another worker" ;;
+++    stopped-incident) echo "$1 refused: stopped incident requires owner disposition" ;;

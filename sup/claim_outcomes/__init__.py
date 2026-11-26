@@ -68,7 +68,10 @@ def _legacy(state):
     rows = []
     for source in sorted(root.glob("*.json")):
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
-        fd = os.open(source, flags)
+        try:
+            fd = os.open(source, flags)
+        except FileNotFoundError:
+            continue
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise ValueError("regular legacy outcome required")
@@ -92,9 +95,6 @@ def _legacy(state):
 
 
 def _initialize(state):
-    database_path = path_for(state)
-    database_existed = database_path.exists()
-    legacy_read_failed = False
     connection = _connect(state)
     imported_sources = []
     try:
@@ -108,11 +108,7 @@ def _initialize(state):
         )
         connection.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         imported = connection.execute("SELECT value FROM metadata WHERE key='legacy_import_v1'").fetchone()
-        try:
-            sources = _legacy(state)
-        except BaseException:
-            legacy_read_failed = True
-            raise
+        sources = _legacy(state)
         if imported is None:
             for source, row in sources:
                 connection.execute(
@@ -139,8 +135,6 @@ def _initialize(state):
         raise
     finally:
         connection.close()
-        if legacy_read_failed and not database_existed:
-            database_path.unlink(missing_ok=True)
     for source in imported_sources:
         source.unlink(missing_ok=True)
 

@@ -326,6 +326,7 @@ def read_worker_evidence(state,record,read_file=None,*,locked=False,check_public
             object_pairs_hook=_unique_json_object,parse_constant=_reject_json_constant)
         if not isinstance(checkpoint,dict) or not isinstance(checkpoint.get('head'),str):
             raise ValueError('owner checkpoint invalid')
+        chain_rows=owner.decode(chain)
         owner.verify(chain,rows,expected_head=checkpoint['head'])
         state=Path(state)
         if read_file is None:
@@ -355,7 +356,7 @@ def read_worker_evidence(state,record,read_file=None,*,locked=False,check_public
                 if (not isinstance(actual,bytes) or len(actual)>DECISION_BYTES or
                         actual!=_decode_owner_b64(encoded,DECISION_BYTES)):
                     raise ValueError('worker decision file differs')
-        return dict(record=record,rows=rows,receipts=decoded_receipts,
+        return dict(record=record,rows=rows,chain_rows=chain_rows,receipts=decoded_receipts,
             inventory_raw=inventory_raw,evidence_raw=sidecar_raw)
     except ImportError:
         raise

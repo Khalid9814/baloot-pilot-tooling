@@ -180,6 +180,27 @@ class WorkerOwnerEvidenceConsumer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '^worker owner evidence invalid$'):
             owner_channel.require(self.owner_block(rows), stale, state=self.state)
 
+    def test_reordered_post_seed_chain_accepts_transferred_approval(self):
+        self.fixture = prepare_owner_evidence(self.tasks, self.state, receipt_count=2)
+        self.record = self.snapshot()
+        chain, rows = self.owner_rows()
+        blocks = [(row[1], json.loads(row[4])) for row in rows]
+        blocks[-2:] = reversed(blocks[-2:])
+        reordered = chain.encode(chain.chain_rows(blocks))
+        self.fixture['chain'].write_text(reordered, encoding='utf-8')
+        reordered_rows = chain.decode(reordered)
+        inventory_rows = chain.inventory(
+            self.fixture['ledger'].read_text(encoding='utf-8'),
+            chain.seed_plan(reordered))
+        checkpoint = json.loads(self.fixture['checkpoint'].read_text(encoding='utf-8'))
+        checkpoint['head'] = reordered_rows[-1][3]
+        self.fixture['checkpoint'].write_text(json.dumps(checkpoint), encoding='utf-8')
+        chain.verify(reordered, inventory_rows, expected_head=checkpoint['head'])
+        self.record = self.snapshot()
+        self.install()
+        import owner_channel
+        owner_channel.require(self.owner_block(reordered_rows), reordered_rows, state=self.state)
+
     def test_later_revocation_supersedes_prior_worker_chain(self):
         self.install()
         import importlib.util

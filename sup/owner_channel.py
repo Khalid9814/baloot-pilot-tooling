@@ -160,7 +160,7 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
             record = dict(version=inventory.get('version'), generation=inventory.get('generation'),
                           files=inventory.get('files'), owner_evidence=evidence)
             validated = read_worker_evidence(root, record, read_file=read_file, locked=True)
-            if validated['rows'] != rows:
+            if validated['chain_rows'] != rows:
                 raise ValueError('worker owner evidence invalid')
             receipts = validated['receipts']
             def evidence_reader(path, missing=None):

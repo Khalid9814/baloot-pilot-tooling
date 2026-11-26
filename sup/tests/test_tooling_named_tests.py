@@ -158,13 +158,7 @@ class NamedTestParser(unittest.TestCase):
 class NamedTestDefinitions(unittest.TestCase):
     def definitions(self, source):
         classes = gate._class_index({'sup/tests/test_sample.py': source})
-        found = set()
-        for key in classes:
-            methods = gate._test_definitions(classes, key)
-            if methods is not None:
-                class_name = key.rpartition('.')[2]
-                found.update((class_name, name) for name in methods)
-        return found
+        return {(k.split('.')[-1], name) for k in classes for name in gate._test_definitions(classes, k) or {}}
 
     def test_unittest_testcase_class_without_test_prefix_defines_test(self):
         found = self.definitions(
@@ -172,12 +166,19 @@ class NamedTestDefinitions(unittest.TestCase):
             'class Suite(unittest.TestCase):\n    def test_value(self): pass\n')
         self.assertIn(('Suite', 'test_value'), found)
 
-    def test_class_with_project_base_defines_test(self):
-        found = self.definitions(
-            'import unittest\nclass BaseMethods:\n    pass\n'
-            'class Case(BaseMethods, unittest.TestCase):\n'
-            '    async def test_value(self): pass\n')
-        self.assertIn(('Case', 'test_value'), found)
+    def test_diamond_uses_c3_method_precedence(self):
+        sources = {
+            'sup/tests/test_sample.py': (
+                'import unittest\nfrom .base import Base\nfrom .right import Right\n'
+                'class Left(Base):\n    pass\n'
+                'class Case(Left, Right, unittest.TestCase):\n    pass\n'),
+            'sup/tests/base.py': 'class Base:\n    def test_value(self):\n        pass\n',
+            'sup/tests/right.py': (
+                'from .base import Base\nclass Right(Base):\n'
+                '    def test_value(self):\n        pass\n'),
+        }
+        methods = gate._test_definitions(gate._class_index(sources), 'sup.tests.test_sample.Case')
+        self.assertEqual(methods['test_value'], 'sup/tests/right.py')
 
     def test_comments_strings_and_nested_functions_do_not_define_tests(self):
         source = ('# def test_value(self): pass\n'
@@ -211,12 +212,11 @@ class NamedTestDefinitions(unittest.TestCase):
         report = NamedTestIntegration().candidate(
             {}, {
                 'sup/tests/test_sample.py': (
-                    'import unittest\n'
-                    'from sup.tests.support.mixins.middle import MiddleMethods\n'
+                    'import unittest\nfrom sup.tests.support import MiddleMethods\n'
                     'class SampleTests(MiddleMethods, unittest.TestCase):\n'
                     '    pass\n'),
-                'sup/tests/support/mixins/middle.py': (
-                    'from sup.tests.support.mixins.leaf import LeafMethods\n'
+                'sup/tests/support/__init__.py': (
+                    'from .mixins.leaf import LeafMethods\n'
                     'class MiddleMethods(LeafMethods):\n'
                     '    pass\n'),
                 'sup/tests/support/mixins/leaf.py': (

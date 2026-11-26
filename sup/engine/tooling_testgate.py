@@ -277,36 +277,46 @@ def _class_index(sources):
 
 
 def _test_definitions(classes, key):
+    placeholders = {'object': object}
+    test_case = type('TestCase', (object,), {})
+    placeholders['unittest.TestCase'] = test_case
+    records_by_type = {}
     active = set()
 
-    def walk(base_key, depth):
-        if depth > _MAX_BASE_DEPTH or base_key in active:
-            return False, {}, False
-        record = classes.get(base_key)
+    def build(class_key, depth):
+        if class_key in placeholders:
+            return placeholders[class_key]
+        if depth > _MAX_BASE_DEPTH or class_key in active:
+            raise ValueError('named test unresolved base')
+        record = classes.get(class_key)
         if record is None:
-            return False, {}, False
-        active.add(base_key)
-        is_testcase = False
-        methods = dict(record['method_paths'])
-        complete = True
-        for base in record['bases']:
-            if base is None:
-                complete = False
-                continue
-            if base in ('object', 'unittest.TestCase'):
-                is_testcase = is_testcase or base == 'unittest.TestCase'
-                continue
-            valid, inherited, resolved = walk(base, depth + 1)
-            is_testcase = is_testcase or valid
-            complete = complete and resolved
-            if resolved:
-                for name, path in inherited.items():
-                    methods.setdefault(name, path)
-        active.remove(base_key)
-        return is_testcase, methods, complete
+            raise ValueError('named test unresolved base')
+        active.add(class_key)
+        bases = []
+        for base_key in record['bases']:
+            if base_key is None:
+                raise ValueError('named test unresolved base')
+            bases.append(build(base_key, depth + 1))
+        active.remove(class_key)
+        placeholder = type(record['node'].name, tuple(bases), {})
+        placeholders[class_key] = placeholder
+        records_by_type[placeholder] = record
+        return placeholder
 
-    valid, methods, complete = walk(key, 0)
-    return methods if valid and complete else None
+    try:
+        placeholder = build(key, 0)
+    except (TypeError, ValueError):
+        return None
+    if test_case not in placeholder.__mro__:
+        return None
+    methods = {}
+    for mro_class in placeholder.__mro__:
+        record = records_by_type.get(mro_class)
+        if record is None:
+            continue
+        for name, path in record['method_paths'].items():
+            methods.setdefault(name, path)
+    return methods
 
 
 def check(root, base, candidate, issue_path):

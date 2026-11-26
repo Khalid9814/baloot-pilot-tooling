@@ -52,7 +52,8 @@ class RecoveryMethods:
                 if row['stopped'] or row['grant'] != grant or row['epoch'] != journal['epoch']:
                     raise self._owner_api.Refused('continuation epoch changed')
             data = self.load()
-            candidates = list(data['questions'].values())+list(data.get('continue_backfills', {}).values())
+            candidates = (list(data['questions'].values())+list(data.get('continue_backfills', {}).values())+
+                         list(data.get('scope_backfills', {}).values()))
             matches = [q for q in candidates if q.get('release_binding', {}).get('grant') == grant]
             if len(matches) != 1: raise self._owner_api.Refused('unique approved outbox operation required')
             q = matches[0]

@@ -285,7 +285,8 @@ class WorkerOwnerEvidenceConsumer(unittest.TestCase):
                 shutil.rmtree(path)
             else:
                 path.unlink()
-        owner_channel.require(self.owner_block(rows), rows, state=self.state, read_file=provider)
+        owner_channel.require(self.owner_block(rows), rows, state=self.state,
+                              read_file=provider, worker_decision=True)
         self.assertTrue(set(contents).issubset(seen))
 
     def test_owner_evidence_reader_does_not_reacquire_claimlock(self):

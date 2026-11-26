@@ -105,7 +105,7 @@ def read(path):
     return path.read_bytes()
 
 
-def require(block, rows, state=None, read_file=None, selected_span=None):
+def require(block, rows, state=None, read_file=None, selected_span=None, worker_decision=False):
     root = state_root(state)
     # Provider readers include mode, cutover and archives in admission snapshots.
     def raw(path, missing=_MISSING):
@@ -121,15 +121,17 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
     try:
         sidecar_path = root/'decision-owner-evidence.json'
         binding_path = root/'decision-owner-evidence.binding.json'
-        try:
-            sidecar_raw = raw(sidecar_path, missing=None)
-        except (FileNotFoundError, KeyError):
-            sidecar_raw = None
-        try:
-            binding_raw = raw(binding_path, missing=None)
-        except (FileNotFoundError, KeyError):
-            binding_raw = None
-        if sidecar_raw is not None or binding_raw is not None:
+        worker_publication = worker_decision or any(
+            path.exists() or path.is_symlink() for path in (sidecar_path, binding_path))
+        if worker_publication:
+            try:
+                sidecar_raw = raw(sidecar_path, missing=None)
+            except (FileNotFoundError, KeyError):
+                sidecar_raw = None
+            try:
+                binding_raw = raw(binding_path, missing=None)
+            except (FileNotFoundError, KeyError):
+                binding_raw = None
             from decision_inventory import read_worker_evidence
             inventory_raw = raw(root/'decision-inventory.json', missing=None)
             if (not isinstance(sidecar_raw, bytes) or not isinstance(binding_raw, bytes) or

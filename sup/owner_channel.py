@@ -125,48 +125,20 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
             worker_publication = any(
                 path.exists() or path.is_symlink() for path in (sidecar_path, binding_path))
         else:
-            def probe_stores():
-                stores = []
-                provider = getattr(read_file, '__self__', None)
-                inputs = getattr(provider, 'inputs', None)
-                if isinstance(inputs, dict):
-                    stores.append(inputs)
-                for cell in getattr(read_file, '__closure__', ()) or ():
-                    try:
-                        value = cell.cell_contents
-                    except ValueError:
-                        continue
-                    if isinstance(value, dict):
-                        stores.append(value)
-                return stores
-
             def probe(path):
                 key = str(path)
-                previous = [(store, key in store) for store in probe_stores()]
-
-                def discard_absent_probe():
-                    for store, existed in previous:
-                        if not existed:
-                            store.pop(key, None)
-
                 try:
-                    value = raw(path)
+                    return raw(path)
                 except FileNotFoundError:
-                    discard_absent_probe()
                     return None
                 except KeyError as error:
                     if error.args == (key,):
-                        discard_absent_probe()
                         return None
                     raise
                 except ValueError as error:
                     if str(error) == f'input missing from snapshots: {path}':
-                        discard_absent_probe()
                         return None
                     raise
-                if value is None:
-                    discard_absent_probe()
-                return value
             sidecar_raw = probe(sidecar_path)
             binding_raw = probe(binding_path)
             worker_publication = sidecar_raw is not None or binding_raw is not None

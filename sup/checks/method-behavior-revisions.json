@@ -455,8 +455,8 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "dispatch_operations",
     "original_sha256": "a148a3a2ad2de297f276a53f184c09d3b733683267ea1dacedba3666a23e5abc",
-    "adapted_sha256": "49864dfe14b1f23968c39e65b493f2d1bea39f4898be9274d57098b960c89b87",
-    "reason": "Issue #493: schedule per-target work on a lazy 64-task executor; join only this call\u2019s futures."
+    "adapted_sha256": "92dddcfbee733bb4d10a7b604b077278bab3ae6f6d0495a900bbbe1cf9620077",
+    "reason": "Issue #493 P2: reuse finished slots and rotate deferred target scans between polls."
   },
   {
     "entry": "sup/owner_telegram.py",

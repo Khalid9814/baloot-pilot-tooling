@@ -121,8 +121,15 @@ class PollingMethods:
                        or q.get('notification_pending') or q.get('result_notification_pending')
                        or (section == 'questions' and correction.recovery_eligible(self, q))]
         selected = []
-        for target in targets:
-            if target not in self.futures and len(self.futures) < 64:
+        if targets:
+            start = getattr(self, 'operation_cursor', 0) % len(targets)
+            self.operation_cursor = (start + min(64, len(targets))) % len(targets)
+            ordered = targets[start:] + targets[:start]
+        else:
+            ordered = []
+        for target in ordered:
+            running = sum(not future.done() for future in self.futures.values())
+            if target not in self.futures and running < 64:
                 if self.executor is None:
                     self.executor = self._owner_api.ThreadPoolExecutor(
                         max_workers=64, thread_name_prefix='owner-operation')

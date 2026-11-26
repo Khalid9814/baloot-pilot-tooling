@@ -1,6 +1,7 @@
 """Concurrency contracts for the Telegram polling entry point."""
 import threading
 import unittest
+from concurrent.futures import Future
 from unittest.mock import patch
 
 from sup.tests import test_owner_telegram as fixture
@@ -257,6 +258,92 @@ class PollingConcurrency(unittest.TestCase):
         finally:
             release.set()
             self.cleanup_executor()
+
+    def test_recoverable_failures_rotate_deferred_targets_across_polls(self):
+        attempted = []
+        attempt_lock = threading.Lock()
+        first_batch_entered = threading.Event()
+        second_batch_entered = threading.Event()
+        first_release = threading.Event()
+        second_release = threading.Event()
+
+        for index in range(65):
+            self.add_pending(f't{index:02}')
+
+        def recoverably_fail(_section, _key):
+            with attempt_lock:
+                attempted.append(_key)
+                if len(attempted) == 64:
+                    first_batch_entered.set()
+                if len(attempted) == 128:
+                    second_batch_entered.set()
+                attempt_number = attempted.count(_key)
+            release = first_release if attempt_number == 1 else second_release
+            self.assertTrue(release.wait(5))
+            raise ValueError('recoverable operation failure')
+
+        def join_failures(futures):
+            for future in futures:
+                with self.assertRaises(ValueError):
+                    future.result()
+
+        try:
+            with patch.object(tg.Bridge, 'run_operation', side_effect=recoverably_fail):
+                selected = self.f.bridge.dispatch_operations(wait=False)
+                self.assertTrue(first_batch_entered.wait(5))
+                self.assertEqual(len(self.f.bridge.futures), 64)
+                first_release.set()
+                join_failures(selected)
+                selected = self.f.bridge.dispatch_operations(wait=False)
+                self.assertTrue(second_batch_entered.wait(5))
+                self.assertIn('t64', attempted)
+                second_release.set()
+                join_failures(selected)
+                selected = self.f.bridge.dispatch_operations(wait=False)
+                join_failures(selected)
+        finally:
+            first_release.set()
+            second_release.set()
+            self.cleanup_executor()
+
+        self.assertEqual(set(attempted), {f't{index:02}' for index in range(65)})
+        self.assertTrue(all(
+            self.f.bridge.load()['questions'][f't{index:02}']['completion_pending']
+            for index in range(65)
+        ))
+
+    def test_completed_failures_release_slots_during_the_same_pass(self):
+        attempted = []
+
+        for index in range(65):
+            self.add_pending(f'i{index:02}')
+
+        class InlineExecutor:
+            def __init__(self, **_kwargs):
+                pass
+
+            def submit(self, callback, *args):
+                future = Future()
+                try:
+                    future.set_result(callback(*args))
+                except BaseException as error:
+                    future.set_exception(error)
+                return future
+
+            def shutdown(self, wait=True):
+                return None
+
+        def recoverably_fail(_section, key):
+            attempted.append(key)
+            raise ValueError('recoverable operation failure')
+
+        with patch.object(tg, 'ThreadPoolExecutor', InlineExecutor), \
+                patch.object(tg.Bridge, 'run_operation', side_effect=recoverably_fail):
+            self.f.bridge.dispatch_operations(wait=False)
+
+        self.assertEqual(set(attempted), {f'i{index:02}' for index in range(65)})
+        self.assertEqual(len(self.f.bridge.futures), 65)
+        self.cleanup_executor()
 
 
 if __name__ == '__main__':

@@ -58,7 +58,8 @@ class PollingMethods:
             if not match or path.is_symlink(): continue
             pr = int(match[1])
             def run(pr=pr):
-                try: ask_stopped(self.state, pr)
+                try:
+                    ask_stopped(self.state, pr)
                 except (OSError, ValueError, KeyError, TypeError, self._owner_api.subprocess.SubprocessError):
                     self.audit('continue-ask-refused', pr=pr)
             if submit is None:
@@ -169,7 +170,8 @@ class PollingMethods:
             for key, future in list(self.futures.items()):
                 if future.done():
                     del self.futures[key]
-                    try: future.result()
+                    try:
+                        future.result()
                     except (OSError, ValueError, KeyError, TypeError,
                             self._owner_api.subprocess.SubprocessError):
                         self.audit('refused', reason='operation-recovery')

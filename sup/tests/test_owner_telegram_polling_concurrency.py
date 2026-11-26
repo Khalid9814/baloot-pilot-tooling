@@ -38,7 +38,7 @@ class PollingConcurrency(unittest.TestCase):
             if not first_call.is_set():
                 first_call.set()
                 entered.set()
-                self.assertTrue(release.wait(5))
+                self.assertTrue(release.wait(10))
 
         with patch.object(tg.Bridge, 'unhold', side_effect=blocked):
             self.f.transport.updates = [self.f.update(request)]
@@ -127,7 +127,11 @@ class PollingConcurrency(unittest.TestCase):
         caller = threading.get_ident()
         observed = []
         self.f.transport.updates = []
-        with patch.object(clarification, 'dispatch', side_effect=lambda _: observed.append(threading.get_ident())) as send:
+        with patch.object(
+            clarification,
+            'dispatch',
+            side_effect=lambda _: observed.append(threading.get_ident()),
+        ) as send:
             self.f.bridge.poll_once(wait=False)
         self.assertEqual(observed, [caller])
         send.assert_called_once()

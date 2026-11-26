@@ -119,11 +119,16 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
             return missing
         return read(path)
     selected_origin = 'legacy'
+    matching_origins = []
     for row in rows:
         origin = _row_origin(row)
         if (selected_span is None or row[1] == selected_span) and json.loads(row[4]) == block:
-            selected_origin = origin
-            break
+            matching_origins.append(origin)
+            if selected_span is not None:
+                break
+    if matching_origins:
+        selected_origin = ('worker' if 'worker' in matching_origins
+                           else matching_origins[0])
     evidence_reader = read_file
     validated = None
     if selected_origin == 'worker':
@@ -208,10 +213,10 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
         return
     uid, mid, sender, digest, qhash = marker.groups()
     path = root/'owner-telegram'/f'{uid}.json'
-    if (validated is None and read_file is None and path.parent.is_symlink()):
+    if read_file is None and path.parent.is_symlink():
         raise ValueError('symlinked Telegram archive directory')
     data = evidence_reader(path) if validated is not None else raw(path)
-    if (validated is None and read_file is None and
+    if (read_file is None and
             (stat.S_IMODE(path.stat().st_mode) != 0o600 or path.stat().st_uid != os.getuid())):
         raise ValueError('unsafe Telegram archive permissions/owner')
     if hashlib.sha256(data).hexdigest() != digest: raise ValueError('Telegram archive sha256 mismatch')

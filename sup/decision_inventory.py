@@ -11,6 +11,7 @@ import base64
 import csv
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -39,7 +40,9 @@ OWNER_TELEGRAM_TOTAL_BYTES=4*1024*1024
 # LIBRARY_ADMISSION: Ledger locks | owner_record@11502d5 | locked |
 #     source checked 2026-11-25 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Dynamic loading | importlib@3.12 | util.spec_from_file_location |
-#     Python 3.12 importlib docs checked 2026-11-25 | sup/decision_inventory.py
+#     Python 3.12 importlib docs checked 2026-11-27 | sup/decision_inventory.py
+# LIBRARY_REUSE: Checkpoint receipt validation | owner-ledger-chain.py | checkpoint_head(path, read=...) |
+#     Validates head, echo_reference and recorded_at | sup/decision_inventory.py
 
 def _unique_json_object(pairs):
     result={}
@@ -134,19 +137,15 @@ def read_worker_evidence(state, record, read_file=None):
             raise ValueError('owner receipt digest differs')
         json.loads(decoded_receipts[uid], object_pairs_hook=_unique_json_object,
                    parse_constant=_reject_json_constant)
-    checkpoint = json.loads(checkpoint_raw.decode('utf-8', errors='strict'),
-                            object_pairs_hook=_unique_json_object,
-                            parse_constant=_reject_json_constant)
-    if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get('head'), str):
-        raise ValueError('owner checkpoint invalid')
     module_path = Path(__file__).resolve().with_name('owner-ledger-chain.py')
-    spec = __import__('importlib.util', fromlist=['util']).spec_from_file_location(
-        'decision_owner_chain', module_path)
-    owner = __import__('importlib.util', fromlist=['util']).module_from_spec(spec)
+    spec = importlib.util.spec_from_file_location('decision_owner_chain', module_path)
+    owner = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(owner)
+    checkpoint = owner.checkpoint_head(
+        module_path.with_suffix('.checkpoint.json'), read=lambda _path: checkpoint_raw)
     rows = owner.inventory(ledger, owner.seed_plan(chain_text))
     chain_rows = owner.decode(chain_text)
-    owner.verify(chain_text, rows, expected_head=checkpoint['head'])
+    owner.verify(chain_text, rows, expected_head=checkpoint)
     state = Path(state)
 
     def provider(path, limit):

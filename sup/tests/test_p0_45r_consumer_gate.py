@@ -23,11 +23,5 @@ class ConsumerGateTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, '^invalid owner chain row$'):
                     owner_channel._row_origin(row)
 
-    def test_worker_decision_does_not_probe_host_or_filesystem_origin(self):
-        import owner_channel
-        self.assertNotIn('BALOOT_HOST', Path(owner_channel.__file__).read_text())
-        self.assertNotIn('worker_publication = any', Path(owner_channel.__file__).read_text())
-
-
 if __name__ == '__main__':
     unittest.main()

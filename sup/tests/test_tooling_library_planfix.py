@@ -96,6 +96,22 @@ class PlanfixTests(unittest.TestCase):
         self.assertIn('at most 80 characters', schema)
         self.assertIn('do not return library_admission rows', schema.lower())
 
+    def test_repair_schema_carries_legacy_receipt_verbatim(self):
+        receipt = (
+            'Python 3.12 JSON documentation, retrieved 2026-11-20 with the prior '
+            'long-form reference annotation'
+        )
+        row = 'Legacy JSON | json | json.loads | ' + receipt + ' | sup/engine/tooling_pilot.py'
+        body = '## LIBRARY_ADMISSION\n```text\n' + row + '\n```\n'
+        self.assertGreater(len(receipt), 80)
+        with mock.patch.dict(os.environ, {
+                'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1', 'PILOT_REPAIR_PLAN': '1'}):
+            schema = ADMISSION.planner_schema()
+        self.assertIn('"library_admission"', schema)
+        self.assertNotIn('library_admission_receipts', schema)
+        self.assertEqual(ADMISSION.validate_admission([row]), [row])
+        ADMISSION.validate_repair_body(body, [row])
+
     def test_issue_503_paraphrases_cannot_change_derived_rows(self):
         rows = [
             admission_row(0, 'shlex'),

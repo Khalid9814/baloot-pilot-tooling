@@ -512,7 +512,8 @@ def _validate_admission_section_size(
 
 
 def planner_schema():
-    if os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1':
+    if (os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
+            and os.environ.get('PILOT_REPAIR_PLAN') != '1'):
         return (
             'Return one JSON object with exact keys: files, approach, reuse, tests, '
             'library_admission_receipts. Do not return library_admission rows.\n'

@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from sup.tests import test_owner_telegram as fixture
+from sup.tests import owner_fixture
 import owner_record
 import owner_telegram as telegram
 from plan_owner import CHAIN
@@ -102,6 +103,49 @@ class WorkerIngress(unittest.TestCase):
                 changed = dict(payload, **{field: value})
                 with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'differs'):
                     ingress._evidence(ingress.decode(json.dumps(changed).encode()), Path('/tmp'))
+
+    def test_evidence_refuses_guillemets_inside_owner_fields(self):
+        payload, row = self._evidence_envelope()
+        for field, value in [('question', 'Approve « maybe?'), ('answer', 'yes » maybe')]:
+            changed = dict(payload, **{field: value})
+            block = (f'- 2026-11-27T00:00:00Z OWNER chat K WORKER question_id=qid '
+                     f'Question: «{changed["question"]}» Answer verbatim: «{changed["answer"]}»')
+            changed_row = list(row)
+            changed_row[4] = json.dumps(block)
+            with self.subTest(field=field), self._mock_validated_worker_evidence(changed_row), \
+                    patch.object(ingress, 'require_owner'), \
+                    self.assertRaisesRegex(ValueError, 'differs'):
+                ingress._evidence(ingress.decode(json.dumps(changed).encode()), Path('/tmp'))
+
+    def test_finish_refuses_a_stored_row_with_unexpected_origin(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = owner_fixture.write(root)
+            ledger = Path(paths['LEDGER'])
+            chain = Path(paths['OWNER_CHAIN'])
+            plan = Path(paths['OWNER_CHAIN_PLAN'])
+            before = ledger.read_text()
+            chain_text = chain.read_text()
+            plan_value = json.loads(plan.read_text())
+            stamp = '2026-11-27T00:00:00Z'
+            block = f'- {stamp} OWNER chat NEXT Question: «Authorize?» Answer verbatim: «yes»'
+            addition = block + '\n'
+            line = before.count('\n') + 1
+            head = CHAIN.verify(chain_text, CHAIN.inventory(before, plan_value))
+            pending = dict(before_length=len(before), before_sha256=CHAIN.digest(before),
+                           after_sha256=CHAIN.digest(before + addition), addition=addition,
+                           line=line, stamp=stamp, head=head, block=block, origin='central')
+            ledger.write_text(before + addition)
+            expected = CHAIN.inventory(before + addition, plan_value)
+            rows = CHAIN.append_one(chain_text, expected, line, stamp,
+                                    expected_head=head, origin='central')
+            chain.write_text(CHAIN.encode(rows))
+            ledger_before = ledger.read_bytes()
+            chain_before = chain.read_bytes()
+            with self.assertRaisesRegex(ValueError, 'stored row differs'):
+                owner_record._finish(ledger, chain, plan, pending)
+            self.assertEqual(ledger.read_bytes(), ledger_before)
+            self.assertEqual(chain.read_bytes(), chain_before)
 
     def test_submit_runs_evidence_validation_and_records_only_bound_answer(self):
         payload, row = self._evidence_envelope()

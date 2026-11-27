@@ -21,11 +21,14 @@ sys.path.insert(0, str(SUP))
 # LIBRARY_ADMISSION: envelope schema | jsonschema@4.10.3 |
 #     Draft202012Validator(schema).iter_errors(value) | jsonschema 4.10.3 docs checked 2026-11-27 |
 #     sup/owner_worker/ingress.py
+# LIBRARY_ADMISSION: owner block parsing | repo:sup/plan_owner.py#PAIR |
+#     PAIR.fullmatch(block) | existing repository parser checked 2026-11-27 | sup/owner_worker/ingress.py
 import owner_record
 import decision_inventory
 from decision_inventory import _reject_json_constant, _unique_json_object
 from owner_channel import _row_origin, require as require_owner, state_root
-from owner_telegram import TASKS
+from agreement_sources import TASKS
+from plan_owner import PAIR
 
 MAX_ENVELOPE_BYTES = 20 * 1024 * 1024
 MAX_OWNER_STATE_BYTES = 20 * 1024 * 1024
@@ -121,24 +124,15 @@ def _evidence(envelope, state_root):
             read_file=lambda path, missing=None: validated['receipts'].get(path.stem, missing)
             if path.parent.name == 'owner-telegram' else provider(path, missing=missing),
             selected_span=row[1])
-        prefix = '- '
-        key_prefix = ' OWNER chat '
-        marker = ' WORKER question_id=' + envelope['question_id'] + ' '
-        question_marker = 'Question: «'
-        answer_marker = '» Answer verbatim: «'
-        if not block.startswith(prefix) or key_prefix not in block:
+        pair = PAIR.fullmatch(block)
+        if pair is None:
             continue
-        owner_part = block.split(key_prefix, 1)[1]
-        if marker not in owner_part:
+        key_marker = ' WORKER question_id=' + envelope['question_id']
+        owner_key = pair[1]
+        if not owner_key.endswith(key_marker):
             continue
-        key, content = owner_part.split(marker, 1)
-        if question_marker not in content or not content.endswith('»'):
-            continue
-        question, answer = content.split(question_marker, 1)[1].rsplit(answer_marker, 1)
-        answer = answer[:-1]
-        if question.endswith('»'):
-            question = question[:-1]
-        bound.append((key, question, answer))
+        key = owner_key[:-len(key_marker)]
+        bound.append((key, pair[2], pair[3]))
     if len(bound) != 1 or bound[0] != (
             envelope['key'], envelope['question'], envelope['answer']):
         raise ValueError('worker envelope differs from validated worker answer')

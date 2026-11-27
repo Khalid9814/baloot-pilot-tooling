@@ -246,8 +246,6 @@ def derive_plan_rows(issue_body, receipts):
         raise ValueError('DEPENDENCY_REQUEST: library admission receipt count mismatch')
     if section['none']:
         return ['none | no generic logic is added']
-    if section['none']:
-        return ['none | no generic logic is added']
     admission = _admission()
     rows = []
     receipt_index = 0

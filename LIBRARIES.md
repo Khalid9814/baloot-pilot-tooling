@@ -17,6 +17,25 @@ results, choose an explicitly declared handler, enforce pilot-specific
 identity or scope rules, and translate errors. Review whether it duplicates
 an existing generic capability.
 
+### Repository helper search (owner decision 50, 2026-11-27)
+
+Before writing generic logic, search the whole tracked tree, including tests
+and docs, for an existing helper that already does it. Use `git grep` with at
+least the need's keywords and the likely symbol names. Reuse a helper whose
+inputs, refusals and ownership contract match, and record it as
+`repo:path/to/module.py#symbol` (see also "Search for an existing helper" in
+the repository helper list below).
+
+Record the search in the applicable pre-code record and in the PR body, one
+line per need:
+
+    Helper search: <need> | <git grep terms> | <repo:path#symbol or none found>
+
+`none found` means a helper search found nothing. It is separate from the
+`none | no generic logic is added` admission row. Writing generic logic that
+duplicates an existing repository helper is a library-first finding: P1 in
+verifier, security or privacy paths and P2 elsewhere (AGENTS.md section 2).
+
 ### Tooling issue, frozen plan and pull request
 
 For the profile with `PILOT_REQUIRE_REQUIRED_LIBRARIES=1`, the supervisor

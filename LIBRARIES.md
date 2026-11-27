@@ -17,6 +17,15 @@ results, choose an explicitly declared handler, enforce pilot-specific
 identity or scope rules, and translate errors. Review whether it duplicates
 an existing generic capability.
 
+### Repository helper search (owner decision 50, 2026-11-27)
+
+Before writing any logic, search the whole repository, for example with
+`git grep` on the idea, likely names and patterns, for an existing helper
+that already does it. Reuse a helper that fits and record it as
+`repo:path/to/module.py#symbol` in the pre-code record. Record the search
+terms used. Writing new logic that duplicates an existing repository helper
+is a finding of the same severity as a hand-written library substitute.
+
 ### Tooling issue, frozen plan and pull request
 
 For the profile with `PILOT_REQUIRE_REQUIRED_LIBRARIES=1`, the supervisor

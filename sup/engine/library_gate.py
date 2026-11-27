@@ -45,9 +45,9 @@
 # LIBRARY_ADMISSION: aliases | repo tooling_admission.py | ADMITTED_IMPORT_ALIASES |
 #   source receipt origin/main 5b051c58, checked 2026-11-26 |
 #   sup/engine/library_gate.py |
-# LIBRARY_ADMISSION: safe text | repo tooling_admission.py | _neutralize |
-#   source receipt origin/main 5b051c58, checked 2026-11-26 |
-#   sup/engine/library_gate.py |
+# LIBRARY_ADMISSION: safe text | repo:sup/engine/tooling_admission.py#normalize_admission_row |
+#     normalize_admission_row | source receipt origin/main 52948037, checked 2026-11-27 |
+#     sup/engine/library_gate.py
 # LIBRARY_ADMISSION: row normalization | repo tooling_admission.py | normalize_admission_row, split_admission_fields |
 #   source receipt current candidate, checked 2026-11-26 |
 #   sup/engine/library_gate.py |

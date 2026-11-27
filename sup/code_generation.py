@@ -166,9 +166,9 @@ def verify_generation(root,path,generation,commit,manifest_sha256=None,*,require
 
 def materialize(root,contents,commit,modes=None,types=None):
     # LIBRARY_ADMISSION: runtime lock target creation and file-type validation |
-    # Python@3.12 stdlib | os.open(O_CREAT|O_EXCL|O_NOFOLLOW), Path.mkdir,
-    # Path.lstat, stat.S_ISREG | Python 3.12 Library Reference os/pathlib/stat,
-    # checked 2026-11-24 | sup/code_generation.py
+    # Python@3.12 stdlib | os.open, Path.mkdir,
+    # Path.lstat, stat.S_ISREG | Python 3.12 Library Reference os/pathlib/stat, checked 2026-11-27 |
+    # sup/code_generation.py
     import base64
     import stat
     root=Path(root)

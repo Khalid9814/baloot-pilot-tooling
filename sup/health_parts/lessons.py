@@ -1,7 +1,7 @@
 """Plan chooser lessons; explicit call-time context preserves public dependency seams."""
-# LIBRARY_ADMISSION: read-only journal health validation | Python@3.12 stdlib |
-# fcntl.flock, pathlib.Path via helper | Python 3.12 pathlib/fcntl (2026-11-24) |
-# sup/health_parts/lessons.py
+# LIBRARY_ADMISSION: read-only journal health validation | Python@3.12 stdlib | fcntl.flock, read_text, open,
+#     exists, is_symlink | Python 3.12 Library Reference pathlib and fcntl, checked 2026-11-27 |
+#     sup/health_parts/lessons.py
 
 
 def bad_lessons(_module_context, /, text):

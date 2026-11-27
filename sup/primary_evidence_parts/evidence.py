@@ -1,7 +1,7 @@
 """Immutable, indexed primary evidence publication and resolution."""
-# LIBRARY_ADMISSION: index serialization | sqlite3 stdlib Python 3.12 |
-#   BEGIN IMMEDIATE, parameterized SQL, constraints, commit/rollback |
-#   Python 3.12 Library Reference sqlite3 checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: index serialization | sqlite3 stdlib Python 3.12 | sqlite3.connect, execute, fetchall, fetchone,
+#     in_transaction, close | Python 3.12 Library Reference sqlite3, checked 2026-11-27 |
+#     sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: shared lock | in-repo pr_lifecycle |
 #   claim_mutex(state), held-lock boundary | sup/pr_lifecycle.py origin/main 5b051c5 |
 #   source checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
@@ -9,8 +9,8 @@
 #   ensure_durable_directory(state, tuple_directory) | sup/pr_lifecycle.py source checked 2026-11-26 |
 #   sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: object validation | jsonschema 4.10.3 |
-#   Draft202012Validator.validate, required, additionalProperties false |
-#   pinned CI docs checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+#   Draft202012Validator.validate | pinned CI docs checked 2026-11-27 |
+#     sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: JSON parsing and serialization | json stdlib Python 3.12 |
 #   object_pairs_hook, parse_constant, dumps |
 #   Python 3.12 Library Reference json checked 2026-11-26 | sup/primary_evidence_parts/evidence.py

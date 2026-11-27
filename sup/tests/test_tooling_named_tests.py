@@ -513,12 +513,19 @@ print(git('rev-parse', 'HEAD'))
                 called.append(args)
                 return subprocess.CompletedProcess(args, 0, stdout='created')
             with mock.patch.dict(os.environ, env, clear=False):
-                with mock.patch.object(admission, '_named_test_gate', return_value=FakeGate()):
-                    with mock.patch.object(admission.subprocess, 'run',
-                                           side_effect=create_process):
-                        with self.assertRaisesRegex(ValueError, 'test_missing'):
-                            admission.admission_action(
-                                ['tooling_admission.py', 'admission', 'publish', str(body), str(plan)])
+                with mock.patch.object(
+                        admission, '_load_library_gate', autospec=True,
+                        return_value=library_gate):
+                    with mock.patch.object(
+                            admission, '_named_test_gate', autospec=True,
+                            return_value=FakeGate()) as named_gate:
+                        with mock.patch.object(admission.subprocess, 'run',
+                                               side_effect=create_process):
+                            with self.assertRaisesRegex(ValueError, 'test_missing'):
+                                admission.admission_action(
+                                    ['tooling_admission.py', 'admission', 'publish',
+                                     str(body), str(plan)])
+                        named_gate.assert_called_once_with(library_gate)
             self.assertFalse(called)
             self.assertIn('test_missing', (root / 'named-test-feedback.md').read_text())
 
@@ -542,11 +549,18 @@ print(git('rev-parse', 'HEAD'))
                 def check(self, *args):
                     return report
             with mock.patch.dict(os.environ, env, clear=False):
-                with mock.patch.object(admission, '_named_test_gate', return_value=FakeGate()):
-                    with mock.patch.object(admission.subprocess, 'run') as run:
-                        with self.assertRaisesRegex(ValueError, 'test_first.*test_second'):
-                            admission.admission_action(
-                                ['tooling_admission.py', 'admission', 'publish', str(body), str(plan)])
+                with mock.patch.object(
+                        admission, '_load_library_gate', autospec=True,
+                        return_value=library_gate):
+                    with mock.patch.object(
+                            admission, '_named_test_gate', autospec=True,
+                            return_value=FakeGate()) as named_gate:
+                        with mock.patch.object(admission.subprocess, 'run') as run:
+                            with self.assertRaisesRegex(ValueError, 'test_first.*test_second'):
+                                admission.admission_action(
+                                    ['tooling_admission.py', 'admission', 'publish',
+                                     str(body), str(plan)])
+                        named_gate.assert_called_once_with(library_gate)
             self.assertFalse(run.called)
             feedback = (root / 'named-test-feedback.md').read_text(encoding='utf-8')
             self.assertIn('test_first', feedback)
@@ -557,7 +571,7 @@ print(git('rev-parse', 'HEAD'))
             report_path = Path(directory) / 'named-test-report.json'
             with mock.patch.dict(os.environ, {'RUN': directory}, clear=False):
                 os.environ.pop('PILOT_REQUIRE_NAMED_TESTS', None)
-                admission._publish_named_test_check()
+                admission._publish_named_test_check(Path(directory), library_gate)
             self.assertIn('named_test_gate_disabled', report_path.read_text())
 
     def test_shell_orders_gate_before_push_and_publish(self):
@@ -570,7 +584,8 @@ print(git('rev-parse', 'HEAD'))
         self.assertLess(gate_call, push_call)
         admission_source = (ENGINE / 'tooling_admission.py').read_text(encoding='utf-8')
         check_call = admission_source.index(
-            '_publish_named_test_check(run_dir)\n        result = subprocess.run(')
+            '_publish_named_test_check(run_dir, _load_library_gate())\n'
+            '        result = subprocess.run(')
         create_call = admission_source.index("'gh', 'pr', 'create'")
         self.assertLess(create_call, check_call)
         self.assertIn('export GIT_NO_REPLACE_OBJECTS=1 RUN CAP_BASE', source)

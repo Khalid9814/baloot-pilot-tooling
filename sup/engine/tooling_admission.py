@@ -1,42 +1,42 @@
 """Library admission validation and publication helpers for the tooling pilot."""
 # LIBRARY_ADMISSION: JSON | Python 3.12 stdlib json | json.loads |
-#   Python 3.12 Library Reference, json, checked 2026-11-26 |
+#   Python 3.12 Library Reference, json, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: regex | Python 3.12 stdlib re | compile, sub |
-#   Python 3.12 Library Reference, re, checked 2026-11-26 |
+#   Python 3.12 Library Reference, re, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: environment | Python 3.12 stdlib os | environ.get |
-#   Python 3.12 Library Reference, os, checked 2026-11-26 |
+#   Python 3.12 Library Reference, os, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: interpreter | Python 3.12 stdlib sys | stdlib_module_names |
-#   Python 3.12 Library Reference, sys, checked 2026-11-26 |
+#   Python 3.12 Library Reference, sys, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: paths | Python 3.12 stdlib pathlib | Path.read_text, Path.resolve |
-#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: named paths | Python 3.12 stdlib pathlib | Path.with_name, parents |
-#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: GitHub | Python 3.12 stdlib subprocess | subprocess.run(argv) |
-#   Python 3.12 Library Reference, subprocess, checked 2026-11-26 |
+#   Python 3.12 Library Reference, subprocess, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: spec load | Python 3.12 stdlib importlib.util | spec_from_file_location |
-#   Python 3.12 Library Reference, importlib.util, checked 2026-11-26 |
+#   Python 3.12 Library Reference, importlib.util, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: module load | Python 3.12 stdlib importlib.util | module_from_spec |
-#   Python 3.12 Library Reference, importlib.util, checked 2026-11-26 |
+#   Python 3.12 Library Reference, importlib.util, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: Markdown | markdown-it-py 3.0.0 | MarkdownIt, parse |
-#   markdown-it-py 3.0.0 API documentation, checked 2026-11-26 |
+#   markdown-it-py 3.0.0 API documentation, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: headings | repo tooling_admission.py | _admission_headings |
-#   source receipt origin/main 5b051c58, checked 2026-11-26 |
+#   source receipt origin/main 5b051c58, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: safe text | repo tooling_admission.py | _neutralize |
-#   source receipt origin/main 5b051c58, checked 2026-11-26 |
+#   source receipt origin/main 5b051c58, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 # LIBRARY_ADMISSION: row normalization | repo tooling_admission.py | normalize_admission_row, split_admission_fields |
-#   source receipt current candidate, checked 2026-11-26 |
+#   source receipt current candidate, checked 2026-11-27 |
 #   sup/engine/tooling_admission.py |
 import importlib.util
 import json
@@ -213,10 +213,7 @@ def admitted_libraries():
 def admission_action(argv):
     action = argv[2]
     if action in ('required-issue', 'required-plan', 'required-imports'):
-        path = Path(__file__).with_name('library_gate.py')
-        spec = importlib.util.spec_from_file_location('library_gate_action', path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = _load_library_gate()
         args = argv[3:]
         mode = {'required-issue': 'issue', 'required-plan': 'plan',
                 'required-imports': 'imports'}[action]
@@ -300,7 +297,7 @@ def admission_action(argv):
         ]
         if os.environ.get('LIB_LABEL'):
             args.extend(['--label', os.environ['LIB_LABEL']])
-        _publish_named_test_check(run_dir)
+        _publish_named_test_check(run_dir, _load_library_gate())
         result = subprocess.run(
             args,
             cwd=source.parent,
@@ -364,6 +361,13 @@ def admission_action(argv):
     return 0
 
 
+def _load_library_gate():
+    spec = importlib.util.spec_from_file_location(
+        'library_gate_action', Path(__file__).with_name('library_gate.py'))
+    module = importlib.util.module_from_spec(spec)
+    return spec.loader.exec_module(module) or module
+
+
 def _named_test_gate(git_module):
     path = Path(__file__).with_name('tooling_testgate.py')
     spec = importlib.util.spec_from_file_location('tooling_testgate', path)
@@ -393,7 +397,7 @@ def _write_named_test_result(report):
         json.dumps(report, sort_keys=True) + '\n', encoding='utf-8')
 
 
-def _publish_named_test_check(run=None):
+def _publish_named_test_check(run, git_module):
     run = Path(run or os.environ.get('RUN', Path.cwd()))
     if os.environ.get('PILOT_REQUIRE_NAMED_TESTS') != '1':
         report = {'state': 'pass', 'source_table_status': 'named_test_gate_disabled',
@@ -402,7 +406,7 @@ def _publish_named_test_check(run=None):
             json.dumps(report, sort_keys=True) + '\n', encoding='utf-8')
         print('named test gate: named_test_gate_disabled', file=sys.stderr)
         return
-    report = _named_test_gate().check(
+    report = _named_test_gate(git_module).check(
         Path.cwd(), os.environ['CAP_BASE'], os.environ['PUSH_COMMIT'], run / 'issue.md')
     _write_named_test_result(report)
     if report['state'] == 'refuse':

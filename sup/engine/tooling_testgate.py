@@ -1,32 +1,33 @@
 """Parse named-test requirements and verify them against an immutable tree."""
 # LIBRARY_ADMISSION: Markdown table parsing | markdown-it-py@3.0.0 |
 #   MarkdownIt('commonmark').enable('table').parse and table token structure/maps |
-#   markdown-it-py 3.0.0 API documentation, checked 2026-11-26 |
+#   markdown-it-py 3.0.0 API documentation, checked 2026-11-27 |
 #   sup/engine/tooling_testgate.py |
 # LIBRARY_ADMISSION: Markdown table raw width capture | markdown-it-py@3.0.0 |
 #   MarkdownIt.block.ruler.at; table rule copied with types.FunctionType to wrap escapedSplit |
-#   markdown-it-py 3.0.0 rules_block/table.py source, checked 2026-11-26 |
+#   markdown-it-py 3.0.0 rules_block/table.py source, checked 2026-11-27 |
 #   sup/engine/tooling_testgate.py |
 # LIBRARY_ADMISSION: Python test definition parsing | ast |
 #   ast.parse, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef |
-#   Python 3.12 Library Reference, ast, checked 2026-11-26 |
+#   Python 3.12 Library Reference, ast, checked 2026-11-27 |
 #   sup/engine/tooling_testgate.py |
 # LIBRARY_ADMISSION: Candidate issue text read | pathlib | pathlib.Path.read_text |
-#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-27 |
 #   sup/engine/tooling_testgate.py |
-# LIBRARY_ADMISSION: Named-test file path validation | pathlib | PurePosixPath, PurePosixPath.is_absolute |
-#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+# LIBRARY_ADMISSION: Named-test file path validation | pathlib |
+#   PurePosixPath, PurePosixPath.is_absolute, PurePosixPath.match |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-27 |
 #   sup/engine/tooling_testgate.py |
 # LIBRARY_ADMISSION: Python identifier validation | builtins | str.isidentifier |
-#   Python 3.12 Library Reference, Built-in Types, checked 2026-11-26 |
+#   Python 3.12 Library Reference, Built-in Types, checked 2026-11-27 |
 #   sup/engine/tooling_testgate.py |
 # LIBRARY_ADMISSION: Candidate changed-file inventory and tree reads | repo:sup/engine/library_gate.py#_git |
 #   injected _git(root, *args) for diff and show |
-#   source receipt sup/engine/library_gate.py at origin/main 86a4ce97, checked 2026-11-26 |
+#   source receipt sup/engine/library_gate.py at origin/main 86a4ce97, checked 2026-11-27 |
 #   sup/engine/tooling_testgate.py |
 # LIBRARY_ADMISSION: Candidate tree path inventory | repo:sup/engine/library_gate.py#_tree_paths |
 #   injected _tree_paths(root, candidate) for candidate paths |
-#   source receipt sup/engine/library_gate.py at origin/main 86a4ce97, checked 2026-11-26 |
+#   source receipt sup/engine/library_gate.py at origin/main 86a4ce97, checked 2026-11-27 |
 #   sup/engine/tooling_testgate.py |
 import ast
 from pathlib import Path, PurePosixPath
@@ -35,9 +36,9 @@ from types import FunctionType
 from markdown_it import MarkdownIt
 from markdown_it.rules_block.table import escapedSplit as _markdown_escaped_split
 from markdown_it.rules_block.table import table as _markdown_table_rule
+
 HEADERS = {'named test', 'required test', 'named test method'}
 DISCOVERY_PATTERN = 'test_*.py'
-HEADERS = {'named test', 'required test', 'named test method'}
 _GIT = None
 _TREE_PATHS = None
 

@@ -1,6 +1,7 @@
 """Bounded planning artifact validation for the tooling pilot."""
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -389,12 +390,20 @@ def validate_needs_fix_scope(paths, issue_body):
     return paths
 
 
-def normalize(value, allowed):
+def normalize(value, allowed, issue_body=None):
     if not isinstance(value, dict):
         raise ValueError('plan must be a JSON object')
-    if 'library_admission' not in value:
+    if (os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
+            and 'library_admission_receipts' in value):
+        if issue_body is None:
+            raise ValueError('plan library admission receipts need the issue body')
+        gate = _admission._load_library_gate()
+        admission = validate_admission(
+            gate.derive_plan_rows(issue_body, value['library_admission_receipts']))
+    elif 'library_admission' in value:
+        admission = validate_admission(value['library_admission'])
+    else:
         raise ValueError('plan library admission missing')
-    admission = validate_admission(value['library_admission'])
     files = value.get('files')
     tests = value.get('tests')
     if not isinstance(files, list) or not files or len(files) > MAX_ITEMS:
@@ -456,7 +465,8 @@ def main(argv):
         if len(argv) > 2 and argv[1] == 'admission':
             return admission_action(argv)
         issue, raw, output = map(Path, argv[1:4])
-        plan = normalize(read_plan(raw), allowed_paths(issue.read_text(encoding='utf-8')))
+        issue_body = issue.read_text(encoding='utf-8')
+        plan = normalize(read_plan(raw), allowed_paths(issue_body), issue_body)
         repair_body = output.with_name('repair-body.md')
         if repair_body.exists():
             _admission.validate_repair_body(

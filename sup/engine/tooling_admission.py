@@ -508,6 +508,23 @@ def _validate_admission_section_size(
 
 
 def planner_schema():
+    if os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1':
+        return (
+            'Return one JSON object with exact keys: files, approach, reuse, tests, '
+            'library_admission_receipts. Do not return library_admission rows.\n'
+            f'files: 1 to {MAX_ITEMS} unique exact safe repository-relative paths from '
+            'Allowed files; reject absolute paths, backslashes, drive prefixes, empty, dot, and dot-dot parts.\n'
+            f'approach and reuse: nonempty strings, normalized to at most {PLAN_MAX_FIELD} characters.\n'
+            f'tests: 1 to {MAX_ITEMS} nonempty strings.\n'
+            'library_admission_receipts is an array with exactly one receipt per '
+            'ordinary Required libraries table row, in table order.\n'
+            'Each receipt is a single-line string of at most 80 characters in the '
+            'form <source and version>, checked <YYYY-MM-DD>.\n'
+            'Use [] when there are no ordinary rows.\n'
+            'Write literal pipes as \\|. Do not include receipts for exception rows '
+            'or the no-generic-logic form. In repair, copy each carried receipt verbatim.\n'
+            f'The complete normalized plan renders to at most {PLAN_MAX_RENDERED} characters.'
+        )
     library_format = ' | '.join(f'<{field}>' for field in LIBRARY_ROW_FIELDS)
     exception_format = EXCEPTION_ROW_FIELDS[0] + ' | ' + ' | '.join(
         f'<{field}>' for field in EXCEPTION_ROW_FIELDS[1:])

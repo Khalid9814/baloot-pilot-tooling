@@ -201,16 +201,7 @@ def bind_plan(issue_path, plan_path):
             need = next((r for r in section['rows'] if r[0] == 'exception: ' + fields[1]), None)
             if not need:
                 raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
-            call_file, edge_prefix, test_text = need[3].partition('; edge-case tests: ')
-            edge_tests, bypass_prefix, bypass_tests = test_text.partition('; bypass tests: ')
-            if not call_file or not edge_prefix or not edge_tests or not bypass_prefix or not bypass_tests:
-                raise ValueError('DEPENDENCY_REQUEST: malformed Required libraries')
-            expected_tests = f'edge-case tests:{edge_tests}; bypass tests:{bypass_tests}'
-            expected = ['exception', need[0][len('exception: '):],
-                        need[2].split('; spec: ', 1)[0],
-                        need[2].split('; spec: ', 1)[1] if '; spec: ' in need[2] else '',
-                        expected_tests]
-            if fields != expected:
+            if fields != _exception_plan_fields(need):
                 raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
             used.add(tuple(need))
             continue
@@ -219,8 +210,8 @@ def bind_plan(issue_path, plan_path):
         provider = fields[1]
         matched = None
         for row in section['rows']:
-            mapped = row[1][:-9] if row[1].endswith(' (stdlib)') else row[1]
-            if (tuple(row) not in used and fields[0] == row[0] and provider == mapped
+            if (tuple(row) not in used and fields[0] == row[0]
+                    and provider == _plan_provider(row[1])
                     and fields[2] == row[2] and fields[4] == row[3]):
                 matched = row
                 break
@@ -230,6 +221,52 @@ def bind_plan(issue_path, plan_path):
     if len(used) != len(section['rows']) or len(rows) != len(used):
         raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
     return 0
+
+
+def _exception_plan_fields(need):
+    call_file, edge_prefix, test_text = need[3].partition('; edge-case tests: ')
+    edge_tests, bypass_prefix, bypass_tests = test_text.partition('; bypass tests: ')
+    if not call_file or not edge_prefix or not edge_tests or not bypass_prefix or not bypass_tests:
+        raise ValueError('DEPENDENCY_REQUEST: malformed Required libraries')
+    expected_tests = f'edge-case tests:{edge_tests}; bypass tests:{bypass_tests}'
+    return ['exception', need[0][len('exception: '):],
+            need[2].split('; spec: ', 1)[0],
+            need[2].split('; spec: ', 1)[1] if '; spec: ' in need[2] else '',
+            expected_tests]
+
+
+def _plan_provider(provider):
+    return provider[:-9] if provider.endswith(' (stdlib)') else provider
+
+
+def derive_plan_rows(issue_body, receipts):
+    section = _required_section(issue_body)
+    if section['none']:
+        return ['none | no generic logic is added']
+    ordinary = [row for row in section['rows'] if row[1] != 'exception']
+    if not isinstance(receipts, list) or len(receipts) != len(ordinary):
+        raise ValueError('DEPENDENCY_REQUEST: library admission receipt count mismatch')
+    admission = _admission()
+    rows = []
+    receipt_index = 0
+    for need in section['rows']:
+        if need[1] == 'exception':
+            rows.append(' | '.join(_exception_plan_fields(need)))
+            continue
+        receipt = receipts[receipt_index]
+        receipt_index += 1
+        if (not isinstance(receipt, str) or '\n' in receipt or '\r' in receipt
+                or '`' in receipt
+                or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in receipt)):
+            raise ValueError('DEPENDENCY_REQUEST: malformed library admission receipt')
+        clean = admission.normalize_admission_row(receipt)
+        if (not clean or len(clean) > 80 or '`' in clean
+                or len(admission.split_admission_fields(clean)) != 1
+                or not re.fullmatch(r'.+, checked [0-9]{4}-[0-9]{2}-[0-9]{2}', clean)):
+            raise ValueError('DEPENDENCY_REQUEST: malformed library admission receipt')
+        fields = [need[0], _plan_provider(need[1]), need[2], clean, need[3]]
+        rows.append(' | '.join(fields))
+    return admission.validate_admission(rows)
 
 
 GIT_PREFIX = ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false',

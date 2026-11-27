@@ -88,18 +88,29 @@ class Owner:
             raise ValueError('latest echoed owner checkpoint required')
         return value
 
-    def blocks(self):
+    def blocks(self, require_latest_for=None):
         plan=self.plan
         if 'owner_answers_chain_seed' not in plan.get('execution_policy',{}):
             plan=CHAIN.seed_plan(self.chain())
         expected=CHAIN.inventory(self.ledger(),plan)
-        CHAIN.verify(self.chain(),expected,expected_head=self.checkpoint())
+        chain_text = self.chain()
+        rows = CHAIN.decode(chain_text)
+        checkpoint = self.checkpoint()
+        CHAIN.verify(chain_text, expected, expected_head=checkpoint)
+        if require_latest_for is not None:
+            timestamp, line = require_latest_for
+            matching = [row for row in rows if
+                        (line is None or row[1].split('-')[0] == str(line)) and
+                        CHAIN.OWNER.match(json.loads(row[4]))[1] == timestamp]
+            if (len(matching) == 1 and any(len(row) == 6 for row in matching) and
+                    rows[-1][3] != checkpoint):
+                raise ValueError('selected owner evidence is newer than echoed checkpoint')
         return [(r[1],json.loads(r[4])) for r in expected]
 
     def block(self,reference,digest=None):
         match=re.fullmatch(r'ledger:('+CHAIN.STAMP+r')(?:#L([1-9][0-9]*))?',reference)
         if not match:raise ValueError('owner evidence must cite chained chat, never a GitHub comment')
-        selected=[(span,b) for span,b in self.blocks() if CHAIN.OWNER.match(b)[1]==match[1] and
+        selected=[(span,b) for span,b in self.blocks((match[1], match[2])) if CHAIN.OWNER.match(b)[1]==match[1] and
                 (not match[2] or span.split('-')[0]==match[2])]
         if len(selected)!=1:raise ValueError('missing/ambiguous chained owner block')
         span,block=selected[0]

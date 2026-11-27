@@ -1,8 +1,6 @@
 """Validate bounded worker envelopes at the central owner ledger boundary."""
 import json
 import hashlib
-import base64
-import os
 from pathlib import Path
 import sys
 
@@ -10,7 +8,24 @@ import jsonschema
 
 SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
+# LIBRARY_ADMISSION: strict JSON input/output | repo:sup/decision_inventory.py#_unique_json_object +
+#     #_reject_json_constant + json | json.loads(object_pairs_hook=..., parse_constant=...), json.dumps |
+#     Python 3.12 json docs and repository helpers checked 2026-11-27 | sup/owner_worker/ingress.py
+# LIBRARY_ADMISSION: worker evidence base64 | repo:sup/decision_inventory.py#_decode_worker_bytes |
+#     _decode_worker_bytes(value, limit) | Python 3.12 base64 docs and helper checked 2026-11-27 |
+#     sup/owner_worker/ingress.py
+# LIBRARY_ADMISSION: SHA-256 identities | hashlib | hashlib.sha256(data).hexdigest() |
+#     Python 3.12 hashlib docs checked 2026-11-27 | sup/owner_worker/ingress.py
+# LIBRARY_ADMISSION: durable writes | repo:sup/owner_record.py#atomic + #syncdir |
+#     atomic(path, raw), syncdir(path) | repository helpers checked 2026-11-27 | sup/owner_worker/ingress.py
+# LIBRARY_ADMISSION: envelope schema | jsonschema@4.10.3 |
+#     Draft202012Validator(schema).iter_errors(value) | jsonschema 4.10.3 docs checked 2026-11-27 |
+#     sup/owner_worker/ingress.py
 import owner_record
+import decision_inventory
+from decision_inventory import _reject_json_constant, _unique_json_object
+from owner_channel import _row_origin, require as require_owner, state_root
+from owner_telegram import TASKS
 
 MAX_ENVELOPE_BYTES = 20 * 1024 * 1024
 MAX_OWNER_STATE_BYTES = 20 * 1024 * 1024
@@ -42,30 +57,18 @@ ENVELOPE_SCHEMA = {
 VALIDATOR = jsonschema.Draft202012Validator(ENVELOPE_SCHEMA)
 
 
-def _unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError('duplicate JSON key')
-        result[key] = value
-    return result
-
-
-def _invalid_constant(value):
-    raise ValueError('invalid JSON constant: ' + value)
-
-
 def _read_state(path):
     text = owner_record._snapshot(path, MAX_OWNER_STATE_BYTES)
-    return json.loads(text, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
+    return json.loads(text, object_pairs_hook=_unique_json_object,
+                      parse_constant=_reject_json_constant)
 
 
 def decode(raw):
     if len(raw) > MAX_ENVELOPE_BYTES:
         raise ValueError('worker envelope exceeds byte limit')
     try:
-        value = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_object,
-                           parse_constant=_invalid_constant)
+        value = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_json_object,
+                           parse_constant=_reject_json_constant)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise ValueError('worker envelope malformed JSON') from error
     errors = list(VALIDATOR.iter_errors(value))
@@ -76,22 +79,21 @@ def decode(raw):
 
 def _evidence(envelope, state_root):
     evidence = envelope['evidence']
-    inventory_raw = _decode(evidence['inventory_b64'], 1024 * 1024)
-    sidecar_raw = _decode(evidence['sidecar_b64'], 18 * 1024 * 1024)
-    binding_raw = _decode(evidence['binding_b64'], 4096)
-    inventory = json.loads(inventory_raw.decode('utf-8'), object_pairs_hook=_unique_object,
-                           parse_constant=_invalid_constant)
-    sidecar = json.loads(sidecar_raw.decode('utf-8'), object_pairs_hook=_unique_object,
-                         parse_constant=_invalid_constant)
+    inventory_raw = decision_inventory._decode_worker_bytes(
+        evidence['inventory_b64'], 1024 * 1024)
+    sidecar_raw = decision_inventory._decode_worker_bytes(
+        evidence['sidecar_b64'], 18 * 1024 * 1024)
+    binding_raw = decision_inventory._decode_worker_bytes(evidence['binding_b64'], 4096)
+    inventory = json.loads(inventory_raw.decode('utf-8'), object_pairs_hook=_unique_json_object,
+                           parse_constant=_reject_json_constant)
+    sidecar = json.loads(sidecar_raw.decode('utf-8'), object_pairs_hook=_unique_json_object,
+                         parse_constant=_reject_json_constant)
     record = {
         'version': inventory.get('version'),
         'generation': inventory.get('generation'),
         'files': inventory.get('files'),
         'owner_evidence': sidecar,
     }
-    import decision_inventory
-    from owner_channel import _row_origin, require as require_owner
-
     def provider(path, limit=None, missing=None):
         if path.name == 'decision-inventory.json':
             return inventory_raw
@@ -101,7 +103,8 @@ def _evidence(envelope, state_root):
             return binding_raw
         encoded = inventory.get('files', {}).get(path.name)
         if encoded is not None:
-            return decision_inventory._decode_worker_bytes(encoded, decision_inventory.DECISION_BYTES)
+            return decision_inventory._decode_worker_bytes(
+                encoded, decision_inventory.DECISION_BYTES)
         return missing
 
     validated = decision_inventory.read_worker_evidence(
@@ -110,28 +113,44 @@ def _evidence(envelope, state_root):
     worker_rows = [row for row in rows if _row_origin(row) == 'worker']
     if not worker_rows:
         raise ValueError('worker evidence has no worker-origin row')
+    bound = []
     for row in worker_rows:
+        block = json.loads(row[4])
         require_owner(
-            json.loads(row[4]), rows, state=state_root,
+            block, rows, state=state_root,
             read_file=lambda path, missing=None: validated['receipts'].get(path.stem, missing)
             if path.parent.name == 'owner-telegram' else provider(path, missing=missing),
             selected_span=row[1])
+        prefix = '- '
+        key_prefix = ' OWNER chat '
+        marker = ' WORKER question_id=' + envelope['question_id'] + ' '
+        question_marker = 'Question: «'
+        answer_marker = '» Answer verbatim: «'
+        if not block.startswith(prefix) or key_prefix not in block:
+            continue
+        owner_part = block.split(key_prefix, 1)[1]
+        if marker not in owner_part:
+            continue
+        key, content = owner_part.split(marker, 1)
+        if question_marker not in content or not content.endswith('»'):
+            continue
+        question, answer = content.split(question_marker, 1)[1].rsplit(answer_marker, 1)
+        answer = answer[:-1]
+        if question.endswith('»'):
+            question = question[:-1]
+        bound.append((key, question, answer))
+    if len(bound) != 1 or bound[0] != (
+            envelope['key'], envelope['question'], envelope['answer']):
+        raise ValueError('worker envelope differs from validated worker answer')
     if not rows or rows[-1][3] != envelope['source_head']:
         raise ValueError('worker evidence source head differs')
-
-
-def _decode(value, limit):
-    decoded = base64.b64decode(value, validate=True)
-    if base64.b64encode(decoded).decode('ascii') != value or len(decoded) > limit:
-        raise ValueError('worker evidence encoding invalid')
-    return decoded
+    return bound[0]
 
 
 def _paths():
-    tasks = Path(os.environ.get('CODEX_TASKS', '/home/khalid/work/codex-tasks'))
-    state = Path(os.environ.get('BALOOT_STATE', '/home/khalid/work/baloot-autopilot3/baloot-state'))
-    return (state / 'owner-telegram-state.json', tasks / 'claude-ledger.md',
-            tasks / 'owner-answers.chain.tsv', tasks / 'master-plan-v53.json')
+    state = state_root()
+    return (state / 'owner-telegram-state.json', TASKS / 'claude-ledger.md',
+            TASKS / 'owner-answers.chain.tsv', TASKS / 'master-plan-v53.json')
 
 
 def pending():
@@ -150,7 +169,7 @@ def pending():
 def submit(raw):
     envelope = decode(raw)
     state_path, ledger, chain, plan = _paths()
-    _evidence(envelope, state_path.parent)
+    bound_key, bound_question, bound_answer = _evidence(envelope, state_path.parent)
     with owner_record.locked(state_path.parent / '.owner-telegram.lock'):
         data = _read_state(state_path)
         questions = data.get('questions')
@@ -166,7 +185,7 @@ def submit(raw):
         question = matches[0]
         if question.get('key') != envelope['key'] or question.get('question') != envelope['question']:
             raise ValueError('worker response differs from pending central request')
-        answer_digest = hashlib.sha256(envelope['answer'].encode('utf-8')).hexdigest()
+        answer_digest = hashlib.sha256(bound_answer.encode('utf-8')).hexdigest()
         if (question.get('status') == 'worker-recording' and
                 question.get('worker_answer_sha256') != answer_digest):
             _quarantine(state_path.parent, raw)
@@ -177,7 +196,7 @@ def submit(raw):
         marker = 'WORKER question_id=' + envelope['question_id']
         try:
             receipt = owner_record.record(
-                ledger, chain, plan, envelope['key'], envelope['question'], envelope['answer'],
+                ledger, chain, plan, bound_key, bound_question, bound_answer,
                 marker=marker, origin='worker')
         except ValueError as error:
             question['status'] = 'sent'
@@ -200,17 +219,11 @@ def _quarantine(state_root, raw):
     owner_record.syncdir(state_root)
     digest = hashlib.sha256(raw).hexdigest()
     target = directory / (digest + '.json')
-    try:
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    except FileExistsError:
+    if target.exists() or target.is_symlink():
         if target.is_symlink() or target.read_bytes() != raw:
-            raise ValueError('worker quarantine collision') from None
+            raise ValueError('worker quarantine collision')
         return
-    with os.fdopen(fd, 'wb') as stream:
-        stream.write(raw)
-        stream.flush()
-        os.fsync(stream.fileno())
-    owner_record.syncdir(directory)
+    owner_record.atomic(target, raw)
 
 
 def main(argv=None):

@@ -115,6 +115,8 @@ class DeliveryMethods:
         except self._owner_api.Refused: self.audit('notification-failed', method='answerCallbackQuery', update_id=uid)
 
     def finish(self, data, q):
+        if self.origin == 'worker':
+            raise self._owner_api.Refused('worker origin cannot acknowledge or archive Telegram updates')
         pending = q['pending']; raw = pending['raw'].encode('utf-8'); uid = pending['update_id']
         marker = (f"TELEGRAM update_id={uid} message_id={q['message_id']} from={q['chat_id']} "
                   f"raw_sha256={self._owner_api.hashlib.sha256(raw).hexdigest()} question_sha256={q['question_sha256']}")

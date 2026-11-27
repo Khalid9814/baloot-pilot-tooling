@@ -1,9 +1,16 @@
 """Allow only the two bounded owner ingress operations through sync dispatch."""
 import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
 
+SUP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SUP))
 import sync_dispatch
 
 
@@ -24,11 +31,43 @@ class OwnerDispatch(unittest.TestCase):
             with patch.object(sync_dispatch.sys, 'stdout') as stdout:
                 stdout.buffer = output
                 with patch.object(sync_dispatch.subprocess, 'run', return_value=type(
-                        'Result', (), {'stdout': b'ok'})()) as run:
+                        'Result', (), {'stdout': b'ok', 'stderr': b'', 'returncode': 0})()) as run:
                     self.assertEqual(sync_dispatch.dispatch(command), 0)
         self.assertEqual(output.getvalue(), b'ok')
         self.assertFalse(run.call_args.kwargs['shell'])
-        self.assertTrue(run.call_args.kwargs['check'])
+        self.assertFalse(run.call_args.kwargs['check'])
+
+    def test_dispatch_surfaces_ingress_refusal_reason(self):
+        command = ('python3 /home/khalid/work/baloot-autopilot3/sup/sync_dispatch.py '
+                   'owner-worker-submit')
+        with patch.object(sync_dispatch.sys, 'stdin') as stdin:
+            stdin.buffer.read.return_value = b'{}'
+            with patch.object(sync_dispatch.subprocess, 'run', return_value=type(
+                    'Result', (), {'stdout': b'', 'stderr': b'owner ingress refused: bad envelope',
+                                   'returncode': 1})()):
+                with self.assertRaisesRegex(ValueError, 'bad envelope'):
+                    sync_dispatch.dispatch(command)
+
+    def test_subprocess_dispatch_reaches_ingress_pending(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            (state / 'owner-telegram-state.json').write_text(json.dumps({
+                'questions': {'one': {'id': 'one', 'key': 'K', 'question': 'Approve?',
+                                      'status': 'sent'}}}))
+            script = "\n".join((
+                'import sys',
+                'sys.path.insert(0, %r)' % str(SUP),
+                'import sync_dispatch',
+                "sync_dispatch.dispatch('python3 /home/khalid/work/baloot-autopilot3/"
+                "sup/sync_dispatch.py owner-pending-fetch')",
+            ))
+            env = dict(os.environ, OWNER_APPROVAL_STATE=str(state))
+            result = subprocess.run([sys.executable, '-B', '-c', script], input=b'',
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    env=env, check=False, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(json.loads(result.stdout), [
+            {'question_id': 'one', 'key': 'K', 'question': 'Approve?'}])
 
 
 if __name__ == '__main__':

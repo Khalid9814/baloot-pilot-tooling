@@ -25,6 +25,10 @@ import time
 import urllib.error
 import urllib.request
 
+# LIBRARY_ADMISSION: CLI origin choices | argparse |
+#     ArgumentParser.add_argument(choices=...) | Python 3.12 argparse docs checked 2026-11-27 |
+#     sup/owner_telegram.py
+
 from owner_record import atomic, locked, record, safe_fields, syncdir
 from owner_channel import state_root, callback_answers, question_message_matches, text_answer, TEXT_REPLY_HINT
 
@@ -311,8 +315,8 @@ def main():
     retry = sub.add_parser('retry-release', help='operator only; quiesce original unhold first; requires unchanged held labels')
     retry.add_argument('pr', type=int); retry.add_argument('--grant', required=True)
     a = p.parse_args()
-    if a.origin == 'worker' and a.command != 'poll':
-        print('worker origin is available only for polling', file=sys.stderr)
+    if a.origin == 'worker':
+        print('worker origin polling is disabled until its receipt path is admitted', file=sys.stderr)
         return 1
     bridge = Bridge(a.state, a.ledger, a.chain, a.plan, a.config, origin=a.origin)
     try:

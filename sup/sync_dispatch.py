@@ -21,6 +21,10 @@ import shlex
 import subprocess
 import sys
 
+# LIBRARY_ADMISSION: ingress process | subprocess |
+#     subprocess.run(argv, input=..., stdout=..., stderr=..., check=False, shell=False) |
+#     Python 3.12 subprocess docs checked 2026-11-27 | sup/sync_dispatch.py
+
 MAX_RUNTIME_LOG_BYTES = 8 * 1024 * 1024
 MAX_RUNTIME_JSON_BYTES = 1 * 1024 * 1024
 
@@ -268,8 +272,11 @@ def dispatch(command):
         payload = sys.stdin.buffer.read(limit) if operation == 'owner-worker-submit' else b''
         result = subprocess.run(
             [sys.executable, '-B', str(pilot/'sup/owner_worker/ingress.py'), operation],
-            input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            check=True, shell=False)
+            input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            check=False, shell=False)
+        if result.returncode:
+            reason = result.stderr.decode('utf-8', errors='replace').strip()
+            raise ValueError(reason or 'owner ingress failed with status ' + str(result.returncode))
         sys.stdout.buffer.write(result.stdout)
         return 0
     # Materialized worker rewrites this literal, as for all qualified helpers.

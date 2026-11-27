@@ -11,8 +11,10 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
 3. `SUPERVISOR.md`: supervisor rules and recorded owner decisions.
 4. `ROADMAP.md`: approved delivery sequence and evidence rules.
 5. `STRUCTURE.md` and `sup/checks/S12.md`: source layout and size policy.
-6. `docs/engine/PILOT-COMPARISON.md`: engine decision and open owner questions.
-7. The module you will change and its tests.
+6. [`LIBRARIES.md`](LIBRARIES.md): which library and API to use for each
+   need and how to request a dependency.
+7. `docs/engine/PILOT-COMPARISON.md`: engine decision and open owner questions.
+8. The module you will change and its tests.
 
 ## 2. Hard rules
 
@@ -45,15 +47,18 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
   that formatting; packing code to fit a cap is a cap violation. These caps
   apply to every open PR and every new spec. `pr-size.py` still enforces its
   own older changed-line limits until it is updated.
-- **Library first (owner decision 11, 2026-11-22):** use the standard library
-  or an admitted library for generic logic (parsing, validation, schemas,
-  process handling). Record each use as a five-field `LIBRARY_ADMISSION` line
-  (need, library and version, API, documentation receipt, calling file).
-  Hand-written generic logic needs a recorded `LIBRARY_ADMISSION: exception`
-  approved by a non-author; the exception states why each candidate library
-  does not cover the need, cites the specification, and lists the edge-case
-  and bypass tests. A missing library is a `DEPENDENCY_REQUEST`, never a
-  hand-written substitute. A missing or untrue admission is P1 in verifier,
+- **Library first (owner decisions 11 (2026-11-22) and 43):** follow
+  [`LIBRARIES.md`](LIBRARIES.md) before implementing generic logic. Check
+  existing repository helpers, the standard library and admitted packages.
+  Record each generic-logic need in the applicable pre-code record and PR
+  body using five fields: need, provider, exact API, documentation receipt
+  and calling file. Use the applicable issue and plan formats in LIBRARIES.md.
+  If no admitted provider fits, stop the affected implementation and report
+  `DEPENDENCY_REQUEST`; never use a hand-written substitute. A hand-written
+  generic exception requires a recorded
+  `LIBRARY_ADMISSION: exception`, a reason each candidate does not cover the
+  need, the cited specification, edge-case and bypass tests, and non-author
+  approval before merge. A missing or untrue admission is P1 in verifier,
   security or privacy paths and P2 elsewhere.
 - **Behaviour-preserving changes stay behaviour-preserving.** Classify each PR
   as extraction, tooling, or intentional behaviour change; never mix them.

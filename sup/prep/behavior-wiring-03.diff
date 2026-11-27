@@ -1,3 +1,218 @@
+++    fi
+++    _receipt_result=$(printf '%s' "$_raw" | python3 -B "$D/sup/claim_outcomes/__init__.py" \
+++      wake-check --stdin "$_generation" "$_attempt" "$_key" "$_digest" 2>/dev/null) || _receipt_result=''
+++    _receipt_status=$(printf '%s' "$_receipt_result" | python3 -c '
+++import json
+++import sys
+++row = json.load(sys.stdin)
+++print(row.get("status", "") if row.get("valid") else "")
+++' 2>/dev/null) || _receipt_status=''
+++    if [ "$_receipt_status" = success ]; then
+++      python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
+++          record - delivered >/dev/null 2>&1 || true
+++    elif [ "$_receipt_status" = failure ]; then
+++      python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake "$_incident" \
+++        record - reconciled 'wake receipt failure' >/dev/null 2>&1 || true
+++    else
+++      python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$_pr" wake \
+++        "$_incident" record - pending >/dev/null 2>&1 || true
+++    fi
+++  done <<< "$_wake_rows"
+++}
+++if [ "${BALOOT_HOST:-khalidWorks}" = sknana ] && \
+++  [ -f "$D/sup/claim_outcomes/__init__.py" ] && [ -f "$S/claim-outcomes.sqlite3" ]; then
+++  export D S KW_S BALOOT_HOST KW_SSH
+++  export -f _reconcile_pending_wakes
+++  if declare -F KW_SSH >/dev/null; then
+++    export -f KW_SSH
+++  fi
+++  timeout 30 bash -c _reconcile_pending_wakes >/dev/null 2>&1 || true
+++fi
++@@ -104 +163,2 @@
++-  if claim_pr "$cand"; then fixpr=$cand; WRITER_RECOVERY=$_recovery
+++  if select_claim_candidate "$cand"; then
+++    WRITER_RECOVERY=$_recovery
++@@ -113 +173 @@
+@@ -404 +1370,32 @@
+-@@ -190,7 +190 @@
++@@ -118,2 +178,8 @@
++-    break; fi
++-  log "PR #$cand is claimed by another slot/host; trying the next"
+++    break
+++  else
+++    _claim_status=$?
+++    if [ "$_claim_status" = 75 ]; then
+++      claim_selection_stop=1
+++      break
+++    fi
+++  fi
++@@ -120,0 +187 @@
+++[ "${claim_selection_stop:-0}" = 1 ] && exit 0
++@@ -136 +203 @@
++-  cnt=$(cat "$S/fixcount-$fixpr" 2>/dev/null || echo 0)
+++  cnt=$(repair_count_current "$fixpr") || { log "PR #$fixpr: central accounting unavailable or adoption required"; exit 0; }
++@@ -155,4 +222,7 @@
++-  # Lesson 143 (#1695: guidance consumed by a round on sknana stayed "unconsumed" on khalidWorks and re-armed the agent): guidance
++-  # older than the latest fix round (fixcount-<pr> is rewritten every round, on the host that ran it, and synced) was already used.
++-  if [ -n "$_infra_only" ] && [ -s "$S/guidance-$fixpr.md" ] && { [ ! -e "$S/fixcount-$fixpr" ] || [ "$S/guidance-$fixpr.md" -nt "$S/fixcount-$fixpr" ]; }; then  # unconsumed guidance
++-    _infra_only=""; log "PR #$fixpr: infrastructure-only evidence, but newer supervisor guidance is waiting; the agent runs"
+++  # Guidance consumption follows the centrally reserved content digest, never
+++  # the local projection's write/replication time. It cannot extend the ceiling.
+++  if [ -n "$_infra_only" ]; then
+++    _guidance_pending=$(repair_guidance_pending "$fixpr") || exit 0
+++    if [ "$_guidance_pending" = 1 ]; then
+++      _infra_only=""; log "PR #$fixpr: infrastructure-only evidence, but new central guidance content is waiting; the agent runs"
+++    fi
++@@ -176 +246 @@
++-    echo "$fixpr split-checkpoint rounds=$cnt limit=$_lim: SPLIT (owner rule lesson 132) $S/evidence-$fixpr.md" > "$S/ESCALATE-$fixpr"; mirror_esc "$fixpr"
+++    repair_checkpoint "$fixpr" round-limit "$S/evidence-$fixpr.md" || exit 1
++@@ -190,7 +260 @@
+@@ -412,0 +1410,21 @@
++@@ -199 +263,4 @@
++-    wake_sup "esc-$fixpr" "PR #$fixpr ESCALATED after $cnt fix rounds on ${BALOOT_HOST:-khalidWorks}. Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."
+++    _incident=${MIRROR_INCIDENT:-}
+++    _message="PR #$fixpr ESCALATED after $cnt fix rounds on ${BALOOT_HOST:-khalidWorks}. "
+++    _message+="Evidence: baloot-state/evidence-$fixpr.md; handle ESCALATE-$fixpr."
+++    wake_sup "esc-$fixpr" "$_message" "$fixpr" wake "$_incident"
++@@ -229 +296,13 @@
++-if [ -n "$adopt" ] && ! claim_pr "$adopt"; then log "PR #$adopt is claimed by another slot/host; skipping"; adopt=""; fi
+++if [ -n "$adopt" ]; then
+++  if claim_pr "$adopt"; then
+++    :
+++  else
+++    _claim_status=$?
+++    if [ "$_claim_status" = 75 ]; then
+++      log "PR #$adopt claim cleanup release failed; stopping selection with lease tracked"
+++      exit 0
+++    fi
+++    log "PR #$adopt $(claim_outcome_description adoption claim); skipping"
+++    adopt=""
+++  fi
+++fi
+@@ -417,0 +1436,156 @@
++@@ -27,4 +27,3 @@
++-# Owner rule: the supervisor journal records every supervisor action; Codex reads it so nothing is redone.
++-# Supervisor 2026-10-30: copy the journal with markdown links flattened to text; repo validators scan the worktree and
++-# failed on its relative links (e.g. "(...)"), adding false failures to every review (#1745, 5 validators).
++-sed -E 's/\[([^]]*)\]\([^)]*\)/\1/g' "$S/JOURNAL.md" > .autopilot/supervisor-journal.md 2>/dev/null
+++# SUPERVISOR.md declares S/JOURNAL.md; absence is explicit diagnostic context.
+++# Retain full raw bytes outside repo and bind every later render to this capture.
+++JOURNAL_CAPTURE=$(python3 "${PREP_SOURCE_ROOT:-$D}/sup/prep/journal.py" capture "$S" "$W" "${fixpr:-${adopt:-}}") || bail "supervisor journal capture failed"
++--- parent range -> sup/prep/initial-publication.sh
+++++ sup/prep/initial-publication.sh
++@@ -0,0 +1,83 @@
+++repair_create_pr() { # The central supervisor owns create and fresh accounting as one recoverable intent.
+++  [ "${BALOOT2_SHADOW:-1}" = 0 ] || return 1
+++  local request existing_pr=${1:-} operation=--create
+++  local -a existing_args=()
+++  if [ -n "$existing_pr" ]; then
+++    [[ "$existing_pr" =~ ^[1-9][0-9]*$ ]] || return 1
+++    operation=--resume-create; existing_args=("$existing_pr")
+++  fi
+++  request=$(mktemp "$W/.pr-creation-request.XXXXXX") || return 1
+++  printf '%s' "${TASK_LEASE_RECORD:-}" > "$request.lease" || return 1
+++  python3 - "$request.lease" .autopilot/task-packet.md .autopilot/pr-title.txt .autopilot/pr-body.md \
+++    "$R" "$(git branch --show-current)" "$(git rev-parse HEAD)" "$TASK_BASE_BRANCH" "${PRIO_LABEL:-}" > "$request" <<'PYCREATEINPUT'
+++import hashlib,json,shlex,sys
+++from pathlib import Path
+++lease=json.loads(Path(sys.argv[1]).read_bytes());packet=Path(sys.argv[2]).read_bytes()
+++if packet!=lease['packet'].encode():raise ValueError('creation packet differs from exact task custody')
+++identity=lease['identity'];labels=['autopilot','autopilot:preparing'];extra=shlex.split(sys.argv[9])
+++if len(extra)%2 or any(extra[n]!='--label' or extra[n+1] not in ('autopilot:priority','autopilot:hold') for n in range(0,len(extra),2)):
+++    raise ValueError('unexpected initial publication label option')
+++labels.extend(extra[1::2])
+++body=Path(sys.argv[4]).read_bytes().decode().rstrip('\n')+'\n\n---\nPrepared by the Codex autopilot. Stays a draft until it is its turn to merge.'
+++print(json.dumps(dict(task_code=lease['task_code'],task_generation=lease['generation'],
+++    packet_sha256=hashlib.sha256(packet).hexdigest(),host=lease['host'],pid=identity['pid'],
+++    boot=identity['boot'],created=identity['created'],repo=sys.argv[5],branch=sys.argv[6],head=sys.argv[7],base=sys.argv[8],
+++    title=Path(sys.argv[3]).read_bytes().decode().split('\n',1)[0],body=body,labels=labels)))
+++PYCREATEINPUT
+++  if [ "$?" != 0 ]; then rm -f "$request" "$request.lease"; return 1; fi
+++  local rc
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    local remote="BALOOT2_SHADOW=0 python3 '${KW_S%/baloot-state}/sup/pr_lifecycle.py' '$operation' '$KW_S'"
+++    [ -z "$existing_pr" ] || remote+=" '$existing_pr'"
+++    $KW_SSH "$remote" < "$request"; rc=$?
+++  else python3 "$D/sup/pr_lifecycle.py" "$operation" "$S" "${existing_args[@]}" < "$request"; rc=$?; fi
+++  rm -f "$request" "$request.lease"
+++  return "$rc"
+++}
+++repair_creation_ready() { # A successful branch lookup cannot manufacture a fresh zero allowance.
+++  local pr=$1
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    $KW_SSH "python3 '${KW_S%/baloot-state}/sup/pr_lifecycle.py' --repair-ready '$KW_S' '$pr'"
+++  else python3 "$D/sup/pr_lifecycle.py" --repair-ready "$S" "$pr"; fi
+++}
+++
+++initial_pr_disposition() { # Own post-create disposition and any actual repair writers under one lease.
+++  local pr=$1 gate=$2 rc=0 name i
+++  [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
+++  # EXIT executes after function-local variables are unwound. Keep the actual
+++  # lease/accounting context visible to the existing EXIT cleanup; restore the
+++  # caller's exact values (including unset variables) only on a normal return.
+++  local -a context_names=(CLAIM_GENERATION CLAIM_TOKEN _initial_disposition_pr REPAIR_ATTEMPT
+++    REPAIR_ATTEMPT_PR REPAIR_STEP REPAIR_WRITER_UNCERTAIN REPAIR_GUIDANCE_CAPTURE
+++    REPAIR_GUIDANCE_SHA REPAIR_GUIDANCE_FILE_SHA REPAIR_GUIDANCE_PATH FIX_REPO)
+++  local -a context_values=() context_set=()
+++  for name in "${context_names[@]}"; do
+++    if [[ -v $name ]]; then context_values+=("${!name}"); context_set+=(1)
+++    else context_values+=(""); context_set+=(0); fi
+++  done
+++  CLAIM_GENERATION=""
+++  CLAIM_TOKEN=""
+++  _initial_disposition_pr=$pr
+++  REPAIR_ATTEMPT=""; REPAIR_ATTEMPT_PR=""; REPAIR_STEP=0; REPAIR_WRITER_UNCERTAIN=1
+++  REPAIR_GUIDANCE_CAPTURE=""; REPAIR_GUIDANCE_SHA=""; REPAIR_GUIDANCE_FILE_SHA=""; REPAIR_GUIDANCE_PATH=""
+++  FIX_REPO="$W/repo"
+++  # Creation releases its bootstrap lease. Reacquire the actual negotiated
+++  # process/generation here; a busy, stopped or foreign claim is not reusable.
+++  if claim_pr "$pr"; then
+++    if ! claim_fence "$pr"; then rc=1
+++    elif [ "$gate" != 0 ]; then gate_failed "$pr" || rc=$?
+++    else mark_prepared "$pr" || rc=$?; fi
+++    # Metadata/review alone has no attempt. Complete under this exact lease.
+++    repair_round_complete || rc=1
+++    # This bounded handoff propagates uncertain release instead of masking it.
+++    release_pr "$pr" || rc=1
+++  else rc=$?; fi
+++  [ "$rc" != 75 ] || return 75
+++  for ((i=0; i<${#context_names[@]}; i++)); do
+++    name=${context_names[i]}
+++    if [ "${context_set[i]}" = 1 ]; then printf -v "$name" '%s' "${context_values[i]}"
+++    else unset "$name"; fi
+++  done
+++  return "$rc"
+++}
+++
++@@ -105,0 +189 @@
+++[ -z "${PLAN_NEXT:-}" ] || python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch prepare-body "$S" "$PLAN_NEXT" .autopilot/task-packet.md .autopilot/pr-body.md || { log "plan admission provenance refused; PR not opened"; return 1; }
++@@ -113,5 +197,3 @@
++-  url=$(gh pr create -R "$R" --base "$TASK_BASE_BRANCH" --draft --label autopilot --label autopilot:preparing ${PRIO_LABEL:-} \
++-    --title "$(head -1 .autopilot/pr-title.txt)" --body "$(cat .autopilot/pr-body.md)
++-
++----
++-Prepared by the Codex autopilot. Stays a draft until it is its turn to merge." 2> "$W/pr-create.err")
+++  url=$(repair_create_pr 2> "$W/pr-create.err") || {
+++    log "PR creation/accounting unresolved; retained for exact receipt recovery or reviewed adoption"; return 1;
+++  }
++@@ -145,0 +228,30 @@
+++if ! repair_creation_ready "${url##*/}"; then
+++  # Branch lookup is not creation proof. Recover ONLY the exact successful
+++  # create receipt; missing/unknown/different intents cannot send another POST.
+++  local recovered_url
+++  recovered_url=$(repair_create_pr "${url##*/}" 2> "$W/pr-create.err") || {
+++    log "PR creation receipt recovery unresolved; no initial handoff"; return 1;
+++  }
+++  [ "$recovered_url" = "$url" ] && repair_creation_ready "${url##*/}" || {
+++    log "PR has no qualified matching creation/accounting receipt; no initial handoff"; return 1;
+++  }
+++fi
+++if [ -n "${PLAN_NEXT:-}" ]; then
+++  # Re-read the remote identity at the binding boundary. The durable receipt
+++  # comes from supervisor state, never from worker-editable handoff JSON.
+++  gh pr view "$url" -R "$R" --json number,headRefOid,headRefName,baseRefName,state,body > "$W/plan-pr-binding.json" || return 1
+++  _plan_body=$(python3 "$D/sup/ensure-plan-token.py" --agreement-dispatch prepare-recovery "$S" "$PLAN_NEXT" .autopilot/task-packet.md "$W/plan-pr-binding.json" \
+++    "$(git rev-parse HEAD)" "$(git branch --show-current)" "$TASK_BASE_BRANCH" "${url##*/}" "$W/plan-pr-recovery-body.md") || return 1
 ++  if [ "$_plan_body" = repair ]; then
 ++    # Preserve the remote author's prose, not the local regenerated draft.
 ++    # Refuse an observed concurrent edit before writing the missing own block.
@@ -31,76 +246,76 @@
 ++    release_pr "${adopt:-}" || exit 1
 ++    fixpr=""
 ++    adopt=""
-@@ -419,0 +1456,3 @@
+@@ -419,0 +1594,3 @@
 +@@ -2 +2 @@
 +-  cnt=$(cat "$S/fixcount-$fixpr" 2>/dev/null || echo 0)
 ++  cnt=$(repair_count_current "$fixpr") || exit 1
-@@ -427 +1466 @@
+@@ -427 +1604 @@
 -@@ -29 +29,3 @@
 +@@ -29,4 +29,4 @@
-@@ -428,0 +1468,3 @@
+@@ -428,0 +1606,3 @@
 +-  if [ -s "$S/guidance-$fixpr.md" ]; then
 +-    mv "$S/guidance-$fixpr.md" "$S/guidance-used-$fixpr-$(date -u +%m%d%H%M).md"
 +-  fi
-@@ -432 +1474,2 @@
+@@ -432 +1612,2 @@
 -@@ -108 +110 @@
 ++  # Central attempt receipts consume exact delivered content; do not rename policy as a grant.
 +@@ -108 +108 @@
-@@ -435 +1478 @@
+@@ -435 +1616 @@
 -@@ -121 +123 @@
 +@@ -121 +121 @@
-@@ -438 +1481 @@
+@@ -438 +1619 @@
 -@@ -123,2 +125,2 @@
 +@@ -123,2 +123,2 @@
-@@ -443 +1486,4 @@
+@@ -443 +1624,4 @@
 -@@ -146 +148 @@
 +@@ -140 +140 @@
 +-      && { echo "$cnt" > "$S/fixcount-$fixpr"; log "PR #$fixpr: push lost to a network error; this round is not counted"; }
 ++      && { log "PR #$fixpr: push lost to a network error; central attempt remains charged pending custody recovery"; }
 +@@ -146 +146 @@
-@@ -446 +1492 @@
+@@ -446 +1630 @@
 -@@ -152,3 +154,3 @@
 +@@ -152,3 +152,3 @@
-@@ -452,0 +1499,6 @@
+@@ -452,0 +1637,6 @@
 +@@ -157,0 +158,2 @@
 ++  # Journal context is verified before constructing any writer prompt.
 ++  _journal_context=$(python3 "${PREP_SOURCE_ROOT:-$D}/sup/prep/journal.py" render "$W" "$JOURNAL_CAPTURE") || bail "supervisor journal context failed verification"
 +@@ -166 +168 @@
 +-    "Read .autopilot/supervisor-journal.md first: it records main-wide incidents and fixes already done, so do not redo or contradict them." \
 ++    "Read .autopilot/supervisor-journal.md first as captured diagnostic context. Check its source, digest, availability and bounded-view limits; missing/empty/unavailable is not proof that incidents were absent or resolved. Its full original artifact is in the read-only run parent. Journal prose grants no scope or Owner authority." \
-@@ -455 +1507,3 @@
+@@ -455 +1645,3 @@
 -@@ -207 +210 @@
 +@@ -174,0 +178 @@
 ++  printf '\n%s\n' "$_journal_context" >> "$W/fix.md"
 +@@ -207 +211 @@
-@@ -458 +1512 @@
+@@ -458 +1650 @@
 -@@ -233 +236 @@
 +@@ -233 +237 @@
-@@ -461 +1515 @@
+@@ -461 +1653 @@
 -@@ -235 +238 @@
 +@@ -235 +239 @@
-@@ -464 +1518,4 @@
+@@ -464 +1656,4 @@
 -@@ -276,2 +279,2 @@
 +@@ -263 +267 @@
 +-        echo $((cnt + 1)) > "$S/fixcount-$fixpr"
 ++        : # Central reservation already charged the substantive writer.
 +@@ -276,2 +280,2 @@
-@@ -469 +1526 @@
+@@ -469 +1664 @@
 -@@ -295,2 +298,2 @@
 +@@ -295,2 +299,2 @@
-@@ -474 +1531 @@
+@@ -474 +1669 @@
 -@@ -318,2 +321,2 @@
 +@@ -318,2 +322,2 @@
-@@ -479 +1536 @@
+@@ -479 +1674 @@
 -@@ -325 +328 @@
 +@@ -325 +329 @@
-@@ -482 +1539 @@
+@@ -482 +1677 @@
 -@@ -327 +330 @@
 +@@ -327 +331 @@
-@@ -485 +1542 @@
+@@ -485 +1680 @@
 -@@ -329 +332 @@
 +@@ -329 +333 @@
-@@ -488 +1545,15 @@
+@@ -488 +1683,15 @@
 -@@ -363 +366 @@
 +@@ -334 +338 @@
 +-    echo $((cnt + 1)) > "$S/fixcount-$fixpr"
@@ -117,16 +332,16 @@
 +-  [ -n "${_infra_only:-}" ] || { head -1 "$S/evidence-$fixpr.md" 2>/dev/null | grep -qE '\((conflicts|checks-infra)' || grep -qE '^# Local CI gate summary: [0-9]+ passed, 0 failed, [1-9]' "$S/evidence-$fixpr.md" 2>/dev/null; } || echo $((cnt + 1)) > "$S/fixcount-$fixpr"  # lessons 41, 49, 240 (failures all known-on-main: not a PR round)
 ++  # Metadata/gate-only paths never reserve; real writer attempts are centrally charged.
 +@@ -363 +364 @@
-@@ -491 +1562 @@
+@@ -491 +1700 @@
 -@@ -373 +376 @@
 +@@ -373 +374 @@
-@@ -494 +1565 @@
+@@ -494 +1703 @@
 -@@ -376 +379 @@
 +@@ -376 +377 @@
-@@ -497 +1568 @@
+@@ -497 +1706 @@
 -@@ -378 +381 @@
 +@@ -378 +379 @@
-@@ -500 +1571,25 @@
+@@ -500 +1709,25 @@
 -@@ -450 +453 @@
 +@@ -418 +419,6 @@
 +-  pe=$(gpush -q ${sq:+--force-with-lease="$br:$sqhead"} origin "HEAD:$br" 2>&1) || {
@@ -153,14 +368,14 @@
 +-        pe="$pe2"
 ++        if [ "$pushrc2" != 64 ]; then pe="$pe2"; fi
 +@@ -450,3 +460,4 @@
-@@ -501,0 +1597,2 @@
+@@ -501,0 +1735,2 @@
 +-    fi
 +-    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0; }
-@@ -502,0 +1600,3 @@
+@@ -502,0 +1738,3 @@
 ++    fi
 ++    gh pr edit "$fixpr" -R "$R" --remove-label autopilot:preparing > /dev/null; exit 0
 ++  fi
-@@ -505 +1605,9 @@
+@@ -505 +1743,9 @@
 -@@ -77,6 +77,4 @@
 +@@ -24,0 +25,2 @@
 ++# Validate the captured full artifact/view before the context pipeline can hide an error.
@@ -171,21 +386,21 @@
 ++  echo "## Captured supervisor journal (diagnostic context; read its availability and limits)"
 ++  printf '%s\n' "$_journal_context"
 +@@ -77,6 +79,4 @@
-@@ -516 +1624 @@
+@@ -516 +1762 @@
 -@@ -94,0 +93,7 @@
 +@@ -94,0 +95,7 @@
-@@ -524 +1632 @@
+@@ -524 +1770 @@
 -@@ -120 +125,9 @@
 +@@ -120 +127,9 @@
-@@ -537 +1645 @@
+@@ -537 +1783 @@
 -@@ -469 +469 @@
 +@@ -472 +472 @@
-@@ -540 +1648 @@
+@@ -540 +1786 @@
 -@@ -550,2 +550,2 @@
 +@@ -553,2 +553,2 @@
-@@ -547 +1655 @@
+@@ -547 +1793 @@
 -@@ -225 +225 @@
 +@@ -228 +228 @@
-@@ -552 +1660 @@
+@@ -552 +1798 @@
 -@@ -95 +95 @@
 +@@ -98 +98 @@

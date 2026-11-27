@@ -35,7 +35,8 @@ from types import FunctionType
 from markdown_it import MarkdownIt
 from markdown_it.rules_block.table import escapedSplit as _markdown_escaped_split
 from markdown_it.rules_block.table import table as _markdown_table_rule
-
+HEADERS = {'named test', 'required test', 'named test method'}
+DISCOVERY_PATTERN = 'test_*.py'
 HEADERS = {'named test', 'required test', 'named test method'}
 _GIT = None
 _TREE_PATHS = None
@@ -103,7 +104,9 @@ def _markdown_with_raw_cell_counts():
             state.tokens[token_start].meta = {'raw_cell_counts': raw_cell_counts}
         return matched
 
-    markdown.block.ruler.at('table', capture_table_cells)
+    table_rule = next(rule for rule in markdown.block.ruler.__rules__
+                      if rule.name == 'table')
+    markdown.block.ruler.at('table', capture_table_cells, {'alt': table_rule.alt})
     return markdown
 
 
@@ -247,6 +250,7 @@ def _test_definitions(classes, key):
         return {}
     return {name: record['path'] for name in record['methods']}
 
+
 def _refusal(status, requirements, reason, matching=None, missing=None):
     return {'state': 'refuse', 'source_table_status': status,
             'requirements': requirements, 'matching_definitions': matching or [],
@@ -269,8 +273,9 @@ def check(root, base, candidate, issue_path):
         return _refusal(parsed['status'], parsed['requirements'],
                         'named test tree path helper unavailable')
     all_files = _TREE_PATHS(root, candidate)
-    test_files = {path for path in all_files if path.startswith('sup/tests/')
-                  and PurePosixPath(path).name.startswith('test_') and path.endswith('.py')}
+    test_files = {path for path in all_files
+                  if path.startswith('sup/tests/')
+                  and PurePosixPath(path).match(DISCOVERY_PATTERN)}
     try:
         sources = {}
         for path in sorted(test_files):

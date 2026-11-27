@@ -223,7 +223,7 @@ def admission_action(argv):
         result = module.action([mode, *args])
         if action == 'required-imports':
             if os.environ.get('PILOT_REQUIRE_NAMED_TESTS') == '1':
-                gate = _named_test_gate()
+                gate = _named_test_gate(module)
                 report = gate.check(args[0], os.environ['CAP_BASE'], args[2],
                                     Path(os.environ['RUN']) / 'issue.md')
                 _write_named_test_result(report)
@@ -364,15 +364,11 @@ def admission_action(argv):
     return 0
 
 
-def _named_test_gate():
+def _named_test_gate(git_module):
     path = Path(__file__).with_name('tooling_testgate.py')
     spec = importlib.util.spec_from_file_location('tooling_testgate', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    git_path = Path(__file__).with_name('library_gate.py')
-    git_spec = importlib.util.spec_from_file_location('named_test_library_gate', git_path)
-    git_module = importlib.util.module_from_spec(git_spec)
-    git_spec.loader.exec_module(git_module)
     module.configure_git(git_module._git, git_module._tree_paths)
     return module
 

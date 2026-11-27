@@ -1,4 +1,5 @@
 """Named-test issue parsing and candidate-tree admission regressions."""
+import ast
 import importlib.util
 import io
 import os
@@ -58,21 +59,15 @@ class NamedTestParser(unittest.TestCase):
                          ['test_a', 'test_b'])
 
     def test_matching_header_with_malformed_rows_refuses(self):
-        with self.assertRaisesRegex(ValueError, 'malformed name'):
-            self.parse('Named test', [('description and prose', '')])
-        with self.assertRaisesRegex(ValueError, 'malformed name'):
-            self.parse('Named test', [('', '')])
-
-    def test_raw_row_widths_refuse(self):
-        malformed = (
-            '| Named test |\n|---|\n| test_a | test_b |\n',
-            '| Named test | Note |\n|---|---|\n| test_a |\n',
-        )
-        for text in malformed:
-            with self.subTest(text=text), self.assertRaisesRegex(
-                    ValueError, 'malformed rows'):
-                gate.parse_requirements(text)
-
+        for issue in (
+                '| Named test |\n|---|\n| description and prose |\n',
+                '| Named test |\n|---|\n|  |\n'):
+            with self.subTest(issue=issue), tempfile.TemporaryDirectory() as directory:
+                issue_path = Path(directory) / 'issue.md'
+                issue_path.write_text(issue, encoding='utf-8')
+                report = gate.check(directory, 'base', 'candidate', issue_path)
+                self.assertEqual(report['state'], 'refuse')
+                self.assertIn('malformed name', report['refusal_reason'])
     def test_unrelated_malformed_table_does_not_hide_named_test_table(self):
         text = ('| Item | Notes |\n|---|---|\n| example |\n\n'
                 '| Named test |\n|---|\n| test_required |\n')
@@ -80,23 +75,33 @@ class NamedTestParser(unittest.TestCase):
         self.assertEqual(result['status'], 'named_test_table')
         self.assertEqual([item['name'] for item in result['requirements']],
                          ['test_required'])
-
     def test_malformed_named_test_table_still_refuses_with_unrelated_table(self):
         text = ('| Item | Notes |\n|---|---|\n| example |\n\n'
                 '| Named test | Note |\n|---|---|\n| test_required |\n')
         with self.assertRaisesRegex(ValueError, 'malformed rows'):
             gate.parse_requirements(text)
-
     def test_unrelated_malformed_table_alone_has_no_named_test_table(self):
         text = '| Item | Notes |\n|---|---|\n| example |\n'
         self.assertEqual(gate.parse_requirements(text),
                          {'status': 'no_named_test_table', 'requirements': []})
-
     def test_markdown_table_rule_capture_is_version_pinned(self):
         self.assertEqual(version('markdown-it-py'), '3.0.0')
         self.assertIs(gate._markdown_table_rule.__globals__.get('escapedSplit'),
                       gate._markdown_escaped_split)
+        markdown = gate._markdown_with_raw_cell_counts()
+        table_rule = next(rule for rule in markdown.block.ruler.__rules__
+                          if rule.name == 'table')
+        self.assertEqual(table_rule.alt, ['paragraph', 'reference'])
 
+    def test_discovery_patterns_match_runner(self):
+        runner = ROOT / 'sup' / 'ci' / 'run_unittests.py'
+        tree = ast.parse(runner.read_text(encoding='utf-8'))
+        patterns = [call.args[1].value for call in ast.walk(tree)
+                    if isinstance(call, ast.Call)
+                    and isinstance(call.func, ast.Attribute)
+                    and call.func.attr == 'discover']
+        self.assertTrue(patterns)
+        self.assertEqual(patterns, [gate.DISCOVERY_PATTERN] * len(patterns))
     def test_table_rule_captures_raw_cell_widths(self):
         texts = (
             '| Named test | Note |\n|---|---|\n| test_a | `a\\|b` |\n',
@@ -218,6 +223,11 @@ class NamedTestProfile(unittest.TestCase):
 
 
 class NamedTestIntegration(unittest.TestCase):
+    TEST_DEFINITION_SOURCE = ('import unittest\n'
+                              'class Case(unittest.TestCase):\n'
+                              '    def test_value(self): pass\n')
+    REQUIRED_TEST_ISSUE = '| Named test |\n|---|\n| test_value |\n'
+
     def candidate(self, base_files, candidate_files, issue, deleted=()):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -356,6 +366,23 @@ print(git('rev-parse', 'HEAD'))
                 self.assertEqual(report['state'], 'refuse')
                 self.assertIn('malformed rows', report['refusal_reason'])
 
+    def test_table_after_paragraph_is_parsed_and_enforced(self):
+        issue = ('Required tests follow.\n'
+                 '| Named test |\n|---|\n| test_missing |\n')
+        source = 'import unittest\nclass Case(unittest.TestCase):\n    def test_missing(self): pass\n'
+        report = self.candidate({}, {'sup/tests/test_case.py': source}, issue)
+        self.assertEqual(report['state'], 'pass')
+        self.assertEqual(report['source_table_status'], 'named_test_table')
+        self.assertEqual(report['matching_definitions'][0]['name'], 'test_missing')
+
+    def test_malformed_table_after_paragraph_is_refused(self):
+        issue = ('Required tests follow.\n'
+                 '| Named test | Note |\n|---|---|\n| test_missing |\n')
+        report = self.candidate({}, {'sup/tests/test_case.py': 'class Case: pass\n'}, issue)
+        self.assertEqual(report['state'], 'refuse')
+        self.assertEqual(report['source_table_status'], 'malformed_named_test_table')
+        self.assertIn('malformed rows', report['refusal_reason'])
+
     def test_utf8_bom_does_not_turn_valid_test_into_syntax_error(self):
         report = self.candidate(
             {}, {'sup/tests/test_a.py': (
@@ -372,6 +399,18 @@ print(git('rev-parse', 'HEAD'))
             '| Named test | Test file |\n|---|---|\n| test_value | sup/tests/test_expected.py |\n')
         self.assertEqual(report['state'], 'refuse')
         self.assertEqual(report['missing'][0]['name'], 'test_value')
+
+    def test_required_definition_only_in_helper_is_not_discoverable(self):
+        report = self.candidate(
+            {}, {'sup/tests/helper.py': self.TEST_DEFINITION_SOURCE}, self.REQUIRED_TEST_ISSUE)
+        self.assertEqual(report['state'], 'refuse')
+        self.assertEqual(report['missing'][0]['name'], 'test_value')
+
+    def test_required_definition_in_discoverable_module_is_accepted(self):
+        report = self.candidate(
+            {}, {'sup/tests/test_x.py': self.TEST_DEFINITION_SOURCE}, self.REQUIRED_TEST_ISSUE)
+        self.assertEqual(report['state'], 'pass')
+        self.assertEqual(report['matching_definitions'][0]['name'], 'test_value')
 
     def test_unchanged_test_does_not_satisfy_requirement(self):
         report = self.candidate(

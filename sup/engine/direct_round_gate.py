@@ -11,6 +11,8 @@
 # LIBRARY_ADMISSION: Admission field splitting |
 #   repo:sup/engine/tooling_admission.py#split_admission_fields | split_admission_fields |
 #   source receipt origin/main 4f9a318a, checked 2026-11-27 | sup/engine/direct_round_gate.py
+# LIBRARY_ADMISSION: Named paths | pathlib | Path, Path.with_name |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-27 | sup/engine/direct_round_gate.py
 # LIBRARY_ADMISSION: Python source comment and API-field tokenization | tokenize |
 #   generate_tokens, COMMENT, NAME, NUMBER, OP, STRING |
 #   Python 3.12 Library Reference, tokenize, checked 2026-11-27 | sup/engine/direct_round_gate.py
@@ -185,10 +187,13 @@ def _comment_rows(source, path, admission):
 
 def _row_refusal(root, tree, row, calling_file, admission, git):
     fields = admission.split_admission_fields(row)
+    if (len(fields) == 2 and fields[0].strip().lower() == 'none'
+            and fields[1].strip() == 'no generic logic is added'):
+        return None
     if len(fields) < 3:
         return f'DEPENDENCY_REQUEST: malformed library admission comment row in {calling_file}'
     api = fields[2]
-    if fields[0].strip().lower() in ('none', 'exception'):
+    if fields[0].strip().lower() == 'exception':
         return None
     if not calling_file.endswith(('.py', '.sh')):
         return f'DEPENDENCY_REQUEST: unsupported calling file language: {calling_file}'
@@ -227,7 +232,8 @@ def check_admission_truth(root, candidate_tree, body_rows=()):
             source = raw.decode('utf-8')
             comment_rows.extend(_comment_rows(source, path, admission))
         except (ValueError, UnicodeDecodeError, tokenize.TokenError):
-            continue
+            refusals.append(
+                f'DEPENDENCY_REQUEST: calling file cannot be parsed: {path}')
     queued_rows = [(row, None) for row in body_rows] + comment_rows
     for row, comment_path in queued_rows:
         normalized = admission.normalize_admission_row(row)

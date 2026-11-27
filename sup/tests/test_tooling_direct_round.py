@@ -79,6 +79,23 @@ class DirectRoundTruthTests(unittest.TestCase):
         row = self.row('JSON', 'json', 'json.loads', 'sample.py')
         self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
 
+    def test_direct_round_accepts_pathlib_path_with_name_admission(self):
+        source = ('# LIBRARY_ADMISSION: Named paths | pathlib | Path, Path.with_name | '
+                  'Python 3.12 Library Reference, pathlib, checked 2026-11-27 | sample.py\n'
+                  'from pathlib import Path\n'
+                  "Path('module.py').with_name('helper.py')\n")
+        tree = self.commit('sample.py', source)
+        refusals = check_admission_truth(self.root, tree)
+        self.assertEqual(refusals, [])
+        row = self.row('Named paths', 'pathlib', 'Path, Path.with_name', 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+
+    def test_direct_round_gate_admits_its_pathlib_calls(self):
+        source_path = Path(__file__).parents[1] / 'engine' / 'direct_round_gate.py'
+        source = source_path.read_text(encoding='utf-8')
+        self.assertIn('pathlib | Path, Path.with_name', source)
+        self.assertIn('| sup/engine/direct_round_gate.py', source)
+
     def test_direct_round_checks_repository_helper_admission_reference(self):
         tree = self.commit('sample.py', 'def used():\n    pass\n')
         row = self.row('Helper', 'repo:src/helpers.py#used', 'used', 'sample.py')
@@ -140,9 +157,31 @@ class DirectRoundTruthTests(unittest.TestCase):
 
     def test_direct_round_skips_none_and_exception_rows(self):
         tree = self.commit('sample.py', 'value = 1\n')
-        rows = [self.row('none', 'none', '', 'sample.py'),
+        rows = ['none | no generic logic is added',
                 self.row('exception', 'exception', '', 'sample.py')]
         self.assertEqual(check_admission_truth(self.root, tree, rows), [])
+
+    def test_direct_round_refuses_comment_admission_when_python_cannot_be_parsed(self):
+        source = ('# LIBRARY_ADMISSION: JSON | json | json.loads | '
+                  'receipt, checked 2026-11-27 | sample.py\n'
+                  'value = "unterminated\n')
+        tree = self.commit('sample.py', source)
+        refusals = check_admission_truth(self.root, tree, body_rows=())
+        self.assertEqual(len(refusals), 1)
+        self.assertIn('calling file cannot be parsed: sample.py', refusals[0])
+
+    def test_direct_round_refuses_comment_admission_when_python_cannot_be_decoded(self):
+        path = 'sample.py'
+        file_path = self.root / path
+        file_path.write_bytes(
+            b'# LIBRARY_ADMISSION: JSON | json | json.loads | '
+            b'receipt, checked 2026-11-27 | sample.py\n\xff')
+        self.git('add', '--', path)
+        self.git('commit', '-qm', 'fixture')
+        tree = self.git('rev-parse', 'HEAD').decode().strip()
+        refusals = check_admission_truth(self.root, tree, body_rows=())
+        self.assertEqual(len(refusals), 1)
+        self.assertIn('calling file cannot be parsed: sample.py', refusals[0])
 
     def test_direct_round_ignores_admission_text_inside_string_literals(self):
         source_path = Path(__file__).parents[1] / 'sync_dispatch.py'

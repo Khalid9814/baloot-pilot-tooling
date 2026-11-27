@@ -72,15 +72,21 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
   exact-head qualification and review (`ROADMAP.md`).
 - Unit tests: `sup/tests/test_*.py`; the connected E2E entry is
   `sup/tests/e2e/run.sh`.
-- **Full suite before every push (owner decision 50, 2026-11-27):** run
-  `PILOT_TEST_SCOPE=full python3 -B sup/ci/run_unittests.py` before pushing
-  any head, including each repair round. Any failure that does not also fail
-  on the same-day `origin/main` is a blocker. Report the exact counts and name
-  every failure that also fails on main. A related-tests run alone is not
-  enough evidence for a push.
+- **Full suite before every push (owner decision 50, 2026-11-27):** this is
+  an author duty before each push, including each repair round. It is separate
+  from the CI-scope required check below. Run
+  `PILOT_TEST_SCOPE=full python3 -B sup/ci/run_unittests.py` on the head to be
+  pushed. For each failing test id, run `git fetch origin main`, record the
+  `origin/main` SHA, and run the same test id on a clean worktree of that SHA.
+  A failure that does not also fail there is a blocker. The PR body lists the
+  head and main SHAs, the total and failing counts, and each failing test id
+  with its main result. A related-tests run alone is not enough evidence.
 - **Exhaustive first review (owner decision 50):** the first review of a PR
-  covers every new branch with a mutation and runs the full suite, so later
-  rounds do not reveal findings the first one could have found.
+  records a receipt with each new or changed branch, the mutation applied to
+  it and whether a test killed it, plus the full-suite counts for the head.
+  A PR with no new branches records "mutations: not applicable". A later
+  finding that one of those mutations would have exposed is a first-review
+  miss.
 - Size guard: `python3 -B sup/checks/size_guard.py` with the arguments in
   `STRUCTURE.md`.
 - CI scope (owner decisions 13b and 15, 2026-11-22/23): the required PR check

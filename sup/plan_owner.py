@@ -110,10 +110,18 @@ class Owner:
     def block(self,reference,digest=None):
         match=re.fullmatch(r'ledger:('+CHAIN.STAMP+r')(?:#L([1-9][0-9]*))?',reference)
         if not match:raise ValueError('owner evidence must cite chained chat, never a GitHub comment')
-        selected=[(span,b) for span,b in self.blocks((match[1], match[2])) if CHAIN.OWNER.match(b)[1]==match[1] and
+        blocks = self.blocks()
+        selected=[(span,b) for span,b in blocks if CHAIN.OWNER.match(b)[1]==match[1] and
                 (not match[2] or span.split('-')[0]==match[2])]
         if len(selected)!=1:raise ValueError('missing/ambiguous chained owner block')
         span,block=selected[0]
+        chain_rows = CHAIN.decode(self.chain())
+        matching_rows = [row for row in chain_rows if
+                         (not match[2] or row[1].split('-')[0] == match[2]) and
+                         CHAIN.OWNER.match(json.loads(row[4]))[1] == match[1]]
+        if (len(matching_rows) == 1 and any(len(row) == 6 for row in matching_rows) and
+                chain_rows[-1][3] != self.checkpoint()):
+            raise ValueError('selected owner evidence is newer than echoed checkpoint')
         if digest and sha(block.encode())!=digest:raise ValueError('owner block digest mismatch')
         from owner_channel import require
         try:

@@ -286,7 +286,7 @@ GIT_CONFIG_MANIFEST=$(git_guard_manifest) || task_fail "cannot snapshot git conf
 export GIT_NO_REPLACE_OBJECTS=1 RUN CAP_BASE
 hgit() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrackedCache=false -c commit.gpgsign=false "$@"; }
 admission() {
-  python3 -I -B "$ENGINE/sup/engine/tooling_admission.py" "$@"
+  PILOT_REPAIR_PLAN=${REPAIR_PR:+1} python3 -I -B "$ENGINE/sup/engine/tooling_admission.py" "$@"
 }
 admission required-issue "$RUN/issue.md" 2> "$RUN/required-issue.txt" \
   || task_fail "issue library gate: $(head -c 500 "$RUN/required-issue.txt" | tr '\n' ' ')" 2

@@ -8,9 +8,10 @@ import re
 import sqlite3
 import stat
 import sys
+import uuid
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 
 CLASSES = {"busy-lease", "held-lease", "stopped-incident", "observation-failure"}
 DELIVERY = {"pending", "delivered", "reconciled"}
@@ -25,10 +26,26 @@ SCHEMA = {
         "outcome": {"enum": sorted(CLASSES)},
         "delivery": {"enum": sorted(DELIVERY)},
         "stderr": {"type": "string", "maxLength": 2048},
+        "wake_attempt": {"type": ["string", "null"], "pattern": "^[0-9a-f]{32}$"},
+        "wake_key": {"type": ["string", "null"], "maxLength": 256},
+        "wake_message_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
     },
     "additionalProperties": False,
 }
 VALIDATOR = Draft202012Validator(SCHEMA)
+RECEIPT_SCHEMA = {
+    "type": "object",
+    "required": ["attempt", "key", "message_sha256", "status", "completed_at"],
+    "properties": {
+        "attempt": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+        "key": {"type": "string", "maxLength": 256},
+        "message_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "status": {"enum": ["success", "uncertain", "failure"]},
+        "completed_at": {"type": ["number", "string"]},
+    },
+    "additionalProperties": False,
+}
+RECEIPT_VALIDATOR = Draft202012Validator(RECEIPT_SCHEMA)
 
 
 def identity(pr, operation, incident):
@@ -45,6 +62,8 @@ def path_for(state):
 
 
 def _connect(state):
+    if not Path(state).is_absolute():
+        raise ValueError("absolute state path required")
     path = path_for(state)
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path, timeout=30)
@@ -106,6 +125,10 @@ def _initialize(state):
             "updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "
             "PRIMARY KEY (pr, operation, incident))"
         )
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(outcomes)")}
+        for name in ("wake_attempt", "wake_key", "wake_message_sha256"):
+            if name not in columns:
+                connection.execute(f"ALTER TABLE outcomes ADD COLUMN {name} TEXT")
         connection.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         imported = connection.execute("SELECT value FROM metadata WHERE key='legacy_import_v1'").fetchone()
         sources = _legacy(state)
@@ -168,8 +191,11 @@ def record(state, pr, operation, incident, *, outcome=None, delivery=None, stder
             "INSERT INTO outcomes(pr,operation,incident,outcome,delivery,stderr) "
             "VALUES(?,?,?,?,?,?) ON CONFLICT(pr,operation,incident) DO UPDATE SET "
             "outcome=excluded.outcome,delivery=excluded.delivery,stderr=excluded.stderr, "
-            "updated_at=CURRENT_TIMESTAMP",
-            (int(pr), operation, incident, merged_outcome, merged_delivery, merged_stderr),
+            "updated_at=CASE WHEN ? THEN strftime('%Y-%m-%d %H:%M:%f', "
+            "(SELECT MAX(updated_at) FROM outcomes WHERE operation='wake'), '+1 second') "
+            "ELSE CURRENT_TIMESTAMP END",
+            (int(pr), operation, incident, merged_outcome, merged_delivery, merged_stderr,
+             operation == "wake" and merged_delivery == "pending"),
         )
         connection.commit()
         return row
@@ -205,8 +231,178 @@ def resolve_pending(state, pr, operation):
     return [record(state, pr, operation, row["incident"], delivery="reconciled")
             for row in rows if row.get("pr") == int(pr) and row.get("operation") == operation]
 
+def _wake_row(row):
+    return {"pr": row[0], "operation": row[1], "incident": row[2],
+            "identity": identity(row[0], row[1], row[2]), "delivery": row[3],
+            "wake_attempt": row[4], "wake_key": row[5], "wake_message_sha256": row[6],
+            "stderr": row[7] or ""}
+
+def wake_begin(state, pr, operation, incident, key, message):
+    key_id = identity(pr, operation, incident)
+    if operation != "wake" or not key:
+        raise ValueError("invalid wake identity")
+    digest = hashlib.sha256(message.encode()).hexdigest()
+    _initialize(state)
+    connection = _connect(state)
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        old = connection.execute(
+            "SELECT delivery,wake_attempt,wake_key,wake_message_sha256 FROM outcomes "
+            "WHERE pr=? AND operation=? AND incident=?", (int(pr), operation, incident)
+        ).fetchone()
+        attempt = old[1] if old and old[1] else uuid.uuid4().hex
+        if old and old[1] and (old[2] != key or old[3] != digest):
+            raise ValueError("wake identity already bound")
+        delivery = old[0] if old and old[0] else "pending"
+        VALIDATOR.validate({
+            "pr": int(pr), "operation": operation, "incident": incident, "identity": key_id,
+            "delivery": delivery, "stderr": "", "wake_attempt": attempt, "wake_key": key,
+            "wake_message_sha256": digest,
+        })
+        connection.execute(
+            "INSERT INTO outcomes(pr,operation,incident,delivery,stderr,wake_attempt,wake_key,wake_message_sha256) "
+            "VALUES(?,?,?,'pending','',?,?,?) ON CONFLICT(pr,operation,incident) DO UPDATE SET "
+            "delivery=COALESCE(outcomes.delivery,excluded.delivery),"
+            "wake_attempt=COALESCE(outcomes.wake_attempt,excluded.wake_attempt),"
+            "wake_key=COALESCE(outcomes.wake_key,excluded.wake_key),"
+            "wake_message_sha256=COALESCE(outcomes.wake_message_sha256,excluded.wake_message_sha256),"
+            "updated_at=CURRENT_TIMESTAMP",
+            (int(pr), operation, incident, attempt, key, digest),
+        )
+        connection.commit()
+        return {"identity": key_id, "generation": key_id, "attempt": attempt, "key": key,
+                "message_sha256": digest, "delivery": delivery}
+    except BaseException:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+def pending_wakes(state):
+    _initialize(state)
+    connection = _connect(state)
+    try:
+        rows = connection.execute(
+            "SELECT pr,operation,incident,delivery,wake_attempt,wake_key,wake_message_sha256,stderr,updated_at "
+            "FROM outcomes WHERE operation='wake' AND delivery='pending' "
+            "AND wake_attempt IS NOT NULL "
+            "ORDER BY updated_at,pr,incident"
+        ).fetchall()
+    finally:
+        connection.close()
+    return [_wake_row(row) for row in rows]
+
+def _receipt(raw, generation, attempt, key, digest):
+    try:
+        row = json.loads(raw, object_pairs_hook=_pairs)
+        if not re.fullmatch(r"[0-9a-f]{64}", generation):
+            return None
+        RECEIPT_VALIDATOR.validate(row)
+        if (row["attempt"] != attempt or row["key"] != key or
+                row["message_sha256"] != digest):
+            return None
+        return row["status"]
+    except (ValueError, TypeError, ValidationError):
+        return None
+
+def state_reconcile(state, receipt_root):
+    if not Path(receipt_root).is_absolute():
+        raise ValueError("absolute receipt root required")
+    rows = pending_wakes(state)
+    delivered = 0
+    root = Path(receipt_root).resolve()
+    for row in rows:
+        path = root / f"{row['identity']}-{row['wake_attempt']}.json"
+        if path.is_symlink():
+            continue
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            continue
+        status = _receipt(raw, row["identity"], row["wake_attempt"], row["wake_key"],
+                          row["wake_message_sha256"])
+        if status == "success":
+            record(state, row["pr"], "wake", row["incident"], delivery="delivered")
+            delivered += 1
+        elif status == "failure":
+            record(state, row["pr"], "wake", row["incident"], delivery="reconciled",
+                   stderr="wake receipt failure")
+        else:
+            record(state, row["pr"], "wake", row["incident"], delivery="pending")
+    return {"checked": len(rows), "delivered": delivered, "pending": len(pending_wakes(state))}
+
+def mirror_check(state, pr, incident, remote):
+    if not re.fullmatch(r"[0-9a-f]{64}", remote):
+        raise ValueError("invalid remote digest")
+    if not Path(state).is_absolute():
+        raise ValueError("absolute state path required")
+    marker = Path(state) / f"ESCALATE-{pr}"
+    local = hashlib.sha256(marker.read_bytes()).hexdigest()
+    identity(pr, "mirror", incident)
+    return {"delivered": local == remote}
+
+def _parser():
+    class CommandParser(argparse.ArgumentParser):
+        def error(self, message):
+            raise ValueError(message)
+    parser = CommandParser()
+    commands = parser.add_subparsers(dest="verb")
+    definitions = {
+        "new-incident": ((), (), uuid.uuid4),
+        "mirror-check": (("state", "pr", "incident", "remote_sha256"), (), mirror_check),
+        "wake-begin": (("state", "pr", "operation", "incident", "key", "message"), (), wake_begin),
+        "pending-wakes": (("state",), (), pending_wakes),
+        "wake-check": (("generation", "attempt", "key", "message_sha256"), ("--stdin",), _receipt),
+        "state-reconcile": (("state", "receipt_root"), (), state_reconcile),
+    }
+    for name, (arguments, options, handler) in definitions.items():
+        command = commands.add_parser(name)
+        for argument in arguments:
+            command.add_argument(argument)
+        for option in options:
+            command.add_argument(option, action="store_true", required=option == "--stdin")
+        command.set_defaults(handler=handler, arguments=arguments)
+    return parser
+
+def _run_new_cli():
+    parser = _parser()
+    try:
+        args, remaining = parser.parse_known_args()
+    except ValueError:
+        return False
+    if args.verb is None:
+        return False
+    try:
+        if remaining:
+            parser.error("unrecognized arguments: " + " ".join(remaining))
+        values = [getattr(args, name) for name in args.arguments]
+        if args.verb == "wake-check":
+            values.insert(0, sys.stdin.read())
+        result = args.handler(*values)
+        status = 0
+        if args.verb == "wake-check":
+            if result is None:
+                output = json.dumps({"valid": False})
+                status = 1
+            else:
+                output = json.dumps({"valid": True, "status": result}, sort_keys=True)
+        elif args.verb == "new-incident":
+            output = json.dumps(result.hex)
+        else:
+            output = json.dumps(result, sort_keys=True)
+        print(output)
+        if status:
+            raise SystemExit(status)
+    except SystemExit:
+        raise
+    except Exception as error:
+        print(json.dumps({"error": str(error)[:256]}), file=sys.stderr)
+        raise SystemExit(2)
+    return True
 
 if __name__ == "__main__":
+    if _run_new_cli():
+        raise SystemExit(0)
     parser = argparse.ArgumentParser()
     parser.add_argument("state")
     parser.add_argument("pr")

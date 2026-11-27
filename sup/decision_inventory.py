@@ -160,9 +160,9 @@ def read_worker_evidence(state, record, read_file=None):
 
     def provider(path, limit):
         if read_file is not None:
-            return read_file(path, missing=b'')
+            return read_file(path, missing=None)
         from repair_lifecycle.records import read
-        return read(path, limit, missing=b'')
+        return read(path, limit, missing=None)
 
     installed_inventory = provider(state / 'decision-inventory.json', INVENTORY_BYTES)
     installed_sidecar = provider(state / 'decision-owner-evidence.json', OWNER_WIRE_BYTES)
@@ -180,7 +180,7 @@ def read_worker_evidence(state, record, read_file=None):
         raise ValueError('worker owner evidence differs')
     for name, expected in decoded_files.items():
         actual = provider(state / name, DECISION_BYTES)
-        if not isinstance(actual, bytes) or actual != expected:
+        if actual is None or not isinstance(actual, bytes) or actual != expected:
             raise ValueError('worker decision file differs')
     return {'rows': rows, 'chain_rows': chain_rows, 'receipts': decoded_receipts}
 

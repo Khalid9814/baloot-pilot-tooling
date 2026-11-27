@@ -88,6 +88,15 @@ class Owner:
             raise ValueError('latest echoed owner checkpoint required')
         return value
 
+    @staticmethod
+    def require_fresh_selected(rows,timestamp,line,checkpoint):
+        matching = [row for row in rows if
+                    (line is None or row[1].split('-')[0] == str(line)) and
+                    CHAIN.OWNER.match(json.loads(row[4]))[1] == timestamp]
+        if (len(matching) == 1 and any(len(row) == 6 for row in matching) and
+                rows[-1][3] != checkpoint):
+            raise ValueError('selected owner evidence is newer than echoed checkpoint')
+
     def blocks(self, require_latest_for=None):
         plan=self.plan
         if 'owner_answers_chain_seed' not in plan.get('execution_policy',{}):
@@ -99,12 +108,7 @@ class Owner:
         CHAIN.verify(chain_text, expected, expected_head=checkpoint)
         if require_latest_for is not None:
             timestamp, line = require_latest_for
-            matching = [row for row in rows if
-                        (line is None or row[1].split('-')[0] == str(line)) and
-                        CHAIN.OWNER.match(json.loads(row[4]))[1] == timestamp]
-            if (len(matching) == 1 and any(len(row) == 6 for row in matching) and
-                    rows[-1][3] != checkpoint):
-                raise ValueError('selected owner evidence is newer than echoed checkpoint')
+            self.require_fresh_selected(rows,timestamp,line,checkpoint)
         return [(r[1],json.loads(r[4])) for r in expected]
 
     def block(self,reference,digest=None):
@@ -116,12 +120,7 @@ class Owner:
         if len(selected)!=1:raise ValueError('missing/ambiguous chained owner block')
         span,block=selected[0]
         chain_rows = CHAIN.decode(self.chain())
-        matching_rows = [row for row in chain_rows if
-                         (not match[2] or row[1].split('-')[0] == match[2]) and
-                         CHAIN.OWNER.match(json.loads(row[4]))[1] == match[1]]
-        if (len(matching_rows) == 1 and any(len(row) == 6 for row in matching_rows) and
-                chain_rows[-1][3] != self.checkpoint()):
-            raise ValueError('selected owner evidence is newer than echoed checkpoint')
+        self.require_fresh_selected(chain_rows,match[1],match[2],self.checkpoint())
         if digest and sha(block.encode())!=digest:raise ValueError('owner block digest mismatch')
         from owner_channel import require
         try:

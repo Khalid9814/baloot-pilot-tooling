@@ -149,6 +149,18 @@ class ChainOrigin(unittest.TestCase):
         with self.assertRaises(ValueError):
             owner.blocks(('2026-11-11T09:00:00Z', 2312))
 
+    def test_block_refuses_central_evidence_newer_than_echoed_checkpoint(self):
+        from plan_owner import Owner
+        tail = '- 2026-11-11T09:00:00Z OWNER chat central'
+        expected = CHAIN.inventory(self.ledger + tail + '\n', self.plan)
+        rows = CHAIN.append_one(self.text, expected, 2312, '2026-11-11T09:00:00Z',
+                                CHAIN.SEED_HEAD, origin='central')
+        owner = Owner(self.plan, lambda: self.ledger + tail + '\n',
+                      lambda: CHAIN.encode(rows), expected_head=CHAIN.SEED_HEAD)
+        with self.assertRaisesRegex(
+                ValueError, 'selected owner evidence is newer than echoed checkpoint'):
+            owner.block('ledger:2026-11-11T09:00:00Z#L2312')
+
 
 if __name__ == '__main__':
     unittest.main()

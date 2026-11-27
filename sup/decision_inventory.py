@@ -33,8 +33,6 @@ OWNER_TELEGRAM_TOTAL_BYTES=4*1024*1024
 #     Python 3.12 base64 docs checked 2026-11-25 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Hashing | hashlib@3.12 | sha256 |
 #     Python 3.12 hashlib docs checked 2026-11-25 | sup/decision_inventory.py
-# LIBRARY_ADMISSION: Chain parsing | csv@3.12 | csv.reader |
-#     Python 3.12 csv docs checked 2026-11-25 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Bounded reads | repair_lifecycle@11502d5 | records.read |
 #     source checked 2026-11-25 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Worker evidence reads | repair_lifecycle@11502d5 |

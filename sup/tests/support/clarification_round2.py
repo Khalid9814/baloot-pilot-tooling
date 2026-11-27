@@ -1,4 +1,5 @@
-# LIBRARY_ADMISSION: fixtures | json/hashlib/pathlib 3.12 | loads/dumps; sha256; Path | docs 2026-11-25 | this test
+# LIBRARY_ADMISSION: fixtures | json/hashlib 3.12 | json.loads, json.dumps, hashlib.sha256 | Python 3.12 Library
+#     Reference json and hashlib, checked 2026-11-27 | sup/tests/support/clarification_round2.py
 # LIBRARY_ADMISSION: mocks | unittest.mock 3.12 | patch; redirect_stderr | docs 2026-11-25 | this test
 import hashlib
 import io

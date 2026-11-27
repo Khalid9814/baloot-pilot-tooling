@@ -1,5 +1,5 @@
 """Bridge: state methods; dependencies resolve through the public entry."""
-# LIBRARY_ADMISSION: row merge | stdlib dict 3.12 | get; membership; assignment | docs 2026-11-25 | state.py
+# LIBRARY_ADMISSION: row merge | stdlib dict 3.12 | get | docs checked 2026-11-27 | sup/owner_telegram_parts/state.py
 
 
 class StateMethods:

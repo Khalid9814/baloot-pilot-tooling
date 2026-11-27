@@ -82,11 +82,31 @@ class ChainOrigin(unittest.TestCase):
     def test_append_preserves_prior_serialized_rows(self):
         later = '- 2026-11-11T09:00:00Z OWNER chat worker'
         expected = CHAIN.inventory(self.ledger + later + '\n', self.plan)
-        appended = CHAIN.append_one(self.text, expected, 2312, '2026-11-11T09:00:00Z',
-                                    CHAIN.SEED_HEAD, origin='worker')
-        self.assertEqual(appended[:len(self.rows)], self.rows)
-        self.assertEqual(CHAIN.encode(appended).splitlines()[1:15], self.text.splitlines()[1:15])
+        first = CHAIN.append_one(self.text, expected, 2312, '2026-11-11T09:00:00Z',
+                                 CHAIN.SEED_HEAD, origin='worker')
+        first_text = CHAIN.encode(first)
+        later = '- 2026-11-11T09:01:00Z OWNER chat central'
+        expected = CHAIN.inventory(self.ledger +
+                                   '- 2026-11-11T09:00:00Z OWNER chat worker\n' +
+                                   later + '\n', self.plan)
+        appended = CHAIN.append_one(first_text, expected, 2313, '2026-11-11T09:01:00Z',
+                                    first[-1][3], origin='central')
+        prior_rows = first_text.splitlines()[1:]
+        self.assertEqual(appended[:len(first)], first)
+        self.assertEqual(CHAIN.encode(appended).splitlines()[1:1 + len(prior_rows)], prior_rows)
         CHAIN.verify(CHAIN.encode(appended), expected)
+
+    def test_checkpoint_file_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory) / 'ledger.md'
+            chain = Path(directory) / 'chain.tsv'
+            checkpoint = Path(directory) / 'checkpoint.json'
+            ledger.write_text(self.ledger)
+            chain.write_text(self.text)
+            expected = CHAIN.inventory(ledger.read_text(), self.plan)
+            head = CHAIN.verify(chain.read_text(), expected)
+            CHAIN.record_checkpoint(checkpoint, head, 'echo:review-round-1')
+            self.assertEqual(CHAIN.checkpoint_head(checkpoint), head)
 
     def test_omitted_origin_keeps_legacy_append_behavior(self):
         later = '- 2026-11-11T09:00:00Z OWNER chat old'

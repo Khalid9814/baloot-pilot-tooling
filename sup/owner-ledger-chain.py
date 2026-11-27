@@ -53,6 +53,11 @@ def digest(text):
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
+def origin_digest(previous, block, origin):
+    return hashlib.sha256(previous.encode('ascii') + block.encode('utf-8') +
+                          b'\0' + origin.encode('ascii')).hexdigest()
+
+
 def seed_plan(text):
     """Recover seed definitions from the chain, pinned to the fixed v53 anchor.
 
@@ -136,8 +141,7 @@ def chain_rows(blocks):
         else:
             if origin not in ('central', 'worker'):
                 raise Refused('invalid owner chain row')
-            previous = hashlib.sha256(previous.encode('ascii') + block.encode('utf-8') +
-                                      b'\0' + origin.encode('ascii')).hexdigest()
+            previous = origin_digest(previous, block, origin)
             row = [str(number), span, block_digest, previous, json.dumps(block, ensure_ascii=False), origin]
         rows.append(row)
     return rows
@@ -174,8 +178,7 @@ def decode(text):
         if origin == 'legacy':
             previous = digest(previous + block)
         else:
-            previous = hashlib.sha256(previous.encode('ascii') + block.encode('utf-8') +
-                                      b'\0' + origin.encode('ascii')).hexdigest()
+            previous = origin_digest(previous, block, origin)
         if row[2] != digest(block) or row[3] != previous:
             raise Refused('broken chain at row ' + str(number))
     return rows
@@ -301,8 +304,7 @@ def append_one(text, expected, line, timestamp, expected_head=None, origin=None)
         head = digest(previous + block)
         appended = [str(len(rows) + 1), chosen[1], block_digest, head, block_json]
     else:
-        head = hashlib.sha256(previous.encode('ascii') + block.encode('utf-8') +
-                              b'\0' + origin.encode('ascii')).hexdigest()
+        head = origin_digest(previous, block, origin)
         appended = [str(len(rows) + 1), chosen[1], block_digest, head, block_json, origin]
     return [list(r) for r in rows] + [appended]
 

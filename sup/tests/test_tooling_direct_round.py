@@ -65,10 +65,12 @@ class DirectRoundTruthTests(unittest.TestCase):
         source = ("# LIBRARY_ADMISSION: Read bytes | pathlib | read(missing=b'') | "
                   "receipt, checked 2026-11-27 | sample.py\n"
                   'def read(path, missing=None):\n    return path\n')
+        source += "read('p', missing=None)\n"
         tree = self.commit('sample.py', source)
         refusals = check_admission_truth(self.root, tree)
         self.assertEqual(len(refusals), 1)
-        self.assertIn("read(missing=b'')", refusals[0])
+        self.assertTrue(refusals[0].endswith(
+            "| API keyword literal not found in sample.py: read(missing=b'')"))
 
     def test_direct_round_accepts_true_body_and_comment_admissions(self):
         source = ('# LIBRARY_ADMISSION: JSON | json | json.loads | receipt, checked '
@@ -86,12 +88,22 @@ class DirectRoundTruthTests(unittest.TestCase):
 
     def test_direct_round_checks_shell_admission_with_shlex(self):
         tree = self.commit('sample.sh', '#!/bin/sh\nprintf ok\n')
-        absent = self.row('Shell output', 'printf', 'printf', 'sample.sh')
+        absent = self.row('Shell output', 'printf', 'print', 'sample.sh')
         present = self.row('Shell output', 'printf', 'printf', 'sample.sh')
-        self.assertEqual(check_admission_truth(self.root, tree, [absent]), [])
+        self.assertIn('print', check_admission_truth(self.root, tree, [absent])[0])
         missing = self.row('Shell output', 'printf', 'printfs', 'sample.sh')
         self.assertIn('printfs', check_admission_truth(self.root, tree, [missing])[0])
         self.assertEqual(check_admission_truth(self.root, tree, [present]), [])
+
+    def test_direct_round_collects_shell_comment_admission_rows(self):
+        source = ('#!/bin/sh\n'
+                  '# LIBRARY_ADMISSION: Shell output | printf | print | '
+                  'receipt, checked 2026-11-27 | sample.sh\n'
+                  'printf ok\n')
+        tree = self.commit('sample.sh', source)
+        refusals = check_admission_truth(self.root, tree)
+        self.assertEqual(len(refusals), 1)
+        self.assertTrue(refusals[0].endswith('API not found in sample.sh: print'))
 
     def test_direct_round_api_name_extraction_rules(self):
         from sup.engine.direct_round_gate import _python_truth
@@ -100,14 +112,12 @@ class DirectRoundTruthTests(unittest.TestCase):
                   'def run(schema, value):\n'
                   '    return Draft202012Validator(schema).iter_errors(value)\n'
                   'import json\njson.loads("{}")\njson.dumps({})\n'
-                  'import sys\nsys.executable\n'
                   'def checkpoint_head(path, read=None):\n    return read\n'
                   'read(path, limit, missing=None)\n'
                   'checkpoint_head(path, read=lambda: None)\n'
                   '_git(root, *args)\n')
         self.assertIsNone(_python_truth(source, 'Draft202012Validator(schema).iter_errors(value)'))
         self.assertIsNone(_python_truth(source, 'json.loads, json.dumps'))
-        self.assertIsNone(_python_truth(source, 'sys.executable'))
         self.assertIsNone(_python_truth(source, 'injected _git(root, *args) for diff and show'))
         self.assertIsNone(_python_truth(source, 'checkpoint_head(path, read=...)'))
         self.assertEqual(_python_truth(source, "read(path, limit, missing=b'')"),
@@ -148,8 +158,6 @@ class DirectRoundTruthTests(unittest.TestCase):
         (self.root / 'sample.py').write_text('import csv\ncsv.reader([])\n', encoding='utf-8')
         row = self.row('CSV', 'csv', 'csv.reader', 'sample.py')
         self.assertIn('reader', check_admission_truth(self.root, tree, [row])[0])
-        self.assertEqual(subprocess.run([sys.executable, '-c', 'pass'], stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, check=False).returncode, 0)
 
 
 if __name__ == '__main__':

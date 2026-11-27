@@ -260,6 +260,18 @@ def dispatch(command):
     words=shlex.split(command)
     pilot=Path(__file__).resolve().parents[1]
     root=Path('/home/khalid/work')
+    owner_dispatch = str(root/'baloot-autopilot3/sup/sync_dispatch.py')
+    if words in (["python3", owner_dispatch, 'owner-pending-fetch'],
+                 ["python3", owner_dispatch, 'owner-worker-submit']):
+        operation = words[2]
+        limit = 20 * 1024 * 1024 + 1
+        payload = sys.stdin.buffer.read(limit) if operation == 'owner-worker-submit' else b''
+        result = subprocess.run(
+            [sys.executable, '-B', str(pilot/'sup/owner_worker/ingress.py'), operation],
+            input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            check=True, shell=False)
+        sys.stdout.buffer.write(result.stdout)
+        return 0
     # Materialized worker rewrites this literal, as for all qualified helpers.
     if len(words)==2 and words[0]=='runtime-put' and words[1] in ('sknana-log.txt','sknana-working.json'):
         import tempfile

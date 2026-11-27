@@ -282,9 +282,11 @@ from owner_telegram_parts.polling import PollingMethods
 
 class Bridge(StateMethods, DeliveryMethods, ApplicationMethods, RecoveryMethods, ContinuationMethods, ConsumptionMethods, PollingMethods):
     _owner_api = sys.modules[__name__]
-    def __init__(self, state, ledger, chain, plan, config_path=CONFIG, transport=None, sleep=time.sleep):
+    def __init__(self, state, ledger, chain, plan, config_path=CONFIG, transport=None, sleep=time.sleep,
+                 origin=None):
         self.state = Path(state); self.ledger = Path(ledger); self.chain = Path(chain); self.plan = Path(plan)
         self.config_path = Path(config_path); self.injected_transport = transport; self.sleep = sleep
+        self.origin = origin
         self.store = self.state/'owner-telegram-state.json'
         self.operation = threading.local()
         self.executor = None
@@ -295,6 +297,7 @@ class Bridge(StateMethods, DeliveryMethods, ApplicationMethods, RecoveryMethods,
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--origin', choices=['central', 'worker'], default='central')
     p.add_argument('--state', type=Path, default=state_root())
     p.add_argument('--ledger', type=Path, default=TASKS/'claude-ledger.md')
     p.add_argument('--chain', type=Path, default=TASKS/'owner-answers.chain.tsv')
@@ -308,7 +311,10 @@ def main():
     retry = sub.add_parser('retry-release', help='operator only; quiesce original unhold first; requires unchanged held labels')
     retry.add_argument('pr', type=int); retry.add_argument('--grant', required=True)
     a = p.parse_args()
-    bridge = Bridge(a.state, a.ledger, a.chain, a.plan, a.config)
+    if a.origin == 'worker' and a.command != 'poll':
+        print('worker origin is available only for polling', file=sys.stderr)
+        return 1
+    bridge = Bridge(a.state, a.ledger, a.chain, a.plan, a.config, origin=a.origin)
     try:
         if a.command == 'ask':
             if not re.fullmatch(r'[1-9][0-9]*', a.attempt):

@@ -10,8 +10,8 @@
     "entry": "sup/owner_telegram.py",
     "class_name": "Bridge",
     "original_sha256": "d431d25d30e0de4c23f7840fc5d4eb53a7f1c67dd0aaa3e2cfe5d5436aa2bcc1",
-    "adapted_sha256": "e38f9fb186d5e087f43fde784536f7612913c38dd11546811466602331648a1c",
-    "reason": "Issue #131 A3-21: add the fixed unhold release state target to the public bridge entry. Issue #437: add optional validated attempt metadata to the public ask CLI. Issue #451: register the exact GitHub approval question, its applier, and its sanitized result."
+    "adapted_sha256": "d4f05a04dc523d780f42b0c722aec9a758d77215eabc664cd35addb33c636e0f",
+    "reason": "Issue #131 A3-21: add the fixed unhold release state target to the public bridge entry. Issue #437: add optional validated attempt metadata to the public ask CLI. Issue #451: register the exact GitHub approval question, its applier, and its sanitized result. P0-45r PR3a: expose explicit producer origin before the command and restrict worker origin to polling."
   },
   {
     "entry": "sup/tests/test_owner_telegram.py",

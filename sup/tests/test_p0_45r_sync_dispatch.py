@@ -69,6 +69,37 @@ class OwnerDispatch(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), [
             {'question_id': 'one', 'key': 'K', 'question': 'Approve?'}])
 
+    def test_worker_submit_dispatches_real_ingress_with_bounded_stdin(self):
+        command = ('python3 /home/khalid/work/baloot-autopilot3/sup/sync_dispatch.py '
+                   'owner-worker-submit')
+        payload = b'x' * (20 * 1024 * 1024 + 1)
+        with patch.object(sync_dispatch.sys, 'stdin', io.TextIOWrapper(io.BytesIO(payload))):
+            with self.assertRaisesRegex(ValueError, 'worker envelope exceeds byte limit'):
+                sync_dispatch.dispatch(command)
+
+    def test_worker_submit_uses_fixed_interpreter_and_fallback_refusal(self):
+        command = ('python3 /home/khalid/work/baloot-autopilot3/sup/sync_dispatch.py '
+                   'owner-worker-submit')
+        with patch.object(sync_dispatch.sys, 'stdin') as stdin:
+            stdin.buffer.read.return_value = b'{}'
+            with patch.object(sync_dispatch.subprocess, 'run', return_value=type(
+                    'Result', (), {'stdout': b'', 'stderr': b'', 'returncode': 1})()) as run:
+                with self.assertRaisesRegex(ValueError, 'owner ingress failed with status 1'):
+                    sync_dispatch.dispatch(command)
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[:2], [sys.executable, '-B'])
+        self.assertEqual(argv[-1], 'owner-worker-submit')
+        self.assertFalse(run.call_args.kwargs['shell'])
+
+    def test_ingress_cli_reports_malformed_json_with_nonzero_exit(self):
+        result = subprocess.run(
+            [sys.executable, '-B', str(SUP / 'owner_worker' / 'ingress.py'),
+             'owner-worker-submit'],
+            input=b'{', stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            check=False, timeout=60)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b'owner ingress refused: worker envelope malformed JSON', result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

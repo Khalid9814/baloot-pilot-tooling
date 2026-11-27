@@ -186,6 +186,7 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
                             not block.endswith(f' Question: «{question}» Answer verbatim: «{answer}»')):
                         raise ValueError('worker receipt identity collision')
                     return receipt(int(row[1].split('-')[0]), block)
+            # Worker question identity stays distinct from Telegram update identity.
             # Telegram update identity is a durable idempotency key, including
             # recovery after record() completed but the outbox wasn't saved.
             if marker:

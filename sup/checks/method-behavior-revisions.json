@@ -562,6 +562,6 @@
     "name": "finish",
     "original_sha256": "7da62b75837ddf55ebdc8903dab8f0142153b2864992b6f5e37c46bf583f732b",
     "adapted_sha256": "81c6c219a684b6e91a41b5bf4c0e2b8bc9667ba40ac0057f8fadbbf4d74c1d1e",
-    "reason": "P0-45r PR3a re-review: refuse worker finish before acknowledgement or archive."
+    "reason": "P0-45r PR3a: refuse worker finish before acknowledging or archiving Telegram updates."
   }
 ]

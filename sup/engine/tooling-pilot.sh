@@ -283,7 +283,7 @@ PY
 GIT_CONFIG_MANIFEST=$(git_guard_manifest) || task_fail "cannot snapshot git configuration"
 # Use these settings for every Git command that runs after an untrusted phase.
 # In particular, status must not honor repo-controlled fsmonitor or hooks.
-export GIT_NO_REPLACE_OBJECTS=1
+export GIT_NO_REPLACE_OBJECTS=1 RUN CAP_BASE
 hgit() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrackedCache=false -c commit.gpgsign=false "$@"; }
 admission() {
   python3 -I -B "$ENGINE/sup/engine/tooling_admission.py" "$@"
@@ -590,8 +590,8 @@ PY
   echo "- unit tests: not run on the host (agent code); hosted qualification runs them isolated"
   echo "- hosted pilot-qualification: not run (supervisor starts it)"
 } > "$RUN/pr-body.md"
-export REPO BRANCH TITLE ISSUE LIB_LABEL
-PR_URL=$(admission publish "$RUN/pr-body.md" "$RUN/plan.json") || task_fail "publish failed"
+export REPO BRANCH TITLE ISSUE LIB_LABEL PUSH_COMMIT
+PR_URL=$(admission publish "$RUN/pr-body.md" "$RUN/plan.json") || task_fail "$(cat "$RUN/named-test-feedback.md")"
 gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_WORKING" --add-label "$L_PREPARED" >/dev/null 2>&1
 gh issue comment "$ISSUE" -R "$REPO" --body "Pilot prepared $PR_URL (draft)." >/dev/null 2>&1
 log "issue #$ISSUE prepared: $PR_URL"

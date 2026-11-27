@@ -25,9 +25,9 @@
 #   injected _git(root, *args) for diff and show |
 #   source receipt sup/engine/library_gate.py at origin/main 86a4ce97, checked 2026-11-27 |
 #   sup/engine/tooling_testgate.py |
-# LIBRARY_ADMISSION: Candidate tree path inventory | repo:sup/engine/library_gate.py#_tree_paths |
-#   injected _tree_paths(root, candidate) for candidate paths |
-#   source receipt sup/engine/library_gate.py at origin/main 86a4ce97, checked 2026-11-27 |
+# LIBRARY_ADMISSION: Candidate tree path inventory | repo:sup/engine/tooling_testgate.py#configure_git |
+#   configure_git and _TREE_PATHS(root, candidate) for injected candidate paths |
+#   source receipt current candidate, checked 2026-11-27 |
 #   sup/engine/tooling_testgate.py |
 import ast
 from pathlib import Path, PurePosixPath

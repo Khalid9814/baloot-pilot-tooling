@@ -10,7 +10,6 @@
 #   Python 3.12 Library Reference, unittest, checked 2026-11-27 | sup/tests/test_tooling_direct_round.py
 
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -112,6 +111,12 @@ class DirectRoundTruthTests(unittest.TestCase):
         self.assertIn('printfs', check_admission_truth(self.root, tree, [missing])[0])
         self.assertEqual(check_admission_truth(self.root, tree, [present]), [])
 
+    def test_direct_round_shell_requirements_match_complete_shlex_tokens(self):
+        tree = self.commit('sample.sh', '#!/bin/sh\nprintfs ok\n')
+        row = self.row('Shell output', 'printf', 'printf', 'sample.sh')
+        self.assertIn('API not found in sample.sh: printf',
+                      check_admission_truth(self.root, tree, [row])[0])
+
     def test_direct_round_collects_shell_comment_admission_rows(self):
         source = ('#!/bin/sh\n'
                   '# LIBRARY_ADMISSION: Shell output | printf | print | '
@@ -142,6 +147,25 @@ class DirectRoundTruthTests(unittest.TestCase):
         self.assertEqual(_python_truth(source, "read(path, limit, missing=b'')"),
                          "API keyword literal not found: read(missing=b'')")
 
+    def test_direct_round_api_slash_separates_requirements(self):
+        from sup.engine.direct_round_gate import _python_truth
+
+        source = ('import json\njson.loads("{}")\njson.dumps({})\n'
+                  'from pathlib import Path\nPath(".").read_text()\n'
+                  'Path(".").write_text("x")\n')
+        self.assertIsNone(_python_truth(source, 'loads/dumps'))
+        self.assertIsNone(_python_truth(source, 'Path/read_text/write_text'))
+        self.assertEqual(_python_truth(source, 'loads/dumps/missing'), 'missing')
+
+    def test_direct_round_refuses_api_text_without_requirements(self):
+        tree = self.commit('sample.py', 'value = 1\n')
+        rows = [self.row('Need', 'module', 'documentation only', 'sample.py'),
+                self.row('Need', 'module', 'loads(', 'sample.py')]
+        for row in rows:
+            with self.subTest(api=row):
+                self.assertIn('API has no requirement',
+                              check_admission_truth(self.root, tree, [row])[0])
+
     def test_direct_round_refuses_unsupported_unparseable_or_missing_calling_file(self):
         tree = self.commit('sample.py', 'value = 1\n')
         cases = [('sample.yml', 'unsupported calling file language'),
@@ -169,6 +193,18 @@ class DirectRoundTruthTests(unittest.TestCase):
         refusals = check_admission_truth(self.root, tree, body_rows=())
         self.assertEqual(len(refusals), 1)
         self.assertIn('calling file cannot be parsed: sample.py', refusals[0])
+
+    def test_direct_round_refuses_comment_rows_when_python_cannot_be_parsed(self):
+        invalid_sources = [
+            ('indentation', '  value = 1\n value = 2\n'),
+            ('syntax', 'value = 1 2\n'),
+        ]
+        for name, source_body in invalid_sources:
+            with self.subTest(kind=name):
+                tree = self.commit('sample.py', source_body)
+                refusals = check_admission_truth(self.root, tree, body_rows=())
+                self.assertEqual(len(refusals), 1)
+                self.assertIn('calling file cannot be parsed: sample.py', refusals[0])
 
     def test_direct_round_refuses_comment_admission_when_python_cannot_be_decoded(self):
         path = 'sample.py'

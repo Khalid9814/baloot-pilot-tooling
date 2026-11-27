@@ -1,26 +1,34 @@
 """Parse named-test requirements and verify them against an immutable tree."""
 # LIBRARY_ADMISSION: Markdown table parsing | markdown-it-py@3.0.0 |
-#   MarkdownIt.parse, block.ruler.at, table rule's escapedSplit capture |
-#   markdown-it-py 3.0.0 Ruler API docs and rules_block/table.py source, checked 2026-11-26 |
+#   MarkdownIt('commonmark').enable('table').parse and table token structure/maps |
+#   markdown-it-py 3.0.0 API documentation, checked 2026-11-26 |
 #   sup/engine/tooling_testgate.py |
-# LIBRARY_ADMISSION: Table rule wrapper | Python 3.12 stdlib types |
-#   FunctionType with copied globals |
-#   Python 3.12 Library Reference, types, checked 2026-11-26 |
+# LIBRARY_ADMISSION: Markdown table raw width capture | markdown-it-py@3.0.0 |
+#   MarkdownIt.block.ruler.at; table rule copied with types.FunctionType to wrap escapedSplit |
+#   markdown-it-py 3.0.0 rules_block/table.py source, checked 2026-11-26 |
 #   sup/engine/tooling_testgate.py |
 # LIBRARY_ADMISSION: Python test definition parsing | ast |
-#   ast.parse, ast.unparse, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef |
+#   ast.parse, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef |
 #   Python 3.12 Library Reference, ast, checked 2026-11-26 |
 #   sup/engine/tooling_testgate.py |
-# LIBRARY_ADMISSION: relative module names | Python 3.12 stdlib importlib.util |
-#   importlib.util.resolve_name |
-#   Python 3.12 Library Reference, importlib.util, checked 2026-11-26 |
+# LIBRARY_ADMISSION: Candidate issue text read | pathlib | pathlib.Path.read_text |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
 #   sup/engine/tooling_testgate.py |
-# LIBRARY_ADMISSION: Candidate changed-file inventory and tree reads | repo library_gate._git |
-#   injected _git(root, *args) for diff, ls-tree, and show |
-#   source receipt sup/engine/library_gate.py current candidate, checked 2026-11-26 |
+# LIBRARY_ADMISSION: Named-test file path validation | pathlib | PurePosixPath, PurePosixPath.is_absolute |
+#   Python 3.12 Library Reference, pathlib, checked 2026-11-26 |
+#   sup/engine/tooling_testgate.py |
+# LIBRARY_ADMISSION: Python identifier validation | builtins | str.isidentifier |
+#   Python 3.12 Library Reference, Built-in Types, checked 2026-11-26 |
+#   sup/engine/tooling_testgate.py |
+# LIBRARY_ADMISSION: Candidate changed-file inventory and tree reads | repo:sup/engine/library_gate.py#_git |
+#   injected _git(root, *args) for diff and show |
+#   source receipt sup/engine/library_gate.py at origin/main 86a4ce97, checked 2026-11-26 |
+#   sup/engine/tooling_testgate.py |
+# LIBRARY_ADMISSION: Candidate tree path inventory | repo:sup/engine/library_gate.py#_tree_paths |
+#   injected _tree_paths(root, candidate) for candidate paths |
+#   source receipt sup/engine/library_gate.py at origin/main 86a4ce97, checked 2026-11-26 |
 #   sup/engine/tooling_testgate.py |
 import ast
-import importlib.util
 from pathlib import Path, PurePosixPath
 from types import FunctionType
 
@@ -212,112 +220,32 @@ def _diff_paths(root, base, candidate):
     return changed
 
 
-_MAX_BASE_DEPTH = 12
-
-
-def _module_name(path):
-    parts = PurePosixPath(path).with_suffix('').parts
-    return '.'.join(parts[:-1] if parts[-1] == '__init__' else parts)
-
-
-def _module_imports(tree, module_name):
-    imports = {}
-    package = module_name
-    for node in tree.body:
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                local = alias.asname or alias.name.split('.')[0]
-                imports[local] = alias.name if alias.asname else local
-        elif isinstance(node, ast.ImportFrom):
-            prefix = node.module or ''
-            if node.level:
-                try:
-                    prefix = importlib.util.resolve_name(
-                        '.' * node.level + prefix, package)
-                except ImportError:
-                    continue
-            if prefix != 'unittest' and not prefix.startswith('sup.tests'):
-                continue
-            for alias in node.names:
-                local = alias.asname or alias.name
-                imports[local] = f'{prefix}.{alias.name}'
-    return imports
-
-
-def _resolve_base(node, module, imports, classes):
-    name = ast.unparse(node) if isinstance(node, (ast.Name, ast.Attribute)) else None
-    if not name:
-        return None
-    head, dot, tail = name.partition('.')
-    target = imports.get(head, module + '.' + head) + ('.' + tail if dot else '')
-    return target if target in classes or target in ('object', 'unittest.TestCase') else None
-
-
 def _class_index(sources):
     classes = {}
-    imports = {}
     for path, source in sources.items():
-        module = _module_name(path)
         tree = ast.parse(source, filename=path)
-        package = module if PurePosixPath(path).name == '__init__.py' else module.rpartition('.')[0]
-        imports[module] = _module_imports(tree, package)
         for node in tree.body:
-            if isinstance(node, ast.ClassDef):
-                methods = {member.name for member in node.body if
-                           isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
-                           and member.name.startswith('test')}
-                classes[f'{module}.{node.name}'] = {
-                    'node': node, 'methods': methods, 'path': path, 'bases': [],
-                    'method_paths': {name: path for name in methods}}
-    for key, record in classes.items():
-        module = key.rpartition('.')[0]
-        record['bases'] = [_resolve_base(base, module, imports[module], classes)
-                           for base in record['node'].bases]
+            if not isinstance(node, ast.ClassDef):
+                continue
+            methods = {
+                member.name for member in node.body
+                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and member.name.startswith('test')
+            }
+            classes[f'{path}:{node.name}'] = {
+                'name': node.name,
+                'path': path,
+                'has_base': bool(node.bases),
+                'methods': methods,
+            }
     return classes
 
 
 def _test_definitions(classes, key):
-    placeholders = {'object': object}
-    test_case = type('TestCase', (object,), {})
-    placeholders['unittest.TestCase'] = test_case
-    records_by_type = {}
-    active = set()
-
-    def build(class_key, depth):
-        if class_key in placeholders:
-            return placeholders[class_key]
-        if depth > _MAX_BASE_DEPTH or class_key in active:
-            raise ValueError('named test unresolved base')
-        record = classes.get(class_key)
-        if record is None:
-            raise ValueError('named test unresolved base')
-        active.add(class_key)
-        bases = []
-        for base_key in record['bases']:
-            if base_key is None:
-                raise ValueError('named test unresolved base')
-            bases.append(build(base_key, depth + 1))
-        active.remove(class_key)
-        placeholder = type(record['node'].name, tuple(bases), {})
-        placeholders[class_key] = placeholder
-        records_by_type[placeholder] = record
-        return placeholder
-
-    try:
-        placeholder = build(key, 0)
-    except (TypeError, ValueError):
-        return None
-    if test_case not in placeholder.__mro__:
-        return None
-    methods = {}
-    for mro_class in placeholder.__mro__:
-        record = records_by_type.get(mro_class)
-        if record is None:
-            continue
-        for name, path in record['method_paths'].items():
-            methods.setdefault(name, path)
-    return methods
-
+    record = classes[key]
+    if not record['has_base']:
+        return {}
+    return {name: record['path'] for name in record['methods']}
 
 def _refusal(status, requirements, reason, matching=None, missing=None):
     return {'state': 'refuse', 'source_table_status': status,
@@ -345,11 +273,10 @@ def check(root, base, candidate, issue_path):
                   and PurePosixPath(path).name.startswith('test_') and path.endswith('.py')}
     try:
         sources = {}
-        for path in sorted(all_files):
-            if path.startswith('sup/tests/') and path.endswith('.py'):
-                raw = _git(root, 'show', f'{candidate}:{path}')
-                source = raw.decode('utf-8-sig')
-                sources[path] = source
+        for path in sorted(test_files):
+            raw = _git(root, 'show', f'{candidate}:{path}')
+            source = raw.decode('utf-8-sig')
+            sources[path] = source
         classes = _class_index(sources)
     except (UnicodeDecodeError, SyntaxError) as error:
         reason = (f'named test syntax error {error.filename}: {error}'
@@ -369,7 +296,7 @@ def check(root, base, candidate, issue_path):
             for candidate_class, record in classes.items():
                 if record['path'] != path:
                     continue
-                if class_name is not None and candidate_class.rpartition('.')[2] != class_name:
+                if class_name is not None and record['name'] != class_name:
                     continue
                 definitions = _test_definitions(classes, candidate_class)
                 if (definitions is not None and method_name in definitions

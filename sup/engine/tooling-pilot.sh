@@ -25,6 +25,7 @@ ENGINE=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd) || exit 2
 . "$ENGINE/sup/engine/pilot-profile.sh" && pilot_profile_load || { echo "tooling-pilot: invalid profile" >&2; exit 2; }
 # shellcheck source=sup/engine/needsfix.sh
 . "$ENGINE/sup/engine/needsfix.sh" || { echo "needsfix.sh failed to load" >&2; exit 2; }
+
 REPO=$PILOT_PRODUCT_REPO
 STATE=$PILOT_STATE_DIR
 LOG=$PILOT_LOG_FILE
@@ -488,7 +489,7 @@ while IFS= read -r file; do
   esac
 done < <(tr '\0' '\n' < "$CHANGED_FILE")
 admission required-imports "$PWD" "$BASE" "$CHECKED_TREE" "$CHANGED_FILE" 2> "$RUN/import-gate.txt" \
-  || task_fail "import publication gate: $(tr '\n' ' ' < "$RUN/import-gate.txt" | head -c 4000)" 2
+  || task_fail "import publication gate: $(head -c 500 "$RUN/import-gate.txt" | tr '\n' ' ')" 2
 # Commit exactly the checked tree: no second add, and the commit's tree and
 # parent must match what the policy saw.
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
@@ -589,9 +590,8 @@ PY
   echo "- unit tests: not run on the host (agent code); hosted qualification runs them isolated"
   echo "- hosted pilot-qualification: not run (supervisor starts it)"
 } > "$RUN/pr-body.md"
-export REPO BRANCH TITLE ISSUE LIB_LABEL CAP_BASE PUSH_COMMIT RUN
-NAMED_FEEDBACK="$RUN/named-test-feedback.md"
-PR_URL=$(admission publish "$RUN/pr-body.md" "$RUN/plan.json") || task_fail "$(cat "$NAMED_FEEDBACK" 2>/dev/null)"
+export REPO BRANCH TITLE ISSUE LIB_LABEL PUSH_COMMIT
+PR_URL=$(admission publish "$RUN/pr-body.md" "$RUN/plan.json") || task_fail "$(cat "$RUN/named-test-feedback.md")"
 gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_WORKING" --add-label "$L_PREPARED" >/dev/null 2>&1
 gh issue comment "$ISSUE" -R "$REPO" --body "Pilot prepared $PR_URL (draft)." >/dev/null 2>&1
 log "issue #$ISSUE prepared: $PR_URL"

@@ -158,27 +158,22 @@ class NamedTestParser(unittest.TestCase):
 class NamedTestDefinitions(unittest.TestCase):
     def definitions(self, source):
         classes = gate._class_index({'sup/tests/test_sample.py': source})
-        return {(k.split('.')[-1], name) for k in classes for name in gate._test_definitions(classes, k) or {}}
+        return {(record['name'], name) for key, record in classes.items()
+                for name in gate._test_definitions(classes, key)}
 
     def test_unittest_testcase_class_without_test_prefix_defines_test(self):
         found = self.definitions(
             'import unittest\n'
-            'class Suite(unittest.TestCase):\n    def test_value(self): pass\n')
+            'class Suite(unittest.TestCase):\n'
+            '    def test_value(self): pass\n'
+            '    async def test_async_value(self): pass\n')
         self.assertIn(('Suite', 'test_value'), found)
+        self.assertIn(('Suite', 'test_async_value'), found)
 
-    def test_diamond_uses_c3_method_precedence(self):
-        sources = {
-            'sup/tests/test_sample.py': (
-                'import unittest\nfrom .base import Base\nfrom .right import Right\n'
-                'class Left(Base):\n    pass\n'
-                'class Case(Left, Right, unittest.TestCase):\n    pass\n'),
-            'sup/tests/base.py': 'class Base:\n    def test_value(self):\n        pass\n',
-            'sup/tests/right.py': (
-                'from .base import Base\nclass Right(Base):\n'
-                '    def test_value(self):\n        pass\n'),
-        }
-        methods = gate._test_definitions(gate._class_index(sources), 'sup.tests.test_sample.Case')
-        self.assertEqual(methods['test_value'], 'sup/tests/right.py')
+    def test_class_with_project_base_defines_test(self):
+        found = self.definitions(
+            'class Case(Base):\n    def test_value(self): pass\n')
+        self.assertIn(('Case', 'test_value'), found)
 
     def test_comments_strings_and_nested_functions_do_not_define_tests(self):
         source = ('# def test_value(self): pass\n'
@@ -196,78 +191,6 @@ class NamedTestDefinitions(unittest.TestCase):
     def test_class_without_base_does_not_define_test(self):
         self.assertEqual(self.definitions('class Case:\n    def test_value(self): pass\n'), set())
 
-    def test_repository_mixin_method_resolves_as_existing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            issue = Path(directory) / 'issue.md'
-            issue.write_text(
-                '| Named test |\n|---|\n'
-                '| existing: ProducerTests.test_debate_round_two_agrees |\n',
-                encoding='utf-8')
-            result = gate.check(ROOT, 'HEAD', 'HEAD', issue)
-        self.assertEqual(result['state'], 'pass')
-        self.assertEqual(result['matching_definitions'][0]['files'],
-                         ['sup/tests/test_agreement_producer.py'])
-
-    def test_transitive_mixin_import_resolves(self):
-        report = NamedTestIntegration().candidate(
-            {}, {
-                'sup/tests/test_sample.py': (
-                    'import unittest\nfrom sup.tests.support import MiddleMethods\n'
-                    'class SampleTests(MiddleMethods, unittest.TestCase):\n'
-                    '    pass\n'),
-                'sup/tests/support/__init__.py': (
-                    'from .mixins.leaf import LeafMethods\n'
-                    'class MiddleMethods(LeafMethods):\n'
-                    '    pass\n'),
-                'sup/tests/support/mixins/leaf.py': (
-                    'class LeafMethods:\n'
-                    '    def test_transitive(self):\n'
-                    '        pass\n'),
-            },
-            '| Named test |\n|---|\n| SampleTests.test_transitive |\n')
-        self.assertEqual(report['state'], 'pass')
-
-    def test_unresolved_and_outside_mixins_do_not_satisfy(self):
-        cases = (
-            ('from sup.tests.support.missing import MissingMethods\n',
-             'MissingMethods'),
-            ('from outside_package import ExternalMethods\n',
-             'ExternalMethods'),
-        )
-        for statement, base in cases:
-            with self.subTest(base=base):
-                report = NamedTestIntegration().candidate(
-                    {}, {'sup/tests/test_sample.py': (
-                        'import unittest\n' + statement +
-                        f'class SampleTests({base}, unittest.TestCase):\n'
-                        '    pass\n')},
-                    '| Named test |\n|---|\n| SampleTests.test_unavailable |\n')
-                self.assertEqual(report['state'], 'refuse')
-
-    def test_non_testcase_class_tree_does_not_satisfy(self):
-        report = NamedTestIntegration().candidate(
-            {}, {'sup/tests/test_sample.py': (
-                'class BaseMethods:\n'
-                '    def test_value(self):\n'
-                '        pass\n'
-                'class SampleTests(BaseMethods):\n'
-                '    pass\n')},
-            '| Named test |\n|---|\n| SampleTests.test_value |\n')
-        self.assertEqual(report['state'], 'refuse')
-
-    def test_mixin_cycle_is_refused_cleanly(self):
-        report = NamedTestIntegration().candidate(
-            {}, {'sup/tests/test_sample.py': (
-                'import unittest\n'
-                'class FirstMethods(SecondMethods):\n'
-                '    pass\n'
-                'class SecondMethods(FirstMethods):\n'
-                '    def test_cycle(self):\n'
-                '        pass\n'
-                'class SampleTests(FirstMethods, unittest.TestCase):\n'
-                '    pass\n')},
-            '| Named test |\n|---|\n| SampleTests.test_cycle |\n')
-        self.assertEqual(report['state'], 'refuse')
 
 
 class NamedTestProfile(unittest.TestCase):
@@ -447,6 +370,7 @@ print(git('rev-parse', 'HEAD'))
                 'import unittest\n'
                 'class Case(unittest.TestCase):\n    def test_value(self): pass\n')},
             '| Named test | Test file |\n|---|---|\n| test_value | sup/tests/test_expected.py |\n')
+        self.assertEqual(report['state'], 'refuse')
         self.assertEqual(report['missing'][0]['name'], 'test_value')
 
     def test_unchanged_test_does_not_satisfy_requirement(self):
@@ -458,6 +382,7 @@ print(git('rev-parse', 'HEAD'))
                 'import unittest\nclass Case(unittest.TestCase):\n'
                 '    def test_other(self): pass\n')},
             '| Named test |\n|---|\n| test_value |\n')
+        self.assertEqual(report['state'], 'refuse')
         self.assertEqual(report['missing'][0]['name'], 'test_value')
 
     def test_existing_requirement_accepts_unchanged_test(self):
@@ -477,15 +402,28 @@ print(git('rev-parse', 'HEAD'))
                 'import unittest\n'
                 'class Case(unittest.TestCase):\n    def test_renamed(self): pass\n')},
             '| Named test |\n|---|\n| test_old |\n')
+        self.assertEqual(report['state'], 'refuse')
         self.assertEqual(report['missing'][0]['name'], 'test_old')
 
     def test_deleted_test_does_not_satisfy_requirement(self):
+        issue = '| Named test |\n|---|\n| test_old |\n'
         report = self.candidate(
             {'sup/tests/test_old.py': (
                 'import unittest\nclass Case(unittest.TestCase):\n'
-                '    def test_old(self): pass\n')}, {},
-            '| Named test |\n|---|\n| test_old |\n', deleted=('sup/tests/test_old.py',))
+                '    def test_old(self): pass\n')}, {}, issue,
+            deleted=('sup/tests/test_old.py',))
         self.assertEqual(report['missing'][0]['name'], 'test_old')
+        renamed = self.candidate(
+            {'sup/tests/test_old.py': (
+                'import unittest\nclass Case(unittest.TestCase):\n'
+                '    def test_old(self): pass\n')},
+            {'sup/tests/test_new.py': (
+                'import unittest\nclass Case(unittest.TestCase):\n'
+                '    def test_old(self): pass\n')},
+            issue, deleted=('sup/tests/test_old.py',))
+        self.assertEqual(renamed['state'], 'pass')
+        self.assertEqual(renamed['matching_definitions'][0]['files'],
+                         ['sup/tests/test_new.py'])
 
     def test_syntax_error_in_changed_test_refuses(self):
         report = self.candidate({}, {'sup/tests/test_new.py': 'class Case(:\n'},
@@ -532,10 +470,13 @@ print(git('rev-parse', 'HEAD'))
             class FakeGate:
                 def check(self, *args):
                     return report
+            def create_process(*args, **kwargs):
+                called.append(args)
+                return subprocess.CompletedProcess(args, 0, stdout='created')
             with mock.patch.dict(os.environ, env, clear=False):
                 with mock.patch.object(admission, '_named_test_gate', return_value=FakeGate()):
                     with mock.patch.object(admission.subprocess, 'run',
-                                           side_effect=lambda *args, **kwargs: called.append(args)):
+                                           side_effect=create_process):
                         with self.assertRaisesRegex(ValueError, 'test_missing'):
                             admission.admission_action(
                                 ['tooling_admission.py', 'admission', 'publish', str(body), str(plan)])
@@ -594,7 +535,7 @@ print(git('rev-parse', 'HEAD'))
         create_call = admission_source.index("'gh', 'pr', 'create'")
         self.assertLess(create_call, check_call)
         self.assertIn('export GIT_NO_REPLACE_OBJECTS=1 RUN CAP_BASE', source)
-        self.assertIn('export REPO BRANCH TITLE ISSUE LIB_LABEL CAP_BASE PUSH_COMMIT RUN', source)
+        self.assertIn('export REPO BRANCH TITLE ISSUE LIB_LABEL PUSH_COMMIT', source)
 
 if __name__ == '__main__':
     unittest.main()

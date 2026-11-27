@@ -112,12 +112,14 @@ class DirectRoundTruthTests(unittest.TestCase):
                   'def run(schema, value):\n'
                   '    return Draft202012Validator(schema).iter_errors(value)\n'
                   'import json\njson.loads("{}")\njson.dumps({})\n'
+                  'import sys\nsys.executable\n'
                   'def checkpoint_head(path, read=None):\n    return read\n'
                   'read(path, limit, missing=None)\n'
                   'checkpoint_head(path, read=lambda: None)\n'
                   '_git(root, *args)\n')
         self.assertIsNone(_python_truth(source, 'Draft202012Validator(schema).iter_errors(value)'))
         self.assertIsNone(_python_truth(source, 'json.loads, json.dumps'))
+        self.assertIsNone(_python_truth(source, 'sys.executable'))
         self.assertIsNone(_python_truth(source, 'injected _git(root, *args) for diff and show'))
         self.assertIsNone(_python_truth(source, 'checkpoint_head(path, read=...)'))
         self.assertEqual(_python_truth(source, "read(path, limit, missing=b'')"),

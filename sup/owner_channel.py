@@ -17,6 +17,17 @@ import stat
 MARKER = re.compile(r' TELEGRAM update_id=([0-9]+) message_id=([1-9][0-9]*) from=([1-9][0-9]*) raw_sha256=([0-9a-f]{64}) question_sha256=([0-9a-f]{64})(?= Question:)')
 TEXT_REPLY_HINT = 'رُدّ على هذه الرسالة بنص جوابك'
 MAX_TEXT_ANSWER = 2000
+_MISSING = object()
+
+
+def _row_origin(row):
+    if not isinstance(row, (list, tuple)):
+        raise ValueError('invalid owner chain row')
+    if len(row) == 5:
+        return 'legacy'
+    if len(row) != 6 or row[5] not in ('central', 'worker'):
+        raise ValueError('invalid owner chain row')
+    return row[5]
 
 
 def callback_answers(question):
@@ -100,11 +111,90 @@ def read(path):
 def require(block, rows, state=None, read_file=None, selected_span=None):
     root = state_root(state)
     # Provider readers include mode, cutover and archives in admission snapshots.
-    def raw(path, missing=None):
-        if read_file is not None: return read_file(path, missing=missing)
+    def raw(path, missing=_MISSING):
+        if read_file is not None:
+            return read_file(path, missing=None if missing is _MISSING else missing)
         if path.is_symlink(): raise ValueError('symlinked owner channel evidence')
-        if not path.exists() and missing is not None: return missing
+        if not path.exists() and missing is not _MISSING:
+            return missing
         return read(path)
+    selected_origin = 'legacy'
+    matching_origins = []
+    for row in rows:
+        origin = _row_origin(row)
+        if (selected_span is None or row[1] == selected_span) and json.loads(row[4]) == block:
+            matching_origins.append(origin)
+            if selected_span is not None:
+                break
+    if matching_origins:
+        selected_origin = ('worker' if 'worker' in matching_origins
+                           else matching_origins[0])
+    evidence_reader = read_file
+    validated = None
+    if selected_origin == 'worker':
+        try:
+            inventory_path = root / 'decision-inventory.json'
+            sidecar_path = root / 'decision-owner-evidence.json'
+            binding_path = root / 'decision-owner-evidence.binding.json'
+            inventory_raw = raw(inventory_path, missing=b'')
+            sidecar_raw = raw(sidecar_path, missing=b'')
+            binding_raw = raw(binding_path, missing=b'')
+            if (not all(isinstance(value, bytes) for value in
+                        (inventory_raw, sidecar_raw, binding_raw)) or
+                    len(inventory_raw) > 1024 * 1024 or len(sidecar_raw) > 18 * 1024 * 1024 or
+                    len(binding_raw) > 4096):
+                raise ValueError('worker owner evidence invalid')
+            from decision_inventory import _unique_json_object, _reject_json_constant
+            from jsonschema import Draft202012Validator
+            binding = json.loads(binding_raw, object_pairs_hook=_unique_json_object,
+                                 parse_constant=_reject_json_constant)
+            binding_schema = {
+                'type': 'object',
+                'required': ['inventory_sha256', 'evidence_sha256'],
+                'additionalProperties': False,
+                'properties': {
+                    'inventory_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                    'evidence_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                },
+            }
+            errors = Draft202012Validator(binding_schema).iter_errors(binding)
+            if list(errors):
+                raise ValueError('worker owner evidence invalid')
+            if (binding['inventory_sha256'] != hashlib.sha256(inventory_raw).hexdigest() or
+                    binding['evidence_sha256'] != hashlib.sha256(sidecar_raw).hexdigest()):
+                raise ValueError('worker owner evidence invalid')
+            inventory = json.loads(inventory_raw, object_pairs_hook=_unique_json_object,
+                                   parse_constant=_reject_json_constant)
+            evidence = json.loads(sidecar_raw, object_pairs_hook=_unique_json_object,
+                                  parse_constant=_reject_json_constant)
+            record = {
+                'version': inventory.get('version'),
+                'generation': inventory.get('generation'),
+                'files': inventory.get('files'),
+                'owner_evidence': evidence,
+            }
+            from decision_inventory import read_worker_evidence
+            validated = read_worker_evidence(root, record, read_file=read_file)
+            evidence_rows = validated['chain_rows']
+            if (len(evidence_rows) != len(rows) or any(
+                    list(expected[:5]) != list(actual[:5]) or
+                    (len(expected) == 6 and len(actual) == 6 and
+                     expected[5] != actual[5])
+                    for expected, actual in zip(evidence_rows, rows))):
+                raise ValueError('worker owner evidence invalid')
+            receipts = validated['receipts']
+
+            def evidence_reader(path, missing=b''):
+                if path.parent.name == 'owner-telegram':
+                    actual = raw(path, missing=b'')
+                    expected = receipts.get(path.stem, b'')
+                    if not isinstance(actual, bytes) or actual != expected:
+                        raise ValueError('worker owner evidence invalid')
+                    return actual
+                return raw(path, missing=missing)
+        except (ImportError, OSError, ValueError, TypeError, KeyError,
+                AttributeError, RecursionError) as error:
+            raise ValueError('worker owner evidence invalid') from error
     mode = raw(root/'owner-approval-mode', b'both\n').decode().strip()
     if mode not in ('both', 'telegram-only'): raise ValueError('invalid owner approval mode')
     grandfathered = False
@@ -116,14 +206,18 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
         grandfathered = any(r[1] == selected_span and json.loads(r[4]) == block for r in rows[:n])
     marker = MARKER.search(block)
     if not marker:
+        if selected_origin == 'worker':
+            raise ValueError('worker owner evidence invalid')
         if ' TELEGRAM ' in block.split(' Question:', 1)[0]: raise ValueError('malformed TELEGRAM marker')
         if mode == 'telegram-only' and not grandfathered: raise ValueError('new owner block requires TELEGRAM channel')
         return
     uid, mid, sender, digest, qhash = marker.groups()
     path = root/'owner-telegram'/f'{uid}.json'
-    if read_file is None and path.parent.is_symlink(): raise ValueError('symlinked Telegram archive directory')
-    data = raw(path)
-    if read_file is None and (stat.S_IMODE(path.stat().st_mode) != 0o600 or path.stat().st_uid != os.getuid()):
+    if read_file is None and path.parent.is_symlink():
+        raise ValueError('symlinked Telegram archive directory')
+    data = evidence_reader(path) if validated is not None else raw(path)
+    if (read_file is None and
+            (stat.S_IMODE(path.stat().st_mode) != 0o600 or path.stat().st_uid != os.getuid())):
         raise ValueError('unsafe Telegram archive permissions/owner')
     if hashlib.sha256(data).hexdigest() != digest: raise ValueError('Telegram archive sha256 mismatch')
     update = json.loads(data)

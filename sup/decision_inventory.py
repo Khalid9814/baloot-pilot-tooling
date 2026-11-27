@@ -11,6 +11,7 @@ import base64
 import csv
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -36,10 +37,22 @@ OWNER_TELEGRAM_TOTAL_BYTES=4*1024*1024
 #     Python 3.12 csv docs checked 2026-11-25 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Bounded reads | repair_lifecycle@11502d5 | records.read |
 #     source checked 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Worker evidence reads | repair_lifecycle@11502d5 |
+#     records.read(path, limit, missing=None) | source at 285625bf checked
+#     2026-11-27 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Ledger locks | owner_record@11502d5 | locked |
 #     source checked 2026-11-25 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Dynamic loading | importlib@3.12 | util.spec_from_file_location |
 #     Python 3.12 importlib docs checked 2026-11-25 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: JSON schema validation | jsonschema@4.10.3 |
+#     Draft202012Validator(schema).iter_errors(value) | versioned API docs and
+#     installed validators.py receipt checked 2026-11-26 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Checkpoint receipt validation | owner-ledger-chain@11502d5 |
+#     checkpoint_head(path, read=...) | in-repository helper source at 6a68f438
+#     checked 2026-11-26 | sup/decision_inventory.py
+# LIBRARY_ADMISSION: Text encoding | Python 3.12 str and bytes |
+#     str.encode('utf-8'), bytes.decode('utf-8', errors='strict') |
+#     Python 3.12 stdtypes docs checked 2026-11-26 | sup/decision_inventory.py
 
 def _unique_json_object(pairs):
     result={}
@@ -51,6 +64,125 @@ def _unique_json_object(pairs):
 
 def _reject_json_constant(value):
     raise ValueError('invalid JSON constant: '+value)
+
+
+def _decode_worker_bytes(value, limit):
+    if not isinstance(value, str):
+        raise ValueError('worker evidence base64 must be text')
+    decoded = base64.b64decode(value, validate=True)
+    if base64.b64encode(decoded).decode('ascii') != value or len(decoded) > limit:
+        raise ValueError('worker evidence base64 invalid')
+    return decoded
+
+
+def read_worker_evidence(state, record, read_file=None):
+    """Validate transferred decision and owner evidence against published bytes."""
+    from jsonschema import Draft202012Validator
+    envelope_schema = {
+        'type': 'object',
+        'required': ['version', 'generation', 'files', 'owner_evidence'],
+        'additionalProperties': False,
+        'properties': {
+            'version': {'const': 1},
+            'generation': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+            'files': {'type': 'object', 'additionalProperties': {'type': 'string'}},
+            'owner_evidence': {
+                'type': 'object',
+                'required': ['generation', 'ledger_b64', 'chain_b64',
+                             'checkpoint_b64', 'telegram_receipts'],
+                'additionalProperties': False,
+                'properties': {
+                    'generation': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+                    'ledger_b64': {'type': 'string'},
+                    'chain_b64': {'type': 'string'},
+                    'checkpoint_b64': {'type': 'string'},
+                    'telegram_receipts': {
+                        'type': 'object', 'additionalProperties': {'type': 'string'}},
+                },
+            },
+        },
+    }
+    if list(Draft202012Validator(envelope_schema).iter_errors(record)):
+        raise ValueError('worker evidence schema invalid')
+    files = record['files']
+    if (type(record['version']) is not int or not files or
+            len(json.dumps(files, sort_keys=True).encode('utf-8')) > INVENTORY_BYTES or
+            snapshot_digest(files) != record['generation']):
+        raise ValueError('worker decision inventory invalid')
+    decoded_files = {}
+    for name, encoded in files.items():
+        if not isinstance(name, str) or not PATTERN.fullmatch(name):
+            raise ValueError('invalid decision name')
+        decoded_files[name] = _decode_worker_bytes(encoded, DECISION_BYTES)
+    evidence = record['owner_evidence']
+    body = {key: value for key, value in evidence.items() if key != 'generation'}
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':'),
+                                      ensure_ascii=False).encode('utf-8')).hexdigest()
+    if evidence['generation'] != digest:
+        raise ValueError('owner evidence generation differs')
+    ledger_raw = _decode_worker_bytes(evidence['ledger_b64'], 4 * 1024 * 1024)
+    chain_raw = _decode_worker_bytes(evidence['chain_b64'], 4 * 1024 * 1024)
+    checkpoint_raw = _decode_worker_bytes(evidence['checkpoint_b64'], OWNER_CHECKPOINT_BYTES)
+    ledger = ledger_raw.decode('utf-8', errors='strict')
+    chain_text = chain_raw.decode('utf-8', errors='strict')
+    from owner_channel import MARKER
+    markers = MARKER.findall(ledger)
+    ids = {marker[0] for marker in markers}
+    if (not ids or any(not uid.isascii() or not uid.isdecimal() or int(uid) <= 0 or
+                       str(int(uid)) != uid for uid in ids)):
+        raise ValueError('owner receipt marker invalid')
+    receipts = evidence['telegram_receipts']
+    if set(receipts) != ids:
+        raise ValueError('owner receipt set differs')
+    decoded_receipts = {}
+    total = 0
+    for uid, encoded in receipts.items():
+        raw = _decode_worker_bytes(encoded, OWNER_TELEGRAM_BYTES)
+        total += len(raw)
+        decoded_receipts[uid] = raw
+    if total > OWNER_TELEGRAM_TOTAL_BYTES:
+        raise ValueError('owner receipts exceed limit')
+    for uid, _, _, expected_digest, _ in markers:
+        if hashlib.sha256(decoded_receipts[uid]).hexdigest() != expected_digest:
+            raise ValueError('owner receipt digest differs')
+        json.loads(decoded_receipts[uid], object_pairs_hook=_unique_json_object,
+                   parse_constant=_reject_json_constant)
+    module_path = Path(__file__).resolve().with_name('owner-ledger-chain.py')
+    spec = importlib.util.spec_from_file_location('decision_owner_chain', module_path)
+    owner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(owner)
+    checkpoint = owner.checkpoint_head(
+        module_path.with_suffix('.checkpoint.json'), read=lambda _path: checkpoint_raw)
+    rows = owner.inventory(ledger, owner.seed_plan(chain_text))
+    chain_rows = owner.decode(chain_text)
+    owner.verify(chain_text, rows, expected_head=checkpoint)
+    state = Path(state)
+
+    def provider(path, limit):
+        if read_file is not None:
+            return read_file(path, missing=None)
+        from repair_lifecycle.records import read
+        return read(path, limit, missing=None)
+
+    installed_inventory = provider(state / 'decision-inventory.json', INVENTORY_BYTES)
+    installed_sidecar = provider(state / 'decision-owner-evidence.json', OWNER_WIRE_BYTES)
+    if not isinstance(installed_inventory, bytes) or not isinstance(installed_sidecar, bytes):
+        raise ValueError('worker evidence publication missing')
+    if len(installed_inventory) > INVENTORY_BYTES or len(installed_sidecar) > OWNER_WIRE_BYTES:
+        raise ValueError('worker evidence publication oversized')
+    installed = json.loads(installed_inventory, object_pairs_hook=_unique_json_object,
+                           parse_constant=_reject_json_constant)
+    sidecar = json.loads(installed_sidecar, object_pairs_hook=_unique_json_object,
+                         parse_constant=_reject_json_constant)
+    if installed != {key: record[key] for key in ('version', 'generation', 'files')}:
+        raise ValueError('worker decision inventory differs')
+    if sidecar != evidence:
+        raise ValueError('worker owner evidence differs')
+    for name, expected in decoded_files.items():
+        actual = provider(state / name, DECISION_BYTES)
+        if actual is None or not isinstance(actual, bytes) or actual != expected:
+            raise ValueError('worker decision file differs')
+    return {'rows': rows, 'chain_rows': chain_rows, 'receipts': decoded_receipts}
 
 class InventoryUnavailable(ValueError):
     """The published inventory cannot establish a complete decision view."""

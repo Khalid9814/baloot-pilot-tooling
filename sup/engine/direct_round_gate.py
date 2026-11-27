@@ -5,6 +5,8 @@
 #   Python 3.12 Library Reference, ast, checked 2026-11-27 | sup/engine/direct_round_gate.py
 # LIBRARY_ADMISSION: Candidate shell token inspection | shlex | split |
 #   Python 3.12 Library Reference, shlex, checked 2026-11-27 | sup/engine/direct_round_gate.py
+# LIBRARY_ADMISSION: Shell API token boundary match | re | escape, search |
+#   Python 3.12 Library Reference, re, checked 2026-11-27 | sup/engine/direct_round_gate.py
 # LIBRARY_ADMISSION: Admission row normalization |
 #   repo:sup/engine/tooling_admission.py#normalize_admission_row | normalize_admission_row |
 #   source receipt origin/main 4f9a318a, checked 2026-11-27 | sup/engine/direct_round_gate.py
@@ -24,6 +26,7 @@
 import ast
 import importlib.util
 import io
+import re
 import shlex
 import tokenize
 from pathlib import Path
@@ -38,10 +41,7 @@ def _trusted_helpers():
 
 
 def _api_requirements(api):
-    try:
-        tokens = list(tokenize.generate_tokens(io.StringIO(api).readline))
-    except (IndentationError, SyntaxError, tokenize.TokenError):
-        return []
+    tokens = list(tokenize.generate_tokens(io.StringIO(api).readline))
     meaningful = [token for token in tokens if token.type not in
                   (tokenize.ENCODING, tokenize.ENDMARKER, tokenize.NL, tokenize.NEWLINE)]
     depth = 0
@@ -61,9 +61,8 @@ def _api_requirements(api):
             continue
         called = following is not None and following.string == '('
         attribute = previous is not None and previous.string == '.'
-        # Slash separates API names like commas: loads/dumps means two requirements.
-        whole_item = (previous is None or previous.string in (',', ';', '/')) and (
-            following is None or following.string in (',', ';', '/'))
+        whole_item = (previous is None or previous.string in (',', ';')) and (
+            following is None or following.string in (',', ';'))
         if called or attribute or whole_item:
             required.append((token.string, called))
     return required
@@ -142,7 +141,7 @@ def _python_truth(source, api):
 
 
 def _shell_truth(source, api):
-    requirements = _api_requirements(api)
+    requirements = _shell_requirements(api)
     tokens = []
     for line in source.splitlines():
         try:
@@ -150,8 +149,20 @@ def _shell_truth(source, api):
         except ValueError:
             continue
     for name, _called in requirements:
-        if name not in tokens:
+        pattern = re.escape(name).replace(r'\ ', r'\s+')
+        if not re.search(r'(?<![A-Za-z0-9_])' + pattern + r'(?![A-Za-z0-9_])',
+                         ' '.join(tokens)):
             return name
+
+
+def _shell_requirements(api):
+    requirements = []
+    for item in api.replace(';', ',').split(','):
+        if len(item.split()) > 1 and '/' not in item:
+            requirements.append((' '.join(item.split()), False))
+        else:
+            requirements.extend(_api_requirements(item))
+    return requirements
 
 
 def _comment_rows(source, path, admission):
@@ -196,8 +207,13 @@ def _row_refusal(root, tree, row, calling_file, admission, git):
     api = fields[2]
     if fields[0].strip().lower() == 'exception':
         return None
-    if not _api_requirements(api):
-        return f'DEPENDENCY_REQUEST: library admission API has no requirement: {row}'
+    try:
+        requirements = (_shell_requirements(api) if calling_file.endswith('.sh')
+                        else _api_requirements(api))
+    except (IndentationError, SyntaxError, tokenize.TokenError):
+        return f'DEPENDENCY_REQUEST: library admission API cannot be tokenized: {row}'
+    if not requirements:
+        return None
     if not calling_file.endswith(('.py', '.sh')):
         return f'DEPENDENCY_REQUEST: unsupported calling file language: {calling_file}'
     try:
@@ -209,7 +225,7 @@ def _row_refusal(root, tree, row, calling_file, admission, git):
     checker = _python_truth if calling_file.endswith('.py') else _shell_truth
     try:
         missing = checker(source, api)
-    except (SyntaxError, tokenize.TokenError, IndentationError):
+    except (SyntaxError, IndentationError):
         return f'DEPENDENCY_REQUEST: calling file cannot be parsed: {calling_file}'
     if missing:
         prefix = f'DEPENDENCY_REQUEST: untrue library admission row: {row} | '
@@ -221,21 +237,16 @@ def _row_refusal(root, tree, row, calling_file, admission, git):
 
 def check_admission_truth(root, candidate_tree, body_rows=()):
     admission, git = _trusted_helpers()
-    paths = git._git(root, 'ls-tree', '-r', '--name-only', '-z', candidate_tree)
     refusals = []
     comment_rows = []
-    for raw_path in paths.split(b'\0'):
-        if not raw_path:
-            continue
-        path = raw_path.decode('utf-8')
+    for path in sorted(git._tree_paths(root, candidate_tree)):
         if not path.endswith(('.py', '.sh')):
             continue
         try:
             raw = git._git(root, 'show', f'{candidate_tree}:{path}')
             source = raw.decode('utf-8')
             comment_rows.extend(_comment_rows(source, path, admission))
-        except (ValueError, UnicodeDecodeError, tokenize.TokenError, SyntaxError,
-                IndentationError):
+        except (ValueError, UnicodeDecodeError, SyntaxError, IndentationError):
             refusals.append(
                 f'DEPENDENCY_REQUEST: calling file cannot be parsed: {path}')
     queued_rows = [(row, None) for row in body_rows] + comment_rows

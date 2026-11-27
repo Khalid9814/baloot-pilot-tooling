@@ -94,8 +94,7 @@ class PlanfixTests(unittest.TestCase):
             schema = ADMISSION.planner_schema()
         self.assertIn('library_admission_receipts', schema)
         self.assertIn('at most 80 characters', schema)
-        self.assertNotIn('library_admission rows', schema.lower().replace(
-            'do not return library_admission rows', ''))
+        self.assertIn('do not return library_admission rows', schema.lower())
 
     def test_issue_503_paraphrases_cannot_change_derived_rows(self):
         rows = [
@@ -163,6 +162,12 @@ class PlanfixTests(unittest.TestCase):
             rows = GATE.derive_plan_rows(ISSUE, receipts)
             self.assertEqual(len(rows[4]), 269)
             self.assertEqual(len(ADMISSION.validate_admission(rows)), 13)
+            escaped_pipe = list(receipt_rows())
+            escaped_pipe[0] = r'Python\|3.12 docs, checked 2026-11-27'
+            escaped_rows = GATE.derive_plan_rows(ISSUE, escaped_pipe)
+            self.assertEqual(
+                ADMISSION.split_admission_fields(escaped_rows[0])[3],
+                r'Python\|3.12 docs, checked 2026-11-27')
             for invalid in (receipts[:-1], receipts + [RECEIPT],
                             [*receipt_rows()[:4], 'x' * 61 + ', checked 2026-11-27', *receipt_rows()[5:]],
                             [*receipt_rows()[:4], 'x, checked 2026-11-27 | other', *receipt_rows()[5:]],
@@ -173,6 +178,15 @@ class PlanfixTests(unittest.TestCase):
                 with self.subTest(receipt=invalid[4]):
                     with self.assertRaises(ValueError):
                         GATE.derive_plan_rows(ISSUE, invalid)
+
+    def test_none_section_refuses_extra_receipts(self):
+        none_issue = (
+            '## Required libraries\n\n'
+            'None: the change only wires existing in-repo helpers\n\n'
+            'Existing helpers: repo:sup/engine/library_gate.py#bind_plan\n')
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+            with self.assertRaisesRegex(ValueError, 'receipt count mismatch'):
+                GATE.derive_plan_rows(none_issue, ['junk', 'more'])
 
     def test_none_and_exception_rows_are_derived_without_planner_rewording(self):
         none_issue = (

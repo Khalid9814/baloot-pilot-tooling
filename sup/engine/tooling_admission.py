@@ -141,6 +141,10 @@ def split_admission_fields(row):
     return [part.replace(marker, '\\|').strip() for part in masked.split('|')]
 
 
+def _has_control_characters(value):
+    return any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in value)
+
+
 def _parse_admission(rows):
     """Return neutralized canonical rows and validate their stored form."""
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ITEMS:
@@ -150,14 +154,14 @@ def _parse_admission(rows):
     for row in rows:
         opted_in = os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
         if (not isinstance(row, str) or (not opted_in and len(row) > 300)
-                or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in row)
+                or _has_control_characters(row)
                 or '`' in row):
             raise ValueError('plan library admission malformed')
         clean = normalize_admission_row(row)
         if opted_in and len(clean) > 300:
             raise ValueError('DEPENDENCY_REQUEST: normalized library admission row exceeds 300 characters')
         if (len(clean) > 300
-                or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in clean)
+                or _has_control_characters(clean)
                 or '`' in clean):
             raise ValueError('plan library admission malformed')
         fields = split_admission_fields(clean)

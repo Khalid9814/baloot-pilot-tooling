@@ -241,11 +241,13 @@ def _plan_provider(provider):
 
 def derive_plan_rows(issue_body, receipts):
     section = _required_section(issue_body)
-    if section['none']:
-        return ['none | no generic logic is added']
     ordinary = [row for row in section['rows'] if row[1] != 'exception']
     if not isinstance(receipts, list) or len(receipts) != len(ordinary):
         raise ValueError('DEPENDENCY_REQUEST: library admission receipt count mismatch')
+    if section['none']:
+        return ['none | no generic logic is added']
+    if section['none']:
+        return ['none | no generic logic is added']
     admission = _admission()
     rows = []
     receipt_index = 0
@@ -256,8 +258,7 @@ def derive_plan_rows(issue_body, receipts):
         receipt = receipts[receipt_index]
         receipt_index += 1
         if (not isinstance(receipt, str) or '\n' in receipt or '\r' in receipt
-                or '`' in receipt
-                or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in receipt)):
+                or '`' in receipt or admission._has_control_characters(receipt)):
             raise ValueError('DEPENDENCY_REQUEST: malformed library admission receipt')
         clean = admission.normalize_admission_row(receipt)
         if (not clean or len(clean) > 80 or '`' in clean

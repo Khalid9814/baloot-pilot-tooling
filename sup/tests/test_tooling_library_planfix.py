@@ -89,6 +89,16 @@ def admission_row(index, provider, api=None):
 
 
 class PlanfixTests(unittest.TestCase):
+    def test_admission_wrapper_passes_repair_mode_to_python(self):
+        source = (ROOT / 'sup/engine/tooling-pilot.sh').read_text(encoding='utf-8')
+        start = source.index('admission() {')
+        end = source.index('\n}', start)
+        body = source[start:end]
+        self.assertRegex(
+            body,
+            r'PILOT_REPAIR_PLAN=\$\{REPAIR_PR:\+1\}\s+python3 -I -B '
+            r'"\$ENGINE/sup/engine/tooling_admission\.py"')
+
     def test_plan_prompt_requests_receipts_not_rows(self):
         with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
             schema = ADMISSION.planner_schema()

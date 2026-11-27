@@ -527,7 +527,7 @@ def planner_schema():
             'form <source and version>, checked <YYYY-MM-DD>.\n'
             'Use [] when there are no ordinary rows.\n'
             'Write literal pipes as \\|. Do not include receipts for exception rows '
-            'or the no-generic-logic form. In repair, copy each carried receipt verbatim.\n'
+            'or the no-generic-logic form.\n'
             f'The complete normalized plan renders to at most {PLAN_MAX_RENDERED} characters.'
         )
     library_format = ' | '.join(f'<{field}>' for field in LIBRARY_ROW_FIELDS)

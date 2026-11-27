@@ -37,6 +37,9 @@ import tempfile
 TASKS = Path('/home/khalid/work/codex-tasks')
 SEED_HEAD = '0a544b9fbec896de6629e9ac593b6037fa060ac53f6282ed942142c97f4a3e06'
 COLUMNS = ['row', 'ledger_lines', 'block_sha256', 'chain_sha256', 'block_json']
+ORIGIN_COLUMNS = COLUMNS + ['origin']
+TAB = '\t'
+NEWLINE = '\n'
 STAMP = r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 OWNER = re.compile(r'- (' + STAMP + r') OWNER (?:chat(?:\s|$)|\(chat, verbatim\) )')
 OWNER_CANDIDATE = re.compile(r'^\s*(?:-\s+)?(?:\S+\s+)?OWNER\s+(?:chat\b|\(chat,\s*verbatim\))')
@@ -48,6 +51,11 @@ class Refused(ValueError):
 
 def digest(text):
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def origin_digest(previous, block, origin):
+    return hashlib.sha256(previous.encode('ascii') + block.encode('utf-8') +
+                          b'\0' + origin.encode('ascii')).hexdigest()
 
 
 def seed_plan(text):
@@ -123,36 +131,67 @@ def inventory(ledger, plan):
 
 def chain_rows(blocks):
     rows, previous = [], ''
-    for number, (span, block) in enumerate(blocks, 1):
-        previous = digest(previous + block)
-        rows.append([str(number), span, digest(block), previous, json.dumps(block, ensure_ascii=False)])
+    for number, item in enumerate(blocks, 1):
+        span, block = item[:2]
+        origin = item[2] if len(item) == 3 else None
+        block_digest = digest(block)
+        if origin is None:
+            previous = digest(previous + block)
+            row = [str(number), span, block_digest, previous, json.dumps(block, ensure_ascii=False)]
+        else:
+            if origin not in ('central', 'worker'):
+                raise Refused('invalid owner chain row')
+            previous = origin_digest(previous, block, origin)
+            row = [str(number), span, block_digest, previous, json.dumps(block, ensure_ascii=False), origin]
+        rows.append(row)
     return rows
 
 
 def encode(rows):
     out = io.StringIO(newline='')
-    writer = csv.writer(out, delimiter='\t', lineterminator='\n')
-    writer.writerow(COLUMNS)
+    writer = csv.writer(out, delimiter=TAB, lineterminator=NEWLINE)
+    writer.writerow(ORIGIN_COLUMNS if any(len(row) == 6 for row in rows) else COLUMNS)
     writer.writerows(rows)
     return out.getvalue()
 
 
 def decode(text):
-    parsed = list(csv.reader(io.StringIO(text, newline=''), delimiter='\t', strict=True))
-    if not parsed or parsed[0] != COLUMNS or len(parsed) == 1:
+    try:
+        parsed = list(csv.reader(io.StringIO(text, newline=''), delimiter=TAB, strict=True))
+    except csv.Error as error:
+        raise Refused('malformed owner chain TSV') from error
+    if not parsed or parsed[0] not in (COLUMNS, ORIGIN_COLUMNS) or len(parsed) == 1:
         raise Refused('missing chain rows or invalid TSV header')
+    six_header = parsed[0] == ORIGIN_COLUMNS
     rows = parsed[1:]
     previous = ''
     for number, row in enumerate(rows, 1):
-        if len(row) != len(COLUMNS) or row[0] != str(number):
+        if len(row) not in (5, 6) or (not six_header and len(row) != 5) or row[0] != str(number):
             raise Refused('missing, reordered or malformed chain row')
-        block = json.loads(row[4])
+        origin = row_origin(row)
+        try:
+            block = json.loads(row[4])
+        except (json.JSONDecodeError, TypeError) as error:
+            raise Refused('malformed owner chain block JSON') from error
         if not isinstance(block, str) or block.endswith('\n') or not OWNER.match(block):
             raise Refused('row is not an exact OWNER chat block')
-        previous = digest(previous + block)
+        if origin == 'legacy':
+            previous = digest(previous + block)
+        else:
+            previous = origin_digest(previous, block, origin)
         if row[2] != digest(block) or row[3] != previous:
             raise Refused('broken chain at row ' + str(number))
     return rows
+
+
+def row_origin(row):
+    if not isinstance(row, (list, tuple)):
+        raise Refused('invalid owner chain row')
+    if len(row) == 5:
+        return 'legacy'
+    if len(row) == 6 and row[5] in ('central', 'worker'):
+        return row[5]
+    raise Refused('invalid owner chain row')
 
 
 def verify(text, expected, allow_prefix=False, expected_head=None):
@@ -165,7 +204,9 @@ def verify(text, expected, allow_prefix=False, expected_head=None):
     seen = set()
     for row in rows:
         reference = known.get(row[1])
-        if row[1] in seen or reference is None or row[2] != reference[2] or row[4] != reference[4]:
+        same_block = (reference is not None and row[1] == reference[1] and
+                      row[2] == reference[2] and row[4] == reference[4])
+        if row[1] in seen or not same_block:
             raise Refused('chain differs from verbatim ledger block at lines ' + row[1])
         seen.add(row[1])
     missing = [r[1] for r in expected if r[1] not in seen]
@@ -241,7 +282,7 @@ def install(path, text):
     shutil.rmtree(backup_root)  # only this successful operation's backup
 
 
-def append_one(text, expected, line, timestamp, expected_head=None):
+def append_one(text, expected, line, timestamp, expected_head=None, origin=None):
     verify(text, expected, allow_prefix=True, expected_head=expected_head)
     rows = decode(text)
     if expected_head is not None and rows[-1][3]!=expected_head:
@@ -254,7 +295,18 @@ def append_one(text, expected, line, timestamp, expected_head=None):
         raise Refused('timestamp differs at ledger line ' + str(line))
     if chosen[1] in {r[1] for r in rows}:
         raise Refused('OWNER block already chained at ledger lines ' + chosen[1])
-    return chain_rows([(r[1], json.loads(r[4])) for r in rows] + [(chosen[1], block)])
+    if origin not in (None, 'central', 'worker'):
+        raise Refused('invalid owner chain row')
+    block_json = json.dumps(block, ensure_ascii=False)
+    block_digest = digest(block)
+    previous = rows[-1][3]
+    if origin is None:
+        head = digest(previous + block)
+        appended = [str(len(rows) + 1), chosen[1], block_digest, head, block_json]
+    else:
+        head = origin_digest(previous, block, origin)
+        appended = [str(len(rows) + 1), chosen[1], block_digest, head, block_json, origin]
+    return [list(r) for r in rows] + [appended]
 
 
 def main(argv=None):

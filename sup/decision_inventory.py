@@ -38,8 +38,8 @@ OWNER_TELEGRAM_TOTAL_BYTES=4*1024*1024
 # LIBRARY_ADMISSION: Bounded reads | repair_lifecycle@11502d5 | records.read |
 #     source checked 2026-11-25 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Worker evidence reads | repair_lifecycle@11502d5 |
-#     records.read(path, limit, missing=b'') | source at 6a68f438 checked
-#     2026-11-26 | sup/decision_inventory.py
+#     records.read(path, limit, missing=None) | source at 285625bf checked
+#     2026-11-27 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Ledger locks | owner_record@11502d5 | locked |
 #     source checked 2026-11-25 | sup/decision_inventory.py
 # LIBRARY_ADMISSION: Dynamic loading | importlib@3.12 | util.spec_from_file_location |

@@ -6,7 +6,14 @@ def blocker_alerts(_module_context, /, state, now):
     if not path.exists():
         return {}
     try:
-        stages = _module_context['json'].loads(path.read_text())
+        from repair_lifecycle.records import read
+        from merge_slot import _unique_blocker_keys, _validate_blockers
+        raw = read(path, 1048576, missing=None)
+        if raw is None:
+            return {}
+        text = raw.decode('utf-8')
+        stages = _module_context['json'].loads(text, object_pairs_hook=_unique_blocker_keys)
+        stages = _validate_blockers(stages)
         alerts = {}
         for stage, rows in stages.items():
             for row in rows:

@@ -217,6 +217,8 @@ def admitted_libraries():
 
 def admission_action(argv):
     action = argv[2]
+    if action == 'direct-round':
+        return _load_direct_round_gate().action(argv[3:])
     if action in ('required-issue', 'required-plan', 'required-imports'):
         module = _load_library_gate()
         args = argv[3:]
@@ -371,6 +373,14 @@ def _load_library_gate():
         'library_gate_action', Path(__file__).with_name('library_gate.py'))
     module = importlib.util.module_from_spec(spec)
     return spec.loader.exec_module(module) or module
+
+
+def _load_direct_round_gate():
+    path = Path(__file__).with_name('direct_round_gate.py')
+    spec = importlib.util.spec_from_file_location('direct_round_gate_action', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _named_test_gate(git_module):

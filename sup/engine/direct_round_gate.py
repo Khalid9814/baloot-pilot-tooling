@@ -24,12 +24,29 @@
 #   source receipt origin/main 4f9a318a, checked 2026-11-27 | sup/engine/direct_round_gate.py
 
 import ast
+import argparse
 import importlib.util
 import io
+import json
+import os
 import re
 import shlex
+import subprocess
+import sys
+import tempfile
 import tokenize
 from pathlib import Path
+
+
+# Owner decision 59 waives only these two unchanged legacy rows; remove when
+# their comments are corrected. Do not extend without a new owner decision.
+LEGACY_PROSE_ROWS = {
+    ('sup/add-lesson.sh', 'fixed CLI and lock | Bash@5 | positional checks, flock fd 9 | '
+     'Bash Reference positional parameters/conditional (2026-11-24) | sup/add-lesson.sh'),
+    ('sup/cmdlink/sync-payload.sh', 'periodic recovery dispatch | Python@3.12 stdlib | '
+     'pathlib.Path, flock via helper | Python 3.12 pathlib/fcntl (2026-11-24) | '
+     'sup/cmdlink/sync-payload.sh'),
+}
 
 
 def _trusted_helpers():
@@ -271,8 +288,14 @@ def check_admission_truth(root, candidate_tree, body_rows=()):
             refusals.append(
                 f'DEPENDENCY_REQUEST: calling file cannot be parsed: {path}')
     queued_rows = [(row, None) for row in body_rows] + comment_rows
+    legacy_skipped = set()
     for row, comment_path in queued_rows:
         normalized = admission.normalize_admission_row(row)
+        legacy_key = (comment_path, normalized)
+        if (comment_path is not None and legacy_key in LEGACY_PROSE_ROWS
+                and comment_path not in legacy_skipped):
+            legacy_skipped.add(comment_path)
+            continue
         fields = admission.split_admission_fields(normalized)
         calling_file = comment_path or (fields[4] if len(fields) > 4 else '')
         refusal = _row_refusal(root, candidate_tree, normalized, calling_file,
@@ -280,3 +303,130 @@ def check_admission_truth(root, candidate_tree, body_rows=()):
         if refusal:
             refusals.append(refusal)
     return refusals
+
+
+def _parser():
+    parser = _DirectRoundParser(prog='tooling_admission.py direct-round')
+    parser.add_argument('--checkout', required=True)
+    parser.add_argument('--pr', required=True, type=int)
+    parser.add_argument('--repo', required=True)
+    parser.add_argument('--base', required=True)
+    parser.add_argument('--head', required=True)
+    parser.add_argument('--issue-body-file')
+    parser.add_argument('--pr-body-file')
+    return parser
+
+
+class _DirectRoundParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError('DEPENDENCY_REQUEST: missing or invalid direct-round arguments')
+
+
+def _gh(argv, checkout, env, refusal):
+    result = subprocess.run(argv, cwd=checkout, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, check=False)
+    if result.returncode:
+        raise ValueError(refusal)
+    return result.stdout
+
+
+def _commit(git, checkout, value, refusal):
+    try:
+        git._git(checkout, 'cat-file', '-e', value + '^{commit}')
+        return git._git(checkout, 'rev-parse', '--verify', value + '^{commit}').decode().strip()
+    except (ValueError, UnicodeDecodeError) as error:
+        raise ValueError(refusal) from error
+
+
+def action(argv):
+    try:
+        return _run_action(argv)
+    except (OSError, ValueError) as error:
+        message = str(error)
+        if not message.startswith('DEPENDENCY_REQUEST:'):
+            message = 'DEPENDENCY_REQUEST: direct-round setup failed'
+        print(message, file=sys.stderr)
+        return 1
+
+
+def _run_action(argv):
+    if sys.version_info[:2] != (3, 12):
+        raise ValueError('DEPENDENCY_REQUEST: Python 3.12 required')
+    args = _parser().parse_args(argv)
+    if args.pr <= 0:
+        raise ValueError('DEPENDENCY_REQUEST: PR number must be positive')
+    if (args.issue_body_file is None) != (args.pr_body_file is None):
+        raise ValueError('DEPENDENCY_REQUEST: body file flags must be supplied together')
+    admission, git = _trusted_helpers()
+    checkout = str(Path(args.checkout))
+    env = os.environ.copy()
+    env['PILOT_REQUIRE_REQUIRED_LIBRARIES'] = '1'
+    os.environ['PILOT_REQUIRE_REQUIRED_LIBRARIES'] = '1'
+    base = _commit(git, checkout, args.base,
+                   'DEPENDENCY_REQUEST: trusted base is not a commit')
+    head = _commit(git, checkout, args.head,
+                   'DEPENDENCY_REQUEST: pushed head is not a commit')
+    if args.issue_body_file:
+        issue_body = Path(args.issue_body_file).read_text(encoding='utf-8')
+        pr_body = Path(args.pr_body_file).read_text(encoding='utf-8')
+    else:
+        pr_raw = _gh(['gh', 'pr', 'view', str(args.pr), '-R', args.repo,
+                      '--json', 'body,closingIssuesReferences'], checkout, env,
+                     'DEPENDENCY_REQUEST: cannot read PR body')
+        try:
+            pr_data = json.loads(pr_raw)
+            refs = pr_data['closingIssuesReferences']
+            if not isinstance(refs, list) or len(refs) != 1:
+                raise RuntimeError('DEPENDENCY_REQUEST: expected exactly one linked issue')
+            issue_number = refs[0]['number']
+            pr_body = pr_data['body']
+            if pr_body is None:
+                pr_body = ''
+            if not isinstance(pr_body, str):
+                raise ValueError
+            if not isinstance(issue_number, int) or issue_number <= 0:
+                raise ValueError
+        except RuntimeError as error:
+            raise ValueError(str(error)) from error
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+            raise ValueError('DEPENDENCY_REQUEST: malformed GitHub JSON') from error
+        issue_raw = _gh(['gh', 'issue', 'view', str(issue_number), '-R', args.repo,
+                         '--json', 'body'], checkout, env,
+                        'DEPENDENCY_REQUEST: cannot read issue body')
+        try:
+            issue_body = json.loads(issue_raw)['body'] or ''
+            if not isinstance(issue_body, str) or not isinstance(pr_body, str):
+                raise ValueError
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+            raise ValueError('DEPENDENCY_REQUEST: malformed GitHub JSON') from error
+    tree = git._git(checkout, 'rev-parse', head + '^{tree}').decode().strip()
+    failures = []
+    with tempfile.TemporaryDirectory() as temporary:
+        issue_path = Path(temporary) / 'issue.md'
+        plan_path = Path(temporary) / 'plan.json'
+        paths_path = Path(temporary) / 'changed-paths'
+        issue_path.write_text(issue_body, encoding='utf-8')
+        rows = admission._admission_rows(pr_body)
+        issue_valid = True
+        try:
+            git.validate_issue(issue_path)
+        except ValueError as error:
+            failures.append(str(error))
+            issue_valid = False
+        if issue_valid:
+            plan_path.write_text(json.dumps({'library_admission': rows}), encoding='utf-8')
+            try:
+                git.bind_plan(issue_path, plan_path)
+            except ValueError as error:
+                failures.append(str(error))
+        changed = git._git(checkout, 'diff', '--name-only', '--no-renames', '-z',
+                           base, head, '--')
+        paths_path.write_bytes(changed)
+        try:
+            git.check_imports(checkout, base, tree, paths_path)
+        except ValueError as error:
+            failures.append(str(error))
+        failures.extend(check_admission_truth(checkout, tree, rows))
+    for failure in failures:
+        print(failure, file=sys.stderr)
+    return int(bool(failures))

@@ -26,10 +26,10 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     if: ${{ github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification' && github.event.pull_request.state == 'open' && !github.event.pull_request.draft && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
-    # Owner decision 2026-11-20: candidate qualification runs on Ubicloud standard runners (Ubuntu 22.04 image,
-    # 2 vCPU) to cut cost; the job holds no secret. publish-gate below stays on a GitHub-hosted runner because it
-    # mints the pilot-gate App token.
-    runs-on: ubicloud-standard-2-ubuntu-2204 # Pin modern runtimes; retain nested namespace enforcement.
+    # Owner decision 55 (2026-11-28): the repository is public, so candidate qualification runs on free
+    # GitHub-hosted ubuntu-22.04 runners again (replaces the 2026-11-20 Ubicloud cost decision); the job holds
+    # no secret. publish-gate below also stays on a GitHub-hosted runner because it mints the pilot-gate App token.
+    runs-on: ubuntu-22.04 # Pin modern runtimes; retain nested namespace enforcement.
     timeout-minutes: 55
     # One hosted qualification per PR and shard at a time, never cancelled (owner decision 2026-11-20 replaces
     # the repository-wide group of F-1; owner decision 21 runs four shards of one PR in parallel).

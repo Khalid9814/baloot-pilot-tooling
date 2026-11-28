@@ -49,7 +49,8 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
   own older changed-line limits until it is updated.
 - **Library first (owner decisions 11 (2026-11-22) and 43):** follow
   [`LIBRARIES.md`](LIBRARIES.md) before implementing generic logic. Check
-  existing repository helpers, the standard library and admitted packages.
+  existing repository helpers (whole-repository search, LIBRARIES.md),
+  the standard library and admitted packages.
   Record each generic-logic need in the applicable pre-code record and PR
   body using five fields: need, provider, exact API, documentation receipt
   and calling file. Use the applicable issue and plan formats in LIBRARIES.md.
@@ -71,6 +72,21 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
   exact-head qualification and review (`ROADMAP.md`).
 - Unit tests: `sup/tests/test_*.py`; the connected E2E entry is
   `sup/tests/e2e/run.sh`.
+- **Full suite before every push (owner decision 50, 2026-11-27):** this is
+  an author duty before each push, including each repair round. It is separate
+  from the CI-scope required check below. Run
+  `PILOT_TEST_SCOPE=full python3 -B sup/ci/run_unittests.py` on the head to be
+  pushed. For each failing test id, run `git fetch origin main`, record the
+  `origin/main` SHA, and run the same test id on a clean worktree of that SHA.
+  A failure that does not also fail there is a blocker. The PR body lists the
+  head and main SHAs, the total and failing counts, and each failing test id
+  with its main result. A related-tests run alone is not enough evidence.
+- **Exhaustive first review (owner decision 50):** the first review of a PR
+  records a receipt with each new or changed branch, the mutation applied to
+  it and whether a test killed it, plus the full-suite counts for the head.
+  A PR with no new branches records "mutations: not applicable". A later
+  finding that one of those mutations would have exposed is a first-review
+  miss.
 - Size guard: `python3 -B sup/checks/size_guard.py` with the arguments in
   `STRUCTURE.md`.
 - CI scope (owner decisions 13b and 15, 2026-11-22/23): the required PR check

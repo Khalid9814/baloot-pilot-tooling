@@ -73,7 +73,7 @@ Static source checks include `sup/checks/verify_prep_extraction.py`,
 `function_extraction.py` and `landing_extraction.py`. Their hosted regression
 cases validate method inventories, retained class fields and original-byte maps.
 Local work is development/review/static-only. Provisioning, isolation, selftest
-and connected E2E qualification run in hosted CI (Ubicloud runners) for each exact candidate.
+and connected E2E qualification run in hosted CI (GitHub-hosted runners) for each exact candidate.
 
 Snapshot retirement in `sup/prep/snapshot.py` retains referenced, leased, young
 or undecidable candidates. Directory cleanup tolerates individual unreadable

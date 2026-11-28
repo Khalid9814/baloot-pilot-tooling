@@ -225,11 +225,12 @@ def _row_refusal(root, tree, row, calling_file, admission, git):
     if len(fields) < 3:
         return f'DEPENDENCY_REQUEST: malformed library admission comment row in {calling_file}'
     api = fields[2]
+    api_for_checks = api.replace('\\|', '|')
     if fields[0].strip().lower() == 'exception':
         return None
     try:
-        requirements = (_shell_requirements(api) if calling_file.endswith('.sh')
-                        else _api_requirements(api))
+        requirements = (_shell_requirements(api_for_checks) if calling_file.endswith('.sh')
+                        else _api_requirements(api_for_checks))
     except (IndentationError, SyntaxError, tokenize.TokenError):
         return f'DEPENDENCY_REQUEST: library admission API cannot be tokenized: {row}'
     if not calling_file.endswith(('.py', '.sh')):
@@ -244,7 +245,7 @@ def _row_refusal(root, tree, row, calling_file, admission, git):
         return None
     checker = _python_truth if calling_file.endswith('.py') else _shell_truth
     try:
-        missing = checker(source, api)
+        missing = checker(source, api_for_checks)
     except (SyntaxError, IndentationError):
         return f'DEPENDENCY_REQUEST: calling file cannot be parsed: {calling_file}'
     if missing:

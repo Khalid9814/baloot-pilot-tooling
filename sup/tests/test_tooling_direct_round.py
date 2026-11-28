@@ -90,7 +90,8 @@ class DirectRoundTruthTests(unittest.TestCase):
     def test_direct_round_keyword_literal_types_and_nested_calls(self):
         source = ('def outer(**kwargs):\n    pass\ndef inner(**kwargs):\n    pass\n'
                   'outer(inner(flag=True), count=2, missing=None, enabled=True)\n'
-                  'outer(count=2, missing=None)\n')
+                  'outer(count=2, missing=None)\n'
+                  'def read(**kwargs):\n    pass\nread(missing=b\'|\')\n')
         tree = self.commit('sample.py', source)
         accepted = ('outer(inner(flag=True), count=2)', 'outer(missing=None)',
                     'outer(enabled=True)', 'outer(count=2, missing=None)')
@@ -110,6 +111,12 @@ class DirectRoundTruthTests(unittest.TestCase):
                 self.assertEqual(check_admission_truth(self.root, tree, [row]),
                                  [f'DEPENDENCY_REQUEST: untrue library admission row: {row} | '
                                   f'API keyword literal not found in sample.py: {detail}'])
+        row = self.row('Read', 'p', r"read(missing=b'\|')", 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+        row = self.row('Read', 'p', r"read(missing=b'\|x')", 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]),
+                         [f'DEPENDENCY_REQUEST: untrue library admission row: {row} | '
+                          "API keyword literal not found in sample.py: read(missing=b'|x')"])
 
     def test_direct_round_keyword_literal_requires_whole_value(self):
         source = 'def read(*args, **kwargs):\n    pass\nread(path)\n'
@@ -427,8 +434,10 @@ class DirectRoundTruthTests(unittest.TestCase):
         self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
 
     def test_direct_round_shell_phrase_matches_internal_whitespace(self):
-        tree = self.commit('sample.sh', '#!/bin/sh\ngit rev-parse HEAD\n')
+        tree = self.commit('sample.sh', '#!/bin/sh\ngit rev-parse HEAD\na | b\n')
         row = self.row('Git revision', 'git', 'git rev-parse', 'sample.sh')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+        row = self.row('Shell pipeline', 'shell', r'a \| b', 'sample.sh')
         self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
 
     def test_direct_round_shell_phrase_refuses_absent_command(self):

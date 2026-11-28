@@ -18,6 +18,7 @@ if __name__ == '__main__':
 import base64,fcntl,hashlib,json,math,os,re,stat,subprocess,sys,tempfile,uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from state_generation_parts import policy as _state_policy
 
 EXCLUDED={'load-level','watchdog','.last-clean','.last-deep-clean','host-capacity','claims','priority-queue','dedicated-queue','merged','current','main-baseline.json','sknana-log.txt','gh-status.txt','sync-result.json','state-generation.json'}
 EXCLUDED.update({'claim-outcomes.sqlite3','claim-outcomes.sqlite3-journal',
@@ -27,31 +28,26 @@ EXCLUDED.update({'claim-outcomes.sqlite3','claim-outcomes.sqlite3-journal',
 EXCLUDED.update({'pr-creations','isolation','gh','gate-logs','git-config-guards','owner-telegram',
     'sknana-working.txt','sknana-working.json','host-deps-sknana.txt'})
 def two_way(name):
-    return bool(re.match(r'(evidence|last-block|fixcount)-',name) or
-                re.fullmatch(r'repair-notes-[0-9]+\.md',name))
+    return _state_policy.two_way(globals(), name)
+
 def central_epoch(name):
-    # prep.lifecycle() routes even worker operations to the central transaction.
-    # Its epoch and compatibility count are replicas here, never slot output.
-    return bool(re.fullmatch(r'(?:pr-lifecycle-[0-9]+\.json|nochange-count-[0-9]+)',name))
+    return _state_policy.central_epoch(globals(), name)
+
 def central_replica(name):
-    # Guidance (including consumption archives) is supervisor policy. Claim's
-    # fairness stamp is written by claim.sh on khalidWorks, even for worker
-    # slots. Neither is output owned by a local claim/working marker. Central
-    # absence revokes the replica too; evidence has separate paired arbitration.
-    return bool(re.fullmatch(r'counter-projections/[1-9][0-9]*\.json',name)) or central_epoch(name) or bool(re.fullmatch(
-        r'(?:guidance-[0-9]+\.md|guidance-used-[0-9]+-[A-Za-z0-9-]+\.md|lastclaim-[0-9]+)',name))
+    return _state_policy.central_replica(globals(), name)
+
 def selected(name):
-    p=Path(name)
-    return (bool(p.parts) and not p.is_absolute() and '..' not in p.parts and p.parts[0] not in EXCLUDED and
-        not any(x == 'wake-receipts' or x.startswith('.') or
-            x.endswith(('.lock','.mutex','.tmp','.log')) for x in p.parts) and
-        not p.parts[0].startswith(('priority-task','ALERTS','claimlock-','working-','ESCALATE-','botreq','ready-at-','gatepass-','arwait-','mainred-','load-paused-','choose-','github-ci-only','owner-approved-github-')) and
-        p.parts[0] not in ('focus-only.txt','no-light-gate-codes','decision-generation.json','decision-current.json'))
-def sha(raw):return hashlib.sha256(raw).hexdigest()
+    return _state_policy.selected(globals(), name)
+
+def sha(raw):
+    return _state_policy.sha(globals(), raw)
+
 def evidence_pr(name):
-    match=re.fullmatch(r'evidence-([0-9]+)\.md(?:\.identity\.json)?',name)
-    return match[1] if match else None
-def evidence_names(pr):return ('evidence-'+pr+'.md','evidence-'+pr+'.md.identity.json')
+    return _state_policy.evidence_pr(globals(), name)
+
+def evidence_names(pr):
+    return _state_policy.evidence_names(globals(), pr)
+
 def retained_owner_hold(state,pr,files):
     """Reviewed repair12 B4 Round 3 migration of the explicitly held #1726.
 
@@ -146,29 +142,17 @@ def current_heads(local,remote):
             if re.fullmatch('[0-9a-f]{40}',head):heads[pr]=head
         except (OSError,subprocess.SubprocessError):pass
     return heads
-def bound_evidence(record,pr,claim,head,central_leases=()):
-    try:
-        name,side=evidence_names(pr);raw=base64.b64decode(record['files'][name]['data'],validate=True)
-        sealed=json.loads(base64.b64decode(record['files'][side]['data'],validate=True))
-        producer=record['custody'][pr]['producer']
-        # Central leases are authority; a worker's stale lease replica is not.
-        leases=central_leases
-        return (bool(raw.strip()) and sealed.get('version')==1 and sealed.get('pr')==int(pr) and
-            sealed.get('head')==head and bool(re.fullmatch('[0-9a-f]{40}',head or '')) and sealed.get('sha256')==sha(raw) and
-            producer['host']==claim['host'] and producer['run']==sealed.get('run') and producer['head']==head and
-            producer['completed']>=claim['since'] and all(l.get('host')==claim['host'] and l.get('run')==sealed['run'] and
-                all(l.get('identity',{}).get(k)==claim['identity'][k] for k in ('pid','boot','created')) for l in leases))
-    except (ValueError,KeyError,TypeError,AttributeError):return False
+def bound_evidence(record, pr, claim, head, central_leases=()):
+    return _state_policy.bound_evidence(globals(), record, pr, claim, head, central_leases)
+
 def sync_stage(path):
     with path.open('rb') as stream:os.fsync(stream.fileno())
-def revision(files):return sha(json.dumps({n:r['sha256'] for n,r in files.items() if not re.fullmatch(r'counter-projections/[1-9][0-9]*\.json',n)},sort_keys=True,separators=(',',':')).encode())
-def authoritative(name,pr):
-    # Source authority only. Inventories, delivery state, claim/fairness stamps
-    # and attempts are derived bookkeeping, even if their names contain the PR.
-    return (bool(re.fullmatch(r'counter-projections/'+re.escape(str(pr))+r'\.json',name)) or name in {'fix-round-limit','no-light-gate-codes','focus-only.txt','prep-first.txt',
-                     'owner-approval-mode','owner-approval-cutover.json','owner-preapproved-github.tsv'} or
-        bool(re.fullmatch(r'(?:evidence|guidance|fixcount|last-block|nochange-real|nochange-count|nochange-sig|pr-lifecycle|owner-scope|owner-continue|owner-approved-github|github-ci-only|squash|packet-amendment|pending-squash|ESCALATE)-'+re.escape(str(pr))+r'(?:\.md(?:\.identity\.json)?|\.json|\.bundle)?',name)) or
-        bool(re.fullmatch(r'owner-grants/(?:continue|scope)-'+re.escape(str(pr))+r'-[0-9a-f]{64}\.json',name)))
+def revision(files):
+    return _state_policy.revision(globals(), files)
+
+def authoritative(name, pr):
+    return _state_policy.authoritative(globals(), name, pr)
+
 def snapshot(state,host=None):
     state=state_root(state)
     journal=checked_member(state,state/'.state-install.json','state install journal')
@@ -204,28 +188,12 @@ def snapshot(state,host=None):
     from repair_projection import snapshot as counter_snapshot
     counters=counter_snapshot(state,host,files)
     return dict(version=1,files=files,authority=authority,revision=revision(files),host=host,custody=custody(state,files,host),**counters)
-def terminal_authority(record,pr=None):
-    """Terminal records plus the leases that bind them to a published PR."""
-    files=dict(record['files'],**record.get('authority',{}))
-    terminal=set()
-    for name in files:
-        match=re.fullmatch(r'task-terminal/([A-Za-z0-9][A-Za-z0-9._-]*)\.json',name)
-        if not match:continue
-        lease=files.get('task-leases/'+match[1]+'.json')
-        if lease is None:continue  # An unpublished/unbound task is not PR-wide authority.
-        row=json.loads(base64.b64decode(lease['data'],validate=True))
-        if (not isinstance(row,dict) or row.get('task_code')!=match[1] or
-            (row.get('pr') is not None and (type(row['pr']) is not int or row['pr']<=0))):
-            raise ValueError('invalid terminal task PR binding')
-        if row.get('pr') is not None and (pr is None or str(row['pr'])==str(pr)):
-            terminal.update((name,'task-leases/'+match[1]+'.json'))
-    return terminal
-def pr_revision(record,pr):
-    # Lease heartbeat/phase churn is transport bookkeeping; its PR binding
-    # selects the terminal authority and is included in exact transport.
-    files=dict(record['files'],**record.get('authority',{}))
-    terminal=terminal_authority(record,pr)
-    return revision({n:r for n,r in files.items() if authoritative(n,pr) or (n in terminal and n.startswith('task-terminal/'))})
+def terminal_authority(record, pr=None):
+    return _state_policy.terminal_authority(globals(), record, pr)
+
+def pr_revision(record, pr):
+    return _state_policy.pr_revision(globals(), record, pr)
+
 def escalation_revision(state,pr):
     # Escalations are central, host-local authority, never synchronized from a
     # worker's old incident copies. Guard them separately across the same sync.

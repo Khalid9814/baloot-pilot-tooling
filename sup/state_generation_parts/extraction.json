@@ -1,0 +1,103 @@
+{
+  "parent_commit": "86dbcc9e86c7df822681112b5a7a3cd8c6263c40",
+  "parent_sha256": "3a8a17a1e8c4b0106aba7abddee3d13468ced7df98afb905c48665000f0d503d",
+  "entry_sha256": "d19a49f8505190a09b8a350d71451f0e71d70a77bcf664409e689e786d677d3b",
+  "functions": [
+    {
+      "name": "two_way",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "ceafd03c8072febea0edd32b81e1e4316ce8b5b8f4b4a13a87a848b1ed465b29",
+      "header": "def two_way(name):\n",
+      "body_sha256": "ff3633bf38900ef0a6c5a1e26f25b4273dc48d3aff3cd633471a38fd14112472",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "central_epoch",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "6d9b0106e6cc8ffe96d1382a2bf3e903e9078e9f04a90b368e1e3b3293e6084d",
+      "header": "def central_epoch(name):\n",
+      "body_sha256": "88650f6ec7ca30bd1e9bb73424508172cce06fd1d47f00375f3a3a0804282858",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "central_replica",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "1a30450eae86e657f5e2334c3e9919b6da4968b18291a59acf80af229172e57c",
+      "header": "def central_replica(name):\n",
+      "body_sha256": "874710853ccb29ebbfb73e35270859e514fb36ebad7c43a51a6fd8467bb9b334",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "selected",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "34a6ae2c85d073b2866b4ee81e28b0a45059364a0f53f919bcf33a7241cc0577",
+      "header": "def selected(name):\n",
+      "body_sha256": "4f225d8f163991aeb1a1ea8cd00b0b7c68a2eed790347c1fd22e22f30c27d73c",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "sha",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "b982bd233c85810c521cadcca10064970241839919eb0af431ee7512034bd15c",
+      "header": "def sha(raw):return hashlib.sha256(raw).hexdigest()\n",
+      "body_sha256": "bf44d2402e8a9bb582fb643e96c4b4f0df45108b54970a2f81d2b6377e66fec0",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='raw')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "evidence_pr",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "c827886c03c726db9c7ed701d61287a2760745ec0c7ac0713095ddce28230664",
+      "header": "def evidence_pr(name):\n",
+      "body_sha256": "13183be48528af468b413accf36d8f85e288da96bf47fa654850c1333472776c",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "evidence_names",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "d5ba029cbe6efe9a6c4771502f7fa988b2230a4117340bcf800ea5074352c474",
+      "header": "def evidence_names(pr):return ('evidence-'+pr+'.md','evidence-'+pr+'.md.identity.json')\n",
+      "body_sha256": "c64c0f6598436391e63103bd58ac946f3d4e9c28716b4f5ac9602de56fe806e0",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='pr')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "bound_evidence",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "c2ac800d9af3859cc431c09dcd5e076d6c3067d2277778684219ad8a3b029dd3",
+      "header": "def bound_evidence(record,pr,claim,head,central_leases=()):\n",
+      "body_sha256": "b9a5d081ba06d614f5bfbc9389e0cd48516a2abd9cb5af92589c64f1d5a4bfb4",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='record'), arg(arg='pr'), arg(arg='claim'), arg(arg='head'), arg(arg='central_leases')], kwonlyargs=[], kw_defaults=[], defaults=[Tuple(elts=[], ctx=Load())])"
+    },
+    {
+      "name": "revision",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "5d6aedfc1ae8334b6ed56f0a826c67f63caf629db8a4dc890e30ac0804c8d31f",
+      "header": "def revision(files):return sha(json.dumps({n:r['sha256'] for n,r in files.items() if not re.fullmatch(r'counter-projections/[1-9][0-9]*\\.json',n)},sort_keys=True,separators=(',',':')).encode())\n",
+      "body_sha256": "e1783e1520b7407c0ca004135ecfbee0c994389ed1504319464dc8ea9d17b94a",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='files')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "authoritative",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "186f321071a76ccae5a6e259fcd901e095619db3f0300c2de4aef3f0492c41ab",
+      "header": "def authoritative(name,pr):\n",
+      "body_sha256": "e971d930e1da8aa6703793b62728c763b35d1edefd96e0520ddc5fe8457fb4b2",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='name'), arg(arg='pr')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    },
+    {
+      "name": "terminal_authority",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "26971970f33f63e4f94d9f25d7604ba5f85b80363a42e562b5af5d7da29918b8",
+      "header": "def terminal_authority(record,pr=None):\n",
+      "body_sha256": "458d7ee794353f3f70c49a7f45343c0df9f65277f268bbce88bc0ef36adf3439",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='record'), arg(arg='pr')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None)])"
+    },
+    {
+      "name": "pr_revision",
+      "module": "sup/state_generation_parts/policy.py",
+      "original_sha256": "59e3874b5ffdd820c536ec446b079e31d407b0a9e5fbc6bd30398a2ba7e0b18c",
+      "header": "def pr_revision(record,pr):\n",
+      "body_sha256": "fd8d3a2cac3f537c4eb85512d21af0d2d54e6ed0595d4b3d09b4bd5e9f074bd3",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='record'), arg(arg='pr')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    }
+  ]
+}

@@ -401,8 +401,8 @@ def authority_code(captured_payload=None):
     module_file=Path(state_generation.__file__)
     pilot_root=module_file.parents[1]
     digest=hashlib.sha256()
-    sources=(module_file,module_file.parent/'state_generation_parts/__init__.py',
-             module_file.parent/'state_generation_parts/policy.py')
+    package=module_file.parent/'state_generation_parts'
+    sources=(module_file,*sorted(package.glob('*.py')))
     for source in sources:
         relative=source.relative_to(module_file.parent).as_posix()
         digest.update(relative.encode('utf-8'))

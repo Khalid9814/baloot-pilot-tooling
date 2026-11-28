@@ -23,6 +23,7 @@ from release_bundle import pack_release
 AUTHORITY_MEMBERS = (
     'baloot-autopilot3/sup/state_generation.py',
     'baloot-autopilot3/sup/state_generation_parts/__init__.py',
+    'baloot-autopilot3/sup/state_generation_parts/custody.py',
     'baloot-autopilot3/sup/state_generation_parts/policy.py',
 )
 

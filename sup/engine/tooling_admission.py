@@ -79,6 +79,7 @@ BOOTSTRAP_LIBRARIES = {
     'attrs': '23.2.0',
     'pyrsistent': '0.20.0',
     'mdurl': '0.1.2',
+    'tenacity': '9.2.1',
 }
 ADMITTED_IMPORT_ALIASES = {'PyYAML': 'yaml', 'markdown-it-py': 'markdown_it'}
 

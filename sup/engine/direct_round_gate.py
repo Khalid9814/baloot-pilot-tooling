@@ -142,22 +142,40 @@ def _python_truth(source, api):
 
 def _shell_truth(source, api):
     requirements = _shell_requirements(api)
-    tokens = []
+    lines = []
     for line in source.splitlines():
         try:
-            tokens.extend(shlex.split(line, comments=True))
+            lines.append(' '.join(shlex.split(line, comments=True)))
         except ValueError:
             continue
     for name, _called in requirements:
-        pattern = re.escape(name).replace(r'\ ', r'\s+')
-        if not re.search(r'(?<![A-Za-z0-9_])' + pattern + r'(?![A-Za-z0-9_])',
-                         ' '.join(tokens)):
+        pattern = r'(?<![A-Za-z0-9_])' + re.escape(name) + r'(?![A-Za-z0-9_])'
+        if not any(re.search(pattern, line) for line in lines):
             return name
+
+
+def _shell_items(api):
+    # Split API items at depth 0 only, so call arguments keep their commas.
+    items = []
+    start = 0
+    depth = 0
+    for token in tokenize.generate_tokens(io.StringIO(api).readline):
+        if token.type != tokenize.OP:
+            continue
+        if token.string in ('(', '[', '{'):
+            depth += 1
+        elif token.string in (')', ']', '}'):
+            depth -= 1
+        elif token.string in (',', ';') and depth == 0:
+            items.append(api[start:token.start[1]].strip())
+            start = token.end[1]
+    items.append(api[start:].strip())
+    return items
 
 
 def _shell_requirements(api):
     requirements = []
-    for item in api.replace(';', ',').split(','):
+    for item in _shell_items(api):
         if len(item.split()) > 1 and '/' not in item:
             requirements.append((' '.join(item.split()), False))
         else:
@@ -212,8 +230,6 @@ def _row_refusal(root, tree, row, calling_file, admission, git):
                         else _api_requirements(api))
     except (IndentationError, SyntaxError, tokenize.TokenError):
         return f'DEPENDENCY_REQUEST: library admission API cannot be tokenized: {row}'
-    if not requirements:
-        return None
     if not calling_file.endswith(('.py', '.sh')):
         return f'DEPENDENCY_REQUEST: unsupported calling file language: {calling_file}'
     try:
@@ -222,6 +238,8 @@ def _row_refusal(root, tree, row, calling_file, admission, git):
         return f'DEPENDENCY_REQUEST: calling file missing from candidate tree: {calling_file}'
     except UnicodeDecodeError:
         return f'DEPENDENCY_REQUEST: calling file cannot be parsed: {calling_file}'
+    if not requirements:
+        return None
     checker = _python_truth if calling_file.endswith('.py') else _shell_truth
     try:
         missing = checker(source, api)

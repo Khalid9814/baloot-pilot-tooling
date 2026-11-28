@@ -163,10 +163,36 @@ class DirectRoundTruthTests(unittest.TestCase):
         source = 'value = 1\n'
         self.assertIsNone(_python_truth(source, 'loads/dumps'))
 
-    def test_direct_round_accepts_no_requirement_before_language_check(self):
+    def test_direct_round_file_checks_apply_without_requirements(self):
         tree = self.commit('sample.py', 'value = 1\n')
-        row = self.row('Need', 'module', 'documentation only', 'sample.yml')
-        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+        prose = self.row('Need', 'module', 'documentation only', 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [prose]), [])
+        cases = (('sample.yml', 'unsupported calling file language'),
+                 ('absent.py', 'calling file missing from candidate tree'))
+        for path, reason in cases:
+            with self.subTest(path=path):
+                row = self.row('Need', 'module', 'documentation only', path)
+                expected = [f'DEPENDENCY_REQUEST: {reason}: {path}']
+                self.assertEqual(check_admission_truth(self.root, tree, [row]), expected)
+
+    def test_direct_round_shell_items_and_boundaries(self):
+        source = '#!/bin/sh\nmyprintf ok\ngit  rev-parse HEAD\nx=$(python3 -c "json.dumps(rows, sort_keys=True)")\n'
+        tree = self.commit('sample.sh', source)
+        accepted = ('json.dumps(rows, sort_keys=True)', 'git   rev-parse', 'myprintf; git rev-parse',
+                    'a b/c')
+        for api in accepted:
+            with self.subTest(api=api):
+                row = self.row('Shell', 'sh', api, 'sample.sh')
+                self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+        refused = (('printf', 'printf'), ('myprintf; status', 'status'),
+                   ('myprintf, status, git rev-parse', 'status'),
+                   ('rev-parse HEAD git', 'rev-parse HEAD git'), ('HEAD x', 'HEAD x'))
+        for api, missing in refused:
+            with self.subTest(api=api):
+                row = self.row('Shell', 'sh', api, 'sample.sh')
+                expected = [f'DEPENDENCY_REQUEST: untrue library admission row: {row} | '
+                            f'API not found in sample.sh: {missing}']
+                self.assertEqual(check_admission_truth(self.root, tree, [row]), expected)
 
     def test_direct_round_reports_untokenizable_api_field(self):
         tree = self.commit('sample.py', 'value = 1\n')

@@ -316,6 +316,18 @@ Nested provisioning invokes the assembled wrapper, so a source checkout below
 The pilot-flow fixture rewrites the actual heavy.sh root assignment and gives
 its private lock acquisition a two-second deadline; it never waits on host locks.
 
+### Merge queue (owner decision 61, 2026-11-28)
+
+The repository moved to `KhalidWorks/Autopilot-tooling` (GitHub redirects the old
+`Khalid9814/baloot-pilot-tooling` URLs). The ruleset `main-up-to-date` now enables a merge queue in place of strict
+up-to-date checks. `pilot-qualification.yml` also runs on `merge_group` (`checks_requested`):
+- **Shards and aggregator:** the four shards and the required aggregator `Pilot selftest and E2E` run on the merge
+  group commit, with `merge_group.base_sha` as the trusted base.
+- **No secret:** `publish-gate` never runs for `merge_group`, so a merge-group run holds no secret.
+- **Concurrency:** the per-shard concurrency group falls back to `github.ref`, which is unique per merge group.
+- **App installation:** the `pilot-gate` App (`baloot-pilot-gate-khalid`) is now owned by and installed on the
+  KhalidWorks organization, for this repository only.
+
 ### `pilot-gate` status and the `main` ruleset (owner decision F-1, 2026-11-17)
 
 The `main` ruleset (no bypass) requires a pull request with 0 approvals, the commit status `pilot-gate` published

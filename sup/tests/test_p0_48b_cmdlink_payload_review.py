@@ -7,8 +7,10 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from contextlib import ExitStack
 from types import MappingProxyType
 from unittest.mock import patch
+from sup.tests.test_p0_48b_cmdlink_payload import AUTHORITY_MEMBERS
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -22,8 +24,8 @@ from release_bundle import pack_release
 class PackReleaseReviewTests(unittest.TestCase):
     def payload(self, contents=None, types=None):
         contents = dict(contents or {})
-        for name in pack_release.REQUIRED:
-            contents.setdefault(name, b'payload')
+        contents.update({name: contents.get(name, b'payload') for name in pack_release.REQUIRED})
+        contents.update({name: contents.get(name, b'authority code') for name in AUTHORITY_MEMBERS})
         kinds = dict(types or {})
         kinds.update({name: kinds.get(name, 'file') for name in contents})
         return SourcePayload(
@@ -40,14 +42,81 @@ class PackReleaseReviewTests(unittest.TestCase):
         return root
 
     def test_build_exports_the_captured_payload(self):
-        contents = {name: b'{}' for name in pack_release.REQUIRED}
-        contents['baloot-autopilot3/rules/standing-lessons.md'] = b'lessons'
+        import hashlib
+        names = ('state_generation.py', 'state_generation_parts/__init__.py',
+                 'state_generation_parts/policy.py')
+        retained = {name: ('retained ' + name).encode() for name in names}
+        contents = dict(self.payload().contents)
+        contents.update({'baloot-autopilot3/' + name: raw
+                         for name, raw in retained.items()})
         payload = self.payload(contents)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pilot = root / 'baloot-autopilot3'
+            for name in names:
+                path = pilot / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(('new ' + name).encode())
+            state = pilot / 'baloot-state'
+            state.mkdir()
+            (state / '.claimlock.mutex').touch()
+            with patch.object(pack_release, '_capture', return_value=payload):
+                with patch('state_generation.snapshot',
+                           return_value={'files': {}, 'authority': {}}):
+                    with patch('state_generation.pr_revision', return_value='b' * 64):
+                        with patch('state_generation.revision', return_value='c' * 64):
+                            outer = pack_release.build(
+                                root, '1', 'b' * 64, payload.identity()
+                            )
+            with tarfile.open(fileobj=io.BytesIO(outer)) as archive:
+                manifest = json.loads(archive.extractfile('authority.json').read())
+                code = archive.extractfile('code.tar').read()
+            with tarfile.open(fileobj=io.BytesIO(code)) as archive:
+                for name, raw in retained.items():
+                    self.assertEqual(
+                        archive.extractfile('baloot-autopilot3/' + name).read(), raw
+                    )
+            installed = root / 'installed'
+            for name, raw in retained.items():
+                path = installed / 'baloot-autopilot3' / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+            (installed / 'codex-tasks').mkdir()
+            pointer = installed / 'codex-tasks/.ap3-current.json'
+            pointer.write_text(json.dumps({'generation': payload.identity()}))
+            worker_state = installed / 'baloot-autopilot3/baloot-state'
+            import state_generation
+            with patch.object(state_generation, '__file__', str(
+                    installed / 'baloot-autopilot3/state_generation.py')):
+                sync_result.check_exact_code(worker_state, manifest, payload.identity())
+        expected = hashlib.sha256()
+        for name, raw in retained.items():
+            expected.update(name.encode('utf-8'))
+            expected.update(b'\0')
+            expected.update(raw)
+        self.assertEqual(manifest['authority_code'], expected.hexdigest())
+    def test_missing_captured_authority_file_refuses_without_output(self):
+        contents = dict(self.payload().contents)
+        del contents['baloot-autopilot3/state_generation_parts/policy.py']
+        base = self.payload()
+        payload = SourcePayload(
+            MappingProxyType(contents), base.commit, base.modes, base.types,
+        )
+        output = io.BytesIO()
+        errors = io.StringIO()
         with patch.object(pack_release, '_capture', return_value=payload):
-            with patch.object(sync_result, 'export_exact', return_value={}) as export:
-                pack_release.build('/tmp', '1', 'b' * 64, payload.identity())
-        self.assertIs(export.call_args.kwargs['captured_payload'], payload)
-
+            with patch.object(sync_result, 'export_exact', side_effect=lambda *args, **kwargs:
+                              sync_result.authority_code(kwargs['captured_payload'])):
+                with patch.object(pack_release.sys, 'stdout',
+                                  type('Stdout', (), {'buffer': output})()):
+                    with patch.object(pack_release.sys, 'stderr', errors):
+                        result = pack_release.main([
+                            'pack-release', '/tmp', '1', 'b' * 64, payload.identity(),
+                        ])
+        self.assertEqual(result, 1)
+        self.assertEqual(errors.getvalue(),
+                         'captured payload missing authority code file\n')
+        self.assertEqual(output.getvalue(), b'')
     def test_journal_refusal_matches_existing_pack_rule(self):
         from lessons.recovery import JournalRefusal
 
@@ -71,19 +140,6 @@ class PackReleaseReviewTests(unittest.TestCase):
                     pack_release._capture(root)
         self.assertEqual(str(error.exception), 'refused')
 
-    def test_inner_archive_requires_each_runtime_member(self):
-        payload = self.payload()
-        contents = dict(payload.contents)
-        del contents[pack_release.REQUIRED[-1]]
-        incomplete = SourcePayload(
-            MappingProxyType(contents), payload.commit, payload.modes,
-            MappingProxyType({name: 'file' for name in contents}),
-        )
-        with self.assertRaises(ValueError) as error:
-            pack_release._inner_archive(incomplete)
-        self.assertEqual(str(error.exception),
-                         'incomplete manifest: missing required runtime member')
-
     def test_lesson_members_must_exist_and_be_regular_files(self):
         from lesson_index import FILES
 
@@ -106,78 +162,26 @@ class PackReleaseReviewTests(unittest.TestCase):
                 )
                 with tempfile.TemporaryDirectory() as directory:
                     root = self.root(directory)
-                    with patch('lessons.recovery.recover_pending'):
-                        with patch('lesson_index.archive_snapshot') as lock:
-                            lock.return_value.__enter__.return_value = None
-                            with patch('code_generation.capture_source_payload', return_value=invalid):
-                                with self.assertRaises(ValueError) as error:
-                                    pack_release._capture(root)
+                    with ExitStack() as stack:
+                        stack.enter_context(patch('lessons.recovery.recover_pending'))
+                        lock = stack.enter_context(patch('lesson_index.archive_snapshot'))
+                        lock.return_value.__enter__.return_value = None
+                        stack.enter_context(patch('code_generation.capture_source_payload',
+                                                 return_value=invalid))
+                        with self.assertRaises(ValueError) as error:
+                            pack_release._capture(root)
                 self.assertEqual(str(error.exception),
                                  'incomplete manifest: missing regular lesson member')
-
-    def test_landed_capture_maps_both_refusal_types(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = self.root(directory)
-            for failure in (FileNotFoundError('missing'), ValueError('invalid')):
-                with self.subTest(error=type(failure).__name__):
-                    with patch.dict(os.environ, {'AP3_LANDED_GENERATION': 'landed'}):
-                        with patch('code_generation.capture_source_payload', side_effect=failure):
-                            with self.assertRaises(ValueError) as error:
-                                pack_release._capture(root)
-                    self.assertEqual(str(error.exception), 'captured code payload unavailable')
-
-    def test_in_lock_capture_maps_both_refusal_types(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = self.root(directory)
-            for failure in (FileNotFoundError('missing'), ValueError('invalid')):
-                with self.subTest(error=type(failure).__name__):
-                    observed = []
-
-                    class Snapshot:
-                        def __enter__(self):
-                            return None
-
-                        def __exit__(self, kind, error, traceback):
-                            observed.append((kind, str(error)))
-
-                    with patch.dict(os.environ, {'AP3_LANDED_GENERATION': ''}):
-                        with patch('lessons.recovery.recover_pending'):
-                            with patch('lesson_index.archive_snapshot', return_value=Snapshot()):
-                                with patch('code_generation.capture_source_payload', side_effect=failure):
-                                    with self.assertRaises(ValueError) as error:
-                                        pack_release._capture(root)
-                    self.assertEqual(str(error.exception), 'captured code payload unavailable')
-                    self.assertEqual(observed, [(ValueError, 'captured code payload unavailable')])
-
-    def test_authority_member_limit_is_enforced(self):
         payload = self.payload()
-        with tempfile.TemporaryDirectory() as directory:
-            with patch.object(pack_release, '_capture', return_value=payload):
-                with patch.object(pack_release, '_inner_archive', return_value=b'code'):
-                    with patch.object(sync_result, 'export_exact', return_value={'oversized': '12345'}):
-                        with patch.object(pack_release, 'MAX_RELEASE_MEMBER_BYTES', 4):
-                            with self.assertRaises(ValueError) as error:
-                                pack_release.build(directory, '1', 'b' * 64, payload.identity())
-        self.assertEqual(str(error.exception), 'release archive exceeds size limit')
-
-    def test_total_limit_refusal_keeps_stdout_empty(self):
-        payload = self.payload()
-        output = io.BytesIO()
-        errors = io.StringIO()
-        with patch.object(pack_release, '_capture', return_value=payload):
-            with patch.object(pack_release, '_inner_archive', return_value=b'code'):
-                with patch.object(sync_result, 'export_exact', return_value={}):
-                    with patch.object(pack_release, 'MAX_RELEASE_BYTES', 1):
-                        with patch.object(pack_release.sys, 'stdout',
-                                          type('Stdout', (), {'buffer': output})()):
-                            with patch.object(pack_release.sys, 'stderr', errors):
-                                result = pack_release.main([
-                                    'pack-release', '/tmp', '1', 'b' * 64,
-                                    payload.identity(),
-                                ])
-        self.assertEqual(result, 1)
-        self.assertEqual(errors.getvalue(), 'release archive exceeds size limit\n')
-        self.assertEqual(output.getvalue(), b'')
+        contents = dict(payload.contents)
+        del contents[pack_release.REQUIRED[-1]]
+        incomplete = SourcePayload(
+            MappingProxyType(contents), payload.commit, payload.modes, payload.types,
+        )
+        with self.assertRaises(ValueError) as error:
+            pack_release._inner_archive(incomplete)
+        self.assertEqual(str(error.exception),
+                         'incomplete manifest: missing required runtime member')
 
     def test_real_module_subprocess_refuses_with_one_line(self):
         result = subprocess.run(
@@ -220,7 +224,6 @@ class PackReleaseReviewTests(unittest.TestCase):
         self.assertEqual(result.stderr, b'')
         with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
             self.assertEqual(archive.getnames(), ['code.tar', 'authority.json'])
-
 
 if __name__ == '__main__':
     unittest.main()

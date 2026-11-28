@@ -7,6 +7,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from contextlib import ExitStack
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import patch
 
@@ -19,12 +20,18 @@ import sync_result
 from code_generation import SourcePayload
 from release_bundle import pack_release
 
+AUTHORITY_MEMBERS = (
+    'baloot-autopilot3/state_generation.py',
+    'baloot-autopilot3/state_generation_parts/__init__.py',
+    'baloot-autopilot3/state_generation_parts/policy.py',
+)
+
 
 class PackReleaseTests(unittest.TestCase):
     def payload(self, contents=None, commit='a' * 40):
         contents = dict(contents or {})
-        for name in pack_release.REQUIRED:
-            contents.setdefault(name, b'payload')
+        contents.update({name: contents.get(name, b'payload') for name in pack_release.REQUIRED})
+        contents.update({name: contents.get(name, b'authority code') for name in AUTHORITY_MEMBERS})
         return SourcePayload(
             MappingProxyType(dict(contents)), commit,
             MappingProxyType({name: 0o644 for name in contents}),
@@ -78,13 +85,25 @@ class PackReleaseTests(unittest.TestCase):
             (root / 'baloot-autopilot3/rules').mkdir(parents=True)
             (root / 'codex-tasks').mkdir()
             from lessons import recovery
-            for failure in (FileNotFoundError('missing'), ValueError('bad capture')):
-                with self.subTest(failure=type(failure).__name__):
-                    with patch('code_generation.capture_source_payload', side_effect=failure):
-                        with patch.object(recovery, 'recover_pending'):
-                            with self.assertRaises(ValueError) as error:
-                                pack_release._capture(root)
-                    self.assertEqual(str(error.exception), 'captured code payload unavailable')
+            for landed in (True, False):
+                for failure in (FileNotFoundError('missing'), ValueError('bad capture')):
+                    with self.subTest(landed=landed, failure=type(failure).__name__):
+                        with patch.dict(os.environ, {
+                            'AP3_LANDED_GENERATION': 'landed' if landed else '',
+                        }):
+                            with patch('code_generation.capture_source_payload', side_effect=failure):
+                                with patch.object(recovery, 'recover_pending'):
+                                    with patch('lesson_index.archive_snapshot') as lock:
+                                        with self.assertRaises(ValueError) as error:
+                                            pack_release._capture(root)
+                        self.assertEqual(str(error.exception),
+                                         'captured code payload unavailable')
+                        if not landed:
+                            kind, refusal, _ = lock.return_value.__exit__.call_args.args
+                            self.assertEqual(
+                                [(kind, str(refusal))],
+                                [(ValueError, 'captured code payload unavailable')],
+                            )
 
     def test_export_exact_uses_captured_payload_without_recapture(self):
         payload = self.payload()
@@ -259,22 +278,24 @@ class PackReleaseTests(unittest.TestCase):
 
     def test_pack_release_size_refusal_writes_no_stdout(self):
         payload = self.payload()
-        output = io.BytesIO()
-        errors = io.StringIO()
-        with patch.object(pack_release, '_capture', return_value=payload):
-            with patch.object(pack_release, '_inner_archive', return_value=b'code'):
-                with patch.object(sync_result, 'export_exact', return_value={}):
-                    with patch.object(pack_release, 'MAX_RELEASE_MEMBER_BYTES', 1):
-                        with patch.object(pack_release.sys, 'stdout',
-                                          SimpleNamespace(buffer=output)):
-                            with patch.object(pack_release.sys, 'stderr', errors):
-                                result = pack_release.main([
-                                    'pack-release', '/tmp', '1', 'b' * 64,
-                                    payload.identity(),
-                                ])
-        self.assertEqual(result, 1)
-        self.assertEqual(errors.getvalue(), 'release archive exceeds size limit\n')
-        self.assertEqual(output.getvalue(), b'')
+        for limit_name in ('MAX_RELEASE_MEMBER_BYTES', 'MAX_RELEASE_BYTES'):
+            with self.subTest(limit=limit_name):
+                output = io.BytesIO()
+                errors = io.StringIO()
+                with ExitStack() as stack:
+                    stack.enter_context(patch.object(pack_release, '_capture', return_value=payload))
+                    stack.enter_context(patch.object(pack_release, '_inner_archive', return_value=b'code'))
+                    stack.enter_context(patch.object(sync_result, 'export_exact', return_value={}))
+                    stack.enter_context(patch.object(pack_release, limit_name, 1))
+                    stack.enter_context(patch.object(pack_release.sys, 'stdout',
+                                                     SimpleNamespace(buffer=output)))
+                    stack.enter_context(patch.object(pack_release.sys, 'stderr', errors))
+                    result = pack_release.main([
+                        'pack-release', '/tmp', '1', 'b' * 64, payload.identity(),
+                    ])
+                self.assertEqual(result, 1)
+                self.assertEqual(errors.getvalue(), 'release archive exceeds size limit\n')
+                self.assertEqual(output.getvalue(), b'')
 
     def test_dispatch_refuses_malformed_pack_release_argv(self):
         owner = '/home/khalid/work/baloot-autopilot3/sup/sync_dispatch.py'
@@ -344,6 +365,14 @@ class PackReleaseTests(unittest.TestCase):
                                 self.assertTrue(accepted)
                                 with patch.object(pack_release, '_inner_archive',
                                                   return_value=b'xxxxx'):
+                                    with self.assertRaises(ValueError) as error:
+                                        pack_release.build(
+                                            directory, '1', 'b' * 64, payload.identity()
+                                        )
+                                    self.assertEqual(str(error.exception),
+                                                     'release archive exceeds size limit')
+                                with patch.object(sync_result, 'export_exact',
+                                                  return_value={'oversized': '12345'}):
                                     with self.assertRaises(ValueError) as error:
                                         pack_release.build(
                                             directory, '1', 'b' * 64, payload.identity()
@@ -437,82 +466,53 @@ class PackReleaseTests(unittest.TestCase):
         self.assertEqual(validate.call_count, 1)
 
     def test_library_admission_comments_are_bounded_and_valid(self):
+        release = 'sup/release_bundle/pack_release.py'
+        dispatch = 'sup/sync_dispatch.py'
+        date = 'checked 2026-11-28'
         expected = {
-            'release archive framing': (
-                'tarfile', 'tarfile.open, TarInfo',
-                'Python 3.12 tarfile documentation checked 2026-11-28',
-                'sup/release_bundle/pack_release.py',
-            ),
-            'archive member buffer': (
-                'io', 'io.BytesIO', 'Python 3.12 io documentation checked 2026-11-28',
-                'sup/release_bundle/pack_release.py',
-            ),
-            'exact CLI grammar': (
-                'argparse',
-                'ArgumentParser, overridden error(), add_subparsers(required=True), '
-                'add_argument, parse_args',
-                'Python 3.12 argparse documentation checked 2026-11-28',
-                'sup/release_bundle/pack_release.py',
-            ),
-            'authority JSON serialization': (
-                'json', 'json.dumps', 'Python 3.12 json documentation checked 2026-11-28',
-                'sup/release_bundle/pack_release.py',
-            ),
-            'source capture': (
-                'repo:sup/code_generation.py#capture_source_payload', 'capture_source_payload',
-                'main cde1e50d, sup/code_generation.py:267-335, checked 2026-11-28',
-                'sup/release_bundle/pack_release.py',
-            ),
-            'captured identity and wire entries': (
-                'repo:sup/code_generation.py#SourcePayload', 'identity, wire_entries',
-                'main cde1e50d, sup/code_generation.py:251-264, checked 2026-11-28',
-                'sup/release_bundle/pack_release.py, sup/sync_result.py',
-            ),
-            'lesson snapshot lock': (
-                'repo:sup/lesson_index.py#archive_snapshot', 'archive_snapshot',
-                'main cde1e50d, sup/lesson_index.py:338-353, checked 2026-11-28',
-                'sup/release_bundle/pack_release.py',
-            ),
-            'exact token validation': (
-                're', 're.fullmatch', 'Python 3.12 re documentation checked 2026-11-28',
-                'sup/release_bundle/pack_release.py, sup/sync_dispatch.py',
-            ),
-            'release path handling': (
-                'pathlib', 'pathlib.Path',
-                'Python 3.12 pathlib documentation checked 2026-11-28',
-                'sup/release_bundle/pack_release.py',
-            ),
-            'binary archive output and import path': (
-                'sys', 'sys.stdout.buffer, sys.path',
-                'Python 3.12 sys documentation checked 2026-11-28',
-                'sup/release_bundle/pack_release.py',
-            ),
-            'remote command tokenization': (
-                'shlex', 'shlex.split',
-                'Python 3.12 shlex documentation checked 2026-11-28',
-                'sup/sync_dispatch.py',
-            ),
-            'subprocess admission': (
-                'subprocess', 'subprocess.run(argv, shell=False, check=False)',
-                'Python 3.12 subprocess documentation checked 2026-11-28',
-                'sup/sync_dispatch.py',
-            ),
-            'exact command dispatch precedent': (
-                'repo:sup/sync_dispatch.py#dispatch',
-                'exact-list match and subprocess.run',
-                'main cde1e50d, sup/sync_dispatch.py:263-280, checked 2026-11-28',
-                'sup/sync_dispatch.py',
-            ),
-            'PR revision lock and authority export': (
-                'repo:sup/sync_result.py#export_exact',
-                'export_exact(..., captured_payload=...)',
-                'main cde1e50d, sup/sync_result.py:417-435, checked 2026-11-28',
-                'sup/sync_result.py',
-            ),
+            need: (provider, api, receipt, files) for need, provider, api, receipt, files in (
+                ('release archive framing', 'tarfile', 'tarfile.open, TarInfo',
+                 'Python 3.12 tarfile documentation ' + date, release),
+                ('archive member buffer', 'io', 'io.BytesIO',
+                 'Python 3.12 io documentation ' + date, release),
+                ('exact CLI grammar', 'argparse',
+                 'ArgumentParser, overridden error(), add_subparsers(required=True), '
+                 'add_argument, parse_args', 'Python 3.12 argparse documentation ' + date, release),
+                ('authority JSON serialization', 'json', 'json.dumps',
+                 'Python 3.12 json documentation ' + date, release),
+                ('source capture', 'repo:sup/code_generation.py#capture_source_payload',
+                 'capture_source_payload', 'main cde1e50d, sup/code_generation.py:267-335, ' + date,
+                 release),
+                ('captured identity and wire entries', 'repo:sup/code_generation.py#SourcePayload',
+                 'identity, wire_entries', 'main cde1e50d, sup/code_generation.py:251-264, ' + date,
+                 release + ', sup/sync_result.py'),
+                ('lesson snapshot lock', 'repo:sup/lesson_index.py#archive_snapshot',
+                 'archive_snapshot', 'main cde1e50d, sup/lesson_index.py:338-353, ' + date, release),
+                ('exact token validation', 're', 're.fullmatch',
+                 'Python 3.12 re documentation ' + date, release + ', ' + dispatch),
+                ('release path handling', 'pathlib', 'pathlib.Path',
+                 'Python 3.12 pathlib documentation ' + date, release),
+                ('binary archive output and import path', 'sys', 'sys.stdout.buffer, sys.path',
+                 'Python 3.12 sys documentation ' + date, release),
+                ('remote command tokenization', 'shlex', 'shlex.split',
+                 'Python 3.12 shlex documentation ' + date, dispatch),
+                ('subprocess admission', 'subprocess', 'subprocess.run(argv, shell=False, check=False)',
+                 'Python 3.12 subprocess documentation ' + date, dispatch),
+                ('exact command dispatch precedent', 'repo:sup/sync_dispatch.py#dispatch',
+                 'exact-list match and subprocess.run',
+                 'main cde1e50d, sup/sync_dispatch.py:263-280, ' + date, dispatch),
+                ('PR revision lock and authority export', 'repo:sup/sync_result.py#export_exact',
+                 'export_exact(..., captured_payload=...)',
+                 'main cde1e50d, sup/sync_result.py:417-435, ' + date, 'sup/sync_result.py'),
+            )
         }
         paths = (Path(pack_release.__file__), Path(sync_dispatch.__file__),
                  Path(sync_result.__file__))
         rows = {}
+        def record(active):
+            fields = [field.strip() for field in ' '.join(active).split('|')]
+            rows.setdefault(fields[0], []).append(tuple(fields[1:]))
+
         for path in paths:
             source_lines = path.read_text().splitlines()
             active = None
@@ -521,19 +521,16 @@ class PackReleaseTests(unittest.TestCase):
                 if stripped.startswith('# LIBRARY_ADMISSION: '):
                     self.assertLessEqual(len(line), 120)
                     if active:
-                        fields = [field.strip() for field in ' '.join(active).split('|')]
-                        rows.setdefault(fields[0], []).append(tuple(fields[1:]))
+                        record(active)
                     active = [stripped.split('LIBRARY_ADMISSION: ', 1)[1]]
                 elif active and stripped.startswith('# '):
                     self.assertLessEqual(len(line), 120)
                     active.append(stripped[2:])
                 elif active:
-                    fields = [field.strip() for field in ' '.join(active).split('|')]
-                    rows.setdefault(fields[0], []).append(tuple(fields[1:]))
+                    record(active)
                     active = None
             if active:
-                fields = [field.strip() for field in ' '.join(active).split('|')]
-                rows.setdefault(fields[0], []).append(tuple(fields[1:]))
+                record(active)
         legacy = {
             'ingress process', 'shape', 'duplicate keys', 'token grammar',
             'argv grammar',

@@ -396,14 +396,22 @@ def authority_files(record,pr):
     scoped=terminal_authority(record,pr)
     return {n:r for n,r in dict(record['files'],**record.get('authority',{})).items() if authoritative(n,pr) or n in scoped}
 
-def authority_code():
+def authority_code(captured_payload=None):
     import state_generation
     root=Path(state_generation.__file__).parent
     digest=hashlib.sha256()
     for relative in ('state_generation.py','state_generation_parts/__init__.py','state_generation_parts/policy.py'):
         digest.update(relative.encode('utf-8'))
         digest.update(b'\0')
-        digest.update((root/relative).read_bytes())
+        if captured_payload is None:
+            raw=(root/relative).read_bytes()
+        else:
+            name='baloot-autopilot3/'+relative
+            try:
+                raw=captured_payload.contents[name]
+            except KeyError as error:
+                raise ValueError('captured payload missing authority code file') from error
+        digest.update(raw)
     return digest.hexdigest()
 
 def check_exact_code(state,manifest,generation):
@@ -441,7 +449,7 @@ def export_exact(state,pr,requested_revision,generation,*,captured_payload=None)
                 if hashlib.sha256(raw).hexdigest()!=row['sha256']:raise ValueError('central authority changed: '+name)
                 row['data']=base64.b64encode(raw).decode()
         return dict(version=1,files=files,revision=revision(files),pr=str(pr),requested_revision=requested_revision,
-                    code_generation=generation,authority_code=authority_code())
+                    code_generation=generation,authority_code=authority_code(captured_payload))
 
 def install_exact(state,manifest,pr,requested_revision,generation):
     from state_generation import snapshot,pr_revision,install

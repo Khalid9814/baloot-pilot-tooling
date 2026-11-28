@@ -45,7 +45,7 @@ class ProfileTest(unittest.TestCase):
 
     def test_tooling_profile_targets_this_repository(self):
         values = self.load('baloot-pilot-tooling')
-        self.assertEqual(values['PILOT_PRODUCT_REPO'], 'Khalid9814/baloot-pilot-tooling')
+        self.assertEqual(values['PILOT_PRODUCT_REPO'], 'KhalidWorks/Autopilot-tooling')
         self.assertNotEqual(values['PILOT_HOME'], LEGACY['PILOT_HOME'])
         self.assertNotEqual(values['PILOT_STATE_DIR'], LEGACY['PILOT_STATE_DIR'])
 
@@ -59,7 +59,7 @@ class ProfileTest(unittest.TestCase):
             code = compile(ast.Module(body=[assignment], type_ignores=[]), relative, 'exec')
             for profile, expected in (
                     ('baloot-platform', 'Khalid9814/baloot-platform'),
-                    ('baloot-pilot-tooling', 'Khalid9814/baloot-pilot-tooling')):
+                    ('baloot-pilot-tooling', 'KhalidWorks/Autopilot-tooling')):
                 with self.subTest(entry=relative, profile=profile):
                     os.environ['PILOT_PROFILE'] = profile
                     try:
@@ -127,7 +127,7 @@ class ProfileTest(unittest.TestCase):
         script = f'. {ROOT}/sup/engine/pilot-profile.sh && pilot_profile_load && echo "$PILOT_PRODUCT_REPO|$PILOT_HOME|$PILOT_OWNER_CHANNEL"'
         env = dict(self.env, PILOT_PROFILE='baloot-pilot-tooling')
         out = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, check=True)
-        self.assertEqual(out.stdout.strip(), 'Khalid9814/baloot-pilot-tooling|/home/khalid/work/tooling-pilot|')
+        self.assertEqual(out.stdout.strip(), 'KhalidWorks/Autopilot-tooling|/home/khalid/work/tooling-pilot|')
         bad = subprocess.run(['bash', '-c', f'. {ROOT}/sup/engine/pilot-profile.sh && pilot_profile_load'],
                              env=dict(self.env, PILOT_PROFILE='missing'), capture_output=True, text=True)
         self.assertEqual(bad.returncode, 2)

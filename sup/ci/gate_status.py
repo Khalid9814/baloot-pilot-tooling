@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 
 API = 'https://api.github.com'
-REPO = 'Khalid9814/baloot-pilot-tooling'
+REPO = 'KhalidWorks/Autopilot-tooling'
 CONTEXT = 'pilot-gate'
 STATES = ('pending', 'success', 'failure', 'error')
 

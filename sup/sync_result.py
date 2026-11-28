@@ -414,10 +414,21 @@ def check_exact_code(state,manifest,generation):
     if authority_code()!=manifest['authority_code']:
         raise ValueError('state_generation.py authority code mismatch: worker rules differ from central')
 
-def export_exact(state,pr,requested_revision,generation):
-    from code_generation import source_generation
+def export_exact(state,pr,requested_revision,generation,*,captured_payload=None):
+    # LIBRARY_ADMISSION: captured identity and wire entries | repo:sup/code_generation.py#SourcePayload |
+    # identity, wire_entries | main cde1e50d, sup/code_generation.py:251-264, checked 2026-11-28 |
+    # sup/release_bundle/pack_release.py, sup/sync_result.py
+    # LIBRARY_ADMISSION: PR revision lock and authority export | repo:sup/sync_result.py#export_exact |
+    # export_exact(..., captured_payload=...) | main cde1e50d, sup/sync_result.py:417-435,
+    # checked 2026-11-28 | sup/sync_result.py
+    if captured_payload is None:
+        from code_generation import source_generation
+        current=source_generation(Path(state).parent.parent)['generation']
+    else:
+        current=captured_payload.identity()
+        if current!=generation:
+            raise ValueError('central code generation mismatch: requested='+generation+' central='+current)
     from state_generation import snapshot,pr_revision,revision
-    current=source_generation(Path(state).parent.parent)['generation']
     if current!=generation:raise ValueError('central code generation mismatch: requested='+generation+' central='+current)
     with (Path(state)/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)

@@ -21,9 +21,9 @@ from code_generation import SourcePayload
 from release_bundle import pack_release
 
 AUTHORITY_MEMBERS = (
-    'baloot-autopilot3/state_generation.py',
-    'baloot-autopilot3/state_generation_parts/__init__.py',
-    'baloot-autopilot3/state_generation_parts/policy.py',
+    'baloot-autopilot3/sup/state_generation.py',
+    'baloot-autopilot3/sup/state_generation_parts/__init__.py',
+    'baloot-autopilot3/sup/state_generation_parts/policy.py',
 )
 
 

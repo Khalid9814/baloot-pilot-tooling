@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'sup'))
 
 import sync_result
-from code_generation import SourcePayload
+from code_generation import SourcePayload, capture_source_payload
 from release_bundle import pack_release
 
 
@@ -43,21 +43,21 @@ class PackReleaseReviewTests(unittest.TestCase):
 
     def test_build_exports_the_captured_payload(self):
         import hashlib
-        names = ('state_generation.py', 'state_generation_parts/__init__.py',
-                 'state_generation_parts/policy.py')
-        retained = {name: ('retained ' + name).encode() for name in names}
-        contents = dict(self.payload().contents)
-        contents.update({'baloot-autopilot3/' + name: raw
-                         for name, raw in retained.items()})
-        payload = self.payload(contents)
+        names = tuple(member[len('baloot-autopilot3/sup/'):] for member in AUTHORITY_MEMBERS)
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            pilot = root / 'baloot-autopilot3'
-            for name in names:
-                path = pilot / name
+            root = self.root(directory)
+            for name in pack_release.REQUIRED:
+                path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(('new ' + name).encode())
-            state = pilot / 'baloot-state'
+                path.write_bytes(b'{}')
+            source_root = ROOT / 'sup'
+            retained = {name: (source_root / name).read_bytes() for name in names}
+            for name in names:
+                path = root / 'baloot-autopilot3/sup' / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(retained[name])
+            payload = capture_source_payload(root, commit='a' * 40)
+            state = root / 'baloot-autopilot3/baloot-state'
             state.mkdir()
             (state / '.claimlock.mutex').touch()
             with patch.object(pack_release, '_capture', return_value=payload):
@@ -74,11 +74,11 @@ class PackReleaseReviewTests(unittest.TestCase):
             with tarfile.open(fileobj=io.BytesIO(code)) as archive:
                 for name, raw in retained.items():
                     self.assertEqual(
-                        archive.extractfile('baloot-autopilot3/' + name).read(), raw
+                        archive.extractfile('baloot-autopilot3/sup/' + name).read(), raw
                     )
             installed = root / 'installed'
             for name, raw in retained.items():
-                path = installed / 'baloot-autopilot3' / name
+                path = installed / 'baloot-autopilot3/sup' / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(raw)
             (installed / 'codex-tasks').mkdir()
@@ -87,7 +87,7 @@ class PackReleaseReviewTests(unittest.TestCase):
             worker_state = installed / 'baloot-autopilot3/baloot-state'
             import state_generation
             with patch.object(state_generation, '__file__', str(
-                    installed / 'baloot-autopilot3/state_generation.py')):
+                    installed / 'baloot-autopilot3/sup/state_generation.py')):
                 sync_result.check_exact_code(worker_state, manifest, payload.identity())
         expected = hashlib.sha256()
         for name, raw in retained.items():
@@ -97,7 +97,7 @@ class PackReleaseReviewTests(unittest.TestCase):
         self.assertEqual(manifest['authority_code'], expected.hexdigest())
     def test_missing_captured_authority_file_refuses_without_output(self):
         contents = dict(self.payload().contents)
-        del contents['baloot-autopilot3/state_generation_parts/policy.py']
+        del contents[AUTHORITY_MEMBERS[-1]]
         base = self.payload()
         payload = SourcePayload(
             MappingProxyType(contents), base.commit, base.modes, base.types,

@@ -398,15 +398,19 @@ def authority_files(record,pr):
 
 def authority_code(captured_payload=None):
     import state_generation
-    root=Path(state_generation.__file__).parent
+    module_file=Path(state_generation.__file__)
+    pilot_root=module_file.parents[1]
     digest=hashlib.sha256()
-    for relative in ('state_generation.py','state_generation_parts/__init__.py','state_generation_parts/policy.py'):
+    sources=(module_file,module_file.parent/'state_generation_parts/__init__.py',
+             module_file.parent/'state_generation_parts/policy.py')
+    for source in sources:
+        relative=source.relative_to(module_file.parent).as_posix()
         digest.update(relative.encode('utf-8'))
         digest.update(b'\0')
         if captured_payload is None:
-            raw=(root/relative).read_bytes()
+            raw=source.read_bytes()
         else:
-            name='baloot-autopilot3/'+relative
+            name=(Path('baloot-autopilot3')/source.relative_to(pilot_root)).as_posix()
             try:
                 raw=captured_payload.contents[name]
             except KeyError as error:

@@ -392,6 +392,8 @@
       "original_sha256": "1734278aeb84d5ede1fde1007ae7fd1ee66dab33a3b739fc51efbb8f88823af7",
       "header": "def wait_sync(deployment,identity,queue,timeout=240):\n",
       "body_sha256": "44488b8e9f7a5a3ef6a880b283338cb4965529061dc350de608caae3726bf9db",
+      "behavior_body_sha256": "2ec7923bc00d3a9f852931e945b657ef7fec5e902e23aa056a342ccd2c28670b",
+      "behavior_reason": "B15-158: bound and validate one delivered receipt snapshot before synchronization acknowledgement.",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='deployment'), arg(arg='identity'), arg(arg='queue'), arg(arg='timeout')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=240)])"
     },
     {

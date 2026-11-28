@@ -554,5 +554,14 @@
     "original_sha256": "f3f25c3dce19649fb74fd61e4c5f69d57e45919e4881b33b022daac695524d9c",
     "adapted_sha256": "f5440fd1c70d35dfb7d3b4690a411514f069428336ca8a57d420dc319fede83a",
     "reason": "Issue #496: queue lifecycle work in its dedicated FIFO executor."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/delivery.py",
+    "name": "finish",
+    "original_sha256": "7da62b75837ddf55ebdc8903dab8f0142153b2864992b6f5e37c46bf583f732b",
+    "adapted_sha256": "284c20a5afd4f329dc865c7cad3e7fa849f8b354c322316c96bd3f4e7fb73cb0",
+    "reason": "P0-45r PR3a: refuse worker finish before acknowledging or archiving Telegram updates, and refuse completion only when this exact delivery entry is already answered or worker-recording."
   }
 ]

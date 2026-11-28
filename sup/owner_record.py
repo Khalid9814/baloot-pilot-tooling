@@ -26,6 +26,13 @@ MAX_PLAN_BYTES = 16 * 1024 * 1024
 _REQUIRED = object()
 
 
+def _append_origin(pending):
+    origin = pending.get('origin')
+    if origin == 'central':
+        return None
+    return origin
+
+
 def _snapshot(path, limit, *, missing=_REQUIRED, with_size=False):
     path = Path(path)
     try:
@@ -83,7 +90,7 @@ def _check_proposed(ledger_text, chain_text, policy, pending, *, addition=None, 
         encoded = CHAIN.encode(rows)
     else:
         rows = CHAIN.append_one(chain_text, expected, pending['line'], pending['stamp'],
-                                expected_head=pending['head'])
+                                expected_head=pending['head'], origin=_append_origin(pending))
         encoded = CHAIN.encode(rows)
     if len(encoded.encode('utf-8')) > MAX_CHAIN_BYTES:
         raise ValueError('owner chain would exceed byte limit')
@@ -131,8 +138,12 @@ def safe_fields(key, question, answer, multiline=False):
         raise ValueError('question must name PR, head and diff')
 
 
-def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None):
+def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None, origin=None):
     """Recover only our journaled append; never absorb unrelated unchained lines."""
+    if origin not in (None, 'central', 'worker'):
+        raise ValueError('invalid owner origin')
+    if origin == 'worker':
+        raise ValueError('worker origin requires a validated rollout receipt')
     safe_fields(key, question, answer, multiline=not marker)
     ledger, chain, plan = map(Path, (ledger, chain, plan))
     journal = ledger.with_name(ledger.name+'.owner-record.pending.json')
@@ -153,6 +164,11 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
                     raise ValueError('owner pending journal malformed JSON') from e
                 if not isinstance(pending, dict):
                     raise ValueError('owner pending journal must be an object')
+                journal_origin = pending.get('origin')
+                if journal_origin not in (None, 'central', 'worker'):
+                    raise ValueError('invalid owner origin in pending journal')
+                if journal_origin == 'worker':
+                    raise ValueError('worker origin requires a validated rollout receipt')
                 _finish(ledger, chain, plan, pending)
                 journal.unlink(); syncdir(journal.parent)
             old, ledger_bytes = _snapshot(ledger, MAX_LEDGER_BYTES, with_size=True)
@@ -160,6 +176,17 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
             policy = _policy(plan, chain_text)
             expected = CHAIN.inventory(old, policy)
             head = CHAIN.verify(chain_text, expected)
+            if marker.startswith('WORKER question_id='):
+                matching = [(row, json.loads(row[4])) for row in CHAIN.decode(chain_text)
+                            if f' {marker} Question:' in json.loads(row[4])]
+                if matching:
+                    row, block = matching[0]
+                    if (len(matching) != 1 or CHAIN.row_origin(row) != 'worker' or
+                            f' OWNER chat {key} {marker} Question:' not in block or
+                            not block.endswith(f' Question: «{question}» Answer verbatim: «{answer}»')):
+                        raise ValueError('worker receipt identity collision')
+                    return receipt(int(row[1].split('-')[0]), block)
+            # Worker question identity stays distinct from Telegram update identity.
             # Telegram update identity is a durable idempotency key, including
             # recovery after record() completed but the outbox wasn't saved.
             if marker:
@@ -178,6 +205,8 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
             line = old.count('\n')+(1 if not old or old.endswith('\n') else 2)
             pending = dict(before_length=len(old), before_sha256=CHAIN.digest(old), after_sha256=CHAIN.digest(old+addition),
                            addition=addition, line=line, stamp=stamp, head=head, block=block)
+            if origin is not None:
+                pending['origin'] = origin
             raw_pending = json.dumps(pending, ensure_ascii=False).encode()
             if len(raw_pending) > MAX_PENDING_BYTES:
                 raise ValueError('owner record too large to journal recoverably')
@@ -269,9 +298,28 @@ def _finish(ledger, chain, plan, pending):
     rows = CHAIN.decode(text)
     matches = [r for r in rows if r[1].split('-')[0] == str(pending['line']) and json.loads(r[4]) == pending['block']]
     if not matches:
-        rows = CHAIN.append_one(text, expected, pending['line'], pending['stamp'], pending['head'])
+        rows = CHAIN.append_one(text, expected, pending['line'], pending['stamp'], pending['head'],
+                                origin=_append_origin(pending))
         CHAIN.verify(CHAIN.encode(rows), expected)
         atomic(chain, CHAIN.encode(rows).encode())
+    else:
+        if len(matches) != 1:
+            raise ValueError('owner transaction reserved span differs')
+        row = matches[0]
+        index = int(row[0]) - 1
+        previous = '' if index == 0 else rows[index - 1][3]
+        chosen = next((item for item in expected
+                       if item[1].split('-')[0] == str(pending['line'])), None)
+        if chosen is None:
+            raise ValueError('owner transaction reserved span differs')
+        block = json.loads(chosen[4])
+        origin = _append_origin(pending)
+        head = CHAIN.digest(previous + block) if origin is None else CHAIN.origin_digest(previous, block, origin)
+        expected_row = [str(index + 1), chosen[1], chosen[2], head, chosen[4]]
+        if origin is not None:
+            expected_row.append(origin)
+        if row != expected_row:
+            raise ValueError('owner transaction stored row differs')
     CHAIN.verify(CHAIN.encode(rows), expected)
 
 

@@ -37,13 +37,14 @@ class WorkerIngress(unittest.TestCase):
     @staticmethod
     def _evidence_envelope(key='K', question='Approve?', answer='yes', question_id='qid'):
         block = (f'- 2026-11-27T00:00:00Z OWNER chat {key} WORKER question_id={question_id} '
+                 f'storage_key={question_id} '
                  f'Question: «{question}» Answer verbatim: «{answer}»')
         row = ['1', '1-1', 'block-hash', 'a' * 64, json.dumps(block), 'worker']
         inventory = {'version': 1, 'generation': 'b' * 64, 'files': {}}
         sidecar = {}
         binding = {}
         payload = {
-            'version': 1, 'question_id': question_id, 'key': key, 'question': question,
+            'version': 1, 'storage_key': question_id, 'question_id': question_id, 'key': key, 'question': question,
             'answer': answer, 'origin': 'worker', 'source_head': row[3],
             'evidence': {
                 'inventory_b64': base64.b64encode(json.dumps(inventory).encode()).decode(),
@@ -174,7 +175,7 @@ class WorkerIngress(unittest.TestCase):
             paths = (state_path, root / 'ledger', root / 'chain', root / 'plan')
             with patch.object(ingress, '_paths', return_value=paths):
                 self.assertEqual(ingress.pending(), [
-                    {'question_id': 'qid', 'key': 'K', 'question': 'Approve?'}])
+                    {'storage_key': 'qid', 'question_id': 'qid', 'key': 'K', 'question': 'Approve?'}])
                 output = io.StringIO()
                 with patch.object(ingress, 'pending', return_value=[{'question_id': 'qid'}]), \
                         patch.object(ingress.sys, 'stdout', output):
@@ -187,7 +188,7 @@ class WorkerIngress(unittest.TestCase):
             question = {'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent'}
             state_path.write_text(json.dumps({'questions': {'qid': question}}))
             payload = {
-                'version': 1, 'question_id': 'qid', 'key': 'K', 'question': 'Approve?',
+                'version': 1, 'storage_key': 'qid', 'question_id': 'qid', 'key': 'K', 'question': 'Approve?',
                 'answer': 'yes', 'origin': 'worker', 'source_head': 'a' * 64,
                 'evidence': {'inventory_b64': 'eA==', 'sidecar_b64': 'eA==', 'binding_b64': 'eA=='},
             }
@@ -415,7 +416,7 @@ class WorkerIngress(unittest.TestCase):
             self.assertEqual(CHAIN.decode(chain.read_text())[-1], row)
 
     def test_record_worker_marker_identity_is_idempotent_or_refused(self):
-        marker = 'WORKER question_id=qid'
+        marker = 'WORKER question_id=qid storage_key=qid'
         cases = [
             ('valid exact row', 'worker', 'K', 'Approve?', 'yes', False),
             ('wrong origin', 'central', 'K', 'Approve?', 'yes', True),
@@ -460,7 +461,7 @@ class WorkerIngress(unittest.TestCase):
         self.assertTrue(journal.exists())
 
     def test_record_refuses_duplicate_worker_marker_rows(self):
-        marker = 'WORKER question_id=qid'
+        marker = 'WORKER question_id=qid storage_key=qid'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             ledger, chain, plan, before, chain_text, policy = _owner_files(root)

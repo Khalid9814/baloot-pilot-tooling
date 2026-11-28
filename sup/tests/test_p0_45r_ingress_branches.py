@@ -130,7 +130,7 @@ class IngressBranchTests(unittest.TestCase):
                 self.assertEqual(after['receipt'], {'line': 2})
                 self.assertEqual(record.call_count, 2)
                 self.assertEqual(record.call_args.kwargs['origin'], 'worker')
-                self.assertEqual(record.call_args.kwargs['marker'], 'WORKER question_id=qid')
+                self.assertEqual(record.call_args.kwargs['marker'], 'WORKER question_id=qid storage_key=qid')
                 self.assertEqual(observed[1]['status'], 'worker-recording')
 
     def test_worker_evidence_runs_real_inventory_and_owner_require(self):
@@ -147,7 +147,7 @@ class IngressBranchTests(unittest.TestCase):
             old_rows = CHAIN.decode(chain.read_text())
             from owner_channel import MARKER
             receipt_row = next(row for row in old_rows if MARKER.search(row[4]))
-            key = 'K WORKER question_id=qid'
+            key = 'K WORKER question_id=qid storage_key=qid'
             answer_block = (f'- 2026-11-27T00:00:00Z OWNER chat {key} '
                             'Question: «Approve?» Answer verbatim: «yes»')
             ledger.write_text(old + answer_block + '\n')
@@ -200,7 +200,7 @@ class IngressBranchTests(unittest.TestCase):
                 return require_owner(block_value, selected_rows, **kwargs)
 
             envelope = {
-                'version': 1, 'question_id': 'qid', 'key': 'K',
+                'version': 1, 'storage_key': 'qid', 'question_id': 'qid', 'key': 'K',
                 'question': 'Approve?',
                 'answer': pair[3], 'origin': 'worker', 'source_head': rows[-1][3],
                 'evidence': {
@@ -313,7 +313,7 @@ class IngressBranchTests(unittest.TestCase):
 
     def evidence_row(self):
         return [['1', '1-1', 'a' * 64, 'c' * 64,
-                 json.dumps('- 2026-11-27T00:00:00Z OWNER chat K WORKER question_id=qid '
+                 json.dumps('- 2026-11-27T00:00:00Z OWNER chat K WORKER question_id=qid storage_key=qid '
                             'Question: «Approve?» Answer verbatim: «yes»'), 'worker']]
 
     def test_owner_receipt_provider_preserves_fallback_and_inventory_version(self):

@@ -266,17 +266,37 @@ def dispatch(command):
     root=Path('/home/khalid/work')
     owner_dispatch = str(root/'baloot-autopilot3/sup/sync_dispatch.py')
     if words in (["python3", owner_dispatch, 'owner-pending-fetch'],
-                 ["python3", owner_dispatch, 'owner-worker-submit']):
+                 ["python3", owner_dispatch, 'owner-worker-submit'],
+                 ["python3", owner_dispatch, 'owner-worker-reconcile']):
         operation = words[2]
         limit = 20 * 1024 * 1024 + 1
-        payload = sys.stdin.buffer.read(limit) if operation == 'owner-worker-submit' else b''
-        result = subprocess.run(
-            [sys.executable, '-B', str(pilot/'sup/owner_worker/ingress.py'), operation],
-            input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            check=False, shell=False)
+        payload = sys.stdin.buffer.read(limit) if operation in ('owner-worker-submit', 'owner-worker-reconcile') else b''
+        try:
+            result = subprocess.run(
+                [sys.executable, '-B', str(pilot/'sup/owner_worker/ingress.py'), operation],
+                input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                check=False, shell=False, timeout=120)
+        except subprocess.TimeoutExpired as error:
+            raise ValueError('owner ingress refused') from error
         if result.returncode:
-            reason = result.stderr.decode('utf-8', errors='replace').strip()
-            raise ValueError(reason or 'owner ingress failed with status ' + str(result.returncode))
+            allowed = {
+                'duplicate worker response quarantined',
+                'worker response is not for one pending central request',
+                'worker response differs from pending central request',
+                'conflicting worker response quarantined', 'worker envelope schema refused',
+                'worker envelope malformed JSON', 'worker envelope exceeds byte limit',
+                'worker evidence source head differs', 'worker evidence has no worker-origin row',
+                'worker envelope differs from validated worker answer',
+                'worker receipt reconciliation failed',
+            }
+            prefix = 'owner ingress refused: '
+            try:
+                detail = result.stderr.decode('utf-8').strip()
+            except UnicodeDecodeError:
+                detail = ''
+            if detail.startswith(prefix) and detail[len(prefix):] in allowed:
+                raise ValueError(prefix + detail[len(prefix):])
+            raise ValueError('owner ingress refused')
         sys.stdout.buffer.write(result.stdout)
         return 0
     # Materialized worker rewrites this literal, as for all qualified helpers.

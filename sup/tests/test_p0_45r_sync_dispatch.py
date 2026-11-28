@@ -45,7 +45,7 @@ class OwnerDispatch(unittest.TestCase):
             with patch.object(sync_dispatch.subprocess, 'run', return_value=type(
                     'Result', (), {'stdout': b'', 'stderr': b'owner ingress refused: bad envelope',
                                    'returncode': 1})()):
-                with self.assertRaisesRegex(ValueError, 'bad envelope'):
+                with self.assertRaisesRegex(ValueError, '^owner ingress refused$'):
                     sync_dispatch.dispatch(command)
 
     def test_subprocess_dispatch_reaches_ingress_pending(self):
@@ -67,7 +67,7 @@ class OwnerDispatch(unittest.TestCase):
                                     env=env, check=False, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr.decode())
         self.assertEqual(json.loads(result.stdout), [
-            {'question_id': 'one', 'key': 'K', 'question': 'Approve?'}])
+            {'storage_key': 'one', 'question_id': 'one', 'key': 'K', 'question': 'Approve?'}])
 
     def test_worker_submit_dispatches_real_ingress_with_bounded_stdin(self):
         command = ('python3 /home/khalid/work/baloot-autopilot3/sup/sync_dispatch.py '
@@ -84,7 +84,7 @@ class OwnerDispatch(unittest.TestCase):
             stdin.buffer.read.return_value = b'{}'
             with patch.object(sync_dispatch.subprocess, 'run', return_value=type(
                     'Result', (), {'stdout': b'', 'stderr': b'', 'returncode': 1})()) as run:
-                with self.assertRaisesRegex(ValueError, 'owner ingress failed with status 1'):
+                with self.assertRaisesRegex(ValueError, '^owner ingress refused$'):
                     sync_dispatch.dispatch(command)
         argv = run.call_args.args[0]
         self.assertEqual(argv[:2], [sys.executable, '-B'])

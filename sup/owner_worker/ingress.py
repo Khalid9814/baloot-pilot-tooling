@@ -1,7 +1,9 @@
 """Validate bounded worker envelopes at the central owner ledger boundary."""
 import json
 import hashlib
+import os
 from pathlib import Path
+import stat
 import sys
 
 import jsonschema
@@ -28,17 +30,19 @@ import decision_inventory
 from decision_inventory import _reject_json_constant, _unique_json_object
 from owner_channel import _row_origin, require as require_owner, state_root
 from agreement_sources import TASKS
-from plan_owner import PAIR
+from plan_owner import PAIR, CHAIN
 
 MAX_ENVELOPE_BYTES = 20 * 1024 * 1024
 MAX_OWNER_STATE_BYTES = 20 * 1024 * 1024
 ENVELOPE_SCHEMA = {
     'type': 'object',
-    'required': ['version', 'question_id', 'key', 'question', 'answer', 'origin',
+    'required': ['version', 'storage_key', 'question_id', 'key', 'question', 'answer', 'origin',
                  'source_head', 'evidence'],
     'additionalProperties': False,
     'properties': {
         'version': {'const': 1},
+        'storage_key': {'type': 'string', 'minLength': 1, 'maxLength': 512,
+                        'pattern': '^[^\\x00-\\x1f\\x7f«»]+$'},
         'question_id': {'type': 'string', 'minLength': 1, 'maxLength': 128},
         'key': {'type': 'string', 'minLength': 1, 'maxLength': 512},
         'question': {'type': 'string', 'minLength': 1, 'maxLength': 12000},
@@ -127,7 +131,7 @@ def _evidence(envelope, state_root):
         pair = PAIR.fullmatch(block)
         if pair is None:
             continue
-        key_marker = ' WORKER question_id=' + envelope['question_id']
+        key_marker = ' WORKER question_id=' + envelope['question_id'] + ' storage_key=' + envelope['storage_key']
         owner_key = pair[1]
         if not owner_key.endswith(key_marker):
             continue
@@ -154,9 +158,10 @@ def pending():
         questions = state.get('questions')
         if not isinstance(questions, dict):
             raise ValueError('owner pending questions malformed')
-        return [dict(question_id=row['id'], key=row['key'], question=row['question'])
-                for row in questions.values()
-                if row.get('status') == 'sent' and all(
+        return [dict(storage_key=key, question_id=row['id'], key=row['key'], question=row['question'])
+                for key, row in questions.items()
+                if row.get('status') == 'sent' and isinstance(key, str) and 0 < len(key) <= 512
+                and all(
                     isinstance(row.get(field), str) for field in ('id', 'key', 'question'))]
 
 
@@ -169,15 +174,16 @@ def submit(raw):
         questions = data.get('questions')
         if not isinstance(questions, dict):
             raise ValueError('owner pending questions malformed')
-        matches = [row for row in questions.values()
-                   if row.get('id') == envelope['question_id']]
-        if len(matches) == 1 and matches[0].get('status') not in ('sent', 'worker-recording'):
+        question = questions.get(envelope['storage_key'])
+        if question is None:
+            raise ValueError('worker response is not for one pending central request')
+        if question.get('status') == 'answered':
             _quarantine(state_path.parent, raw)
             raise ValueError('duplicate worker response quarantined')
-        if len(matches) != 1:
+        if question.get('status') not in ('sent', 'worker-recording'):
             raise ValueError('worker response is not for one pending central request')
-        question = matches[0]
-        if question.get('key') != envelope['key'] or question.get('question') != envelope['question']:
+        if (question.get('id') != envelope['question_id'] or question.get('key') != envelope['key']
+                or question.get('question') != envelope['question']):
             raise ValueError('worker response differs from pending central request')
         answer_digest = hashlib.sha256(bound_answer.encode('utf-8')).hexdigest()
         if (question.get('status') == 'worker-recording' and
@@ -187,7 +193,7 @@ def submit(raw):
         question['status'] = 'worker-recording'
         question['worker_answer_sha256'] = answer_digest
         owner_record.atomic(state_path, json.dumps(data, ensure_ascii=False).encode())
-        marker = 'WORKER question_id=' + envelope['question_id']
+        marker = 'WORKER question_id=' + envelope['question_id'] + ' storage_key=' + envelope['storage_key']
         try:
             receipt = owner_record.record(
                 ledger, chain, plan, bound_key, bound_question, bound_answer,
@@ -202,7 +208,73 @@ def submit(raw):
             raise
         question.update(status='answered', receipt=receipt)
         owner_record.atomic(state_path, json.dumps(data, ensure_ascii=False).encode())
-        return receipt
+        chain_text = owner_record._snapshot(chain, owner_record.MAX_CHAIN_BYTES)
+        rows = CHAIN.decode(chain_text)
+        matched = [row for row in rows if row[1].split('-')[0] == str(receipt['line'])
+                   and row[4] == receipt['block']]
+        if len(matched) != 1:
+            raise ValueError('worker receipt reconciliation failed')
+        return build_receipt(envelope, raw, receipt, matched[0][3])
+
+
+def build_receipt(envelope, raw, record_receipt, chain_sha256):
+    block = record_receipt['block']
+    return dict(line=record_receipt['line'], timestamp=record_receipt['timestamp'],
+                reference=record_receipt['reference'], block=block,
+                storage_key=envelope['storage_key'], question_id=envelope['question_id'],
+                envelope_sha256=hashlib.sha256(raw).hexdigest(),
+                answer_sha256=hashlib.sha256(envelope['answer'].encode('utf-8')).hexdigest(),
+                block_sha256=hashlib.sha256(block.encode('utf-8')).hexdigest(),
+                chain_sha256=chain_sha256)
+
+
+def reconcile(raw):
+    envelope = decode(raw)
+    state_path, ledger, chain, plan = _paths()
+    try:
+        with owner_record.locked(state_path.parent / '.owner-telegram.lock'):
+            before = [owner_record._snapshot(path, limit) for path, limit in (
+                (state_path, MAX_OWNER_STATE_BYTES), (ledger, owner_record.MAX_LEDGER_BYTES),
+                (chain, owner_record.MAX_CHAIN_BYTES), (plan, owner_record.MAX_PLAN_BYTES))]
+            state = json.loads(before[0], object_pairs_hook=_unique_json_object,
+                               parse_constant=_reject_json_constant)
+            row_state = state['questions'][envelope['storage_key']]
+            if (row_state.get('status') != 'answered' or row_state.get('id') != envelope['question_id']
+                    or row_state.get('key') != envelope['key'] or row_state.get('question') != envelope['question']):
+                raise ValueError('proof')
+            policy = owner_record._policy(plan, before[2])
+            expected = CHAIN.inventory(before[1], policy)
+            CHAIN.verify(before[2], expected)
+            rows = CHAIN.decode(before[2])
+            marker = 'WORKER question_id=' + envelope['question_id'] + ' storage_key=' + envelope['storage_key']
+            matches = []
+            for row in rows:
+                block = json.loads(row[4])
+                if (row[1].split('-')[0] == str(row_state['receipt']['line'])
+                        and row[0] == str(row_state['receipt']['line'])
+                        and row[2] and row[4] == row_state['receipt']['block']
+                        and (' ' + marker + ' ') in block):
+                    matches.append((row, block))
+            if len(matches) != 1:
+                raise ValueError('proof')
+            row, block = matches[0]
+            if CHAIN.row_origin(row) not in ('central', 'worker'):
+                raise ValueError('proof')
+            pair = PAIR.fullmatch(block)
+            if pair is None or not pair[1].endswith(' ' + marker):
+                raise ValueError('proof')
+            answer_digest = hashlib.sha256(pair[3].encode('utf-8')).hexdigest()
+            base_receipt = dict(row_state['receipt'])
+            result = build_receipt(envelope, raw, base_receipt, row[3])
+            result['answer_sha256'] = answer_digest
+            after = [owner_record._snapshot(path, limit) for path, limit in (
+                (state_path, MAX_OWNER_STATE_BYTES), (ledger, owner_record.MAX_LEDGER_BYTES),
+                (chain, owner_record.MAX_CHAIN_BYTES), (plan, owner_record.MAX_PLAN_BYTES))]
+            if before != after:
+                raise ValueError('proof')
+            return result
+    except (ValueError, KeyError, TypeError) as error:
+        raise ValueError('worker receipt reconciliation failed') from error
 
 
 def _quarantine(state_root, raw):
@@ -213,10 +285,29 @@ def _quarantine(state_root, raw):
     owner_record.syncdir(state_root)
     digest = hashlib.sha256(raw).hexdigest()
     target = directory / (digest + '.json')
-    if target.exists() or target.is_symlink():
-        if target.is_symlink() or target.read_bytes() != raw:
-            raise ValueError('worker quarantine collision')
+    count = 0
+    size = 0
+    found = False
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                info = entry.stat(follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError('worker quarantine entry is not a regular file')
+                count += 1
+                size += info.st_size
+                if entry.name == target.name:
+                    found = True
+                    if Path(entry.path).read_bytes() != raw:
+                        raise ValueError('worker quarantine collision')
+    except OSError:
+        raise
+    if found:
         return
+    if count >= 128:
+        raise ValueError('worker quarantine entry limit exceeded')
+    if size + len(raw) > 64 * 1024 * 1024:
+        raise ValueError('worker quarantine byte limit exceeded')
     owner_record.atomic(target, raw)
 
 
@@ -227,6 +318,10 @@ def main(argv=None):
         return 0
     if args == ['owner-worker-submit']:
         receipt = submit(sys.stdin.buffer.read(MAX_ENVELOPE_BYTES + 1))
+        print(json.dumps(receipt, ensure_ascii=False, separators=(',', ':')))
+        return 0
+    if args == ['owner-worker-reconcile']:
+        receipt = reconcile(sys.stdin.buffer.read(MAX_ENVELOPE_BYTES + 1))
         print(json.dumps(receipt, ensure_ascii=False, separators=(',', ':')))
         return 0
     raise ValueError('unapproved owner ingress operation')

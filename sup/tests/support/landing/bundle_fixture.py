@@ -21,4 +21,8 @@ def populate_complete_landing_bundle(root, sup, source, required, members, copy2
         path = root / 'codex-tasks/devtools' / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('')
+    # A complete bundle holds only parseable companions; the Landing setUp writes a non-Python helper.py.
+    helper = root / 'codex-tasks/devtools/helper.py'
+    if helper.exists():
+        helper.write_text('# valid fixture companion\n')
     populate_landing_bundle(root, sup, source, members, copy2)

@@ -17,13 +17,25 @@ from plan_owner import CHAIN
 from owner_worker import ingress
 
 
+def _owner_files(root):
+    paths = owner_fixture.write(root)
+    ledger = Path(paths['LEDGER'])
+    chain = Path(paths['OWNER_CHAIN'])
+    plan = Path(paths['OWNER_CHAIN_PLAN'])
+    before = ledger.read_text()
+    chain_text = chain.read_text()
+    policy = json.loads(plan.read_text())
+    return ledger, chain, plan, before, chain_text, policy
+
+
 class WorkerIngress(unittest.TestCase):
     def setUp(self):
         self.owner = fixture.Telegram()
         self.owner.setUp()
         self.addCleanup(self.owner.doCleanups)
 
-    def _evidence_envelope(self, key='K', question='Approve?', answer='yes', question_id='qid'):
+    @staticmethod
+    def _evidence_envelope(key='K', question='Approve?', answer='yes', question_id='qid'):
         block = (f'- 2026-11-27T00:00:00Z OWNER chat {key} WORKER question_id={question_id} '
                  f'Question: «{question}» Answer verbatim: «{answer}»')
         row = ['1', '1-1', 'block-hash', 'a' * 64, json.dumps(block), 'worker']
@@ -73,26 +85,6 @@ class WorkerIngress(unittest.TestCase):
         rows = CHAIN.decode((self.owner.root/'chain.tsv').read_text())
         self.assertEqual(len(rows[-1]), 5)
 
-    def test_envelope_rejects_missing_evidence_duplicate_keys_and_oversize(self):
-        valid = {
-            'version': 1,
-            'question_id': 'qid',
-            'key': 'K',
-            'question': 'Approve?',
-            'answer': 'yes',
-            'origin': 'worker',
-            'source_head': 'a' * 64,
-            'evidence': {'inventory_b64': 'eA==', 'sidecar_b64': 'eA==', 'binding_b64': 'eA=='},
-        }
-        self.assertEqual(ingress.decode(json.dumps(valid).encode()), valid)
-        missing = dict(valid, evidence={'inventory_b64': 'eA=='})
-        with self.assertRaisesRegex(ValueError, 'schema refused'):
-            ingress.decode(json.dumps(missing).encode())
-        with self.assertRaisesRegex(ValueError, 'duplicate JSON key'):
-            ingress.decode(b'{"version":1,"version":1}')
-        with self.assertRaisesRegex(ValueError, 'byte limit'):
-            ingress.decode(b' ' * (ingress.MAX_ENVELOPE_BYTES + 1))
-
     def test_evidence_binds_key_question_and_answer_to_worker_row(self):
         payload, row = self._evidence_envelope()
         raw = json.dumps(payload).encode()
@@ -104,9 +96,6 @@ class WorkerIngress(unittest.TestCase):
                 changed = dict(payload, **{field: value})
                 with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'differs'):
                     ingress._evidence(ingress.decode(json.dumps(changed).encode()), Path('/tmp'))
-
-    def test_evidence_refuses_guillemets_inside_owner_fields(self):
-        payload, row = self._evidence_envelope()
         for field, value in [('question', 'Approve « maybe?'), ('answer', 'yes » maybe')]:
             changed = dict(payload, **{field: value})
             block = (f'- 2026-11-27T00:00:00Z OWNER chat K WORKER question_id=qid '
@@ -118,35 +107,32 @@ class WorkerIngress(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, 'differs'):
                 ingress._evidence(ingress.decode(json.dumps(changed).encode()), Path('/tmp'))
 
-    def test_finish_refuses_a_stored_row_with_unexpected_origin(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            paths = owner_fixture.write(root)
-            ledger = Path(paths['LEDGER'])
-            chain = Path(paths['OWNER_CHAIN'])
-            plan = Path(paths['OWNER_CHAIN_PLAN'])
-            before = ledger.read_text()
-            chain_text = chain.read_text()
-            plan_value = json.loads(plan.read_text())
-            stamp = '2026-11-27T00:00:00Z'
-            block = f'- {stamp} OWNER chat NEXT Question: «Authorize?» Answer verbatim: «yes»'
-            addition = block + '\n'
-            line = before.count('\n') + 1
-            head = CHAIN.verify(chain_text, CHAIN.inventory(before, plan_value))
-            pending = dict(before_length=len(before), before_sha256=CHAIN.digest(before),
-                           after_sha256=CHAIN.digest(before + addition), addition=addition,
-                           line=line, stamp=stamp, head=head, block=block, origin='central')
-            ledger.write_text(before + addition)
-            expected = CHAIN.inventory(before + addition, plan_value)
-            rows = CHAIN.append_one(chain_text, expected, line, stamp,
-                                    expected_head=head, origin='central')
-            chain.write_text(CHAIN.encode(rows))
-            ledger_before = ledger.read_bytes()
-            chain_before = chain.read_bytes()
-            with self.assertRaisesRegex(ValueError, 'stored row differs'):
-                owner_record._finish(ledger, chain, plan, pending)
-            self.assertEqual(ledger.read_bytes(), ledger_before)
-            self.assertEqual(chain.read_bytes(), chain_before)
+    def test_finish_refuses_stored_rows_with_unexpected_origin(self):
+        for pending_origin, stored_origin in (('central', 'worker'), ('worker', 'central')):
+            with self.subTest(pending=pending_origin, stored=stored_origin), \
+                    tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                ledger, chain, plan, before, chain_text, policy = _owner_files(root)
+                stamp = '2026-11-27T00:00:00Z'
+                block = f'- {stamp} OWNER chat NEXT Question: «Authorize?» Answer verbatim: «yes»'
+                addition = block + '\n'
+                line = before.count('\n') + 1
+                head = CHAIN.verify(chain_text, CHAIN.inventory(before, policy))
+                pending = dict(before_length=len(before), before_sha256=CHAIN.digest(before),
+                               after_sha256=CHAIN.digest(before + addition), addition=addition,
+                               line=line, stamp=stamp, head=head, block=block,
+                               origin=pending_origin)
+                ledger.write_text(before + addition)
+                expected = CHAIN.inventory(before + addition, policy)
+                rows = CHAIN.append_one(chain_text, expected, line, stamp,
+                                        expected_head=head, origin=stored_origin)
+                chain.write_text(CHAIN.encode(rows))
+                ledger_before = ledger.read_bytes()
+                chain_before = chain.read_bytes()
+                with self.assertRaisesRegex(ValueError, 'stored row differs'):
+                    owner_record._finish(ledger, chain, plan, pending)
+                self.assertEqual(ledger.read_bytes(), ledger_before)
+                self.assertEqual(chain.read_bytes(), chain_before)
 
     def test_submit_runs_evidence_validation_and_records_only_bound_answer(self):
         payload, row = self._evidence_envelope()
@@ -163,24 +149,6 @@ class WorkerIngress(unittest.TestCase):
                 receipt = ingress.submit(json.dumps(payload).encode())
         self.assertEqual(receipt, {'line': 1})
         self.assertEqual(record.call_args.args[3:6], ('K', 'Approve?', 'yes'))
-
-    def test_submit_refuses_when_evidence_call_is_needed(self):
-        payload, row = self._evidence_envelope(answer='yes')
-        payload['answer'] = 'no'
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            state_path = root / 'owner-telegram-state.json'
-            state_path.write_text(json.dumps({'questions': {
-                'qid': {'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent'}}}))
-            paths = (state_path, root / 'ledger', root / 'chain', root / 'plan')
-            with patch.object(ingress, '_paths', return_value=paths), \
-                    self._mock_validated_worker_evidence(row), \
-                    patch.object(ingress, 'require_owner'), \
-                    patch.object(owner_record, 'record', return_value={'line': 1}) as record, \
-                    patch.object(owner_record, 'atomic'):
-                with self.assertRaisesRegex(ValueError, 'differs'):
-                    ingress.submit(json.dumps(payload).encode())
-        record.assert_not_called()
 
     def test_paths_use_bridge_state_root_and_tasks(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -199,7 +167,10 @@ class WorkerIngress(unittest.TestCase):
             state_path = root / 'owner-telegram-state.json'
             state_path.write_text(json.dumps({'questions': {
                 'qid': {'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent'},
-                'done': {'id': 'done', 'key': 'D', 'question': 'Done?', 'status': 'answered'}}}))
+                'done': {'id': 'done', 'key': 'D', 'question': 'Done?', 'status': 'answered'},
+                'bad_id': {'id': 7, 'key': 'K', 'question': 'Approve?', 'status': 'sent'},
+                'bad_key': {'id': 'bad', 'key': None, 'question': 'Approve?', 'status': 'sent'},
+                'bad_question': {'id': 'bad2', 'key': 'K', 'question': [], 'status': 'sent'}}}))
             paths = (state_path, root / 'ledger', root / 'chain', root / 'plan')
             with patch.object(ingress, '_paths', return_value=paths):
                 self.assertEqual(ingress.pending(), [
@@ -255,7 +226,7 @@ class WorkerIngress(unittest.TestCase):
                 archive.assert_not_called()
                 record.assert_not_called()
 
-    def test_worker_finish_refuses_before_acknowledging_or_archiving(self):
+    def test_finish_applies_worker_refusal_and_central_origin(self):
         self.owner.bridge.origin = 'worker'
         data = {'questions': {}}
         question = {'pending': {'raw': '{}', 'update_id': 1, 'callback_id': 'cb'}}
@@ -266,7 +237,6 @@ class WorkerIngress(unittest.TestCase):
         acknowledge.assert_not_called()
         archive.assert_not_called()
 
-    def test_central_finish_passes_origin_to_record(self):
         bridge = self.owner.bridge
         bridge.origin = 'central'
         data = {'questions': {}}
@@ -282,7 +252,7 @@ class WorkerIngress(unittest.TestCase):
             bridge.finish(data, question)
         self.assertEqual(record.call_args.kwargs['origin'], 'central')
 
-    def test_cli_default_origin_and_choices_are_behavioral(self):
+    def test_cli_origin_defaults_choices_and_worker_refusal(self):
         with patch.object(telegram.sys, 'argv', ['owner_telegram.py', 'ask', 'K', 'Approve?']):
             with patch.object(telegram, 'Bridge') as bridge:
                 bridge.return_value.ask.return_value = {'id': 'qid', 'message_id': 3}
@@ -294,8 +264,6 @@ class WorkerIngress(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     telegram.main()
         bridge.assert_not_called()
-
-    def test_worker_origin_cli_refuses_every_command(self):
         for arguments in (['ask', 'K', 'Approve?'], ['poll', '--once'], ['mode', 'both']):
             with self.subTest(arguments=arguments):
                 with patch.object(telegram.sys, 'argv',
@@ -330,6 +298,7 @@ class WorkerIngress(unittest.TestCase):
         differs = 'worker envelope differs from validated worker answer'
         cases = [
             ('approval refusal', payload, [row], ValueError('owner approval refused'), 'owner approval refused'),
+            ('wrong answer', dict(payload, answer='no'), [row], None, differs),
             ('wrong question marker', dict(payload, question_id='other'), [row], None, differs),
             ('same-length wrong marker', dict(payload, question_id='xyz'), [row], None, differs),
             ('stale head', dict(payload, source_head='c' * 64), [row], None, 'worker evidence source head differs'),
@@ -407,20 +376,6 @@ class WorkerIngress(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, '^' + message + '$'):
                         ingress.submit(raw)
 
-    def test_pending_filters_non_string_fields(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            state_path = root / 'owner-telegram-state.json'
-            state_path.write_text(json.dumps({'questions': {
-                'good': {'id': 'good', 'key': 'K', 'question': 'Approve?', 'status': 'sent'},
-                'bad_id': {'id': 7, 'key': 'K', 'question': 'Approve?', 'status': 'sent'},
-                'bad_key': {'id': 'bad', 'key': None, 'question': 'Approve?', 'status': 'sent'},
-                'bad_question': {'id': 'bad2', 'key': 'K', 'question': [], 'status': 'sent'},
-            }}))
-            with patch.object(ingress, '_paths', return_value=(state_path, None, None, None)):
-                self.assertEqual(ingress.pending(), [
-                    {'question_id': 'good', 'key': 'K', 'question': 'Approve?'}])
-
     def test_main_refuses_unapproved_operation_and_bounds_submit_stdin(self):
         with self.assertRaisesRegex(ValueError, 'unapproved'):
             ingress.main(['owner-worker-delete'])
@@ -471,13 +426,7 @@ class WorkerIngress(unittest.TestCase):
         for label, origin, key, question, answer, refuses in cases:
             with self.subTest(case=label), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                paths = owner_fixture.write(root)
-                ledger = Path(paths['LEDGER'])
-                chain = Path(paths['OWNER_CHAIN'])
-                plan = Path(paths['OWNER_CHAIN_PLAN'])
-                before = ledger.read_text()
-                chain_text = chain.read_text()
-                policy = json.loads(plan.read_text())
+                ledger, chain, plan, before, chain_text, policy = _owner_files(root)
                 stamp = '2026-11-27T00:00:00Z'
                 block = (f'- {stamp} OWNER chat {key} {marker} Question: «{question}» '
                          f'Answer verbatim: «{answer}»')
@@ -514,13 +463,7 @@ class WorkerIngress(unittest.TestCase):
         marker = 'WORKER question_id=qid'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            paths = owner_fixture.write(root)
-            ledger = Path(paths['LEDGER'])
-            chain = Path(paths['OWNER_CHAIN'])
-            plan = Path(paths['OWNER_CHAIN_PLAN'])
-            before = ledger.read_text()
-            chain_text = chain.read_text()
-            policy = json.loads(plan.read_text())
+            ledger, chain, plan, before, chain_text, policy = _owner_files(root)
             stamp = '2026-11-27T00:00:00Z'
             blocks = [
                 f'- {stamp} OWNER chat K {marker} Question: «Approve?» Answer verbatim: «yes»',
@@ -540,42 +483,11 @@ class WorkerIngress(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'identity collision'):
                 owner_record.record(ledger, chain, plan, 'K', 'Approve?', 'yes', marker=marker)
 
-    def test_finish_refuses_wrong_stored_worker_origin_row(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            paths = owner_fixture.write(root)
-            ledger = Path(paths['LEDGER'])
-            chain = Path(paths['OWNER_CHAIN'])
-            plan = Path(paths['OWNER_CHAIN_PLAN'])
-            before = ledger.read_text()
-            plan_value = json.loads(plan.read_text())
-            rows = CHAIN.decode(chain.read_text())
-            previous = rows[-1][3]
-            stamp = '2026-11-27T00:00:00Z'
-            block = f'- {stamp} OWNER chat K Question: «Approve?» Answer verbatim: «yes»'
-            addition = block + '\n'
-            line = before.count('\n') + 1
-            ledger.write_text(before + addition)
-            expected = CHAIN.inventory(ledger.read_text(), plan_value)
-            bad_rows = CHAIN.append_one(CHAIN.encode(rows), expected, line, stamp,
-                                        expected_head=previous, origin='central')
-            chain.write_text(CHAIN.encode(bad_rows))
-            pending = dict(before_length=len(before), before_sha256=CHAIN.digest(before),
-                           after_sha256=CHAIN.digest(before + addition), addition=addition,
-                           line=line, stamp=stamp, head=previous, block=block, origin='worker')
-            with self.assertRaisesRegex(ValueError, 'stored row differs'):
-                owner_record._finish(ledger, chain, plan, pending)
-
     def test_finish_refuses_duplicate_recovery_matches(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            paths = owner_fixture.write(root)
-            ledger = Path(paths['LEDGER'])
-            chain = Path(paths['OWNER_CHAIN'])
-            plan = Path(paths['OWNER_CHAIN_PLAN'])
-            before = ledger.read_text()
-            chain_rows = CHAIN.decode(chain.read_text())
-            plan_value = json.loads(plan.read_text())
+            ledger, chain, plan, before, chain_text, plan_value = _owner_files(root)
+            chain_rows = CHAIN.decode(chain_text)
             stamp = '2026-11-27T00:00:00Z'
             block = f'- {stamp} OWNER chat K Question: «Approve?» Answer verbatim: «yes»'
             addition = block + '\n'

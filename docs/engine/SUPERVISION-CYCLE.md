@@ -65,11 +65,17 @@ Before releasing a PR to either tier:
 - Review threads are resolved, and the PR is mergeable.
 - The PR is not draft, has no conflicts, and its base is current enough to merge
   cleanly; re-check the next PR after main moves.
-- Squash merge with `sha=` set to the expected head SHA, one PR at a time. Never
-  use `--admin`.
+- Add the PR to the merge queue bound to the expected head
+  (`gh pr merge <n> --match-head-commit <sha>`). The queue builds a merge group with
+  current `main`, runs the required check `Pilot selftest and E2E` on it
+  (`merge_group` trigger), and squash-merges it. Never use `--admin`.
 
-The `main` ruleset is **not yet active**. Its activation is the last step, and
-the owner performs it.
+Owner decision 61 (2026-11-28): the repository moved to `KhalidWorks/Autopilot-tooling`
+so that `main` can use a merge queue. The `main-up-to-date` ruleset is active. It
+blocks deletion and force pushes, requires `Pilot selftest and E2E` with strict
+up-to-date off, and enables the merge queue (squash, all-green grouping, up to 3
+entries built, 90-minute check timeout). A PR no longer has to be updated by hand
+after another PR merges.
 
 Findings (owner order 2026-11-13, confirmed 2026-11-16): P0 and P1 block. A P2
 blocks when it is security-related or dangerous (fail-open in a gate, verifier,

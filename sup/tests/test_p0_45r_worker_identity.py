@@ -57,10 +57,10 @@ class WorkerIdentity(unittest.TestCase):
         }
 
     @staticmethod
-    def _append_worker_row(paths, marker, answer='worker'):
+    def _append_worker_row(paths, marker, answer='worker', owner_key='K'):
         _, ledger, chain, plan = paths
         stamp = '2026-11-28T00:01:00Z'
-        block = ('- ' + stamp + ' OWNER chat K ' + marker
+        block = ('- ' + stamp + ' OWNER chat ' + owner_key + ' ' + marker
                  + ' Question: «Approve?» Answer verbatim: «' + answer + '»')
         line = ledger.read_text().count('\n') + 1
         ledger.write_text(ledger.read_text() + block + '\n')
@@ -263,6 +263,26 @@ class WorkerIdentity(unittest.TestCase):
             'block_sha256': hashlib.sha256(block.encode()).hexdigest(),
             'chain_sha256': rows[-1][3],
         })
+
+    def test_reconcile_rejects_worker_row_with_unbound_owner_header(self):
+        cases = (
+            ('different_key', 'WORKER question_id=qid storage_key=attempt:2',
+             'worker', 'OTHER'),
+            ('marker_in_answer', 'WORKER question_id=other storage_key=other',
+             'prefix WORKER question_id=qid storage_key=attempt:2 suffix', 'K'),
+        )
+        for name, header_marker, answer, owner_key in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                paths, _, _ = self._fixture(Path(directory))
+                receipt = self._append_worker_row(
+                    paths, header_marker, answer=answer, owner_key=owner_key)
+                state = json.loads(paths[0].read_text())
+                state['questions']['attempt:2'].update(status='answered', receipt=receipt)
+                paths[0].write_text(json.dumps(state))
+                with patch.object(ingress, '_paths', return_value=paths):
+                    with self.assertRaises(ValueError) as error:
+                        ingress.reconcile(json.dumps(self._envelope()).encode())
+                self.assertEqual(str(error.exception), 'worker receipt reconciliation failed')
 
     def test_reconcile_rejects_each_unproved_receipt_branch(self):
         for change in ('missing_key', 'wrong_line', 'wrong_timestamp', 'wrong_block',

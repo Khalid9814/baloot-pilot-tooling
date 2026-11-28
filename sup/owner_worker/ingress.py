@@ -285,7 +285,7 @@ def reconcile(raw):
             if origin == 'worker':
                 marker = ('WORKER question_id=' + envelope['question_id']
                           + ' storage_key=' + envelope['storage_key'])
-                if ' ' + marker + ' ' not in block:
+                if pair[1] != row_state['key'] + ' ' + marker:
                     raise ValueError('proof')
             base_receipt = dict(persisted_receipt)
             result = build_receipt(envelope, raw, base_receipt, row[3], answer=pair[3])

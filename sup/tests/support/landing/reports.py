@@ -188,6 +188,8 @@ class ReportsMethods:
                 with self.assertRaisesRegex(ValueError, refusal):
                     self._test_api.land.check_companions(self.stage)
         assembly.write_text(original)
+        # setUp writes a non-Python helper.py; make it valid so only syntax_error.py can be reported.
+        (tools / 'helper.py').write_text('# valid fixture companion\n')
         (tools / 'syntax_error.py').write_text('def broken(:\n    pass\n')
         with self._test_api.patch.object(self._test_api.land._landing_assembly, 'check_companion_bundle'):
             with self.assertRaisesRegex(

@@ -160,7 +160,8 @@ def pending():
             raise ValueError('owner pending questions malformed')
         return [dict(storage_key=key, question_id=row['id'], key=row['key'], question=row['question'])
                 for key, row in questions.items()
-                if row.get('status') == 'sent' and isinstance(key, str) and 0 < len(key) <= 512
+                if isinstance(row, dict) and row.get('status') == 'sent'
+                and isinstance(key, str) and 0 < len(key) <= 512
                 and all(
                     isinstance(row.get(field), str) for field in ('id', 'key', 'question'))]
 
@@ -175,7 +176,7 @@ def submit(raw):
         if not isinstance(questions, dict):
             raise ValueError('owner pending questions malformed')
         question = questions.get(envelope['storage_key'])
-        if question is None:
+        if not isinstance(question, dict):
             raise ValueError('worker response is not for one pending central request')
         if question.get('status') == 'answered':
             _quarantine(state_path.parent, raw)
@@ -211,19 +212,20 @@ def submit(raw):
         chain_text = owner_record._snapshot(chain, owner_record.MAX_CHAIN_BYTES)
         rows = CHAIN.decode(chain_text)
         matched = [row for row in rows if row[1].split('-')[0] == str(receipt['line'])
-                   and row[4] == receipt['block']]
+                   and json.loads(row[4]) == receipt['block']]
         if len(matched) != 1:
             raise ValueError('worker receipt reconciliation failed')
         return build_receipt(envelope, raw, receipt, matched[0][3])
 
 
-def build_receipt(envelope, raw, record_receipt, chain_sha256):
+def build_receipt(envelope, raw, record_receipt, chain_sha256, answer=None):
     block = record_receipt['block']
+    answer = envelope['answer'] if answer is None else answer
     return dict(line=record_receipt['line'], timestamp=record_receipt['timestamp'],
                 reference=record_receipt['reference'], block=block,
                 storage_key=envelope['storage_key'], question_id=envelope['question_id'],
                 envelope_sha256=hashlib.sha256(raw).hexdigest(),
-                answer_sha256=hashlib.sha256(envelope['answer'].encode('utf-8')).hexdigest(),
+                answer_sha256=hashlib.sha256(answer.encode('utf-8')).hexdigest(),
                 block_sha256=hashlib.sha256(block.encode('utf-8')).hexdigest(),
                 chain_sha256=chain_sha256)
 
@@ -238,7 +240,15 @@ def reconcile(raw):
                 (chain, owner_record.MAX_CHAIN_BYTES), (plan, owner_record.MAX_PLAN_BYTES))]
             state = json.loads(before[0], object_pairs_hook=_unique_json_object,
                                parse_constant=_reject_json_constant)
-            row_state = state['questions'][envelope['storage_key']]
+            questions = state.get('questions')
+            if not isinstance(questions, dict):
+                raise ValueError('proof')
+            row_state = questions.get(envelope['storage_key'])
+            if not isinstance(row_state, dict):
+                raise ValueError('proof')
+            persisted_receipt = row_state.get('receipt')
+            if not isinstance(persisted_receipt, dict):
+                raise ValueError('proof')
             if (row_state.get('status') != 'answered' or row_state.get('id') != envelope['question_id']
                     or row_state.get('key') != envelope['key'] or row_state.get('question') != envelope['question']):
                 raise ValueError('proof')
@@ -246,27 +256,39 @@ def reconcile(raw):
             expected = CHAIN.inventory(before[1], policy)
             CHAIN.verify(before[2], expected)
             rows = CHAIN.decode(before[2])
-            marker = 'WORKER question_id=' + envelope['question_id'] + ' storage_key=' + envelope['storage_key']
             matches = []
             for row in rows:
                 block = json.loads(row[4])
-                if (row[1].split('-')[0] == str(row_state['receipt']['line'])
-                        and row[0] == str(row_state['receipt']['line'])
-                        and row[2] and row[4] == row_state['receipt']['block']
-                        and (' ' + marker + ' ') in block):
-                    matches.append((row, block))
+                if (row[1].split('-')[0] != str(persisted_receipt['line'])
+                        or not row[2] or block != persisted_receipt['block']):
+                    continue
+                matches.append((row, block))
             if len(matches) != 1:
                 raise ValueError('proof')
             row, block = matches[0]
-            if CHAIN.row_origin(row) not in ('central', 'worker'):
+            origin = CHAIN.row_origin(row)
+            if origin not in ('central', 'legacy', 'worker'):
                 raise ValueError('proof')
             pair = PAIR.fullmatch(block)
-            if pair is None or not pair[1].endswith(' ' + marker):
+            if pair is None:
                 raise ValueError('proof')
-            answer_digest = hashlib.sha256(pair[3].encode('utf-8')).hexdigest()
-            base_receipt = dict(row_state['receipt'])
-            result = build_receipt(envelope, raw, base_receipt, row[3])
-            result['answer_sha256'] = answer_digest
+            row_receipt = owner_record.receipt(int(row[1].split('-')[0]), block)
+            if any(persisted_receipt.get(field) != row_receipt[field]
+                   for field in ('line', 'timestamp', 'reference', 'block')):
+                raise ValueError('proof')
+            central_marker = ' TELEGRAM update_id='
+            if origin in ('central', 'legacy') and not pair[1].startswith(
+                    row_state['key'] + central_marker):
+                raise ValueError('proof')
+            if pair[2] != row_state['question']:
+                raise ValueError('proof')
+            if origin == 'worker':
+                marker = ('WORKER question_id=' + envelope['question_id']
+                          + ' storage_key=' + envelope['storage_key'])
+                if ' ' + marker + ' ' not in block:
+                    raise ValueError('proof')
+            base_receipt = dict(persisted_receipt)
+            result = build_receipt(envelope, raw, base_receipt, row[3], answer=pair[3])
             after = [owner_record._snapshot(path, limit) for path, limit in (
                 (state_path, MAX_OWNER_STATE_BYTES), (ledger, owner_record.MAX_LEDGER_BYTES),
                 (chain, owner_record.MAX_CHAIN_BYTES), (plan, owner_record.MAX_PLAN_BYTES))]
@@ -288,20 +310,17 @@ def _quarantine(state_root, raw):
     count = 0
     size = 0
     found = False
-    try:
-        with os.scandir(directory) as entries:
-            for entry in entries:
-                info = entry.stat(follow_symlinks=False)
-                if not stat.S_ISREG(info.st_mode):
-                    raise ValueError('worker quarantine entry is not a regular file')
-                count += 1
-                size += info.st_size
-                if entry.name == target.name:
-                    found = True
-                    if Path(entry.path).read_bytes() != raw:
-                        raise ValueError('worker quarantine collision')
-    except OSError:
-        raise
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            info = entry.stat(follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError('worker quarantine entry is not a regular file')
+            count += 1
+            size += info.st_size
+            if entry.name == target.name:
+                found = True
+                if Path(entry.path).read_bytes() != raw:
+                    raise ValueError('worker quarantine collision')
     if found:
         return
     if count >= 128:

@@ -100,6 +100,60 @@ class OwnerDispatch(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn(b'owner ingress refused: worker envelope malformed JSON', result.stderr)
 
+    def test_dispatch_admits_reconcile_with_bounded_stdin(self):
+        command = 'python3 /home/khalid/work/baloot-autopilot3/sup/sync_dispatch.py owner-worker-reconcile'
+        payload = b'{"receipt":true}'
+        with patch.object(sync_dispatch.sys, 'stdin') as stdin:
+            stdin.buffer.read.return_value = payload
+            with patch.object(sync_dispatch.subprocess, 'run', return_value=type(
+                    'Result', (), {'stdout': b'ok', 'stderr': b'', 'returncode': 0})()) as run:
+                self.assertEqual(sync_dispatch.dispatch(command), 0)
+        self.assertEqual(stdin.buffer.read.call_args.args, (20 * 1024 * 1024 + 1,))
+        self.assertEqual(run.call_args.kwargs['input'], payload)
+        self.assertEqual((run.call_args.args[0][-1], run.call_args.kwargs['shell'],
+                          run.call_args.kwargs['check']), ('owner-worker-reconcile', False, False))
+
+    def _dispatch_refusal(self, command, stderr):
+        with patch.object(sync_dispatch.sys, 'stdin') as stdin:
+            stdin.buffer.read.return_value = b'{}'
+            result = type('Result', (), {
+                'stdout': b'', 'stderr': stderr, 'returncode': 1})()
+            with patch.object(sync_dispatch.subprocess, 'run', return_value=result):
+                try:
+                    sync_dispatch.dispatch(command)
+                except ValueError as error:
+                    return str(error)
+        self.fail('dispatch unexpectedly returned')
+
+    def test_dispatch_relays_only_exact_allowlist(self):
+        command = 'python3 /home/khalid/work/baloot-autopilot3/sup/sync_dispatch.py owner-worker-submit'
+        allowed = ('duplicate worker response quarantined|worker response is not for one pending central request|'
+                   'worker response differs from pending central request|conflicting worker response quarantined|'
+                   'worker envelope schema refused|worker envelope malformed JSON|'
+                   'worker envelope exceeds byte limit|worker evidence source head differs|'
+                   'worker evidence has no worker-origin row|worker envelope differs from validated worker answer|'
+                   'worker receipt reconciliation failed').split('|')
+        for detail in allowed:
+            with self.subTest(detail=detail):
+                stderr = ('owner ingress refused: ' + detail).encode()
+                self.assertEqual(self._dispatch_refusal(command, stderr), 'owner ingress refused: ' + detail)
+        generic = (b'', b'bad envelope', b'owner ingress refusedx: worker envelope malformed JSON',
+                   b'owner ingress refused: worker envelope malformed JSON extra',
+                   b'owner ingress refused: worker envelope malformed JSON\xff', b'owner ingress refused: \xff')
+        for stderr in generic:
+            with self.subTest(stderr=stderr):
+                self.assertEqual(self._dispatch_refusal(command, stderr), 'owner ingress refused')
+
+    def test_dispatch_timeout_maps_to_exact_generic_refusal(self):
+        command = 'python3 /home/khalid/work/baloot-autopilot3/sup/sync_dispatch.py owner-worker-reconcile'
+        with patch.object(sync_dispatch.sys, 'stdin') as stdin, \
+                patch.object(sync_dispatch.subprocess, 'run', side_effect=subprocess.TimeoutExpired(
+                    'ingress', 120)) as run:
+            stdin.buffer.read.return_value = b'{}'
+            with self.assertRaises(ValueError) as error:
+                sync_dispatch.dispatch(command)
+        self.assertEqual((str(error.exception), run.call_args.kwargs['timeout']), ('owner ingress refused', 120))
+
 
 class RenewedAttemptFinish(unittest.TestCase):
     def setUp(self):

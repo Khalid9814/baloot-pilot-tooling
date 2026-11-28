@@ -13,7 +13,9 @@ SUP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUP))
 
 from sup.tests.support.p044_owner_evidence import prepare_owner_evidence
-from sup.tests.test_p0_45r_worker_ingress import WorkerIngress, _owner_files
+from sup.tests import owner_fixture
+from sup.tests.test_p0_45r_worker_ingress import (
+    WorkerIngress, _append_mock_worker_record, _owner_files)
 import decision_inventory
 import owner_record
 import owner_telegram as telegram
@@ -102,7 +104,10 @@ class IngressBranchTests(unittest.TestCase):
         message = 'process stopped during append'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            state, paths = self.pending_state(root)
+            files = owner_fixture.write(root)
+            state, _ = self.pending_state(root)
+            paths = (state, Path(files['LEDGER']), Path(files['OWNER_CHAIN']),
+                     Path(files['OWNER_CHAIN_PLAN']))
             observed = []
 
             def fail_once(*_args, **_kwargs):
@@ -110,7 +115,8 @@ class IngressBranchTests(unittest.TestCase):
                 observed.append(dict(question))
                 if len(observed) == 1:
                     raise OSError(message)
-                return {'line': 2}
+                return _append_mock_worker_record(
+                    *_args[:6], _kwargs['marker'], _kwargs['origin'])
 
             with patch.object(ingress, '_paths', return_value=paths), \
                     patch.object(ingress, '_evidence', return_value=('K', 'Approve?', 'yes')), \
@@ -124,10 +130,13 @@ class IngressBranchTests(unittest.TestCase):
                 self.assertEqual(retry['status'], 'worker-recording')
                 self.assertEqual(retry['worker_answer_sha256'],
                                  hashlib.sha256(b'yes').hexdigest())
-                self.assertEqual(ingress.submit(json.dumps(self.payload()).encode()), {'line': 2})
+                result = ingress.submit(json.dumps(self.payload()).encode())
+                self.assertEqual(set(result), {
+                    'line', 'timestamp', 'reference', 'block', 'storage_key', 'question_id',
+                    'envelope_sha256', 'answer_sha256', 'block_sha256', 'chain_sha256'})
                 after = json.loads(state.read_text())['questions']['qid']
                 self.assertEqual(after['status'], 'answered')
-                self.assertEqual(after['receipt'], {'line': 2})
+                self.assertEqual(set(after['receipt']), {'line', 'timestamp', 'reference', 'block'})
                 self.assertEqual(record.call_count, 2)
                 self.assertEqual(record.call_args.kwargs['origin'], 'worker')
                 self.assertEqual(record.call_args.kwargs['marker'], 'WORKER question_id=qid storage_key=qid')

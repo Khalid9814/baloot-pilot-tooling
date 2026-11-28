@@ -28,6 +28,23 @@ def _owner_files(root):
     return ledger, chain, plan, before, chain_text, policy
 
 
+def _append_mock_worker_record(ledger, chain, plan, key, question, answer, marker, origin):
+    ledger = Path(ledger)
+    chain = Path(chain)
+    plan = Path(plan)
+    line = ledger.read_text().count('\n') + 1
+    stamp = '2026-11-27T00:00:00Z'
+    block = (f'- {stamp} OWNER chat {key} {marker} '
+             f'Question: «{question}» Answer verbatim: «{answer}»')
+    ledger.write_text(ledger.read_text() + block + '\n')
+    expected = CHAIN.inventory(ledger.read_text(), json.loads(plan.read_text()))
+    head = CHAIN.decode(chain.read_text())[-1][3]
+    rows = CHAIN.append_one(chain.read_text(), expected, line, stamp,
+                            expected_head=head, origin='worker')
+    chain.write_text(CHAIN.encode(rows))
+    return owner_record.receipt(line, block)
+
+
 class WorkerIngress(unittest.TestCase):
     def setUp(self):
         self.owner = fixture.Telegram()
@@ -97,6 +114,10 @@ class WorkerIngress(unittest.TestCase):
                 changed = dict(payload, **{field: value})
                 with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'differs'):
                     ingress._evidence(ingress.decode(json.dumps(changed).encode()), Path('/tmp'))
+            changed = dict(payload, storage_key='other')
+            with self.assertRaises(ValueError) as error:
+                ingress._evidence(ingress.decode(json.dumps(changed).encode()), Path('/tmp'))
+            self.assertEqual(str(error.exception), 'worker envelope differs from validated worker answer')
         for field, value in [('question', 'Approve « maybe?'), ('answer', 'yes » maybe')]:
             changed = dict(payload, **{field: value})
             block = (f'- 2026-11-27T00:00:00Z OWNER chat K WORKER question_id=qid '
@@ -139,17 +160,21 @@ class WorkerIngress(unittest.TestCase):
         payload, row = self._evidence_envelope()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            _owner_files(root)
             state_path = root / 'owner-telegram-state.json'
             state_path.write_text(json.dumps({'questions': {
                 'qid': {'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent'}}}))
-            paths = (state_path, root / 'ledger', root / 'chain', root / 'plan')
+            paths = (state_path, root / 'ledger', root / 'chain.tsv', root / 'plan.json')
+
             with patch.object(ingress, '_paths', return_value=paths), \
                     self._mock_validated_worker_evidence(row), \
                     patch.object(ingress, 'require_owner'), \
-                    patch.object(owner_record, 'record', return_value={'line': 1}) as record:
+                    patch.object(owner_record, 'record', side_effect=_append_mock_worker_record) as record_mock:
                 receipt = ingress.submit(json.dumps(payload).encode())
-        self.assertEqual(receipt, {'line': 1})
-        self.assertEqual(record.call_args.args[3:6], ('K', 'Approve?', 'yes'))
+        self.assertEqual(set(receipt), {
+            'line', 'timestamp', 'reference', 'block', 'storage_key', 'question_id',
+            'envelope_sha256', 'answer_sha256', 'block_sha256', 'chain_sha256'})
+        self.assertEqual(record_mock.call_args.args[3:6], ('K', 'Approve?', 'yes'))
 
     def test_paths_use_bridge_state_root_and_tasks(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -184,7 +209,9 @@ class WorkerIngress(unittest.TestCase):
 
     def test_first_answer_wins_quarantines_duplicate(self):
         with tempfile.TemporaryDirectory() as directory:
-            state_path = Path(directory)/'owner-telegram-state.json'
+            root = Path(directory)
+            owner_paths = owner_fixture.write(root)
+            state_path = root/'owner-telegram-state.json'
             question = {'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent'}
             state_path.write_text(json.dumps({'questions': {'qid': question}}))
             payload = {
@@ -193,13 +220,14 @@ class WorkerIngress(unittest.TestCase):
                 'evidence': {'inventory_b64': 'eA==', 'sidecar_b64': 'eA==', 'binding_b64': 'eA=='},
             }
             raw = json.dumps(payload).encode()
-            paths = (state_path, Path(directory)/'ledger', Path(directory)/'chain',
-                     Path(directory)/'plan')
+            paths = (state_path, Path(owner_paths['LEDGER']), Path(owner_paths['OWNER_CHAIN']),
+                     Path(owner_paths['OWNER_CHAIN_PLAN']))
             with patch.object(ingress, '_paths', return_value=paths):
                 with patch.object(ingress, '_evidence', return_value=('K', 'Approve?', 'yes')):
-                    with patch.object(owner_record, 'record', return_value={'line': 1}):
+                    with patch.object(owner_record, 'record', side_effect=_append_mock_worker_record):
                         ingress.submit(raw)
-                        with self.assertRaisesRegex(ValueError, 'quarantined'):
+                        with self.assertRaisesRegex(
+                                ValueError, '^duplicate worker response quarantined$'):
                             ingress.submit(raw)
             quarantine = Path(directory)/'owner-worker-quarantine'
             self.assertEqual(len(list(quarantine.iterdir())), 1)
@@ -321,20 +349,23 @@ class WorkerIngress(unittest.TestCase):
     def test_submit_refuses_pending_shape_identity_and_digest_conflicts(self):
         payload, row = self._evidence_envelope()
         cases = [
-            ('questions not an object', payload, [], ValueError),
-            ('question missing', payload, {}, ValueError),
+            ('questions not an object', payload, [], 'owner pending questions malformed'),
+            ('question missing', payload, {}, 'worker response is not for one pending central request'),
             ('key mismatch', payload, {'qid': {'id': 'qid', 'key': 'other',
-                                               'question': 'Approve?', 'status': 'sent'}}, ValueError),
+                                               'question': 'Approve?', 'status': 'sent'}},
+             'worker response differs from pending central request'),
             ('question mismatch', payload, {'qid': {'id': 'qid', 'key': 'K',
-                                                    'question': 'Different?', 'status': 'sent'}}, ValueError),
+                                                    'question': 'Different?', 'status': 'sent'}},
+             'worker response differs from pending central request'),
             ('conflicting digest', payload, {'qid': {'id': 'qid', 'key': 'K',
                 'question': 'Approve?', 'status': 'worker-recording',
-                'worker_answer_sha256': 'f' * 64}}, ValueError),
+                'worker_answer_sha256': 'f' * 64}}, 'conflicting worker response quarantined'),
         ]
-        for label, candidate, questions, expected in cases:
+        for label, candidate, questions, message in cases:
             with self.subTest(case=label):
                 result, _, _, _, record, _ = self._submit(candidate, [row], questions)
-                self.assertIsInstance(result, expected)
+                self.assertIsInstance(result, ValueError)
+                self.assertEqual(str(result), message)
                 record.assert_not_called()
 
     def test_submit_restores_sent_and_quarantines_record_collisions(self):
@@ -348,7 +379,7 @@ class WorkerIngress(unittest.TestCase):
         self.assertEqual(record.call_count, 1)
         result, _, files, _, _, raw = self._submit(
             payload, [row], {'qid': question}, ValueError('worker receipt identity collision'))
-        self.assertRegex(str(result), 'quarantined')
+        self.assertEqual(str(result), 'conflicting worker response quarantined')
         digest = hashlib.sha256(raw).hexdigest()
         self.assertEqual(files, {digest + '.json': raw})
 
@@ -385,6 +416,27 @@ class WorkerIngress(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'byte limit'):
                 ingress.main(['owner-worker-submit'])
 
+    def test_main_reconcile_reads_bounded_stdin(self):
+        with patch.object(ingress.sys, 'stdin') as stdin, \
+                patch.object(ingress.sys, 'stdout', io.StringIO()) as output, \
+                patch.object(ingress, 'reconcile', return_value={'line': 1}) as reconcile:
+            stdin.buffer.read.return_value = b'{"request":"receipt"}'
+            self.assertEqual(ingress.main(['owner-worker-reconcile']), 0)
+        self.assertEqual(stdin.buffer.read.call_args.args,
+                         (ingress.MAX_ENVELOPE_BYTES + 1,))
+        reconcile.assert_called_once_with(b'{"request":"receipt"}')
+        self.assertEqual(json.loads(output.getvalue()), {'line': 1})
+
+    def test_quarantine_entry_limit_allows_exact_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            quarantine = root / 'owner-worker-quarantine'
+            quarantine.mkdir()
+            for index in range(127):
+                (quarantine / ('%03d.json' % index)).write_bytes(b'x')
+            ingress._quarantine(root, b'new')
+            self.assertEqual(len(list(quarantine.iterdir())), 128)
+
     def test_worker_origin_records_six_column_digest_and_recovers_whole_row(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -416,7 +468,7 @@ class WorkerIngress(unittest.TestCase):
             self.assertEqual(CHAIN.decode(chain.read_text())[-1], row)
 
     def test_record_worker_marker_identity_is_idempotent_or_refused(self):
-        marker = 'WORKER question_id=qid storage_key=qid'
+        marker = 'WORKER question_id=qid'
         cases = [
             ('valid exact row', 'worker', 'K', 'Approve?', 'yes', False),
             ('wrong origin', 'central', 'K', 'Approve?', 'yes', True),
@@ -461,7 +513,7 @@ class WorkerIngress(unittest.TestCase):
         self.assertTrue(journal.exists())
 
     def test_record_refuses_duplicate_worker_marker_rows(self):
-        marker = 'WORKER question_id=qid storage_key=qid'
+        marker = 'WORKER question_id=qid'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             ledger, chain, plan, before, chain_text, policy = _owner_files(root)

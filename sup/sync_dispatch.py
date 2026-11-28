@@ -270,7 +270,8 @@ def dispatch(command):
                  ["python3", owner_dispatch, 'owner-worker-reconcile']):
         operation = words[2]
         limit = 20 * 1024 * 1024 + 1
-        payload = sys.stdin.buffer.read(limit) if operation in ('owner-worker-submit', 'owner-worker-reconcile') else b''
+        reads_payload = operation in ('owner-worker-submit', 'owner-worker-reconcile')
+        payload = sys.stdin.buffer.read(limit) if reads_payload else b''
         try:
             result = subprocess.run(
                 [sys.executable, '-B', str(pilot/'sup/owner_worker/ingress.py'), operation],

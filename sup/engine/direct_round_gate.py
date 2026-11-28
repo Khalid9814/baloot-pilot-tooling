@@ -361,84 +361,72 @@ def _run_action(argv):
     checkout = str(Path(args.checkout))
     env = os.environ.copy()
     env['PILOT_REQUIRE_REQUIRED_LIBRARIES'] = '1'
-    try:
-        os.environ['PILOT_REQUIRE_REQUIRED_LIBRARIES'] = '1'
-        base = _commit(git, checkout, args.base,
-                       'DEPENDENCY_REQUEST: trusted base is not a commit')
-        head = _commit(git, checkout, args.head,
-                       'DEPENDENCY_REQUEST: pushed head is not a commit')
-        if args.issue_body_file:
-            issue_body = Path(args.issue_body_file).read_text(encoding='utf-8')
-            pr_body = Path(args.pr_body_file).read_text(encoding='utf-8')
-        else:
-            pr_raw = _gh(['gh', 'pr', 'view', str(args.pr), '-R', args.repo,
-                          '--json', 'body,closingIssuesReferences'], checkout, env,
-                         'DEPENDENCY_REQUEST: cannot read PR body')
+    os.environ['PILOT_REQUIRE_REQUIRED_LIBRARIES'] = '1'
+    base = _commit(git, checkout, args.base,
+                   'DEPENDENCY_REQUEST: trusted base is not a commit')
+    head = _commit(git, checkout, args.head,
+                   'DEPENDENCY_REQUEST: pushed head is not a commit')
+    if args.issue_body_file:
+        issue_body = Path(args.issue_body_file).read_text(encoding='utf-8')
+        pr_body = Path(args.pr_body_file).read_text(encoding='utf-8')
+    else:
+        pr_raw = _gh(['gh', 'pr', 'view', str(args.pr), '-R', args.repo,
+                      '--json', 'body,closingIssuesReferences'], checkout, env,
+                     'DEPENDENCY_REQUEST: cannot read PR body')
+        try:
+            pr_data = json.loads(pr_raw)
+            refs = pr_data['closingIssuesReferences']
+            if not isinstance(refs, list) or len(refs) != 1:
+                raise RuntimeError('DEPENDENCY_REQUEST: expected exactly one linked issue')
+            issue_number = refs[0]['number']
+            pr_body = pr_data['body']
+            if pr_body is None:
+                pr_body = ''
+            if not isinstance(pr_body, str):
+                raise ValueError
+            if not isinstance(issue_number, int) or issue_number <= 0:
+                raise ValueError
+        except RuntimeError as error:
+            raise ValueError(str(error)) from error
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+            raise ValueError('DEPENDENCY_REQUEST: malformed GitHub JSON') from error
+        issue_raw = _gh(['gh', 'issue', 'view', str(issue_number), '-R', args.repo,
+                         '--json', 'body'], checkout, env,
+                        'DEPENDENCY_REQUEST: cannot read issue body')
+        try:
+            issue_body = json.loads(issue_raw)['body'] or ''
+            if not isinstance(issue_body, str) or not isinstance(pr_body, str):
+                raise ValueError
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+            raise ValueError('DEPENDENCY_REQUEST: malformed GitHub JSON') from error
+    tree = git._git(checkout, 'rev-parse', head + '^{tree}').decode().strip()
+    failures = []
+    with tempfile.TemporaryDirectory() as temporary:
+        issue_path = Path(temporary) / 'issue.md'
+        plan_path = Path(temporary) / 'plan.json'
+        paths_path = Path(temporary) / 'changed-paths'
+        issue_path.write_text(issue_body, encoding='utf-8')
+        rows = admission._admission_rows(pr_body)
+        issue_valid = True
+        try:
+            git.validate_issue(issue_path)
+        except ValueError as error:
+            failures.append(str(error))
+            issue_valid = False
+        if issue_valid:
+            plan_path.write_text(json.dumps({'library_admission': rows}), encoding='utf-8')
             try:
-                pr_data = json.loads(pr_raw)
-                refs = pr_data['closingIssuesReferences']
-                if not isinstance(refs, list) or len(refs) != 1:
-                    raise RuntimeError('DEPENDENCY_REQUEST: expected exactly one linked issue')
-                issue_number = refs[0]['number']
-                pr_body = pr_data['body']
-                if pr_body is None:
-                    pr_body = ''
-                if not isinstance(pr_body, str):
-                    raise ValueError
-                if not isinstance(issue_number, int) or issue_number <= 0:
-                    raise ValueError
-            except RuntimeError as error:
-                raise ValueError(str(error)) from error
-            except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
-                raise ValueError('DEPENDENCY_REQUEST: malformed GitHub JSON') from error
-            issue_raw = _gh(['gh', 'issue', 'view', str(issue_number), '-R', args.repo,
-                             '--json', 'body'], checkout, env,
-                            'DEPENDENCY_REQUEST: cannot read issue body')
-            try:
-                issue_body = json.loads(issue_raw)['body'] or ''
-                if not isinstance(issue_body, str) or not isinstance(pr_body, str):
-                    raise ValueError
-            except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
-                raise ValueError('DEPENDENCY_REQUEST: malformed GitHub JSON') from error
-        tree = git._git(checkout, 'rev-parse', head + '^{tree}').decode().strip()
-        failures = []
-        with tempfile.TemporaryDirectory() as temporary:
-            issue_path = Path(temporary) / 'issue.md'
-            plan_path = Path(temporary) / 'plan.json'
-            paths_path = Path(temporary) / 'changed-paths'
-            issue_path.write_text(issue_body, encoding='utf-8')
-            rows = admission._admission_rows(pr_body)
-            issue_valid = True
-            try:
-                git.validate_issue(issue_path)
+                git.bind_plan(issue_path, plan_path)
             except ValueError as error:
                 failures.append(str(error))
-                issue_valid = False
-            if issue_valid:
-                try:
-                    rows = admission._admission_rows(pr_body)
-                except ValueError as error:
-                    failures.append(str(error))
-                else:
-                    plan_path.write_text(json.dumps({'library_admission': rows}), encoding='utf-8')
-                    try:
-                        git.bind_plan(issue_path, plan_path)
-                    except ValueError as error:
-                        failures.append(str(error))
-            changed = git._git(checkout, 'diff', '--name-only', '--no-renames', '-z',
-                               base, head, '--')
-            paths_path.write_bytes(changed)
-            try:
-                git.check_imports(checkout, base, tree, paths_path)
-            except ValueError as error:
-                failures.append(str(error))
-            failures.extend(check_admission_truth(checkout, tree, rows))
-        for failure in failures:
-            print(failure, file=sys.stderr)
-        return int(bool(failures))
-    except (OSError, ValueError) as error:
-        message = str(error)
-        if not message.startswith('DEPENDENCY_REQUEST:'):
-            message = 'DEPENDENCY_REQUEST: direct-round setup failed'
-        print(message, file=sys.stderr)
-        return 1
+        changed = git._git(checkout, 'diff', '--name-only', '--no-renames', '-z',
+                           base, head, '--')
+        paths_path.write_bytes(changed)
+        try:
+            git.check_imports(checkout, base, tree, paths_path)
+        except ValueError as error:
+            failures.append(str(error))
+        failures.extend(check_admission_truth(checkout, tree, rows))
+    for failure in failures:
+        print(failure, file=sys.stderr)
+    return int(bool(failures))

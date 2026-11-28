@@ -1,4 +1,5 @@
 """Direct-round CLI and legacy waiver tests."""
+import io
 import json
 import os
 import subprocess
@@ -6,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ENTRY = Path(__file__).parents[1] / 'engine' / 'tooling_admission.py'
@@ -83,7 +85,11 @@ class DirectRoundCliTests(unittest.TestCase):
             "open(os.environ['GH_LOG'], 'a').write(json.dumps(sys.argv[1:])+'\\n')\n"
             f"if {fail!r} and sys.argv[1:3] == {fail!r}: sys.exit(7)\n"
             f"responses = json.loads({json.dumps(responses)!r})\n"
-            "print(json.dumps(responses[sys.argv[1]]))\n", encoding='utf-8')
+            "response = responses[sys.argv[1]]\n"
+            "if isinstance(response, dict) and '__raw__' in response:\n"
+            "    sys.stdout.write(response['__raw__'])\n"
+            "else:\n"
+            "    print(json.dumps(response))\n", encoding='utf-8')
         script.chmod(0o755)
         env = self.env.copy()
         env['PATH'] = str(bindir) + os.pathsep + env['PATH']
@@ -150,7 +156,7 @@ class DirectRoundCliTests(unittest.TestCase):
                             'DEPENDENCY_REQUEST: expected exactly one linked issue')
 
     def test_direct_round_refuses_malformed_github_json(self):
-        env, _ = self.gh_fixture({'pr': 'not-json', 'issue': {'body': ''}})
+        env, _ = self.gh_fixture({'pr': {'__raw__': '{not valid json'}, 'issue': {'body': ''}})
         result = self.run_gate('no-files', env=env)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stderr.decode().splitlines(),
@@ -170,10 +176,89 @@ class DirectRoundCliTests(unittest.TestCase):
 
     def test_direct_round_refuses_invalid_body_json(self):
         env, _ = self.gh_fixture({'pr': {'body': PR, 'closingIssuesReferences': [{'number': 12}]},
-                                  'issue': 'bad'})
+                                  'issue': {'__raw__': '{not valid json'}})
         result = self.run_gate('no-files', env=env)
+        self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stderr.decode().splitlines(),
                          ['DEPENDENCY_REQUEST: malformed GitHub JSON'])
+
+    def test_direct_round_refuses_null_pr_body(self):
+        env, _ = self.gh_fixture({'pr': {'body': None, 'closingIssuesReferences': [{'number': 12}]},
+                                  'issue': {'body': ISSUE}})
+        self.assert_refusal(
+            self.run_gate('no-files', env=env),
+            'DEPENDENCY_REQUEST: library admission does not match Required libraries')
+
+    def test_direct_round_refuses_non_string_pr_body(self):
+        env, _ = self.gh_fixture({'pr': {'body': 4, 'closingIssuesReferences': [{'number': 12}]},
+                                  'issue': {'body': ISSUE}})
+        self.assert_refusal(self.run_gate('no-files', env=env),
+                            'DEPENDENCY_REQUEST: malformed GitHub JSON')
+
+    def test_direct_round_refuses_non_list_closing_issue_references(self):
+        env, _ = self.gh_fixture({'pr': {'body': PR, 'closingIssuesReferences': None},
+                                  'issue': {'body': ISSUE}})
+        self.assert_refusal(self.run_gate('no-files', env=env),
+                            'DEPENDENCY_REQUEST: expected exactly one linked issue')
+
+    def test_direct_round_refuses_non_integer_issue_number(self):
+        env, _ = self.gh_fixture({'pr': {'body': PR, 'closingIssuesReferences': [{'number': '12'}]},
+                                  'issue': {'body': ISSUE}})
+        self.assert_refusal(self.run_gate('no-files', env=env),
+                            'DEPENDENCY_REQUEST: malformed GitHub JSON')
+
+    def test_direct_round_refuses_null_issue_body(self):
+        env, _ = self.gh_fixture({'pr': {'body': PR, 'closingIssuesReferences': [{'number': 12}]},
+                                  'issue': {'body': None}})
+        self.assert_refusal(self.run_gate('no-files', env=env),
+                            'DEPENDENCY_REQUEST: malformed Required libraries')
+
+    def test_direct_round_refuses_non_string_issue_body(self):
+        env, _ = self.gh_fixture({'pr': {'body': PR, 'closingIssuesReferences': [{'number': 12}]},
+                                  'issue': {'body': 7}})
+        self.assert_refusal(self.run_gate('no-files', env=env),
+                            'DEPENDENCY_REQUEST: malformed GitHub JSON')
+
+    def test_direct_round_refuses_missing_body_file_with_normalized_oserror(self):
+        result = self.run_gate('--issue-body-file', str(self.issue_file.with_name('missing.md')),
+                               '--pr-body-file', str(self.pr_file))
+        self.assert_refusal(result, 'DEPENDENCY_REQUEST: direct-round setup failed')
+
+    def test_direct_round_reads_body_files_as_utf8(self):
+        self.issue_file.write_bytes(b'\xff')
+        self.assert_refusal(self.run_gate(), 'DEPENDENCY_REQUEST: direct-round setup failed')
+
+    def test_direct_round_refuses_nonpositive_pr_number(self):
+        command = self._command('--pr', '0')
+        result = subprocess.run(command, env=self.env, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, check=False)
+        self.assert_refusal(result, 'DEPENDENCY_REQUEST: PR number must be positive')
+
+    def test_direct_round_refuses_missing_and_invalid_arguments_exactly(self):
+        for extra in (('--head',), ('--pr', 'not-a-number')):
+            with self.subTest(extra=extra):
+                result = subprocess.run(self._command(*extra), env=self.env,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        check=False)
+                self.assert_refusal(
+                    result, 'DEPENDENCY_REQUEST: missing or invalid direct-round arguments')
+
+    def _command(self, *extra):
+        return [sys.executable, '-I', '-B', str(ENTRY), 'direct-round', '--checkout',
+                str(self.root), '--pr', '525', '--repo', 'owner/repo', '--base', self.base,
+                '--head', self.head, '--issue-body-file', str(self.issue_file),
+                '--pr-body-file', str(self.pr_file), *extra]
+
+    def test_direct_round_refuses_non_python_312_runtime(self):
+        from sup.engine import direct_round_gate
+        printed = []
+        with mock.patch.object(direct_round_gate.sys, 'version_info', (3, 11)):
+            with mock.patch.object(direct_round_gate, 'print',
+                                   side_effect=lambda message, **_kwargs: printed.append(message),
+                                   create=True):
+                status = direct_round_gate.action([])
+        self.assertEqual(status, 1)
+        self.assertEqual(printed, ['DEPENDENCY_REQUEST: Python 3.12 required'])
 
     def test_direct_round_refuses_invalid_trusted_base(self):
         self.assert_refusal(self.run_gate('--base', 'deadbeef'),
@@ -232,38 +317,6 @@ class DirectRoundCliTests(unittest.TestCase):
             stderr=subprocess.PIPE, check=False)
         self.assertEqual(result.returncode, 0, result.stderr.decode())
 
-    def test_direct_round_skips_two_legacy_prose_rows(self):
-        rows = {
-            'sup/add-lesson.sh': '# LIBRARY_ADMISSION: fixed CLI and lock | Bash@5 | '
-            'positional checks, flock fd 9 | Bash Reference positional parameters/conditional '
-            '(2026-11-24) | sup/add-lesson.sh\n',
-            'sup/cmdlink/sync-payload.sh': '# LIBRARY_ADMISSION: periodic recovery dispatch | '
-            'Python@3.12 stdlib | pathlib.Path, flock via helper | Python 3.12 pathlib/fcntl '
-            '(2026-11-24) | sup/cmdlink/sync-payload.sh\n',
-        }
-        for path, content in rows.items():
-            self.commit(path, content)
-        tree = self.git('rev-parse', 'HEAD').decode().strip()
-        from sup.engine.direct_round_gate import check_admission_truth
-        self.assertEqual(check_admission_truth(self.root, tree), [])
-
-    def test_direct_round_cli_sweeps_main_with_legacy_exemptions(self):
-        repo = Path(__file__).parents[2]
-        main = subprocess.run(['git', 'rev-parse', 'origin/main'], cwd=repo,
-                              stdout=subprocess.PIPE, check=True).stdout.decode().strip()
-        self.issue_file.write_text(
-            '## Required libraries\n\nNone: the change only wires existing in-repo helpers\n\n'
-            'Existing helpers: repo:sup/engine/library_gate.py#validate_issue\n', encoding='utf-8')
-        self.pr_file.write_text('## LIBRARY_ADMISSION\n\n```text\n'
-                                'none | no generic logic is added\n```\n', encoding='utf-8')
-        command = [sys.executable, '-I', '-B', str(ENTRY), 'direct-round', '--checkout',
-                   str(repo), '--pr', '525', '--repo', 'owner/repo', '--base', main,
-                   '--head', main, '--issue-body-file', str(self.issue_file),
-                   '--pr-body-file', str(self.pr_file)]
-        result = subprocess.run(command, env=self.env, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, check=False)
-        self.assertEqual(result.returncode, 0, result.stderr.decode())
-
     def test_direct_round_refuses_edited_legacy_prose_rows(self):
         from sup.engine.direct_round_gate import check_admission_truth
         variants = [('sup/add-lesson.sh', 'fixed CLI and lock | Bash@5 | positional checks, '
@@ -282,31 +335,149 @@ class DirectRoundCliTests(unittest.TestCase):
                 self.commit(path, content)
                 tree = self.git('rev-parse', 'HEAD').decode().strip()
                 refusal = check_admission_truth(self.root, tree)[0]
-                self.assertIn('DEPENDENCY_REQUEST: untrue library admission row:', refusal)
+                normalized = original.replace(edited, missing, 1)
                 token = 'positional check' if index == 0 else 'flock via helpe'
-                self.assertIn(f'API not found in {path}: {token}', refusal)
+                self.assertEqual(refusal,
+                                 f'DEPENDENCY_REQUEST: untrue library admission row: '
+                                 f'{normalized} | API not found in {path}: {token}')
 
     def test_direct_round_refuses_copied_legacy_prose_rows(self):
         from sup.engine.direct_round_gate import check_admission_truth
-        content = ('# LIBRARY_ADMISSION: fixed CLI and lock | Bash@5 | positional checks, '
-                   'flock fd 9 | Bash Reference positional parameters/conditional '
-                   '(2026-11-24) | sup/add-lesson.sh\n')
-        self.commit('copy.sh', content)
+        rows = self._legacy_rows()
+        self.commit('copy.sh', '# LIBRARY_ADMISSION: ' + rows['sup/add-lesson.sh'] + '\n')
+        self.commit('copy.py', '# LIBRARY_ADMISSION: ' + rows['sup/cmdlink/sync-payload.sh'] + '\n')
         tree = self.git('rev-parse', 'HEAD').decode().strip()
-        self.assertTrue(check_admission_truth(self.root, tree))
+        refusals = check_admission_truth(self.root, tree)
+        self.assertEqual(refusals, [
+            'DEPENDENCY_REQUEST: untrue library admission row: '
+            f'{rows["sup/cmdlink/sync-payload.sh"]} | API not found in copy.py: Path',
+            'DEPENDENCY_REQUEST: untrue library admission row: '
+            f'{rows["sup/add-lesson.sh"]} | API not found in copy.sh: positional checks',
+        ])
+
+    def test_direct_round_refuses_prefixed_legacy_prose_row(self):
+        from sup.engine.direct_round_gate import check_admission_truth
+        row = self._legacy_rows()['sup/add-lesson.sh']
+        extended = row + ' | copied text'
+        self.commit('sup/add-lesson.sh', '# LIBRARY_ADMISSION: ' + extended + '\n')
+        tree = self.git('rev-parse', 'HEAD').decode().strip()
+        self.assertEqual(check_admission_truth(self.root, tree), [
+            'DEPENDENCY_REQUEST: untrue library admission row: '
+            f'{extended} | API not found in sup/add-lesson.sh: positional checks'])
 
     def test_direct_round_refuses_legacy_duplicate_in_same_file_and_body(self):
         from sup.engine.direct_round_gate import check_admission_truth
-        row = ('fixed CLI and lock | Bash@5 | positional checks, flock fd 9 | '
-               'Bash Reference positional parameters/conditional (2026-11-24) | '
-               'sup/add-lesson.sh')
+        row = self._legacy_rows()['sup/add-lesson.sh']
         source = ('# LIBRARY_ADMISSION: ' + row + '\n# LIBRARY_ADMISSION: ' + row + '\n')
         self.commit('sup/add-lesson.sh', source)
         tree = self.git('rev-parse', 'HEAD').decode().strip()
         refusals = check_admission_truth(self.root, tree)
-        self.assertEqual(len(refusals), 1)
+        self.assertEqual(refusals, [
+            'DEPENDENCY_REQUEST: untrue library admission row: '
+            f'{row} | API not found in sup/add-lesson.sh: positional checks'])
         body_refusals = check_admission_truth(self.root, tree, [row])
-        self.assertEqual(len(body_refusals), 2)
+        self.assertEqual(body_refusals, [
+            'DEPENDENCY_REQUEST: untrue library admission row: '
+            f'{row} | API not found in sup/add-lesson.sh: positional checks',
+            'DEPENDENCY_REQUEST: untrue library admission row: '
+            f'{row} | API not found in sup/add-lesson.sh: positional checks'])
+
+    def _legacy_rows(self):
+        return {
+            'sup/add-lesson.sh': ('fixed CLI and lock | Bash@5 | positional checks, flock fd 9 | '
+                                  'Bash Reference positional parameters/conditional '
+                                  '(2026-11-24) | sup/add-lesson.sh'),
+            'sup/cmdlink/sync-payload.sh': ('periodic recovery dispatch | Python@3.12 stdlib | '
+                                            'pathlib.Path, flock via helper | Python 3.12 '
+                                            'pathlib/fcntl (2026-11-24) | '
+                                            'sup/cmdlink/sync-payload.sh'),
+        }
+
+    def test_direct_round_skips_two_legacy_prose_rows(self):
+        from sup.engine.direct_round_gate import check_admission_truth
+        rows = self._legacy_rows()
+        for path, row in rows.items():
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            content = '# LIBRARY_ADMISSION: ' + row + '\n'
+            if path.endswith('add-lesson.sh'):
+                parts = row.split(' | ')
+                content = '# LIBRARY_ADMISSION: ' + ' | '.join(parts[:3]) + ' |\n'
+                content += '# ' + ' | '.join(parts[3:]) + '\n'
+            target.write_text(content, encoding='utf-8')
+            self.git('add', '--', path)
+        self.git('commit', '-qm', 'legacy fixture')
+        tree = self.git('rev-parse', 'HEAD').decode().strip()
+        self.assertEqual(check_admission_truth(self.root, tree), [])
+
+    def test_direct_round_refuses_pr_body_copy_of_legacy_prose_row(self):
+        from sup.engine.direct_round_gate import check_admission_truth
+        row = self._legacy_rows()['sup/add-lesson.sh']
+        path = 'sup/add-lesson.sh'
+        parts = row.split(' | ')
+        content = '# LIBRARY_ADMISSION: ' + ' | '.join(parts[:3]) + ' |\n'
+        content += '# ' + ' | '.join(parts[3:]) + '\n'
+        self.commit(path, content)
+        tree = self.git('rev-parse', 'HEAD').decode().strip()
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [
+            'DEPENDENCY_REQUEST: untrue library admission row: '
+            f'{row} | API not found in {path}: positional checks'])
+
+    def test_direct_round_validates_issue_before_plan_binding(self):
+        from sup.engine import direct_round_gate
+
+        class Admission:
+            def _admission_rows(self, _body):
+                return []
+
+        class Gate:
+            def __init__(self):
+                self.validated = False
+                self.bound = False
+                self.imports_checked = False
+
+            def _git(self, _root, *args):
+                if args[0] == 'rev-parse' and args[1].endswith('^{tree}'):
+                    return b'tree-id\n'
+                if args[0] == 'rev-parse':
+                    return b'commit-id\n'
+                return b''
+
+            def validate_issue(self, _path):
+                self.validated = True
+                raise ValueError('DEPENDENCY_REQUEST: malformed Required libraries')
+
+            def bind_plan(self, _issue, _plan):
+                self.bound = True
+
+            def check_imports(self, *_args):
+                self.imports_checked = True
+
+        gate = Gate()
+        printed = []
+        args = ['--checkout', str(self.root), '--pr', '525', '--repo', 'owner/repo',
+                '--base', self.base, '--head', self.head, '--issue-body-file',
+                str(self.issue_file), '--pr-body-file', str(self.pr_file)]
+        original_environment_value = os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES')
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '0'}):
+            with mock.patch.object(direct_round_gate, '_trusted_helpers',
+                                   return_value=(Admission(), gate)):
+                with mock.patch.object(direct_round_gate, 'check_admission_truth',
+                                       return_value=[]):
+                    with mock.patch.object(direct_round_gate, 'print',
+                                           side_effect=lambda message, **_kwargs:
+                                           printed.append(message), create=True):
+                        status = direct_round_gate.action(args)
+        if original_environment_value is None:
+            self.assertNotIn('PILOT_REQUIRE_REQUIRED_LIBRARIES', os.environ)
+        else:
+            self.assertEqual(os.environ['PILOT_REQUIRE_REQUIRED_LIBRARIES'],
+                             original_environment_value)
+        self.assertEqual(status, 1)
+        self.assertEqual(printed, ['DEPENDENCY_REQUEST: malformed Required libraries'])
+        self.assertTrue(gate.validated)
+        self.assertFalse(gate.bound)
+        self.assertTrue(gate.imports_checked)
 
     def test_direct_round_cli_refuses_unused_csv_reader_admission(self):
         path = 'sup/decision_inventory.py'

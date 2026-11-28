@@ -117,6 +117,8 @@ class DirectRoundTruthTests(unittest.TestCase):
         self.assertEqual(check_admission_truth(self.root, tree, [row]),
                          [f'DEPENDENCY_REQUEST: untrue library admission row: {row} | '
                           "API keyword literal not found in sample.py: read(missing=b'|x')"])
+        row = self.row('Prose', 'p', r'a \| b', 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
 
     def test_direct_round_keyword_literal_requires_whole_value(self):
         source = 'def read(*args, **kwargs):\n    pass\nread(path)\n'

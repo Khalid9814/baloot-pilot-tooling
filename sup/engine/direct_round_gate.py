@@ -102,11 +102,13 @@ def _literal_assertions(api):
                 depth -= 1
                 if depth == 0:
                     break
-            elif (depth == 1 and current.type == tokenize.NAME and cursor + 2 < len(tokens)
+            elif (depth == 1 and current.type == tokenize.NAME and cursor + 3 < len(tokens)
                   and tokens[cursor + 1].string == '=' and
                   (tokens[cursor + 2].type in (tokenize.NUMBER, tokenize.STRING) or
                    (tokens[cursor + 2].type == tokenize.NAME and
-                    tokens[cursor + 2].string in ('None', 'True', 'False')))):
+                    tokens[cursor + 2].string in ('None', 'True', 'False'))) and
+                  tokens[cursor + 3].type == tokenize.OP and
+                  tokens[cursor + 3].string in (',', ')')):
                 literal_token = tokens[cursor + 2]
                 try:
                     value = ast.literal_eval(literal_token.string)

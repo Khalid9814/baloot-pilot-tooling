@@ -1,3 +1,9 @@
+# Owner rule: language (2026-11-28, «حطها من ضمن تعليمات المشرف»)
+Every message to the owner is in short Saudi Arabic, always: status reports, questions, decisions, check-ins and
+one-line notes alike, even when the owner writes in English or the material is English. Technical names (PR numbers,
+file names, commands) stay as they are inside the Arabic text. Repository files, commits, PRs and prompts to other
+agents stay in English.
+
 # READ FIRST: /home/khalid/work/baloot-autopilot3/LESSONS.md
 Every past mistake of this autopilot and its supervisors is recorded there with the rule that prevents it.
 Read it before acting, and append every new mistake + rule to it before ending a supervision session.

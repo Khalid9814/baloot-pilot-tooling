@@ -58,17 +58,39 @@ class OwnerRequestResultBounds(unittest.TestCase):
         self.assertEqual(_deliver(self.q,revalidate=False),0)
         self.assertTrue(self.q.load()['active']['delivery']['woken'])
 
+    def test_limit_plus_one_result_receipt_is_refused(self):
+        encoded=json.dumps(self.payload,separators=(',',':')).encode()
+        self.assert_refused(
+            encoded+b' '*(65537-len(encoded)),
+            'owner question delivery pending (%s), attempt 1: '
+            'regular bounded repair record required: %s' % (
+                self.q.load()['active']['delivery']['key'],
+                self.receipt.name,
+            ),
+        )
+
     def test_oversized_result_receipt_cannot_complete_request(self):
-        self.assert_refused(json.dumps(self.payload).encode()+b' '*65536,
-            'owner question delivery pending (%s), attempt 1: regular bounded repair record required: %s' %
-            (self.q.load()['active']['delivery']['key'],self.receipt.name))
+        self.assert_refused(
+            json.dumps(self.payload).encode()+b' '*65536,
+            'owner question delivery pending (%s), attempt 1: '
+            'regular bounded repair record required: %s' % (
+                self.q.load()['active']['delivery']['key'],
+                self.receipt.name,
+            ),
+        )
 
     def test_symlink_result_receipt_cannot_complete_request(self):
         target=self.receipt.with_suffix('.target')
         target.write_text(json.dumps(self.payload))
         self.receipt.symlink_to(target)
         key=self.q.load()['active']['delivery']['key']
-        expected="owner question delivery pending (%s), attempt 1: [Errno 40] Too many levels of symbolic links: '%s'" % (key,self.receipt)
+        expected=(
+            "owner question delivery pending (%s), attempt 1: "
+            "[Errno 40] Too many levels of symbolic links: '%s'" % (
+                key,
+                self.receipt,
+            )
+        )
         self.assertEqual(_deliver(self.q,revalidate=False),1)
         self.assertFalse(self.q.load()['active']['delivery']['woken'])
         alert=json.loads((self.state/'enforcement-question-alert.json').read_text())
@@ -79,31 +101,86 @@ class OwnerRequestResultBounds(unittest.TestCase):
         import os
         os.mkfifo(self.receipt)
         key=self.q.load()['active']['delivery']['key']
-        self.assert_refused(b'', 'owner question delivery pending (%s), attempt 1: regular bounded repair record required: %s' % (key,self.receipt.name),write=False)
+        self.assert_refused(
+            b'',
+            'owner question delivery pending (%s), attempt 1: '
+            'regular bounded repair record required: %s' % (key,self.receipt.name),
+            write=False,
+        )
 
     def test_malformed_result_receipt_cannot_complete_request(self):
         key=self.q.load()['active']['delivery']['key']
-        self.assert_refused(b'null','owner question delivery pending (%s), attempt 1: invalid or mismatched terminal wake receipt' % key)
+        self.assert_refused(
+            b'null',
+            'owner question delivery pending (%s), attempt 1: '
+            'invalid or mismatched terminal wake receipt' % key,
+        )
+
+    def test_scalar_root_result_receipt_cannot_complete_request(self):
+        key=self.q.load()['active']['delivery']['key']
+        self.assert_refused(
+            b'1',
+            'owner question delivery pending (%s), attempt 1: '
+            'invalid or mismatched terminal wake receipt' % key,
+        )
+
+    def test_missing_completion_field_cannot_complete_request(self):
+        key=self.q.load()['active']['delivery']['key']
+        missing=dict(self.payload)
+        del missing['completed_at']
+        self.assert_refused(
+            json.dumps(missing).encode(),
+            'owner question delivery pending (%s), attempt 1: '
+            'invalid or mismatched terminal wake receipt' % key,
+        )
 
     def test_duplicate_keys_are_rejected(self):
         key=self.q.load()['active']['delivery']['key']
-        self.assert_refused(b'{"x":1,"x":2}',
-            'owner question delivery pending (%s), attempt 1: duplicate JSON key' % key)
+        self.assert_refused(
+            b'{"x":1,"x":2}',
+            'owner question delivery pending (%s), attempt 1: duplicate JSON key' % key,
+        )
 
     def test_malformed_utf8_result_receipt_cannot_complete_request(self):
         key=self.q.load()['active']['delivery']['key']
-        expected="owner question delivery pending (%s), attempt 1: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte" % key
+        expected=(
+            "owner question delivery pending (%s), attempt 1: "
+            "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte" % key
+        )
         self.assert_refused(b'\xff',expected)
 
     def test_wrong_field_type_result_receipt_cannot_complete_request(self):
         key=self.q.load()['active']['delivery']['key']
         raw=json.dumps({**self.payload,'status':[]}).encode()
-        self.assert_refused(raw,'owner question delivery pending (%s), attempt 1: invalid or mismatched terminal wake receipt' % key)
+        self.assert_refused(
+            raw,
+            'owner question delivery pending (%s), attempt 1: '
+            'invalid or mismatched terminal wake receipt' % key,
+        )
 
     def test_wrong_attempt_receipt_cannot_complete_request(self):
-        self.assert_refused(json.dumps({**self.payload,'attempt':'b'*32}).encode(),
-            'owner question delivery pending (%s), attempt 1: invalid or mismatched terminal wake receipt' %
-            self.q.load()['active']['delivery']['key'])
+        self.assert_refused(
+            json.dumps({**self.payload,'attempt':'b'*32}).encode(),
+            'owner question delivery pending (%s), attempt 1: '
+            'invalid or mismatched terminal wake receipt' %
+            self.q.load()['active']['delivery']['key'],
+        )
+
+    def test_failure_status_retries_without_waking_request(self):
+        key=self.q.load()['active']['delivery']['key']
+        self.receipt.write_text(json.dumps({**self.payload,'status':'failure'}))
+        self.assertEqual(_deliver(self.q,revalidate=False),1)
+        delivery=self.q.load()['active']['delivery']
+        self.assertFalse(delivery['woken'])
+        self.assertNotIn('completion',delivery)
+        self.assertNotIn('inflight',delivery)
+        self.assertEqual(delivery['attempts'],1)
+        alert=json.loads((self.state/'enforcement-question-alert.json').read_text())
+        self.assertEqual(
+            alert['reason'],
+            'owner question delivery pending (%s), attempt 1: '
+            'terminal notification failure' % key,
+        )
 
     def test_extra_receipt_fields_are_not_persisted(self):
         self.receipt.write_text(json.dumps({**self.payload,'extra':'discard'}))

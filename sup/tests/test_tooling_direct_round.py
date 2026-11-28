@@ -89,10 +89,11 @@ class DirectRoundTruthTests(unittest.TestCase):
 
     def test_direct_round_keyword_literal_types_and_nested_calls(self):
         source = ('def outer(**kwargs):\n    pass\ndef inner(**kwargs):\n    pass\n'
-                  'outer(inner(flag=True), count=2, missing=None, enabled=True)\n')
+                  'outer(inner(flag=True), count=2, missing=None, enabled=True)\n'
+                  'outer(count=2, missing=None)\n')
         tree = self.commit('sample.py', source)
         accepted = ('outer(inner(flag=True), count=2)', 'outer(missing=None)',
-                    'outer(enabled=True)')
+                    'outer(enabled=True)', 'outer(count=2, missing=None)')
         for api in accepted:
             row = self.row('Literals', 'p', api, 'sample.py')
             with self.subTest(api=api):
@@ -101,6 +102,7 @@ class DirectRoundTruthTests(unittest.TestCase):
                     ('outer(missing=False)', 'outer(missing=False)'),
                     ('outer(enabled=False)', 'outer(enabled=False)'),
                     ('outer(count=2.0)', 'outer(count=2.0)'),
+                    ('outer(count=3, missing=None)', 'outer(count=3)'),
                     ('outer(inner(flag=False))', 'inner(flag=False)'))
         for api, detail in rejected:
             row = self.row('Literals', 'p', api, 'sample.py')

@@ -32,7 +32,6 @@ from pathlib import Path
 import re
 import sys
 import tarfile
-import hashlib
 
 MAX_RELEASE_BYTES = 512 * 1024 * 1024
 MAX_RELEASE_MEMBER_BYTES = 256 * 1024 * 1024
@@ -101,7 +100,7 @@ def _capture(root):
         recover_pending(pilot / 'rules', root / 'codex-tasks/sknana-cmd')
     except JournalRefusal:
         pending = pilot / 'rules/.standing-lessons.pending'
-        if not (pending.is_symlink() and not pending.exists()):
+        if pending.is_symlink() and not pending.exists():
             raise
 
     try:
@@ -131,8 +130,6 @@ def _capture(root):
     except ValueError as error:
         if str(error) == 'captured code payload unavailable':
             raise
-        if 'source inventory root unavailable' in str(error):
-            raise ValueError('captured code payload unavailable') from error
         raise
 
 
@@ -145,7 +142,7 @@ def _inner_archive(payload):
     manifest = json.dumps(entries, sort_keys=True).encode()
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode='w') as archive:
-        members = [('manifest.json', manifest), *payload.contents.items()]
+        members = [('manifest.json', manifest), *sorted(payload.contents.items())]
         for name, raw in members:
             item = tarfile.TarInfo(name)
             item.size = len(raw)
@@ -188,11 +185,15 @@ def build(root, pr, revision, generation):
 
 
 def main(argv=None):
-    args = parser().parse_args(argv)
-    _validate_tokens(args)
-    data = build(args.root, args.pr, args.revision, args.generation)
-    sys.stdout.buffer.write(data)
+    try:
+        args = parser().parse_args(argv)
+        data = build(args.root, args.pr, args.revision, args.generation)
+        sys.stdout.buffer.write(data)
+        return 0
+    except ValueError as error:
+        sys.stderr.write(str(error) + '\n')
+        return 1
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

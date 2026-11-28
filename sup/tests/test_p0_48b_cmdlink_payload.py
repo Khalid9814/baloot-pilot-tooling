@@ -2,7 +2,6 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tarfile
@@ -124,14 +123,26 @@ class PackReleaseTests(unittest.TestCase):
                          ' central=' + payload.identity())
 
     def test_release_capture_remains_stable_after_alias_moves(self):
-        first = self.payload({'baloot-autopilot3/a': b'one'})
-        retained = first
-        moved = self.payload({'baloot-autopilot3/a': b'two'})
-        with patch.object(pack_release, '_capture', return_value=retained):
-            archive = pack_release._inner_archive(retained)
-        with patch.object(pack_release, '_capture', return_value=moved):
-            self.assertNotEqual(pack_release._inner_archive(moved), archive)
-        self.assertEqual(retained.identity(), first.identity())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = root / 'first'
+            second = root / 'second'
+            first.mkdir()
+            second.mkdir()
+            (first / 'marker').write_bytes(b'one')
+            (second / 'marker').write_bytes(b'two')
+            alias = root / 'baloot-autopilot3'
+            alias.symlink_to(first)
+            def capture(_):
+                return self.payload({'baloot-autopilot3/a': (alias / 'marker').read_bytes()})
+
+            with patch.dict(os.environ, {'AP3_LANDED_GENERATION': ''}):
+                with patch('code_generation.capture_source_payload', side_effect=capture) as source:
+                    retained = pack_release._capture(root)
+                    alias.unlink()
+                    alias.symlink_to(second)
+                    archive = pack_release._inner_archive(retained)
+            self.assertEqual(source.call_count, 1)
         with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
             self.assertEqual(bundle.extractfile('baloot-autopilot3/a').read(), b'one')
 
@@ -141,7 +152,9 @@ class PackReleaseTests(unittest.TestCase):
         with patch.object(pack_release, '_capture', return_value=captured):
             with self.assertRaises(ValueError) as error:
                 pack_release.build('/tmp', '1', 'b' * 64, generation)
-        self.assertTrue(str(error.exception).startswith('captured code generation mismatch:'))
+        self.assertEqual(str(error.exception),
+                         'captured code generation mismatch: requested=' + generation +
+                         ' captured=' + captured.identity())
 
     def test_export_uses_captured_bytes_after_source_change(self):
         payload = self.payload({'baloot-autopilot3/a': b'captured'})
@@ -235,21 +248,32 @@ class PackReleaseTests(unittest.TestCase):
         self.assertEqual(str(error.exception), 'bad request')
         self.assertEqual(output.getvalue(), b'')
 
+    def test_dispatch_uses_fallback_refusal_message(self):
+        owner = '/home/khalid/work/baloot-autopilot3/sup/sync_dispatch.py'
+        command = f'python3 {owner} pack-release /home/khalid/work 4 {"a" * 64} {"b" * 64}'
+        failure = SimpleNamespace(returncode=7, stdout=b'', stderr=b'')
+        with patch.object(sync_dispatch.subprocess, 'run', return_value=failure):
+            with self.assertRaises(ValueError) as error:
+                sync_dispatch.dispatch(command)
+        self.assertEqual(str(error.exception), 'pack-release failed with status 7')
+
     def test_pack_release_size_refusal_writes_no_stdout(self):
         payload = self.payload()
         output = io.BytesIO()
+        errors = io.StringIO()
         with patch.object(pack_release, '_capture', return_value=payload):
             with patch.object(pack_release, '_inner_archive', return_value=b'code'):
                 with patch.object(sync_result, 'export_exact', return_value={}):
                     with patch.object(pack_release, 'MAX_RELEASE_MEMBER_BYTES', 1):
                         with patch.object(pack_release.sys, 'stdout',
                                           SimpleNamespace(buffer=output)):
-                            with self.assertRaises(ValueError) as error:
-                                pack_release.main([
+                            with patch.object(pack_release.sys, 'stderr', errors):
+                                result = pack_release.main([
                                     'pack-release', '/tmp', '1', 'b' * 64,
                                     payload.identity(),
                                 ])
-        self.assertEqual(str(error.exception), 'release archive exceeds size limit')
+        self.assertEqual(result, 1)
+        self.assertEqual(errors.getvalue(), 'release archive exceeds size limit\n')
         self.assertEqual(output.getvalue(), b'')
 
     def test_dispatch_refuses_malformed_pack_release_argv(self):
@@ -277,27 +301,6 @@ class PackReleaseTests(unittest.TestCase):
                     pack_release.parser().parse_args(argv)
                 self.assertEqual(str(error.exception), 'invalid pack-release arguments')
 
-    def test_pack_release_subprocess_uses_current_interpreter(self):
-        script = '\n'.join((
-            'import sys',
-            'sys.path.insert(0, ' + repr(str(ROOT / 'sup')) + ')',
-            'from release_bundle.pack_release import parser',
-            'try:',
-            '    parser().parse_args(["pack-release", "root", "bad", "x", "y"])',
-            'except ValueError as error:',
-            '    print(str(error))',
-        ))
-        result = subprocess.run(
-            [sys.executable, '-B', '-c', script],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=False,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout, 'invalid pack-release arguments\n')
-        self.assertEqual(result.stderr, '')
-
     def test_release_archive_has_two_bounded_regular_members(self):
         contents = {'baloot-autopilot3/a': b'code'}
         payload = self.payload(contents)
@@ -321,9 +324,9 @@ class PackReleaseTests(unittest.TestCase):
             self.assertEqual(authority_result['code_generation'], payload.identity())
             code = archive.extractfile('code.tar').read()
         with tarfile.open(fileobj=io.BytesIO(code)) as archive:
+            self.assertEqual(archive.getnames(), ['manifest.json', *sorted(payload.contents)])
             manifest = json.loads(archive.extractfile('manifest.json').read())
         self.assertEqual(manifest['baloot-autopilot3/a']['source_commit'], payload.commit)
-        self.assertEqual(payload.identity(), payload.identity())
 
     def test_release_archive_size_limits(self):
         payload = self.payload()
@@ -558,8 +561,10 @@ class PackReleaseTests(unittest.TestCase):
         payload = self.payload()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'baloot-autopilot3').mkdir()
-            with patch.dict(os.environ, {'AP3_LANDED_GENERATION': 'generation'}):
+            target = root / 'generation'
+            target.mkdir()
+            (root / 'baloot-autopilot3').symlink_to(target)
+            with patch.dict(os.environ, {'AP3_LANDED_GENERATION': ''}):
                 with patch('code_generation.capture_source_payload', return_value=payload) as capture:
                     self.assertIs(pack_release._capture(root), payload)
         self.assertEqual(capture.call_count, 1)

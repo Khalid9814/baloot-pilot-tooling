@@ -426,8 +426,6 @@ def export_exact(state,pr,requested_revision,generation,*,captured_payload=None)
         current=source_generation(Path(state).parent.parent)['generation']
     else:
         current=captured_payload.identity()
-        if current!=generation:
-            raise ValueError('central code generation mismatch: requested='+generation+' central='+current)
     from state_generation import snapshot,pr_revision,revision
     if current!=generation:raise ValueError('central code generation mismatch: requested='+generation+' central='+current)
     with (Path(state)/'.claimlock.mutex').open('a') as lock:

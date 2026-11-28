@@ -81,6 +81,8 @@
       "original_sha256": "97e842d1973728a09ae5013e3c47ef865659deb6f62c211ac32b784accf25a5e",
       "header": "def blocker_alerts(state, now):\n",
       "body_sha256": "be9c79a42133e0914956b78311e672eceec20ff322f8015c6dd8e9cdf72f49de",
+      "behavior_body_sha256": "b73c40acaed276b62813b7f6349951d93a5ace7841802a89df8b351d64032fb0",
+      "behavior_reason": "B15-152: read blocker observations as bounded regular-file snapshots, reject duplicate keys, and validate the full persisted record before health decisions.",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])"
     },
     {

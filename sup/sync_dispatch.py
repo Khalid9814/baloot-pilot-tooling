@@ -15,8 +15,18 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import json
 import math
+# LIBRARY_ADMISSION: remote command tokenization | shlex | shlex.split |
+# Python 3.12 shlex documentation checked 2026-11-28 | sup/sync_dispatch.py
+# LIBRARY_ADMISSION: subprocess admission | subprocess | subprocess.run(argv, shell=False, check=False) |
+# Python 3.12 subprocess documentation checked 2026-11-28 | sup/sync_dispatch.py
+# LIBRARY_ADMISSION: exact token validation | re | re.fullmatch |
+# Python 3.12 re documentation checked 2026-11-28 | sup/sync_dispatch.py
+# LIBRARY_ADMISSION: exact command dispatch precedent | repo:sup/sync_dispatch.py#dispatch |
+# exact-list match and subprocess.run | main cde1e50d, sup/sync_dispatch.py:263-280,
+# checked 2026-11-28 | sup/sync_dispatch.py
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -265,6 +275,21 @@ def dispatch(command):
     pilot=Path(__file__).resolve().parents[1]
     root=Path('/home/khalid/work')
     owner_dispatch = str(root/'baloot-autopilot3/sup/sync_dispatch.py')
+    if words[:3] == ['python3', owner_dispatch, 'pack-release']:
+        if (len(words) != 7 or words[3] != str(root) or
+                not re.fullmatch(r'[1-9][0-9]*', words[4]) or
+                not re.fullmatch(r'[0-9a-f]{64}', words[5]) or
+                not re.fullmatch(r'[0-9a-f]{64}', words[6])):
+            raise ValueError('unreviewed remote sync payload operation')
+        argv = [sys.executable, '-B', str(pilot/'sup/release_bundle/pack_release.py'),
+                'pack-release', str(root), *words[4:]]
+        result = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 shell=False, check=False)
+        if result.returncode:
+            reason = result.stderr.decode('utf-8', errors='replace').strip()
+            raise ValueError(reason or 'pack-release failed with status ' + str(result.returncode))
+        sys.stdout.buffer.write(result.stdout)
+        return 0
     if words in (["python3", owner_dispatch, 'owner-pending-fetch'],
                  ["python3", owner_dispatch, 'owner-worker-submit']):
         operation = words[2]

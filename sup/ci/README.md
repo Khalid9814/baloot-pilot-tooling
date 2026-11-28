@@ -325,10 +325,17 @@ up-to-date checks. `pilot-qualification.yml` also runs on `merge_group` (`checks
   group commit, with `merge_group.base_sha` as the trusted base.
 - **No secret:** `publish-gate` never runs for `merge_group`, so a merge-group run holds no secret.
 - **Concurrency:** the per-shard concurrency group falls back to `github.ref`, which is unique per merge group.
-- **App installation:** the `pilot-gate` App (`baloot-pilot-gate-khalid`) is now owned by and installed on the
-  KhalidWorks organization, for this repository only.
+- **App installation:** the `pilot-gate` App (`baloot-pilot-gate-khalid`) is installed on the KhalidWorks
+  organization for selected repositories, and `publish-gate` has published `pilot-gate` here since the move.
+- **Live ruleset:** `main-up-to-date` is the only ruleset. It has deletion and non-fast-forward protection, the
+  required check `Pilot selftest and E2E` with strict up-to-date off, and the merge queue (squash, all-green
+  grouping, up to 3 entries built, 90-minute check timeout). It does not require `pilot-gate`, approvals,
+  resolved conversations or linear history; the supervisor gate checks those before queueing.
 
 ### `pilot-gate` status and the `main` ruleset (owner decision F-1, 2026-11-17)
+
+Historical: the ruleset described in this paragraph was replaced. The live ruleset is described in "Merge queue"
+above. The publisher design below still applies.
 
 The `main` ruleset (no bypass) requires a pull request with 0 approvals, the commit status `pilot-gate` published
 only by the dedicated GitHub App (strict up-to-date off), resolved conversations and linear history, and blocks

@@ -43,6 +43,283 @@ class DirectRoundTruthTests(unittest.TestCase):
     def row(self, need, provider, api, path):
         return f'{need} | {provider} | {api} | test receipt, checked 2026-11-27 | {path}'
 
+    def exact_api_refusal(self, row, path, name):
+        return [f'DEPENDENCY_REQUEST: untrue library admission row: {row} | '
+                f'API not found in {path}: {name}']
+
+    def test_direct_round_api_depth_and_item_boundaries(self):
+        source = 'def fn(a, c):\n    pass\nfn(1, 2)\n'
+        tree = self.commit('sample.py', source)
+        accepted = self.row('Depth', 'p', 'fn(a, absent, c)', 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [accepted]), [])
+        apis = ('fn(x), absent', 'fn(x); absent', 'fn(x).absent',
+                'absent, fn', 'absent; fn', 'fn, absent')
+        for api in apis:
+            row = self.row('Items', 'p', api, 'sample.py')
+            with self.subTest(api=api):
+                self.assertEqual(check_admission_truth(self.root, tree, [row]),
+                                 self.exact_api_refusal(row, 'sample.py', 'absent'))
+
+    def test_direct_round_api_qualifier_and_callable_attribute_rules(self):
+        tree = self.commit('sample.py', 'loads\n')
+        row = self.row('Attribute', 'p', 'missing.loads', 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+        tree = self.commit('chain.py', 'baz\n')
+        row = self.row('Attribute', 'p', 'foo.bar.baz', 'chain.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+
+    def test_direct_round_python_ast_name_forms(self):
+        source = ('async def afunc():\n    pass\nclass Klass:\n    pass\n'
+                  'def target(value=1):\n    pass\ntarget(value=1)\n'
+                  'import os.path\nimport json as alias\n'
+                  'from pathlib import Path as NamedPath\n')
+        tree = self.commit('sample.py', source)
+        accepted = ('afunc', 'Klass', 'value', 'path', 'alias', 'NamedPath')
+        for api in accepted:
+            row = self.row('Name', 'p', api, 'sample.py')
+            with self.subTest(api=api):
+                self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+
+    def test_direct_round_called_api_requires_a_call(self):
+        row = self.row('Call', 'module', 'fn()', 'sample.py')
+        source = 'fn\n'
+        tree = self.commit('sample.py', source)
+        self.assertEqual(check_admission_truth(self.root, tree, [row]),
+                         self.exact_api_refusal(row, 'sample.py', 'fn'))
+
+    def test_direct_round_keyword_literal_types_and_nested_calls(self):
+        source = ('def outer(**kwargs):\n    pass\ndef inner(**kwargs):\n    pass\n'
+                  'outer(inner(flag=True), count=2, missing=None, enabled=True)\n')
+        tree = self.commit('sample.py', source)
+        accepted = ('outer(inner(flag=True), count=2)', 'outer(missing=None)',
+                    'outer(enabled=True)')
+        for api in accepted:
+            row = self.row('Literals', 'p', api, 'sample.py')
+            with self.subTest(api=api):
+                self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+        rejected = (('outer(count=3)', 'outer(count=3)'),
+                    ('outer(missing=False)', 'outer(missing=False)'),
+                    ('outer(enabled=False)', 'outer(enabled=False)'),
+                    ('outer(count=2.0)', 'outer(count=2.0)'),
+                    ('outer(inner(flag=False))', 'inner(flag=False)'))
+        for api, detail in rejected:
+            row = self.row('Literals', 'p', api, 'sample.py')
+            with self.subTest(api=api):
+                self.assertEqual(check_admission_truth(self.root, tree, [row]),
+                                 [f'DEPENDENCY_REQUEST: untrue library admission row: {row} | '
+                                  f'API keyword literal not found in sample.py: {detail}'])
+
+    def test_direct_round_keyword_literals_do_not_cross_nested_call_depth(self):
+        source = ('def outer(**kwargs):\n    pass\ndef inner(**kwargs):\n    pass\n'
+                  'outer(inner(flag=True), count=2)\n')
+        tree = self.commit('nested.py', source)
+        api = 'outer(inner(flag=True), count=1)'
+        row = self.row('Literals', 'p', api, 'nested.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]),
+                         [f'DEPENDENCY_REQUEST: untrue library admission row: {row} | '
+                          'API keyword literal not found in nested.py: outer(count=1)'])
+
+    def test_direct_round_shell_ignores_unparseable_lines(self):
+        tree = self.commit('sample.sh', '#!/bin/sh\necho "unterminated\n')
+        row = self.row('Shell', 'sh', 'absent', 'sample.sh')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]),
+                         self.exact_api_refusal(row, 'sample.sh', 'absent'))
+
+    def test_direct_round_shell_digit_and_underscore_boundaries(self):
+        tree = self.commit('sample.sh', '#!/bin/sh\ntool9 tool_9 _tool tool_\n')
+        row = self.row('Shell', 'sh', 'tool', 'sample.sh')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]),
+                         self.exact_api_refusal(row, 'sample.sh', 'tool'))
+
+    def test_direct_round_shell_bracketed_items_keep_following_requirements(self):
+        cases = [('x[a], absent', 'x[a]\n'), ('x{a}, absent', 'x{a}\n'),
+                 ('fn(x), absent', 'fn(x)\n')]
+        for api, source in cases:
+            with self.subTest(api=api):
+                tree = self.commit('sample.sh', '#!/bin/sh\n' + source)
+                row = self.row('Shell', 'sh', api, 'sample.sh')
+                self.assertEqual(check_admission_truth(self.root, tree, [row]),
+                                 self.exact_api_refusal(row, 'sample.sh', 'absent'))
+
+    def test_direct_round_shell_single_bracketed_item_is_not_a_phrase(self):
+        tree = self.commit('sample.sh', '#!/bin/sh\nx\n')
+        row = self.row('Shell', 'sh', 'x[a]', 'sample.sh')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+
+    def test_direct_round_comment_rows_require_comment_only_lines(self):
+        tree = self.commit('sample.py', 'value = 1  # LIBRARY_ADMISSION: Need | p | absent | r | sample.py\n')
+        self.assertEqual(check_admission_truth(self.root, tree), [])
+
+    def test_direct_round_comment_continuations_preserve_all_fields(self):
+        source = ('# LIBRARY_ADMISSION: Need | p | absent |\n'
+                  '# receipt, checked 2026-11-27 | sample.py\nvalue = 1\n')
+        tree = self.commit('sample.py', source)
+        row = 'Need | p | absent | receipt, checked 2026-11-27 | sample.py'
+        self.assertEqual(check_admission_truth(self.root, tree),
+                         self.exact_api_refusal(row, 'sample.py', 'absent'))
+
+    def test_direct_round_comment_continuation_middle_line_is_kept(self):
+        source = ('# LIBRARY_ADMISSION: Need | p |\n# absent | receipt, checked 2026-11-27 |\n'
+                  '# sample.py\nvalue = 1\n')
+        tree = self.commit('sample.py', source)
+        row = 'Need | p | absent | receipt, checked 2026-11-27 | sample.py'
+        self.assertEqual(check_admission_truth(self.root, tree),
+                         self.exact_api_refusal(row, 'sample.py', 'absent'))
+
+    def test_direct_round_comment_row_path_is_the_containing_file(self):
+        source = ('# LIBRARY_ADMISSION: Need | p | absent | receipt, checked 2026-11-27 | other.py\n'
+                  'value = 1\n')
+        tree = self.commit('sample.py', source)
+        row = 'Need | p | absent | receipt, checked 2026-11-27 | other.py'
+        self.assertEqual(check_admission_truth(self.root, tree),
+                         self.exact_api_refusal(row, 'sample.py', 'absent'))
+
+    def test_direct_round_comment_row_breaks_before_next_admission_marker(self):
+        source = ('# LIBRARY_ADMISSION: First | p | absent | receipt | sample.py\n'
+                  '# LIBRARY_ADMISSION: Second | p | other | receipt | sample.py\nvalue = 1\n')
+        tree = self.commit('sample.py', source)
+        first = 'First | p | absent | receipt | sample.py'
+        second = 'Second | p | other | receipt | sample.py'
+        expected = [self.exact_api_refusal(first, 'sample.py', 'absent')[0],
+                    self.exact_api_refusal(second, 'sample.py', 'other')[0]]
+        self.assertEqual(check_admission_truth(self.root, tree), expected)
+
+    def test_direct_round_none_rows_require_exact_shape_and_text(self):
+        tree = self.commit('sample.py', 'value = 1\n')
+        rows = ['none | no generic logic is added | extra',
+                'none | different text', 'only | provider']
+        rows = ['none | no generic logic is added | absent | receipt | sample.py',
+                'none | different text | absent | receipt | sample.py', 'only | provider']
+        expected = [self.exact_api_refusal(rows[0], 'sample.py', 'absent')[0],
+                    self.exact_api_refusal(rows[1], 'sample.py', 'absent')[0],
+                    'DEPENDENCY_REQUEST: malformed library admission comment row in ']
+        self.assertEqual(check_admission_truth(self.root, tree, rows), expected)
+
+    def test_direct_round_exception_rows_with_api_remain_exempt_case_insensitively(self):
+        tree = self.commit('sample.py', 'value = 1\n')
+        rows = [self.row('exception', 'p', 'absentapi', 'sample.py'),
+                'Exception | p | absentapi | receipt | sample.py',
+                'EXCEPTION | p | absentapi | receipt | sample.py']
+        self.assertEqual(check_admission_truth(self.root, tree, rows), [])
+
+    def test_direct_round_python_phrase_is_not_a_shell_requirement(self):
+        tree = self.commit('sample.py', 'import json\njson.loads("{}")\n')
+        row = self.row('Need', 'p', 'git rev-parse', 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+
+    def test_direct_round_tree_walk_ignores_non_source_files(self):
+        tree = self.commit('README.md', '# documentation [\n')
+        self.assertEqual(check_admission_truth(self.root, tree), [])
+
+    def test_direct_round_body_refusals_precede_comment_refusals(self):
+        source = ('# LIBRARY_ADMISSION: Comment | p | comment_missing | receipt | sample.py\n'
+                  'value = 1\n')
+        tree = self.commit('sample.py', source)
+        body = self.row('Body', 'p', 'body_missing', 'sample.py')
+        comment = 'Comment | p | comment_missing | receipt | sample.py'
+        expected = [self.exact_api_refusal(body, 'sample.py', 'body_missing')[0],
+                    self.exact_api_refusal(comment, 'sample.py', 'comment_missing')[0]]
+        self.assertEqual(check_admission_truth(self.root, tree, [body]), expected)
+
+    def test_direct_round_tree_refusal_order_is_sorted_by_path(self):
+        names = ('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h')
+        rows = []
+        for name in names:
+            path = f'{name}.py'
+            source = (f'# LIBRARY_ADMISSION: {name} | p | {name}_missing | '
+                      f'receipt | {path}\nvalue = 1\n')
+            file_path = self.root / path
+            file_path.write_text(source, encoding='utf-8')
+            rows.append((name, path))
+        self.git('add', '--all')
+        self.git('commit', '-qm', 'ordered fixtures')
+        tree = self.git('rev-parse', 'HEAD').decode().strip()
+        expected = []
+        for name, path in rows:
+            row = f'{name} | p | {name}_missing | receipt | {path}'
+            expected.extend(self.exact_api_refusal(row, path, f'{name}_missing'))
+        self.assertEqual(check_admission_truth(self.root, tree), expected)
+
+    def test_direct_round_api_skips_only_names_inside_parentheses(self):
+        tree = self.commit('sample.py', 'value = 1\n')
+        row = self.row('Operator', 'p', '+', 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+
+    def test_direct_round_qualified_middle_name_is_not_required(self):
+        tree = self.commit('sample.py', 'baz\n')
+        row = self.row('Attribute', 'p', 'foo.bar.baz', 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+
+    def test_direct_round_literal_scan_stops_at_each_call_close(self):
+        source = 'def fn():\n    pass\ndef absent(**kwargs):\n    pass\nfn()\nabsent(k=1)\n'
+        tree = self.commit('sample.py', source)
+        api = 'fn(), absent(k=1)'
+        row = self.row('Calls', 'p', api, 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+
+    def test_direct_round_literal_assertions_cover_none_and_true_mismatches(self):
+        source = ('def fn(**kwargs):\n    pass\nfn(missing=False, enabled=False)\n')
+        tree = self.commit('sample.py', source)
+        cases = [('fn(missing=None)', 'fn(missing=None)'),
+                 ('fn(enabled=True)', 'fn(enabled=True)')]
+        for api, detail in cases:
+            row = self.row('Literal', 'p', api, 'sample.py')
+            with self.subTest(api=api):
+                self.assertEqual(check_admission_truth(self.root, tree, [row]),
+                                 [f'DEPENDENCY_REQUEST: untrue library admission row: {row} | '
+                                  f'API keyword literal not found in sample.py: {detail}'])
+
+    def test_direct_round_keyword_literal_must_match_keyword_name(self):
+        source = 'def fn(**kwargs):\n    pass\nfn(other=1)\n'
+        tree = self.commit('sample.py', source)
+        api = 'fn(count=1)'
+        row = self.row('Literal', 'p', api, 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]),
+                         [f'DEPENDENCY_REQUEST: untrue library admission row: {row} | '
+                          'API keyword literal not found in sample.py: fn(count=1)'])
+
+    def test_direct_round_literal_tokens_must_be_name_calls(self):
+        tree = self.commit('sample.py', 'foo = 1\n')
+        api = 'foo, +(value=1)'
+        row = self.row('Operator', 'p', api, 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+
+    def test_direct_round_shell_name_cannot_start_after_a_digit(self):
+        tree = self.commit('sample.sh', '#!/bin/sh\nx9tool\n')
+        row = self.row('Shell', 'p', 'tool', 'sample.sh')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]),
+                         self.exact_api_refusal(row, 'sample.sh', 'tool'))
+
+    def test_direct_round_inline_shell_admission_text_is_not_a_row(self):
+        source = '#!/bin/sh\nprintf ok # LIBRARY_ADMISSION: Need | p | absent | r | sample.sh\n'
+        tree = self.commit('sample.sh', source)
+        self.assertEqual(check_admission_truth(self.root, tree), [])
+
+    def test_direct_round_comment_continuation_can_end_at_eof(self):
+        source = ('# LIBRARY_ADMISSION: Need | p | absent |\n'
+                  '# receipt, checked 2026-11-27 | sample.py')
+        tree = self.commit('sample.py', source)
+        row = 'Need | p | absent | receipt, checked 2026-11-27 | sample.py'
+        self.assertEqual(check_admission_truth(self.root, tree),
+                         self.exact_api_refusal(row, 'sample.py', 'absent'))
+
+    def test_direct_round_none_wording_is_required_for_exemption(self):
+        tree = self.commit('sample.py', 'value = 1\n')
+        rows = ['none | other']
+        expected = ['DEPENDENCY_REQUEST: malformed library admission comment row in ']
+        self.assertEqual(check_admission_truth(self.root, tree, rows), expected)
+
+    def test_direct_round_python_admission_rows_use_python_requirements(self):
+        source = 'def fn(**kwargs):\n    pass\nfn(k=2)\n'
+        tree = self.commit('sample.py', source)
+        api = '(fn(k=1)) prose'
+        row = self.row('Python', 'p', api, 'sample.py')
+        self.assertEqual(check_admission_truth(self.root, tree, [row]), [])
+
+    def test_direct_round_non_source_tree_files_are_not_parsed(self):
+        tree = self.commit('README.md', 'not: valid: python [\n')
+        self.assertEqual(check_admission_truth(self.root, tree), [])
+
     def test_direct_round_refuses_unused_csv_reader_admission(self):
         tree = self.commit('sup/decision_inventory.py', 'import csv\n')
         row = self.row('CSV rows', 'csv', 'csv.reader', 'sup/decision_inventory.py')

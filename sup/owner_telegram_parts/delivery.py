@@ -122,8 +122,9 @@ class DeliveryMethods:
                   f"raw_sha256={self._owner_api.hashlib.sha256(raw).hexdigest()} question_sha256={q['question_sha256']}")
         with self._owner_api.locked(self.state/'.owner-telegram.lock'):
             current = self.load()
-            stored = next((row for row in current.get('questions', {}).values()
-                           if row.get('id') == q.get('id')), None)
+            # Match the exact delivery entry: renewed attempts share the question id.
+            storage_key = next((key for key, row in data.get('questions', {}).items() if row is q), None)
+            stored = current.get('questions', {}).get(storage_key)
             if stored and stored.get('status') in ('worker-recording', 'answered'):
                 raise self._owner_api.Refused('owner question already answered or recording')
         self.acknowledge(data, pending['callback_id'], uid, accepted=True)

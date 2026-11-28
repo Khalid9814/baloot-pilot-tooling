@@ -327,19 +327,23 @@ class WorkerIngress(unittest.TestCase):
 
     def test_evidence_binding_refusals_through_submit(self):
         payload, row = self._evidence_envelope()
-        cases = []
-        cases.append(('approval refusal', payload, [row], ValueError('owner approval refused')))
-        cases.append(('wrong question marker', dict(payload, question_id='other'), [row], None))
-        cases.append(('stale source head', dict(payload, source_head='c' * 64), [row], None))
-        cases.append(('no worker row', payload, [row[:5] + ['central']], None))
-        cases.append(('ambiguous duplicate rows', payload, [row, row], None))
-        for label, candidate, rows, refusal in cases:
+        differs = 'worker envelope differs from validated worker answer'
+        cases = [
+            ('approval refusal', payload, [row], ValueError('owner approval refused'), 'owner approval refused'),
+            ('wrong question marker', dict(payload, question_id='other'), [row], None, differs),
+            ('same-length wrong marker', dict(payload, question_id='xyz'), [row], None, differs),
+            ('stale head', dict(payload, source_head='c' * 64), [row], None, 'worker evidence source head differs'),
+            ('no worker row', payload, [row[:5] + ['central']], None, 'worker evidence has no worker-origin row'),
+            ('ambiguous duplicate rows', payload, [row, row], None, differs),
+        ]
+        for label, candidate, rows, refusal, message in cases:
             with self.subTest(case=label):
                 result, _, _, require, record, _ = self._submit(
-                    candidate, rows, {'qid': {'id': 'qid', 'key': 'K', 'question': 'Approve?',
-                                             'status': 'sent'}},
+                    candidate, rows, {candidate['question_id']: {
+                        'id': candidate['question_id'], 'key': 'K', 'question': 'Approve?', 'status': 'sent'}},
                     require_side_effect=refusal)
                 self.assertIsInstance(result, ValueError)
+                self.assertEqual(str(result), message)
                 record.assert_not_called()
                 if label == 'approval refusal':
                     require.assert_called_once()
@@ -382,7 +386,8 @@ class WorkerIngress(unittest.TestCase):
         payload, _ = self._evidence_envelope()
         raw = json.dumps(payload).encode()
         digest = hashlib.sha256(raw).hexdigest()
-        for collision in ('symlink directory', 'different existing bytes'):
+        for collision, message in (('symlink directory', 'symlinked worker quarantine directory'),
+                                   ('different existing bytes', 'worker quarantine collision')):
             with self.subTest(collision=collision), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 state_path = root / 'owner-telegram-state.json'
@@ -399,7 +404,7 @@ class WorkerIngress(unittest.TestCase):
                 paths = (state_path, root / 'ledger', root / 'chain', root / 'plan')
                 with patch.object(ingress, '_paths', return_value=paths), \
                         patch.object(ingress, '_evidence', return_value=('K', 'Approve?', 'yes')):
-                    with self.assertRaisesRegex(ValueError, 'quarantine'):
+                    with self.assertRaisesRegex(ValueError, '^' + message + '$'):
                         ingress.submit(raw)
 
     def test_pending_filters_non_string_fields(self):

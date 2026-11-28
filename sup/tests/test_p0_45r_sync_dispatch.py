@@ -101,5 +101,36 @@ class OwnerDispatch(unittest.TestCase):
         self.assertIn(b'owner ingress refused: worker envelope malformed JSON', result.stderr)
 
 
+class RenewedAttemptFinish(unittest.TestCase):
+    def setUp(self):
+        from sup.tests import test_owner_telegram as fixture
+        self.owner = fixture.Telegram()
+        self.owner.setUp()
+        self.addCleanup(self.owner.doCleanups)
+
+    def test_renewed_attempt_finishes_although_first_attempt_was_answered(self):
+        import owner_telegram as telegram
+        request = self.owner.request()
+        data = self.owner.bridge.load()
+        first = data['questions'][request['id']]
+        first['status'] = 'answered'
+        renewed = dict(first, status='recording', message_id=first.get('message_id', 0) + 1)
+        renewed['pending'] = {'raw': '{}', 'update_id': 21, 'callback_id': 'cb2', 'answer': 'yes'}
+        data['questions'][request['id'] + ':attempt:2'] = renewed
+        self.owner.bridge.save(data)
+        receipt = {'line': 9}
+        with patch.object(self.owner.bridge, 'acknowledge') as acknowledge, \
+                patch.object(self.owner.bridge, 'archive'), \
+                patch.object(telegram, 'record', return_value=receipt) as record, \
+                patch.object(self.owner.bridge, 'save'), \
+                patch.object(self.owner.bridge, 'audit'), \
+                patch.object(self.owner.bridge, 'complete'), \
+                patch.object(self.owner.bridge, 'notify'):
+            self.owner.bridge.finish(data, renewed)
+        acknowledge.assert_called_once()
+        record.assert_called_once()
+        self.assertEqual(renewed['status'], 'answered')
+
+
 if __name__ == '__main__':
     unittest.main()

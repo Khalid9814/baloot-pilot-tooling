@@ -439,6 +439,7 @@ class CounterProjection(unittest.TestCase):
         for name in ('state_generation.py','pr_lifecycle.py'):
             shutil.copyfile(source/name,tools/name)
         shutil.copytree(source/'repair_projection',tools/'repair_projection')
+        shutil.copytree(source/'state_generation_parts',tools/'state_generation_parts')
         self.assertFalse((tools/'repair_lifecycle').exists())
         (self.worker/'fixcount-7').write_bytes(b'99')
         (self.central/'fixcount-7').write_bytes(b'1');(self.central/'guidance-8.md').write_bytes(b'unrelated policy')

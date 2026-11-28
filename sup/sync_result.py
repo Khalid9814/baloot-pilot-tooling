@@ -398,7 +398,13 @@ def authority_files(record,pr):
 
 def authority_code():
     import state_generation
-    return hashlib.sha256(Path(state_generation.__file__).read_bytes()).hexdigest()
+    root=Path(state_generation.__file__).parent
+    digest=hashlib.sha256()
+    for relative in ('state_generation.py','state_generation_parts/__init__.py','state_generation_parts/policy.py'):
+        digest.update(relative.encode('utf-8'))
+        digest.update(b'\0')
+        digest.update((root/relative).read_bytes())
+    return digest.hexdigest()
 
 def check_exact_code(state,manifest,generation):
     pointer=Path(state).parent.parent/'codex-tasks/.ap3-current.json'

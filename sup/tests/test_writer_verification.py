@@ -17,6 +17,11 @@ class WriterVerification(Prep):
             shutil.copyfile(ROOT/'sup'/name, self.root/'tools/sup'/name)
         shutil.copytree(ROOT/'sup/author_check_result', self.root/'tools/sup/author_check_result')
         shutil.copytree(ROOT/'sup/repair_projection', self.root/'tools/sup/repair_projection',dirs_exist_ok=True)
+        shutil.copytree(
+            ROOT/'sup/state_generation_parts',
+            self.root/'tools/sup/state_generation_parts',
+            dirs_exist_ok=True,
+        )
         (self.root/'tools/sup/author_selfcheck.py').write_text(
             "import os,sys\nfrom pathlib import Path\n"
             "if sys.argv[1:2]==['--assemble']:sys.exit(0)\n"

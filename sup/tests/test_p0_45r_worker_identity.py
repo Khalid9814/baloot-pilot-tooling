@@ -56,6 +56,21 @@ class WorkerIdentity(unittest.TestCase):
             },
         }
 
+    @staticmethod
+    def _append_worker_row(paths, marker, answer='worker'):
+        _, ledger, chain, plan = paths
+        stamp = '2026-11-28T00:01:00Z'
+        block = ('- ' + stamp + ' OWNER chat K ' + marker
+                 + ' Question: «Approve?» Answer verbatim: «' + answer + '»')
+        line = ledger.read_text().count('\n') + 1
+        ledger.write_text(ledger.read_text() + block + '\n')
+        expected = CHAIN.inventory(ledger.read_text(), json.loads(plan.read_text()))
+        head = CHAIN.decode(chain.read_text())[-1][3]
+        rows = CHAIN.append_one(chain.read_text(), expected, line, stamp,
+                                expected_head=head, origin='worker')
+        chain.write_text(CHAIN.encode(rows))
+        return owner_record.receipt(line, block)
+
     def test_pending_uses_storage_keys_for_renewed_attempts(self):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory) / 'owner-telegram-state.json'
@@ -295,6 +310,94 @@ class WorkerIdentity(unittest.TestCase):
                         ingress.reconcile(json.dumps(self._envelope()).encode())
                 self.assertEqual(str(error.exception), 'worker receipt reconciliation failed')
                 evidence.assert_not_called()
+
+    def test_reconcile_rejects_worker_row_with_wrong_marker(self):
+        markers = (
+            'WORKER question_id=other storage_key=attempt:2',
+            'WORKER question_id=qid storage_key=other',
+        )
+        for marker in markers:
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as directory:
+                paths, _, _ = self._fixture(Path(directory))
+                receipt = self._append_worker_row(paths, marker)
+                state = json.loads(paths[0].read_text())
+                state['questions']['attempt:2'].update(status='answered', receipt=receipt)
+                paths[0].write_text(json.dumps(state))
+                with patch.object(ingress, '_paths', return_value=paths):
+                    with self.assertRaises(ValueError) as error:
+                        ingress.reconcile(json.dumps(self._envelope()).encode())
+                self.assertEqual(str(error.exception), 'worker receipt reconciliation failed')
+
+    def test_reconcile_binds_envelope_fields_to_state_row(self):
+        cases = (
+            ('question_id', 'other'),
+            ('key', 'other'),
+            ('question', 'Different?'),
+        )
+        for field, value in cases:
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+                paths, _, _ = self._fixture(Path(directory))
+                envelope = self._envelope()
+                envelope[field] = value
+                with patch.object(ingress, '_paths', return_value=paths):
+                    with self.assertRaises(ValueError) as error:
+                        ingress.reconcile(json.dumps(envelope).encode())
+                self.assertEqual(str(error.exception), 'worker receipt reconciliation failed')
+
+    def test_reconcile_binds_chain_question_to_state_row(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths, _, _ = self._fixture(Path(directory))
+            state = json.loads(paths[0].read_text())
+            state['questions']['attempt:2']['question'] = 'Different?'
+            paths[0].write_text(json.dumps(state))
+            envelope = self._envelope()
+            envelope['question'] = 'Different?'
+            with patch.object(ingress, '_paths', return_value=paths):
+                with self.assertRaises(ValueError) as error:
+                    ingress.reconcile(json.dumps(envelope).encode())
+        self.assertEqual(str(error.exception), 'worker receipt reconciliation failed')
+
+    def test_reconcile_checks_line_before_receipt_field_comparison(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths, _, _ = self._fixture(Path(directory))
+            state = json.loads(paths[0].read_text())
+            state['questions']['attempt:2']['receipt']['line'] += 1
+            paths[0].write_text(json.dumps(state))
+            with patch.object(ingress, '_paths', return_value=paths), \
+                    patch.object(owner_record, 'receipt', wraps=owner_record.receipt) as receipt:
+                with self.assertRaises(ValueError) as error:
+                    ingress.reconcile(json.dumps(self._envelope()).encode())
+        self.assertEqual(str(error.exception), 'worker receipt reconciliation failed')
+        receipt.assert_not_called()
+
+    def test_submit_rejects_unmatched_record_receipt_against_real_chain(self):
+        for mismatch in ('absent_line', 'different_block'):
+            with self.subTest(mismatch=mismatch), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                paths, _, _ = self._fixture(root, status='sent')
+                state_path, ledger, chain, plan = paths
+                state_path.write_text(json.dumps({'questions': {'attempt:2': {
+                    'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent'}}}))
+                writer = owner_record.record
+
+                def write_real_row(*args, **kwargs):
+                    kwargs.pop('origin', None)
+                    receipt = writer(*args, **kwargs)
+                    if mismatch == 'absent_line':
+                        receipt['line'] += 1
+                    else:
+                        receipt['block'] += ' changed'
+                    return receipt
+
+                payload = json.dumps(self._envelope()).encode()
+                with patch.object(ingress, '_paths', return_value=paths), \
+                        patch.object(ingress, '_evidence', return_value=('K', 'Approve?', 'worker')), \
+                        patch.object(ingress.owner_record, 'record', side_effect=write_real_row):
+                    with self.assertRaises(ValueError) as error:
+                        ingress.submit(payload)
+                self.assertEqual(str(error.exception), 'worker receipt reconciliation failed')
+                saved = json.loads(state_path.read_text())
+                self.assertEqual(saved['questions']['attempt:2']['status'], 'answered')
 
     def test_reconcile_is_read_only_byte_for_byte(self):
         with tempfile.TemporaryDirectory() as directory:

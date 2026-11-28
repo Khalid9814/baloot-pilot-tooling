@@ -211,12 +211,12 @@ class LocalObjectCustody(unittest.TestCase):
         self.assertFalse((self.private/'repo/.git/FETCH_HEAD').exists())
 
     def test_tooling_object_copy_needs_no_product_pr_and_keeps_exact_source_base(self):
-        tooling=dict(head=self.head,product_base=self.head,repo='Khalid9814/baloot-pilot-tooling')
+        tooling=dict(head=self.head,product_base=self.head,repo='KhalidWorks/Autopilot-tooling')
         target=self.private/'tooling'
         result=repository.prepare(self.source,target,tooling,time.time()+60)
         self.assertEqual((result['head'],result['base']),(self.head,self.head))
         self.assertEqual(self.git('-C',str(target),'remote','get-url','origin').strip(),
-                         'https://github.com/Khalid9814/baloot-pilot-tooling.git')
+                         'https://github.com/KhalidWorks/Autopilot-tooling.git')
         self.assertEqual(self.git('-C',str(target),'for-each-ref','--format=%(refname)','refs/remotes/pr'),'')
         self.assertEqual(self.git('-C',str(target),'show',self.head+':file'),'source object only\n')
         self.assertFalse((target/'file').exists())

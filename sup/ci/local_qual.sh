@@ -10,7 +10,7 @@
 set -uo pipefail
 PR=${1:?PR number required}
 [[ "$PR" =~ ^[1-9][0-9]*$ ]] || { echo "invalid PR number"; exit 2; }
-REPO_SLUG=Khalid9814/baloot-pilot-tooling
+REPO_SLUG=KhalidWorks/Autopilot-tooling
 REPO=https://github.com/$REPO_SLUG
 Q=${PILOT_QUAL_ROOT:-$HOME/work/suknana-sup-qual}
 CODEX_DIR=${PILOT_QUAL_CODEX:-$Q/codex-0.169.0}

@@ -399,6 +399,35 @@ class WorkerIdentity(unittest.TestCase):
                 saved = json.loads(state_path.read_text())
                 self.assertEqual(saved['questions']['attempt:2']['status'], 'answered')
 
+    def test_submit_rejects_duplicate_matching_chain_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths, _, _ = self._fixture(Path(directory), status='sent')
+            state_path, _, chain, _ = paths
+            state_path.write_text(json.dumps({'questions': {'attempt:2': {
+                'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent'}}}))
+            writer = owner_record.record
+            decoder = CHAIN.decode
+            record_completed = False
+
+            def write_real_row(*args, **kwargs):
+                nonlocal record_completed
+                kwargs.pop('origin', None)
+                receipt = writer(*args, **kwargs)
+                record_completed = True
+                return receipt
+
+            def duplicate_after_record(text):
+                rows = decoder(text)
+                return rows + [rows[-1]] if record_completed else rows
+
+            with patch.object(ingress, '_paths', return_value=paths), \
+                    patch.object(ingress, '_evidence', return_value=('K', 'Approve?', 'worker')), \
+                    patch.object(ingress.owner_record, 'record', side_effect=write_real_row), \
+                    patch.object(CHAIN, 'decode', side_effect=duplicate_after_record):
+                with self.assertRaises(ValueError) as error:
+                    ingress.submit(json.dumps(self._envelope()).encode())
+        self.assertEqual(str(error.exception), 'worker receipt reconciliation failed')
+
     def test_reconcile_is_read_only_byte_for_byte(self):
         with tempfile.TemporaryDirectory() as directory:
             paths, _, _ = self._fixture(Path(directory))
@@ -406,6 +435,27 @@ class WorkerIdentity(unittest.TestCase):
             with patch.object(ingress, '_paths', return_value=paths):
                 ingress.reconcile(json.dumps(self._envelope()).encode())
             self.assertEqual([path.read_bytes() for path in paths], before)
+
+    def test_reconcile_refuses_state_change_between_snapshots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths, _, _ = self._fixture(Path(directory))
+            state_path = paths[0]
+            before = [path.read_bytes() for path in paths]
+            receipt = owner_record.receipt
+
+            def change_state_after_receipt(*args, **kwargs):
+                result = receipt(*args, **kwargs)
+                with state_path.open('ab') as stream:
+                    stream.write(b' ')
+                return result
+
+            with patch.object(ingress, '_paths', return_value=paths), \
+                    patch.object(owner_record, 'receipt', side_effect=change_state_after_receipt):
+                with self.assertRaises(ValueError) as error:
+                    ingress.reconcile(json.dumps(self._envelope()).encode())
+            after = [path.read_bytes() for path in paths]
+        self.assertEqual(str(error.exception), 'worker receipt reconciliation failed')
+        self.assertEqual(after, [before[0] + b' ', *before[1:]])
 
     def test_quarantine_rejects_symlink_and_nonregular_entries_exactly(self):
         for kind, message in (('symlink', 'worker quarantine entry is not a regular file'),

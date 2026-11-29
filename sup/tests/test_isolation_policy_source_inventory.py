@@ -93,6 +93,35 @@ class IsolationPolicySourceInventory(unittest.TestCase):
             policy.bounded_leaf(path, 1024 * 1024, 'policy source member')
         self.assertEqual(str(raised.exception), 'policy source member too large')
 
+    def test_configuration_accepts_exact_cap_helper_and_hashes_it(self):
+        path = self.source / 'git_worktree_guard.py'
+        raw = b'x' * (1024 * 1024)
+        path.write_bytes(raw)
+        result = self.configuration()
+        self.assertEqual(result['helper_sources']['git_worktree_guard.py'], hashlib.sha256(raw).hexdigest())
+
+    def test_configuration_refuses_cap_plus_one_helper(self):
+        path = self.source / 'git_worktree_guard.py'
+        path.write_bytes(b'x' * (1024 * 1024 + 1))
+        with self.assertRaises(ValueError) as raised:
+            self.configuration()
+        self.assertEqual(str(raised.exception), 'policy source member too large')
+
+    def test_configuration_refuses_cap_plus_one_executable_evidence(self):
+        path = self.source / 'executable_evidence.py'
+        path.write_bytes(b'x' * (1024 * 1024 + 1))
+        with self.assertRaises(ValueError) as raised:
+            self.configuration()
+        self.assertEqual(str(raised.exception), 'policy source member too large')
+
+    def test_executable_evidence_symlink_refuses(self):
+        path = self.source / 'executable_evidence.py'
+        path.unlink()
+        path.symlink_to(self.source / 'git_worktree_guard.py')
+        with self.assertRaises(ValueError) as raised:
+            self.configuration()
+        self.assertEqual(str(raised.exception), 'policy source member is a symlink')
+
     def test_helper_source_symlink_refuses(self):
         path = self.source / 'git_worktree_guard.py'
         path.unlink()

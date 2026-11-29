@@ -1,0 +1,15 @@
+{
+  "parent_commit": "7334ea841226fc3c6bb9ad490eae8e0f716486ed",
+  "parent_sha256": "d19a49f8505190a09b8a350d71451f0e71d70a77bcf664409e689e786d677d3b",
+  "entry_sha256": "2a18cc53a9afec2e2803fa03830a6a87c02504164e1b41cd0b7a3af70218d629",
+  "functions": [
+    {
+      "name": "custody",
+      "module": "sup/state_generation_parts/custody.py",
+      "original_sha256": "816c5cc67bad78d972e3e95bb836eb4ec2a19a6e88527eeadb1b0ac7fc5e9c05",
+      "header": "def custody(state,files,host):\n",
+      "body_sha256": "1ea656fce8b0941b390868455748b4f9fab54d712df9e22bb10f34c1cf05fdfd",
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='files'), arg(arg='host')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+    }
+  ]
+}

@@ -213,6 +213,22 @@ class CustodyBounds(unittest.TestCase):
         self.assertEqual(good_job.read_bytes(), good_original)
         self.assertFalse((self.state / 'terminal-held').exists())
 
+    def test_absent_optional_lease_keeps_initial_publication_yieldable(self):
+        self.assertEqual(custody.RECORD_LIMIT, 1048576)
+        lease_path = self.state / 'task-leases/B15-550.json'
+        with self.assertRaises(FileNotFoundError) as error:
+            custody.record_bytes(lease_path)
+        self.assertEqual(str(error.exception), str(lease_path))
+        job = self.write(
+            self.state / 'initial-publications/B15-550.json',
+            self.job_shape('B15-550'),
+        )
+        jobs = list(custody.initial_jobs(self.state, '1'))
+        self.assertEqual([path for path, unused in jobs], [job])
+        self.assertFalse(
+            (self.state / 'ESCALATE-initial-B15-550.json').exists()
+        )
+
     def job_shape(self, sid):
         values = {key: '' for key in custody.INITIAL_FIELDS}
         values.update(W='42', SLOT='1', PLAN_NEXT=sid)

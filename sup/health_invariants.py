@@ -87,12 +87,15 @@ class DeadlineHistory:
         self.path = Path(path)
         self.corrupt = False
         try:
-            self.counts = json.loads(self.path.read_text()) if self.path.exists() else {}
+            from repair_lifecycle.records import read
+            raw = read(self.path, 1024 * 1024, missing=None)
+            text = '{}' if raw is None else raw.decode('utf-8')
+            self.counts = json.loads(text)
             if (not isinstance(self.counts, dict) or
                     any(not isinstance(k, str) or type(v) is not int or not 1 <= v <= BREACH_CRIT_COUNT
                         for k, v in self.counts.items())):
                 raise ValueError('invalid deadline streaks')
-        except (OSError, ValueError):
+        except (OSError, ValueError, UnicodeDecodeError, RecursionError):
             self.counts = {}
             self.corrupt = True
 

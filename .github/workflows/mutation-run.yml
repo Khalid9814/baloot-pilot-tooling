@@ -127,6 +127,16 @@ jobs:
         with:
           python-version: '3.12.16'
 
+      - name: Install admitted Python dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -m pip install --disable-pip-version-check --no-input \
+            PyYAML==6.0.1 jsonschema==4.10.3 pyparsing==3.1.1 psutil==5.9.8 \
+            markdown-it-py==3.0.0 attrs==23.2.0 pyrsistent==0.20.0 mdurl==0.1.2 \
+            tenacity==9.2.1
+          python3 -I -c 'import yaml, jsonschema, pyparsing, psutil, markdown_it, tenacity'
+
       - name: Verify the checkout is the requested head
         shell: bash
         run: |

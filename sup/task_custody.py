@@ -8,9 +8,42 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import fcntl,json,os,re,time,uuid,sys,base64
+import errno
 from pathlib import Path
 from claim_identity import dead
 from pr_lifecycle import save,InstallRecoveryRefused
+
+RECORD_LIMIT = 1024 * 1024
+
+def record(path, *, optional=False):
+    path=Path(path)
+    raw=record_bytes(path,optional=optional)
+    return None if raw is None else (raw,decode_record(raw))
+
+def record_bytes(path, *, optional=False):
+    from repair_lifecycle.records import read
+    path=Path(path)
+    try:
+        raw=read(path,1024 * 1024)
+        if raw is None:
+            if optional:return None
+            raise FileNotFoundError(path)
+        return raw
+    except OSError as error:
+        if error.errno==errno.ELOOP:
+            raise ValueError('regular bounded repair record required: '+path.name) from error
+        raise
+
+def decode_record(raw):
+    from jsonschema import Draft202012Validator, exceptions
+    try:
+        value=json.loads(raw.decode('utf-8'))
+        Draft202012Validator({'type':'object'}).validate(value)
+        return value
+    except exceptions.ValidationError as error:
+        raise ValueError('invalid task custody record') from error
+    except RecursionError as error:
+        raise ValueError('invalid task custody record') from error
 
 def source_generation(state):
     from code_generation import source_generation as capture
@@ -28,11 +61,13 @@ def reserve(state,text,host,pid,identity=None):
         fcntl.flock(lock,fcntl.LOCK_EX)
         path=root/(sid+'.json')
         if path.exists():
-            old=json.loads(path.read_text())
+            old=record(path)[1]
             if old.get('phase')=='terminal-held':
                 from task_terminal import problem
                 if problem(state,text.encode()) is None:old['phase']='released';save(path,old)
-        if path.exists() and (json.loads(path.read_text()).get('phase') not in ('released','recovered') or json.loads(path.read_text()).get('terminal')=='merged'):raise ValueError('task already has custody or bound PR')
+        if path.exists():
+            old=record(path)[1]
+            if old.get('phase') not in ('released','recovered') or old.get('terminal')=='merged':raise ValueError('task already has custody or bound PR')
         if identity is None:
             import psutil
             identity=dict(pid=pid,boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),created=psutil.Process(pid).create_time(),observed=time.time())
@@ -45,7 +80,7 @@ def reserve(state,text,host,pid,identity=None):
 def update(state,sid,generation,holder=None,**fields):
     state=Path(state)
     with (state/'.claimlock.mutex').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX);path=state/'task-leases'/(sid+'.json');row=json.loads(path.read_text())
+        fcntl.flock(lock,fcntl.LOCK_EX);path=state/'task-leases'/(sid+'.json');row=record(path)[1]
         from repair_lifecycle.creation_recovery import require_holder
         row=require_holder(state,sid,holder)
         if row['generation']!=generation:raise ValueError('stale task lease')
@@ -63,7 +98,7 @@ def reconcile(state,sid,effects):
     """effects returns False only after complete authoritative branch/PR census."""
     state=Path(state)
     with (state/'.claimlock.mutex').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX);path=state/'task-leases'/(sid+'.json');row=json.loads(path.read_text())
+        fcntl.flock(lock,fcntl.LOCK_EX);path=state/'task-leases'/(sid+'.json');row=record(path)[1]
         # Terminal close owns this Task from its durable intent through completion.
         # A legacy sweep must leave both the intent and its Task for close.reconcile.
         barrier=state/'.task-close'/'by-task'/(sid+'-'+row.get('generation','')+'.json')
@@ -77,7 +112,7 @@ def reconcile(state,sid,effects):
     effect=None if terminal else effects(row)
     with (state/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        current=json.loads(path.read_text())
+        current=record(path)[1]
         if current!=row or not dead(state,row['host'],row['identity']):return False
         barrier=state/'.task-close'/'by-task'/(sid+'-'+current.get('generation','')+'.json')
         terminal_close = barrier.exists() or (
@@ -89,7 +124,7 @@ def reconcile(state,sid,effects):
         if effect is not False:
             row['phase']='recovery-required';save(path,row);return False
         queue=state/'priority-queue';queue.mkdir(exist_ok=True);dest=queue/('00-recovered-'+sid+'.md')
-        if dest.exists() and dest.read_text()!=row['packet']:raise ValueError('recovery queue conflict')
+        if dest.exists() and record_bytes(dest).decode('utf-8')!=row['packet']:raise ValueError('recovery queue conflict')
         dest.write_text(row['packet']);row['phase']='recovered';save(path,row);path.with_suffix('.md').unlink(missing_ok=True);return True
 
 def terminal_pr(row):
@@ -129,12 +164,12 @@ def reconcile_all(state):
 def protects(state,run):
     for path in (Path(state)/'initial-publications').glob('*.json'):
         try:
-            job=json.loads(path.read_text())
+            job=record(path)[1]
             if job['status']!='bound' and job['values']['W']==str(run):return True
         except (OSError,ValueError,KeyError,TypeError):return True
     for path in (Path(state)/'task-leases').glob('*.json'):
         try:
-            row=json.loads(path.read_text())
+            row=record(path)[1]
             if row.get('phase') not in ('released','recovered','bound') and row.get('run')==str(run):return True
         except (OSError,ValueError):return True
     return False
@@ -162,13 +197,15 @@ def initial_jobs(state, slot, sid=None, *, locked=False):
     """Quarantine invalid records in place, retaining the original bytes/run."""
     for path in sorted((Path(state)/'initial-publications').glob('*.json')):
         if sid is not None and path.stem!=sid:continue
-        raw=None
-        from repair_lifecycle.records import read
-        task_raw=read(Path(state)/'task-leases'/(path.stem+'.json'))
+        raw=None;task_raw=None
         try:
+            try:
+                task_raw=record_bytes(Path(state)/'task-leases'/(path.stem+'.json'),optional=True)
+            except (OSError,ValueError) as error:
+                raise ValueError('invalid task lease: '+str(error)) from error
             if path.is_symlink() or not path.is_file():raise ValueError('job must be a regular non-symlink file')
-            raw=path.read_bytes();row=json.loads(raw)
-            if not isinstance(row,dict):raise ValueError('job must be an object')
+            raw=record_bytes(path)
+            row=decode_record(raw)
             if row.get('status') in ('bound','terminal-held'):continue
             values=row['values']
             if row['status']!='pending':raise ValueError('unknown job status')
@@ -208,9 +245,8 @@ def scan_mutate(state,path,raw,task_raw,action,*,locked=False):
     """Scans cannot overwrite a job or Task that changed since observation."""
     from contextlib import nullcontext
     from repair_lifecycle.creation import locked as claim_lock
-    from repair_lifecycle.records import read
     with nullcontext() if locked else claim_lock(state):
-        if read(path)!=raw or read(Path(state)/'task-leases'/(path.stem+'.json'))!=task_raw:return False
+        if record_bytes(path)!=raw or record_bytes(Path(state)/'task-leases'/(path.stem+'.json'),optional=True)!=task_raw:return False
         action();return True
 
 
@@ -236,7 +272,7 @@ def initial_result(state, sid, rc, stage, holder=None):
         return _initial_result(state,sid,rc,stage)
 
 def _initial_result(state,sid,rc,stage):
-    path=Path(state)/'initial-publications'/(sid+'.json');row=json.loads(path.read_text())
+    path=Path(state)/'initial-publications'/(sid+'.json');row=record(path)[1]
     if row['status']=='bound':return int(rc)
     if row['status']=='terminal-held':return int(rc) or 1
     reason='initial publication incomplete at '+stage+' (rc='+str(rc)+')'
@@ -254,7 +290,7 @@ def initial_save(state, values):
     root=state/'initial-publications';root.mkdir(exist_ok=True)
     path=root/(sid+'.json')
     if path.exists():
-        old=json.loads(path.read_text())
+        old=record(path)[1]
         if old['generation']!=lease['generation'] or old['values']['W']!=str(run):
             raise ValueError('initial publication already has custody')
         return path
@@ -314,19 +350,20 @@ def initial_next(state, slot, authority=initial_authority, *, recovery_pid=None)
     from contextlib import nullcontext
     state=Path(state)
     for path,row in initial_jobs(state,slot):
-        from repair_lifecycle.records import read
-        raw=read(path);task_raw=read(state/'task-leases'/(row['task_code']+'.json'))
+        raw=None;task_raw=None
         try:
+            raw=record_bytes(path);task_raw=record_bytes(state/'task-leases'/(row['task_code']+'.json'))
             from repair_lifecycle.creation import locked
             from repair_lifecycle.creation_recovery import settle
             with locked(state):
                 settle(state,row['task_code'])
-                raw=path.read_bytes();row=json.loads(raw)
-                task_raw=(state/'task-leases'/(row['task_code']+'.json')).read_bytes()
+                raw=record_bytes(path)
+                row=decode_record(raw)
+                task_raw=record_bytes(state/'task-leases'/(row['task_code']+'.json'))
             values=row['values'];run=Path(values['W']);repo=run/'repo'
             if run.is_symlink() or repo.is_symlink() or run.parent.resolve()!=(state.parent/'baloot-runs').resolve():
                 raise ValueError('unsafe initial publication run')
-            lease=json.loads((state/'task-leases'/(row['task_code']+'.json')).read_text())
+            lease=record(state/'task-leases'/(row['task_code']+'.json'))[1]
             if lease['generation']!=row['generation'] or lease.get('run')!=str(run) or lease['phase'] not in ('branching','recovery-required','bound'):
                 raise ValueError('initial publication custody changed')
             packet=repo/'.autopilot/task-packet.md'
@@ -382,7 +419,7 @@ if __name__=='__main__':
             from repair_lifecycle.creation_recovery import require_holder
             with locked(state):
                 require_holder(state,args[0],holder)
-                path=Path(state)/'initial-publications'/(args[0]+'.json');row=json.loads(path.read_text())
+                path=Path(state)/'initial-publications'/(args[0]+'.json');row=record(path)[1]
                 if op=='initial-hold':initial_hold(state,path,row,args[1])
                 else:
                     row['status']='bound';save(path,row)

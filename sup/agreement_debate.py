@@ -8,6 +8,7 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import json
+import hashlib
 import errno
 import os
 import contextvars
@@ -237,7 +238,7 @@ def selection(owner, sid, directory):
     if owner is None:
         return None
     directory = Path(directory)
-    key = selection_key(sid, sha(directory/'owner-candidates.json'))
+    key = selection_key(sid, hashlib.sha256(capture_receipt(directory/'owner-candidates.json')).hexdigest())
     subject = re.compile(r'(?<![A-Za-z0-9._-])PACKET-SELECTION '+re.escape(sid)+r'(?![A-Za-z0-9._-])')
     blocks = [(span, block) for span, block in owner.blocks()
               if subject.search(block.split('Answer verbatim:', 1)[0])]
@@ -351,7 +352,7 @@ def _verify_audit_in_scope(directory, sid, base, scope, final, owner):
 
 def verify_candidates(directory, sid, base, scope, audit, bodies):
     import packet_agreement as pa
-    manifest = json.loads((directory/'owner-candidates.json').read_text())
+    manifest = parse_receipt(capture_receipt(directory/'owner-candidates.json'))
     pa.require(manifest == dict(slice_id=sid, base=base, inputs_sha256=pa.sha(directory/'inputs.md'),
                                packets={c: pa.sha(directory/('owner-'+c+'.md')) for c in ('A', 'B')}),
                'owner candidate manifest changed')

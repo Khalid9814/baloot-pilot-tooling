@@ -74,6 +74,7 @@ jobs:
           test "$live" = "$HEAD $REPO open"
           python3 - <<'PY'
           import json, os, re
+          assert re.fullmatch(r'\S+( \S+)*', os.environ['MODULES']), 'modules must be single-space separated'
           modules = os.environ['MODULES'].split()
           assert 1 <= len(modules) <= 20
           for module in modules:
@@ -153,6 +154,7 @@ jobs:
       - name: Run the focused modules
         shell: bash
         run: |
+          set +e
           set -uo pipefail
           read -r -a modules <<< "$MODULES"
           timeout --signal=TERM --kill-after=15s 15m python3 -B -m unittest "${modules[@]}"

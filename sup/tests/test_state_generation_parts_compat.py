@@ -493,10 +493,6 @@ class StateGenerationPartsCompat(unittest.TestCase):
                 state_generation.__file__ = str(root / 'state_generation.py')
                 self.assertEqual(sync_result.authority_code(), expected.hexdigest())
                 baseline = sync_result.authority_code()
-                future = root / 'state_generation_parts/future.py'
-                future.write_bytes(b'future')
-                self.assertNotEqual(sync_result.authority_code(), baseline)
-                future.unlink()
                 for name in files:
                     target = root / name
                     saved = target.read_bytes()

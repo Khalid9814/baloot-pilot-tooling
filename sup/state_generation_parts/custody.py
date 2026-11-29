@@ -13,7 +13,15 @@ def custody(_module_context, /, state, files, host):
             owner, pid = paths[0].read_text().split()
             identity = _module_context['json'].loads(paths[1].read_text())
             generation = paths[2].read_text().strip()
-            if owner not in ('khalidWorks', 'sknana') or type(identity['pid']) is not int or identity['pid'] != int(pid) or (int(pid) <= 0) or (not identity['boot']) or (type(identity['created']) not in (int, float)) or (not _module_context['math'].isfinite(identity['created'])) or (identity['created'] <= 0) or (not _module_context['re'].fullmatch('[0-9a-f]{32}', generation)):
+            if (owner not in ('khalidWorks', 'sknana')
+                    or type(identity['pid']) is not int
+                    or identity['pid'] != int(pid)
+                    or (int(pid) <= 0)
+                    or (not identity['boot'])
+                    or (type(identity['created']) not in (int, float))
+                    or (not _module_context['math'].isfinite(identity['created']))
+                    or (identity['created'] <= 0)
+                    or (not _module_context['re'].fullmatch('[0-9a-f]{32}', generation))):
                 raise ValueError('invalid claim')
             working = state / ('working-' + pr)
             if working.is_symlink():
@@ -27,7 +35,9 @@ def custody(_module_context, /, state, files, host):
             pass
         try:
             name, side = _module_context['evidence_names'](pr)
-            sealed = _module_context['json'].loads(_module_context['base64'].b64decode(files[side]['data'], validate=True))
+            sealed = _module_context['json'].loads(
+                _module_context['base64'].b64decode(files[side]['data'], validate=True)
+            )
             run = sealed['run']
             if not isinstance(run, str) or not _module_context['re'].fullmatch('prep[0-9]+\\.[A-Za-z0-9]+', run):
                 raise ValueError('invalid run')
@@ -36,16 +46,22 @@ def custody(_module_context, /, state, files, host):
             if root.parent.is_symlink() or root.is_symlink() or receipt.is_symlink():
                 raise ValueError('symlink run receipt')
             gate = _module_context['json'].loads(receipt.read_text())
-            if not isinstance(gate, dict) or gate.get('complete') is not True or gate.get('head') != sealed['head']:
+            if (not isinstance(gate, dict) or gate.get('complete') is not True
+                    or gate.get('head') != sealed['head']):
                 raise ValueError('unbound run receipt')
             row['producer'] = dict(host=host, run=run, head=gate['head'], completed=receipt.stat().st_mtime)
         except (OSError, ValueError, KeyError, TypeError):
             pass
-        row['hold_blocked'] = any((p.exists() or p.is_symlink() for p in (claim / 'holder', state / ('working-' + pr))))
+        row['hold_blocked'] = any(
+            p.exists() or p.is_symlink()
+            for p in (claim / 'holder', state / ('working-' + pr))
+        )
         hold = _module_context['checked_member'](state, state / ('ESCALATE-' + pr + '.owner-hold'), 'owner hold')
         if hold.is_file() and hold.read_bytes().strip():
             row['owner_hold'] = _module_context['sha'](hold.read_bytes())
-        alert = _module_context['checked_member'](state, state / ('ALERTS-state-evidence-' + pr + '.json'), 'evidence alert')
+        alert = _module_context['checked_member'](
+            state, state / ('ALERTS-state-evidence-' + pr + '.json'), 'evidence alert'
+        )
         if alert.is_file():
             pinned = _module_context['json'].loads(alert.read_text()).get('expected_quarantine')
             if pinned is not None:

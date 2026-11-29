@@ -98,17 +98,31 @@ def revision(files):
 def authoritative(name, pr):
     return _state_policy.authoritative(globals(), name, pr)
 
-def snapshot(state,host=None):
+def snapshot(state,host=None,*,claim_locked=False):
     state=state_root(state)
     journal=checked_member(state,state/'.state-install.json','state install journal')
     if journal.exists() or journal.is_symlink():
         raise ValueError('state installation pending recovery')
     files={}
+    db_path=state/'evidence'/'index.sqlite3'
+    evidence_rows=[]
+    if db_path.exists():
+        from primary_evidence_parts.evidence import snapshot_index,canonical_index_digest
+        fd,temp=tempfile.mkstemp(prefix='.index-snapshot-',dir=state)
+        os.close(fd)
+        try:
+            raw,evidence_rows=snapshot_index(state,Path(temp),claim_locked=claim_locked)
+            files['evidence/index.sqlite3']=dict(data=base64.b64encode(raw).decode(),sha256=canonical_index_digest(evidence_rows))
+        finally:
+            os.unlink(temp)
     for parent,dirs,names in os.walk(state,followlinks=False):
         dirs[:]=[n for n in dirs if selected((Path(parent)/n).relative_to(state)) and not (Path(parent)/n).is_symlink()]
         for filename in names:
             path=Path(parent)/filename;name=path.relative_to(state).as_posix()
-            if not selected(name):continue
+            if not selected(name) or name=='evidence/index.sqlite3' or name.startswith('evidence/index.sqlite3-'):continue
+            if name.startswith('evidence/') and name.count('/')>=3:
+                if not any(name in ('evidence/%s/%s/%s/%s' % (r['pr'],r['head'],r['run'],leaf))
+                           for r in evidence_rows for leaf in ('transcript.md','identity.json')):continue
             try:
                 before=path.lstat()
                 if not stat.S_ISREG(before.st_mode):continue
@@ -241,9 +255,27 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
     # Revision can be recomputed by a caller staging a new snapshot; bytes and
     # individual hashes are always verified, independent of metadata clocks.
     try:
+        database_payload=None
         for name,row in incoming['files'].items():
             if not allowed(name):raise ValueError('unsafe state member: '+name)
             raw=base64.b64decode(row['data'],validate=True)
+            if name=='evidence/index.sqlite3':
+                import sqlite3
+                from primary_evidence_parts.evidence import _validated_rows,canonical_index_digest
+                fd,index_temp=tempfile.mkstemp(prefix='.incoming-index-',dir=state)
+                os.close(fd)
+                try:
+                    Path(index_temp).write_bytes(raw)
+                    connection=sqlite3.connect(index_temp)
+                    try:
+                        if connection.execute('PRAGMA integrity_check').fetchone()!=('ok',):raise ValueError('invalid evidence index snapshot')
+                        index_rows=_validated_rows(connection)
+                    finally:connection.close()
+                    if canonical_index_digest(index_rows)!=row['sha256']:raise ValueError('state content hash differs: '+name)
+                finally:os.unlink(index_temp)
+                database_payload=raw
+                staged.append((name,None,state/name))
+                continue
             if sha(raw)!=row['sha256']:raise ValueError('state content hash differs: '+name)
             path=state/name
             checked_member(state,path,'state destination')
@@ -356,6 +388,19 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
                 label=', '.join(names) if len(names)<=16 else str(len(names))+' central replica records'
                 print('STATE-AUTHORITY resolved: '+label+'; '+alert['reason']+'; '+alert['backup'],file=sys.stderr)
             install_members={}
+            if database_payload is not None:
+                fd,incoming_db=tempfile.mkstemp(prefix='.merge-index-',dir=state)
+                os.close(fd)
+                try:
+                    Path(incoming_db).write_bytes(database_payload)
+                    local_db=state/'evidence'/'index.sqlite3'
+                    if local_db.exists():
+                        from primary_evidence_parts.evidence import merge_scoped_rows
+                        merge_scoped_rows(local_db,incoming_db)
+                    else:
+                        install_members['evidence/index.sqlite3']=database_payload
+                finally:
+                    os.unlink(incoming_db)
             for name,tmp,path in staged:
                 if name not in deferred and tmp is not None:install_members[name]=tmp.read_bytes()
             for name in incoming.get('deleted',[]):
@@ -364,7 +409,7 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
                 from pr_lifecycle import install_set
                 install_set(state,install_members)
             installed(state,incoming,deferred)
-            changed=any(tmp is not None and name not in deferred for name,tmp,_ in staged) or any(name not in deferred for name in incoming.get('deleted',[]))
+            changed=database_payload is not None or any(tmp is not None and name not in deferred for name,tmp,_ in staged) or any(name not in deferred for name in incoming.get('deleted',[]))
             result=snapshot(state) if changed else current
             observed=dict(result['files'],**result.get('authority',{}))
             # For an unresolved conflict this is the observed central version,

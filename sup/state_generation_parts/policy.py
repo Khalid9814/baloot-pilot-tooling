@@ -34,6 +34,8 @@ def central_replica(_module_context, /, name):
 
 def selected(_module_context, /, name):
     p = _module_context['Path'](name)
+    if p.as_posix().startswith('evidence/index.sqlite3-'):
+        return False
     return (
         bool(p.parts)
         and not p.is_absolute()
@@ -151,6 +153,15 @@ def revision(_module_context, /, files):
 
 def authoritative(_module_context, /, name, pr):
     return (
+        name == 'evidence/index.sqlite3'
+        or bool(
+            _module_context['re'].fullmatch(
+                'evidence/' + _module_context['re'].escape(str(pr))
+                + '/[0-9a-f]{40}/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}/(?:transcript[.]md|identity[.]json)',
+                name,
+            )
+        )
+        or
         bool(
             _module_context['re'].fullmatch(
                 'counter-projections/'

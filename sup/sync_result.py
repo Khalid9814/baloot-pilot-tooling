@@ -450,7 +450,22 @@ def export_exact(state,pr,requested_revision,generation,*,captured_payload=None)
                 path=Path(state)/name
                 if path.is_symlink():raise ValueError('symlink authority: '+name)
                 raw=path.read_bytes()
-                if hashlib.sha256(raw).hexdigest()!=row['sha256']:raise ValueError('central authority changed: '+name)
+                if name=='evidence/index.sqlite3':
+                    from primary_evidence_parts.evidence import canonical_index_digest
+                    import sqlite3,tempfile,os
+                    fd,temp=tempfile.mkstemp(prefix='.receipt-index-',dir=Path(state))
+                    os.close(fd)
+                    try:
+                        Path(temp).write_bytes(raw)
+                        connection=sqlite3.connect(temp)
+                        try:
+                            from primary_evidence_parts.evidence import _validated_rows
+                            digest=canonical_index_digest(_validated_rows(connection))
+                        finally:connection.close()
+                    finally:os.unlink(temp)
+                else:
+                    digest=hashlib.sha256(raw).hexdigest()
+                if digest!=row['sha256']:raise ValueError('central authority changed: '+name)
                 row['data']=base64.b64encode(raw).decode()
         return dict(version=1,files=files,revision=revision(files),pr=str(pr),requested_revision=requested_revision,
                     code_generation=generation,authority_code=authority_code(captured_payload))

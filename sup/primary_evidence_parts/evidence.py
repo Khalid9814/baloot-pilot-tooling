@@ -172,6 +172,86 @@ def _digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def _validated_rows(connection):
+    try:
+        rows = connection.execute(
+            'SELECT pr, head, run, transcript_sha256, identity_sha256 FROM evidence'
+        ).fetchall()
+    except Exception as error:
+        raise ValueError('invalid evidence index row') from error
+    records = [dict(zip(('pr', 'head', 'run', 'transcript_sha256', 'identity_sha256'), row))
+               for row in rows]
+    try:
+        for record in records:
+            jsonschema.Draft202012Validator(ROW_SCHEMA).validate(record)
+    except jsonschema.ValidationError as error:
+        raise ValueError('invalid evidence index row') from error
+    return sorted(records, key=lambda row: (row['pr'], row['head'], row['run']))
+
+
+def canonical_index_digest(rows):
+    raw = json.dumps(rows, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+    return _digest(raw)
+
+
+def snapshot_index(state, destination, *, claim_locked=False):
+    import sqlite3
+    state = Path(state)
+    source = state / 'evidence' / 'index.sqlite3'
+    journal = source.with_name(source.name + '-journal')
+    if claim_locked and (journal.exists() or journal.is_symlink()):
+        _refuse('immutable primary evidence snapshot has hot journal')
+    lock = nullcontext() if claim_locked else nullcontext()
+    with lock:
+        source_db = None
+        target_db = None
+        try:
+            source_db = sqlite3.connect(f'file:{source}?mode=ro', uri=True)
+            target_db = sqlite3.connect(destination)
+            source_db.backup(target_db)
+            if target_db.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+                _refuse('invalid evidence index snapshot')
+            rows = _validated_rows(target_db)
+            return destination.read_bytes(), rows
+        except ValueError:
+            raise
+        except Exception as error:
+            raise ValueError('invalid evidence index snapshot') from error
+        finally:
+            if target_db is not None:
+                target_db.close()
+            if source_db is not None:
+                source_db.close()
+
+
+def merge_scoped_rows(local, incoming):
+    import sqlite3
+    source = sqlite3.connect(incoming)
+    target = sqlite3.connect(local)
+    try:
+        rows = _validated_rows(source)
+        target.execute('BEGIN IMMEDIATE')
+        for row in rows:
+            identity = (row['pr'], row['head'], row['run'])
+            existing = target.execute(
+                'SELECT transcript_sha256, identity_sha256 FROM evidence WHERE pr=? AND head=? AND run=?',
+                identity,
+            ).fetchone()
+            digests = (row['transcript_sha256'], row['identity_sha256'])
+            if existing and existing != digests:
+                _refuse('conflicting indexed evidence identity')
+            target.execute('INSERT OR IGNORE INTO evidence VALUES (?, ?, ?, ?, ?)',
+                           (*identity, *digests))
+        target.execute('COMMIT')
+    except BaseException:
+        if target.in_transaction:
+            target.execute('ROLLBACK')
+        raise
+    finally:
+        source.close()
+        target.close()
+
+
 def _stage(path, raw):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, staged = tempfile.mkstemp(prefix='.evidence-', dir=path.parent)

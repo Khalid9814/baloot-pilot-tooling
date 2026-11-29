@@ -52,8 +52,12 @@ class LandingSyncResultBounds(unittest.TestCase):
         (self.state / 'sync-result.json').write_bytes(raw)
 
     def test_valid_delivery_acknowledges_after_snapshot_matches(self):
+        import repair_lifecycle.records as records
+
         self.deliver(json.dumps(self.row).encode())
-        self.assertEqual(self.call(), self.row)
+        with patch.object(records, 'read', wraps=records.read) as bounded_read:
+            self.assertEqual(self.call(), self.row)
+        self.assertEqual(bounded_read.call_count, 1)
         self.assertFalse(self.required.exists())
         saved = json.loads(self.queue_record.read_text())
         self.assertEqual(saved['result'], self.row)
@@ -88,9 +92,42 @@ class LandingSyncResultBounds(unittest.TestCase):
         self.deliver(json.dumps(other).encode())
         self.refusal('CRIT queued ap3-sync output differs from fenced runtime result')
 
+    def test_maximum_size_delivered_receipt_is_accepted(self):
+        self.deliver(json.dumps(self.row).encode() + b' ' * (1048576 - len(json.dumps(self.row).encode())))
+        self.assertEqual((self.state / 'sync-result.json').stat().st_size, 1048576)
+        self.assertEqual(self.call(), self.row)
+        self.assertFalse(self.required.exists())
+        self.assertEqual(json.loads(self.queue_record.read_text())['result'], self.row)
+
     def test_oversized_delivered_receipt_never_acknowledges(self):
         self.refusal('CRIT queued ap3-sync fenced runtime result unreadable: repair record exceeds byte limit',
-                     lambda: self.deliver(b' ' * (64 * 1024 + 1)))
+                     lambda: self.deliver(b' ' * 1048577))
+
+    def test_large_producer_receipt_is_accepted_and_acknowledged(self):
+        import base64
+        import hashlib
+        import state_generation as generation
+        import sync_result
+
+        values = {f'guidance-large-receipt-{index:03d}-' + 'x' * 48 + '.md': b'content'
+                  for index in range(250)}
+        files = {name: dict(data=base64.b64encode(raw).decode(),
+                            sha256=hashlib.sha256(raw).hexdigest())
+                 for name, raw in values.items()}
+        incoming = dict(version=1, files=files, revision=generation.revision(files))
+        baseline = generation.snapshot(self.state)
+        generation.install(self.state, incoming, baseline)
+        observed = time.time()
+        with patch.object(sync_result.time, 'time', return_value=observed):
+            producer_row = sync_result._publish_locked(self.state, 'ok', self.identity)
+        raw = (self.state / 'sync-result.json').read_bytes()
+        self.assertEqual(len(raw), 75868)
+        self.assertGreater(len(raw), 65536)
+        self.row = producer_row
+        self.output.write_text('SYNC-RESULT: ' + json.dumps(producer_row) + '\n')
+        self.assertEqual(self.call(), producer_row)
+        self.assertFalse(self.required.exists())
+        self.assertEqual(json.loads(self.queue_record.read_text())['result'], producer_row)
 
     def test_symlinked_delivered_receipt_never_acknowledges(self):
         path = self.state / 'sync-result.json'

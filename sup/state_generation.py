@@ -18,7 +18,7 @@ if __name__ == '__main__':
 import base64,fcntl,hashlib,json,math,os,re,stat,subprocess,sys,tempfile,uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from state_generation_parts import policy as _state_policy
+from state_generation_parts import policy as _state_policy, custody as _state_custody
 
 EXCLUDED={'load-level','watchdog','.last-clean','.last-deep-clean','host-capacity','claims','priority-queue','dedicated-queue','merged','current','main-baseline.json','sknana-log.txt','gh-status.txt','sync-result.json','state-generation.json'}
 EXCLUDED.update({'claim-outcomes.sqlite3','claim-outcomes.sqlite3-journal',
@@ -74,62 +74,7 @@ def retained_owner_hold(state,pr,files):
                 central_hashes=central,worker_hashes=worker)
 
 def custody(state,files,host):
-    """Observation only: never transfer or retire another host's claim markers."""
-    result={}
-    for pr in {evidence_pr(n) for n in files}-{None}:
-        row={};claim=state/('claimlock-'+pr)
-        try:
-            if claim.is_symlink():raise ValueError('symlink claim')
-            paths=[claim/n for n in ('holder','identity.json','generation')]
-            if any(p.is_symlink() for p in paths):raise ValueError('symlink claim metadata')
-            owner,pid=paths[0].read_text().split();identity=json.loads(paths[1].read_text())
-            generation=paths[2].read_text().strip()
-            if owner not in ('khalidWorks','sknana') or type(identity['pid']) is not int or identity['pid']!=int(pid) or int(pid)<=0 or not identity['boot'] or type(identity['created']) not in (int,float) or not math.isfinite(identity['created']) or identity['created']<=0 or not re.fullmatch('[0-9a-f]{32}',generation):raise ValueError('invalid claim')
-            working=state/('working-'+pr)
-            if working.is_symlink():raise ValueError('symlink working marker')
-            if working.exists():
-                value=json.loads(working.read_text())
-                if value!=int(pid) and value!=identity:raise ValueError('working owner differs')
-            row['claim']=dict(host=owner,identity=identity,generation=generation,since=paths[2].stat().st_mtime)
-        except (OSError,ValueError,KeyError,TypeError):pass
-        try:
-            name,side=evidence_names(pr);sealed=json.loads(base64.b64decode(files[side]['data'],validate=True))
-            run=sealed['run']
-            if not isinstance(run,str) or not re.fullmatch(r'prep[0-9]+\.[A-Za-z0-9]+',run):raise ValueError('invalid run')
-            root=state.parent/'baloot-runs'/run;receipt=root/'gate-run.json'
-            if root.parent.is_symlink() or root.is_symlink() or receipt.is_symlink():raise ValueError('symlink run receipt')
-            gate=json.loads(receipt.read_text())
-            if not isinstance(gate,dict) or gate.get('complete') is not True or gate.get('head')!=sealed['head']:raise ValueError('unbound run receipt')
-            row['producer']=dict(host=host,run=run,head=gate['head'],completed=receipt.stat().st_mtime)
-        except (OSError,ValueError,KeyError,TypeError):pass
-        # Task leases can further narrow a claim to an exact producing attempt.
-        row['hold_blocked']=any(p.exists() or p.is_symlink() for p in
-                                (claim/'holder',state/('working-'+pr)))
-        # An explicit central owner hold is the only automatic landing exception.
-        # Pin both versions on first observation; later edits never renew it.
-        hold=checked_member(state,state/('ESCALATE-'+pr+'.owner-hold'),'owner hold')
-        if hold.is_file() and hold.read_bytes().strip():
-            row['owner_hold']=sha(hold.read_bytes())
-        alert=checked_member(state,state/('ALERTS-state-evidence-'+pr+'.json'),'evidence alert')
-        if alert.is_file():
-            pinned=json.loads(alert.read_text()).get('expected_quarantine')
-            if pinned is not None:row['expected_quarantine']=pinned
-        if host=='khalidWorks' and not row.get('owner_hold'):
-            retained=retained_owner_hold(state,pr,files)
-            if retained:
-                row['owner_hold']=retained['hold_sha256']
-                row.setdefault('expected_quarantine',retained)
-        row['leases']=[]
-        for path in sorted((state/'task-leases').glob('*.json')):
-            try:
-                if path.is_symlink():raise ValueError('symlink lease')
-                lease=json.loads(path.read_text())
-                if not isinstance(lease,dict):raise ValueError('invalid lease')
-                if str(lease.get('pr'))==pr and lease.get('phase') not in ('released','recovered'):
-                    row['leases'].append({k:lease.get(k) for k in ('host','run','identity','generation','phase')})
-            except (OSError,ValueError,TypeError):row['leases'].append({'invalid':True})
-        result[pr]=row
-    return result
+    return _state_custody.custody(globals(), state, files, host)
 def current_heads(local,remote):
     heads={}
     for pr in {evidence_pr(n) for n in local['files']|remote['files']}-{None}:

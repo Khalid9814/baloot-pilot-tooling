@@ -478,6 +478,7 @@ class StateGenerationPartsCompat(unittest.TestCase):
             root = Path(temp)
             files = {'state_generation.py': b'entry',
                      'state_generation_parts/__init__.py': b'init',
+                     'state_generation_parts/custody.py': b'custody',
                      'state_generation_parts/policy.py': b'policy'}
             (root / 'state_generation_parts').mkdir()
             for name, data in files.items():
@@ -512,6 +513,7 @@ class StateGenerationPartsCompat(unittest.TestCase):
             package.mkdir()
             (root / 'state_generation.py').write_bytes(b'entry')
             (package / '__init__.py').write_bytes(b'init')
+            (package / 'custody.py').write_bytes(b'custody')
             policy = package / 'policy.py'
             policy.write_bytes(b'policy')
             original_file = sg.__file__

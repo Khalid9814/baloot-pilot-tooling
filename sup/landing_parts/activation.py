@@ -140,8 +140,7 @@ def wait_sync(_module_context, /, deployment, identity, queue, timeout):
     """Success requires delivered worker output AND its fenced runtime receipt."""
     from decision_inventory import _unique_json_object
     from repair_lifecycle.records import read
-    from sync_result import success
-    SYNC_RESULT_LIMIT = 1024 * 1024
+    from sync_result import MAX_SYNC_JSON_BYTES, success
     required=_module_context['json'].loads((deployment/'sync-required.json').read_text())
     if required['generation']!=identity:raise ValueError('CRIT sync requirement belongs to another generation')
     generation=deployment/'generations'/identity
@@ -157,7 +156,7 @@ def wait_sync(_module_context, /, deployment, identity, queue, timeout):
                 raise ValueError('CRIT queued ap3-sync failed or mismatched: '+str(row.get('reason','invalid receipt'))+'; '+str(output))
             path=str(deployment/'runtime/baloot-state/sync-result.json')
             try:
-                raw=read(path,SYNC_RESULT_LIMIT,missing='missing')
+                raw=read(path,MAX_SYNC_JSON_BYTES,missing='missing')
             except (OSError,ValueError,RecursionError) as error:
                 if str(error)=='regular bounded repair record required: sync-result.json':
                     try:
@@ -165,7 +164,7 @@ def wait_sync(_module_context, /, deployment, identity, queue, timeout):
                     except OSError:
                         info=None
                     if (info is not None and _module_context['stat'].S_ISREG(info.st_mode) and
-                            info.st_size>SYNC_RESULT_LIMIT):
+                            info.st_size>MAX_SYNC_JSON_BYTES):
                         error=ValueError('repair record exceeds byte limit')
                 raise ValueError('CRIT queued ap3-sync fenced runtime result unreadable: '+str(error)) from error
             if raw=='missing':

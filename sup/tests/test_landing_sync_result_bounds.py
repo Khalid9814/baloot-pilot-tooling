@@ -53,11 +53,13 @@ class LandingSyncResultBounds(unittest.TestCase):
 
     def test_valid_delivery_acknowledges_after_snapshot_matches(self):
         import repair_lifecycle.records as records
+        import sync_result
 
         self.deliver(json.dumps(self.row).encode())
         with patch.object(records, 'read', wraps=records.read) as bounded_read:
             self.assertEqual(self.call(), self.row)
         self.assertEqual(bounded_read.call_count, 1)
+        self.assertEqual(bounded_read.call_args.args[1], sync_result.MAX_SYNC_JSON_BYTES)
         self.assertFalse(self.required.exists())
         saved = json.loads(self.queue_record.read_text())
         self.assertEqual(saved['result'], self.row)
@@ -93,36 +95,72 @@ class LandingSyncResultBounds(unittest.TestCase):
         self.refusal('CRIT queued ap3-sync output differs from fenced runtime result')
 
     def test_maximum_size_delivered_receipt_is_accepted(self):
-        self.deliver(json.dumps(self.row).encode() + b' ' * (1048576 - len(json.dumps(self.row).encode())))
-        self.assertEqual((self.state / 'sync-result.json').stat().st_size, 1048576)
-        self.assertEqual(self.call(), self.row)
+        import sync_result
+
+        limit = 1024
+        encoded = json.dumps(self.row).encode()
+        self.deliver(encoded + b' ' * (limit - len(encoded)))
+        with patch.object(sync_result, 'MAX_SYNC_JSON_BYTES', limit):
+            self.assertEqual((self.state / 'sync-result.json').stat().st_size, limit)
+            self.assertEqual(self.call(), self.row)
         self.assertFalse(self.required.exists())
         self.assertEqual(json.loads(self.queue_record.read_text())['result'], self.row)
 
     def test_oversized_delivered_receipt_never_acknowledges(self):
-        self.refusal('CRIT queued ap3-sync fenced runtime result unreadable: repair record exceeds byte limit',
-                     lambda: self.deliver(b' ' * 1048577))
+        import sync_result
 
-    def test_large_producer_receipt_is_accepted_and_acknowledged(self):
+        expected = 'CRIT queued ap3-sync fenced runtime result unreadable: repair record exceeds byte limit'
+        with patch.object(sync_result, 'MAX_SYNC_JSON_BYTES', 1024):
+            self.refusal(expected, lambda: self.deliver(b' ' * 1025))
+
+    def publish_large_receipt(self, count):
         import base64
         import hashlib
         import state_generation as generation
         import sync_result
 
-        values = {f'guidance-large-receipt-{index:03d}-' + 'x' * 48 + '.md': b'content'
-                  for index in range(250)}
+        values = {f'guidance-large-receipt-{index:04d}-' + 'x' * 90 + '.md': b'content'
+                  for index in range(count)}
         files = {name: dict(data=base64.b64encode(raw).decode(),
                             sha256=hashlib.sha256(raw).hexdigest())
                  for name, raw in values.items()}
         incoming = dict(version=1, files=files, revision=generation.revision(files))
         baseline = generation.snapshot(self.state)
         generation.install(self.state, incoming, baseline)
-        observed = time.time()
-        with patch.object(sync_result.time, 'time', return_value=observed):
-            producer_row = sync_result._publish_locked(self.state, 'ok', self.identity)
+        producer_row = sync_result._publish_locked(self.state, 'ok', self.identity)
         raw = (self.state / 'sync-result.json').read_bytes()
-        self.assertEqual(len(raw), 75868)
+        return sync_result, producer_row, raw
+
+    def test_large_producer_receipt_is_accepted_and_acknowledged(self):
+        import sync_result
+
+        sync_result, producer_row, raw = self.publish_large_receipt(250)
         self.assertGreater(len(raw), 65536)
+        self.assertLess(len(raw), sync_result.MAX_SYNC_JSON_BYTES)
+        self.row = producer_row
+        self.output.write_text('SYNC-RESULT: ' + json.dumps(producer_row) + '\n')
+        self.assertEqual(self.call(), producer_row)
+        self.assertFalse(self.required.exists())
+        self.assertEqual(json.loads(self.queue_record.read_text())['result'], producer_row)
+
+    def test_realistic_producer_receipt_is_accepted_and_acknowledged(self):
+        import sync_result
+
+        sync_result, producer_row, raw = self.publish_large_receipt(1600)
+        self.assertGreater(len(raw), 600000)
+        self.assertLess(len(raw), sync_result.MAX_SYNC_JSON_BYTES)
+        self.row = producer_row
+        self.output.write_text('SYNC-RESULT: ' + json.dumps(producer_row) + '\n')
+        self.assertEqual(self.call(), producer_row)
+        self.assertFalse(self.required.exists())
+        self.assertEqual(json.loads(self.queue_record.read_text())['result'], producer_row)
+
+    def test_producer_receipt_above_one_mibibyte_is_accepted_and_acknowledged(self):
+        import sync_result
+
+        sync_result, producer_row, raw = self.publish_large_receipt(3000)
+        self.assertGreater(len(raw), 1048576)
+        self.assertLess(len(raw), sync_result.MAX_SYNC_JSON_BYTES)
         self.row = producer_row
         self.output.write_text('SYNC-RESULT: ' + json.dumps(producer_row) + '\n')
         self.assertEqual(self.call(), producer_row)

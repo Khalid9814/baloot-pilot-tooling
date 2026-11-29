@@ -418,15 +418,19 @@ def _deliver(q,revalidate=True,repo='/home/khalid/work/baloot-platform'):
             inflight=delivery.get('inflight')
             if inflight:
                 try:
-                    receipt=Path(inflight['receipt'])
-                    parsed=json.loads(receipt.read_text()) if receipt.exists() else None
-                    if parsed is not None:
-                        if (receipt.is_symlink() or not completion_valid(delivery,parsed) or
+                    from repair_lifecycle.records import read
+                    from decision_inventory import _unique_json_object
+                    raw=read(Path(inflight['receipt']),65536,missing=None)
+                    if raw is not None:
+                        parsed=json.loads(raw.decode('utf-8'),object_pairs_hook=_unique_json_object)
+                        if (not completion_valid(delivery,parsed) or
                             parsed['attempt']!=inflight['attempt']):
                             raise ValueError('invalid or mismatched terminal wake receipt')
                         delivery['last_attempt']=inflight['attempt'];delivery.pop('inflight')
                         if parsed['status']=='success':
-                            delivery['woken']=True;delivery['completion']=parsed
+                            delivery['woken']=True
+                            delivery['completion']={key:parsed[key] for key in (
+                                'attempt','key','message_sha256','status','completed_at')}
                             alert.unlink(missing_ok=True);q.save(data);return 0
                         return _pending(q,data,delivery,'terminal notification '+parsed['status'])
                     if q.now<inflight['deadline']:

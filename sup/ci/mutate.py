@@ -1,0 +1,386 @@
+#!/usr/bin/env python3
+"""Run isolated source mutations and report whether configured tests kill them."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import errno
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+
+ROOT = Path(__file__).resolve().parents[2]
+INPUT_MAX_BYTES = 1_048_576
+MAX_MUTANTS = 256
+MAX_MODULES = 64
+MAX_TREE_BYTES = 268435456
+MAX_TREE_FILES = 20000
+CAPTURE_BYTES = 65536
+ACTIVE_CHILDREN = []
+sys.path.insert(0, str(ROOT / 'sup'))
+from repair_lifecycle import records
+
+
+class Refusal(Exception):
+    def __init__(self, message):
+        self.message = message
+
+
+def fail(message):
+    raise Refusal(message)
+
+
+def duplicate_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise Refusal('mutate: invalid input: duplicate JSON key')
+        result[key] = value
+    return result
+
+
+def read_input(path):
+    try:
+        raw = records.read(path, INPUT_MAX_BYTES)
+    except ValueError:
+        fail('mutate: input must be a regular file no larger than 1048576 bytes')
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            fail('mutate: input must be a regular file no larger than 1048576 bytes')
+        fail('mutate: cannot read input file')
+    if raw is None:
+        fail('mutate: cannot read input file')
+    try:
+        value = raw.decode('utf-8', errors='strict')
+    except UnicodeDecodeError:
+        fail('mutate: input must be UTF-8')
+    try:
+        parsed = json.loads(value, object_pairs_hook=duplicate_pairs)
+    except Refusal:
+        raise
+    except RecursionError:
+        fail('mutate: invalid input: unsupported JSON depth')
+    except json.JSONDecodeError:
+        fail('mutate: invalid input: malformed JSON')
+    if not isinstance(parsed, dict):
+        fail('mutate: invalid input: expected object root')
+    return parsed
+
+
+def has_surrogate(value):
+    return any(0xD800 <= ord(char) <= 0xDFFF for char in value)
+
+
+def tracked_index(root):
+    completed = subprocess.run(
+        ['git', '-C', str(root), 'ls-files', '-s', '-z'],
+        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    result = {}
+    for record in completed.stdout.split(b'\0'):
+        if not record:
+            continue
+        head, raw_path = record.split(b'\t', 1)
+        mode = head.split()[0].decode('ascii')
+        result[raw_path.decode('utf-8')] = mode
+    return result
+
+
+def open_tracked(root, relative):
+    parts = relative.split('/')
+    descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for part in parts[:-1]:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                            dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        leaf = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                       dir_fd=descriptor)
+        try:
+            info = os.fstat(leaf)
+            if not stat.S_ISREG(info.st_mode):
+                raise OSError(errno.EINVAL, 'not a regular file')
+            data = bytearray()
+            while True:
+                chunk = os.read(leaf, 65536)
+                if not chunk:
+                    return bytes(data), stat.S_IMODE(info.st_mode)
+                data.extend(chunk)
+        finally:
+            os.close(leaf)
+    finally:
+        os.close(descriptor)
+
+
+def allowed_source(path):
+    parts = path.split('/')
+    suffix = Path(path).suffix
+    if suffix not in ('.py', '.sh') or any(not part for part in parts):
+        return False
+    if path.startswith('/') or '..' in parts or '.git' in parts or '__pycache__' in parts:
+        return False
+    if len(parts) == 1:
+        return True
+    return parts[0] == 'sup' and not path.startswith('sup/tests/')
+
+
+def validate(value, root):
+    if set(value) != {'mutations', 'tests'}:
+        fail('mutate: invalid input: expected exactly mutations and tests')
+    mutations = value['mutations']
+    modules = value['tests']
+    if not isinstance(mutations, list) or not mutations:
+        fail('mutate: invalid input: invalid mutation record')
+    if not isinstance(modules, list) or not modules:
+        fail('mutate: invalid input: invalid test module')
+    if len(mutations) > MAX_MUTANTS or len(modules) > MAX_MODULES:
+        fail('mutate: invalid input: resource limit exceeded')
+    index = tracked_index(root)
+    seen = set()
+    normalized = []
+    for item in mutations:
+        if not isinstance(item, dict) or set(item) != {'id', 'path', 'old', 'new'}:
+            fail('mutate: invalid input: invalid mutation record')
+        identifier, path, old, new = (item[key] for key in ('id', 'path', 'old', 'new'))
+        if any(not isinstance(part, str) or has_surrogate(part)
+               for part in (identifier, path, old, new)) or not old or not new:
+            fail('mutate: invalid input: invalid mutation record')
+        if re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}', identifier) is None:
+            fail('mutate: invalid input: invalid mutation record')
+        if identifier in seen:
+            fail('mutate: invalid input: duplicate mutation id')
+        seen.add(identifier)
+        if not allowed_source(path) or path not in index or index[path] not in ('100644', '100755'):
+            fail('mutate: invalid input: invalid mutation record')
+        try:
+            source, mode = open_tracked(root, path)
+        except OSError:
+            fail('mutate: invalid input: invalid mutation record')
+        try:
+            source.decode('utf-8', errors='strict')
+        except UnicodeDecodeError:
+            normalized.append((identifier, path, old, new, source, mode, 'invalid-utf8'))
+        else:
+            normalized.append((identifier, path, old, new, source, mode, None))
+    for name in modules:
+        if not isinstance(name, str) or re.fullmatch(r'sup\.tests\.test_[A-Za-z0-9_]+', name) is None:
+            fail('mutate: invalid input: invalid test module')
+        module_path = name.replace('.', '/') + '.py'
+        if module_path not in index or index[module_path] not in ('100644', '100755'):
+            fail('mutate: invalid input: invalid test module')
+    return normalized, modules, index
+
+
+def copy_tree(root, destination, index):
+    total = 0
+    selected = []
+    for path, mode in sorted(index.items()):
+        if path.startswith(('.git/',)) or '/__pycache__/' in path or path.startswith('__pycache__/'):
+            continue
+        try:
+            data, actual_mode = open_tracked(root, path)
+        except (OSError, Refusal):
+            fail('mutate: invalid input: invalid mutation record')
+        total += len(data)
+        selected.append((path, data, actual_mode))
+        if len(selected) > MAX_TREE_FILES or total > MAX_TREE_BYTES:
+            fail('mutate: invalid input: resource limit exceeded')
+    for path, data, mode in selected:
+        target = destination / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        target.chmod(mode)
+    return selected
+
+
+def drain(stream, retained):
+    while True:
+        chunk = stream.read(8192)
+        if not chunk:
+            break
+        remaining = CAPTURE_BYTES - len(retained)
+        if remaining > 0:
+            retained.extend(chunk[:remaining])
+
+
+def child(root, modules, timeout, run_root):
+    home = run_root / 'home'
+    temp = run_root / 'tmp'
+    home.mkdir(parents=True, exist_ok=True)
+    temp.mkdir(parents=True, exist_ok=True)
+    environment = {
+        'PATH': os.environ.get('PATH', ''),
+        'LANG': os.environ.get('LANG', 'C.UTF-8'),
+        'PYTHONDONTWRITEBYTECODE': '1',
+        'HOME': str(home),
+        'TMPDIR': str(temp),
+    }
+    process = subprocess.Popen(
+        [sys.executable, '-B', '-m', 'unittest', *modules], cwd=root,
+        env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        start_new_session=True)
+    ACTIVE_CHILDREN.append(process)
+    output = [bytearray(), bytearray()]
+    readers = [threading.Thread(target=drain, args=(process.stdout, output[0])),
+               threading.Thread(target=drain, args=(process.stderr, output[1]))]
+    for reader in readers:
+        reader.start()
+    try:
+        code = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        code = None
+    except (KeyboardInterrupt, ChildTerminated):
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        raise
+    finally:
+        ACTIVE_CHILDREN.remove(process)
+        for reader in readers:
+            reader.join()
+        process.stdout.close()
+        process.stderr.close()
+    return code, tuple(bytes(item) for item in output)
+
+
+class ChildTerminated(Exception):
+    pass
+
+
+def write_mutant(destination, mutation):
+    identifier, path, old, new, original, mode, source_error = mutation
+    if source_error:
+        return 'apply-error'
+    try:
+        text = original.decode('utf-8', errors='strict')
+    except UnicodeDecodeError:
+        return 'apply-error'
+    if text.count(old) != 1:
+        return 'apply-error'
+    changed = text.replace(old, new, 1).encode('utf-8')
+    target = destination / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(changed)
+    target.chmod(mode)
+    if path.endswith('.py'):
+        check = subprocess.run([sys.executable, '-B', '-m', 'py_compile', str(target)],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if check.returncode:
+            return 'apply-error'
+        target.with_suffix('.pyc').unlink(missing_ok=True)
+    if path.endswith('.sh'):
+        check = subprocess.run(['bash', '-n', str(target)],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if check.returncode:
+            return 'apply-error'
+    return None
+
+
+def run_one(root, modules, mutation, timeout, parent):
+    with tempfile.TemporaryDirectory(prefix='mutant-', dir=parent) as name:
+        run_root = Path(name)
+        destination = run_root / 'tree'
+        destination.mkdir()
+        index = tracked_index(root)
+        copy_tree(root, destination, index)
+        error = write_mutant(destination, mutation)
+        if error:
+            return error
+        code, _ = child(destination, modules, timeout, run_root)
+        return 'killed' if code not in (0, None) else (
+            'killed-by-timeout' if code is None else 'SURVIVED')
+
+
+def baseline(root, modules, index, timeout, parent):
+    with tempfile.TemporaryDirectory(prefix='baseline-', dir=parent) as name:
+        run_root = Path(name)
+        destination = run_root / 'tree'
+        destination.mkdir()
+        copy_tree(root, destination, index)
+        code, _ = child(destination, modules, timeout, run_root)
+        return code
+
+
+class ArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise argparse.ArgumentError(None, message)
+
+
+def parser():
+    result = ArgumentParser(add_help=False, exit_on_error=False)
+    result.add_argument('input', nargs='?')
+    result.add_argument('--workers', type=int, default=2)
+    result.add_argument('--timeout', type=int, default=60)
+    return result
+
+
+def main(argv=None):
+    try:
+        args = parser().parse_args(argv)
+    except (SystemExit, argparse.ArgumentError):
+        print('mutate: invalid arguments', file=sys.stderr)
+        return 2
+    if args.input is None or not 1 <= args.workers <= 8 or not 1 <= args.timeout <= 120:
+        print('mutate: invalid arguments', file=sys.stderr)
+        return 2
+    try:
+        value = read_input(args.input)
+        mutations, modules, index = validate(value, ROOT)
+    except Refusal as error:
+        print(error.message, file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory(prefix='mutate-') as parent:
+        previous = signal.getsignal(signal.SIGTERM)
+        def terminate(signum, frame):
+            for process in tuple(ACTIVE_CHILDREN):
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            raise ChildTerminated()
+
+        signal.signal(signal.SIGTERM, terminate)
+        try:
+            try:
+                result = baseline(ROOT, modules, index, args.timeout, parent)
+            except Refusal as error:
+                print(error.message, file=sys.stderr)
+                return 2
+            except (OSError, subprocess.SubprocessError, ChildTerminated, KeyboardInterrupt):
+                result = None
+            if result != 0:
+                print('mutate: baseline failed; no mutant verdicts are valid', file=sys.stderr)
+                return 3
+
+            def execute(mutation):
+                return run_one(ROOT, modules, mutation, args.timeout, parent)
+
+            with ThreadPoolExecutor(max_workers=args.workers) as pool:
+                try:
+                    results = list(pool.map(execute, mutations))
+                except KeyboardInterrupt:
+                    for process in tuple(ACTIVE_CHILDREN):
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                    raise
+        except (KeyboardInterrupt, ChildTerminated):
+            print('mutate: baseline failed; no mutant verdicts are valid', file=sys.stderr)
+            return 3
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+    rows = ['id | result', '-- | ------']
+    rows.extend(f'{mutation[0]} | {result}' for mutation, result in zip(mutations, results))
+    print('\n'.join(rows))
+    return int(any(result not in ('killed', 'killed-by-timeout') for result in results))
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

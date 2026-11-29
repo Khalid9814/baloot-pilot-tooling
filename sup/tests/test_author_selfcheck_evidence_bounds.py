@@ -121,7 +121,8 @@ class EvidenceBounds(unittest.TestCase):
         target.write_bytes(ROW)
         self.admission.unlink()
         self.admission.symlink_to(target)
-        self.refused(self.admission, f"body assembly refused: [Errno 40] Too many levels of symbolic links: '{self.admission}'")
+        message = f"body assembly refused: [Errno 40] Too many levels of symbolic links: '{self.admission}'"
+        self.refused(self.admission, message)
         self.assertEqual(target.read_bytes(), ROW)
 
     def test_symlinked_selected_fallback_refuses_exactly(self):
@@ -130,7 +131,8 @@ class EvidenceBounds(unittest.TestCase):
         target.write_bytes(ROW)
         self.fallback.unlink()
         self.fallback.symlink_to(target)
-        self.refused(self.fallback, f"body assembly refused: [Errno 40] Too many levels of symbolic links: '{self.fallback}'")
+        message = f"body assembly refused: [Errno 40] Too many levels of symbolic links: '{self.fallback}'"
+        self.refused(self.fallback, message)
         self.assertEqual(target.read_bytes(), ROW)
 
 

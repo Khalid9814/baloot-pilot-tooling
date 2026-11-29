@@ -83,6 +83,17 @@ class LaunchReceiptBoundsTests(unittest.TestCase):
         self.receipt_path.write_bytes(json.dumps(self.receipt).encode('utf-16'))
         self.assertEqual(self._both(), (False, True))
 
+    def test_invalid_utf8_inside_a_string_is_not_accepted(self):
+        receipt = dict(self.receipt, note='MARKER')
+        raw = json.dumps(receipt).encode('utf-8').replace(b'MARKER', b'\xff')
+        self.receipt_path.write_bytes(raw)
+        self.assertEqual(self._both(), (False, True))
+
+    def test_the_same_receipt_with_valid_utf8_is_accepted(self):
+        receipt = dict(self.receipt, note='MARKER')
+        self.receipt_path.write_bytes(json.dumps(receipt).encode('utf-8'))
+        self.assertEqual(self._both(), (True, False))
+
 
 if __name__ == '__main__':
     unittest.main()

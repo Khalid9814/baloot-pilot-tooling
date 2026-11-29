@@ -15,6 +15,10 @@ out=$A/clean-runs.log
 # protects cwd, argv, open descriptors, current, baseline and locked worktrees.
 # Consumer/retirement lifetime locking is tracked separately (audit8 F255).
 timeout 900 /usr/bin/python3 "$A/sup/reap.py" orphans disk > /dev/null 2>> "$out" || exit $?
+if [ -f "$A/sup/lessons/recovery.py" ]; then
+  PYTHONPATH="$A/sup" /usr/bin/python3 -B -m lessons.recovery --nonblocking "$A/rules" \
+    /home/khalid/work/codex-tasks/sknana-cmd >> "$out" 2>&1 || exit $?
+fi
 
 # Daily deep clean (owner order 2026-11-03 «اضفه بس يحذف الملفات التابعة لعقار»): Baloot files only, once per 24h.
 # Cache entries not used for 3 days use the existing cache reader lock. Run and

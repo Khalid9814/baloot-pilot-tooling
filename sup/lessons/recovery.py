@@ -10,6 +10,7 @@
 # checked 2026-11-24 | sup/lessons/recovery.py
 """
 
+import argparse
 import errno
 import fcntl
 import hashlib
@@ -300,10 +301,30 @@ def recover_pending(rules, queue):
 def main(argv=None):
     import sys
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 2:
+    nonblocking = '--nonblocking' in args
+    positional = [arg for arg in args if arg != '--nonblocking']
+    if len(positional) != 2 or args.count('--nonblocking') > 1:
         raise SystemExit('usage: recovery.py <rules> <queue>')
+    parser = argparse.ArgumentParser(
+        prog='recovery.py',
+        usage='recovery.py <rules> <queue>',
+        description='Try journal recovery without waiting for an active writer.',
+        add_help=False,
+    )
+    parser.add_argument('--nonblocking', action='store_true', help='defer when the lesson lock is busy')
+    parser.add_argument('rules')
+    parser.add_argument('queue')
+    parsed = parser.parse_args(args)
+    positional = [parsed.rules, parsed.queue]
+    nonblocking = parsed.nonblocking
     try:
-        result = _recover_locked(args[0], args[1])
+        if nonblocking:
+            try:
+                result = recover_pending(*positional)
+            except FileNotFoundError as error:
+                raise JournalRefusal(INVALID_TRANSACTION) from error
+        else:
+            result = _recover_locked(*positional)
         if result is INSTALLER_INTENT:
             raise JournalRefusal(INVALID_TRANSACTION)
         if result is True:

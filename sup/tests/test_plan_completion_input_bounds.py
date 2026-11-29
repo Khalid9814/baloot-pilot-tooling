@@ -1,7 +1,9 @@
 """Bound file-backed plans before completion evidence is constructed."""
+import errno
 import json
 import os
 import sys
+import threading
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
@@ -132,8 +134,66 @@ class PlanCompletionInputBounds(AuthorityFixture):
         target = self.f.root / 'target.tsv'
         target.write_bytes(self.valid_tsv())
         self.completion_path.symlink_to(target)
-        with self.assertRaises((ValueError, OSError)):
+        with self.assertRaises(OSError) as caught:
             self.live()
+        self.assertEqual(caught.exception.errno, errno.ELOOP)
+
+    def test_completion_cap_is_four_mebibytes_by_literal(self):
+        self.assertEqual(plan_completion.MAX_PLAN_BYTES, 4194304)
+
+    def test_cap_plus_one_unbound_completion_is_refused(self):
+        self.fallback_setup()
+        raw = self.valid_tsv()
+        self.completion_path.write_bytes(raw + b'\n' * (plan_completion.MAX_PLAN_BYTES + 1 - len(raw)))
+        self.assertEqual(self.completion_path.stat().st_size, 4194305)
+        with self.assertRaisesRegex(ValueError,
+                '^scope content-addressed input is not regular or exceeds byte budget$'):
+            self.live()
+
+    def test_dangling_symlink_completion_is_refused(self):
+        self.fallback_setup()
+        self.completion_path.symlink_to(self.f.root / 'nowhere.tsv')
+        with self.assertRaises(OSError) as caught:
+            self.live()
+        self.assertEqual(caught.exception.errno, errno.ELOOP)
+
+    def test_directory_completion_is_refused(self):
+        self.fallback_setup()
+        self.completion_path.mkdir()
+        with self.assertRaises(IsADirectoryError):
+            self.live()
+
+    def test_fifo_completion_is_refused_without_blocking(self):
+        self.fallback_setup()
+        os.mkfifo(self.completion_path)
+        errors = []
+
+        def attempt():
+            try:
+                self.live()
+            except BaseException as error:
+                errors.append(error)
+
+        worker = threading.Thread(target=attempt, daemon=True)
+        worker.start()
+        worker.join(5)
+        self.assertFalse(worker.is_alive(), 'FIFO completion read blocked')
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], ValueError)
+
+    def test_invalid_utf8_completion_is_refused(self):
+        self.fallback_setup()
+        self.completion_path.write_bytes(self.valid_tsv() + b'\xff\n')
+        with self.assertRaises(UnicodeDecodeError):
+            self.live()
+
+    def test_dict_plan_reads_unbound_completion_fallback(self):
+        self.fallback_setup()
+        self.completion_path.write_bytes(self.valid_tsv())
+        plan = dict(slices=[], ext_sources={})
+        result = plan_completion.live_completion(
+            plan, self.state, self.f.root, completions=self.completion_path)
+        self.assertEqual(result.records, [])
 
     def test_symlinked_parent_completion_is_accepted(self):
         self.fallback_setup()

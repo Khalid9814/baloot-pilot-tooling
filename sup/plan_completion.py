@@ -578,9 +578,12 @@ def live_completion(plan,state,repo,*,completions=None,context=None):
     if bound:
         text=p.file(path,missing=b'').decode()
     else:
+        from scope_production.storage import read_regular
         real=Path(os.path.realpath(path.parent))/path.name
-        try:raw=read_regular(real,MAX_PLAN_BYTES)
-        except FileNotFoundError:raw=b''
+        try:
+            raw=read_regular(real,MAX_PLAN_BYTES)
+        except FileNotFoundError:
+            raw=b''
         text=codecs.decode(raw,'utf-8')
     rows=read_records(text,identity_ids(obj,p))
     obj=apply(obj,rows,p);p.plan=obj

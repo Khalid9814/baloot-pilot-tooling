@@ -75,7 +75,13 @@ class LandingSyncResultBounds(unittest.TestCase):
     def test_generation_mismatch_preserves_sync_requirement(self):
         self.row['code_generation'] = 'c' * 64
         self.output.write_text('SYNC-RESULT: ' + json.dumps(self.row) + '\n')
+        self.deliver(json.dumps(self.row).encode())
         self.refusal('CRIT queued ap3-sync failed or mismatched: invalid receipt; ' + str(self.output))
+        self.row['code_generation'] = self.identity
+        delivered = dict(self.row, code_generation='c' * 64)
+        self.output.write_text('SYNC-RESULT: ' + json.dumps(self.row) + '\n')
+        self.deliver(json.dumps(delivered).encode())
+        self.refusal('CRIT queued ap3-sync output differs from fenced runtime result')
 
     def test_different_delivered_receipt_preserves_sync_requirement(self):
         other = dict(self.row, state_revision='c' * 64)
@@ -90,8 +96,12 @@ class LandingSyncResultBounds(unittest.TestCase):
         path = self.state / 'sync-result.json'
         expected = 'CRIT queued ap3-sync fenced runtime result unreadable: '
         expected += '[Errno 40] Too many levels of symbolic links: ' + repr(str(path))
-        self.refusal(expected,
-                     lambda: path.symlink_to(self.root / 'elsewhere'))
+        target = self.root / 'live-receipt.json'
+        target.write_bytes(json.dumps(self.row).encode())
+        path.symlink_to(target)
+        self.refusal(expected)
+        path.unlink()
+        self.refusal(expected, lambda: path.symlink_to(self.root / 'elsewhere'))
 
     def test_fifo_delivered_receipt_never_acknowledges(self):
         path = self.state / 'sync-result.json'
@@ -113,15 +123,19 @@ class LandingSyncResultBounds(unittest.TestCase):
         self.refusal('CRIT queued ap3-sync fenced runtime result unreadable: duplicate JSON key',
                      lambda: self.deliver(b'{"version":1,"version":1}'))
 
+    def test_invalid_utf8_delivered_receipt_never_acknowledges(self):
+        invalid = b'\xff'
+        decode_error = UnicodeDecodeError('utf-8', invalid, 0, 1, 'invalid start byte')
+        expected = 'CRIT queued ap3-sync fenced runtime result unreadable: ' + str(decode_error)
+        self.refusal(expected, lambda: self.deliver(invalid))
+
     def test_missing_delivered_receipt_never_acknowledges(self):
         self.refusal('CRIT queued ap3-sync fenced runtime result missing: ' + str(self.state / 'sync-result.json'))
 
     def test_changed_receipt_snapshot_never_acknowledges(self):
         path = self.state / 'sync-result.json'
         self.deliver(json.dumps(self.row).encode())
-        import decision_inventory
         import repair_lifecycle.records as records
-        import sync_result
         original = records.os.read
         original_open = records.os.open
         changed = False

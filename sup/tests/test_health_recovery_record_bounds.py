@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -100,20 +101,36 @@ class RecoveryRecordBounds(unittest.TestCase):
         self.submitted.symlink_to(self.state / 'absent')
         self.assertEqual(self.call(), CRIT)
 
-    def test_nonregular_marker_returns_exact_critical_tuple(self):
-        fifo = self.state / 'fifo'
-        os.mkfifo(fifo)
-        self.submitted.unlink(missing_ok=True)
+    def test_nonregular_marker_with_valid_content_returns_exact_critical_tuple(self):
         os.mkfifo(self.submitted)
-        self.assertEqual(self.call(), CRIT)
+        keeper = os.open(self.submitted, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, keeper)
+        writer = os.open(self.submitted, os.O_WRONLY | os.O_NONBLOCK)
+        os.write(writer, json.dumps({'submitted_at': self.now-1}, separators=(',', ':')).encode())
+        os.close(writer)
+        results = []
+        thread = threading.Thread(target=lambda: results.append(self.call()), daemon=True)
+        thread.start()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(results, [CRIT])
 
     def test_malformed_marker_returns_exact_critical_tuple(self):
         self.submitted.write_bytes(b'{')
         self.assertEqual(self.call(), CRIT)
 
-    def test_invalid_utf8_returns_exact_critical_tuple(self):
-        self.submitted.write_bytes(b'{"submitted_at":"\xff"}')
+    def utf8_marker(self, replacement):
+        value = {'submitted_at': self.now-1, 'note': 'PLACEHOLDER'}
+        raw = json.dumps(value, separators=(',', ':')).encode()
+        self.submitted.write_bytes(raw.replace(b'PLACEHOLDER', replacement))
+
+    def test_invalid_utf8_in_string_value_returns_exact_critical_tuple(self):
+        self.utf8_marker(b'\xff')
         self.assertEqual(self.call(), CRIT)
+
+    def test_same_receipt_with_valid_utf8_is_accepted(self):
+        self.utf8_marker('caf\u00e9'.encode())
+        self.assertEqual(self.call(), WARN)
 
     def test_scalar_root_returns_exact_critical_tuple(self):
         self.submitted.write_text('[]')
@@ -141,16 +158,21 @@ class RecoveryRecordBounds(unittest.TestCase):
         self.write(self.submitted, {'submitted_at': self.now-1})
         from sup.repair_lifecycle import records
         original = os.read
-        changed = False
+        changed = []
 
         def mutate(fd, size):
-            nonlocal changed
             if not changed:
-                changed = True
-                opened_size = os.fstat(fd).st_size
-                os.pwrite(fd, b' ', opened_size)
+                changed.append(True)
+                with open(self.submitted, 'ab') as writable:
+                    writable.write(b' ')
             return original(fd, size)
 
+        with patch.object(records.os, 'read', side_effect=mutate):
+            with self.assertRaisesRegex(ValueError, 'repair record changed during read'):
+                records.read(self.submitted, LIMIT_SUBMITTED)
+        self.assertEqual(len(changed), 1)
+        changed.clear()
+        self.write(self.submitted, {'submitted_at': self.now-1})
         with patch.object(records.os, 'read', side_effect=mutate):
             self.assertEqual(self.call(), CRIT)
 

@@ -154,6 +154,11 @@ class PublicationRetiredBounds(unittest.TestCase):
         self.make_special_path(self.snapshot, 'fifo')
         self.assert_retained()
 
+    def test_utf16_publication_record_keeps_claim_custody(self):
+        record = dict(host='sknana', identity=self.saved)
+        self.write_record(json.dumps(record).encode('utf-16'))
+        self.assert_retained()
+
     def test_utf16_snapshot_keeps_claim_custody(self):
         self.write_snapshot(json.dumps(self.snapshot_doc).encode('utf-16'))
         self.assert_retained()

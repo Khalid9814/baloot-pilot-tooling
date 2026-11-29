@@ -38,7 +38,9 @@ def session_ran(path, offset, code):
         runs = re.findall(r'^ISOLATION mode=(shadow|enforce|prove) run=(\S+) evidence=(\S+)$', text, re.M)
         if runs and runs[0][0] in ('enforce', 'prove'):
             mode, run, directory = runs[0]
-            receipt = json.loads((Path(directory) / 'receipt.json').read_text())
+            from isolation_audit import _read_path
+            data = _read_path(Path(directory) / 'receipt.json')
+            receipt = json.loads(data.decode('utf-8'))
             return (receipt.get('mode') == mode and receipt.get('run_id') == run and
                     receipt.get('launcher_complete') is True and receipt.get('exit_code') == code)
         return re.search(r'^session id: \S+', text, re.M) is not None
@@ -50,17 +52,19 @@ def launch_failed(path, offset, code):
     if code == 0:
         return False
     try:
-        text=_read_segment(path, offset)
+        text = _read_segment(path, offset)
         if text is None:
             return True
-        runs=re.findall(r'^ISOLATION mode=(shadow|enforce|prove) run=(\S+) evidence=(\S+)$',text,re.M)
-        if runs and runs[0][0] in ('enforce','prove'):
-            mode,run,directory=runs[0]
-            receipt=json.loads((Path(directory)/'receipt.json').read_text())
-            return not (receipt.get('mode')==mode and receipt.get('run_id')==run and
-                        receipt.get('launcher_complete') is True and receipt.get('exit_code')==code)
+        runs = re.findall(r'^ISOLATION mode=(shadow|enforce|prove) run=(\S+) evidence=(\S+)$', text, re.M)
+        if runs and runs[0][0] in ('enforce', 'prove'):
+            mode, run, directory = runs[0]
+            from isolation_audit import _read_path
+            data = _read_path(Path(directory) / 'receipt.json')
+            receipt = json.loads(data.decode('utf-8'))
+            return not (receipt.get('mode') == mode and receipt.get('run_id') == run and
+                        receipt.get('launcher_complete') is True and receipt.get('exit_code') == code)
         return re.search(r'^session id: \S+',text,re.M) is None
-    except (OSError,ValueError,TypeError):
+    except (OSError, ValueError, TypeError):
         return True
 
 if __name__=='__main__':

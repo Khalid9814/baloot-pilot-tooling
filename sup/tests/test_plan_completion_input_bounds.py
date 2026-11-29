@@ -102,3 +102,79 @@ class PlanCompletionInputBounds(AuthorityFixture):
         self.assertEqual(observed, [original])
         self.assertEqual(hashed, [original])
         self.assertEqual(sha(observed[0]), sha(original))
+
+    def fallback_setup(self):
+        self.transport()
+        self.plan_path = self.f.root / 'fallback-plan.json'
+        self.plan_path.write_text(json.dumps(dict(slices=[], ext_sources={})))
+        self.completion_path = self.f.root / 'fallback.tsv'
+
+    def valid_tsv(self):
+        from plan_records import COLUMNS
+        return ('\t'.join(COLUMNS) + '\n').encode()
+
+    def test_exact_cap_unbound_completion_is_accepted(self):
+        self.fallback_setup()
+        raw = self.valid_tsv()
+        self.completion_path.write_bytes(raw + b'\n' * (plan_completion.MAX_PLAN_BYTES - len(raw)))
+        self.assertEqual(self.live().records, [])
+
+    def test_oversized_unbound_completion_refuses_before_decode(self):
+        self.fallback_setup()
+        raw = self.valid_tsv() + b'\n' * plan_completion.MAX_PLAN_BYTES
+        self.completion_path.write_bytes(raw)
+        with self.assertRaisesRegex(ValueError,
+                '^scope content-addressed input is not regular or exceeds byte budget$'):
+            self.live()
+
+    def test_symlink_leaf_completion_is_refused(self):
+        self.fallback_setup()
+        target = self.f.root / 'target.tsv'
+        target.write_bytes(self.valid_tsv())
+        self.completion_path.symlink_to(target)
+        with self.assertRaises((ValueError, OSError)):
+            self.live()
+
+    def test_symlinked_parent_completion_is_accepted(self):
+        self.fallback_setup()
+        self.completion_path.write_bytes(self.valid_tsv())
+        parent = self.f.root / 'completion-parent'
+        parent.symlink_to(self.f.root, target_is_directory=True)
+        self.completion_path = parent / self.completion_path.name
+        self.assertEqual(self.live().records, [])
+
+    def test_missing_unbound_completion_is_empty(self):
+        self.fallback_setup()
+        self.assertEqual(self.live().records, [])
+
+    def test_utf16_unbound_completion_is_rejected(self):
+        self.fallback_setup()
+        self.completion_path.write_bytes(self.valid_tsv().decode().encode('utf-16'))
+        with self.assertRaises(UnicodeDecodeError):
+            self.live()
+
+    def test_provider_snapshot_completion_bytes_are_unchanged(self):
+        self.setup_measured()
+        self.transport()
+        expected = self.completion_path.read_bytes()
+        engine = self.live()
+        self.assertEqual(engine.provider.inputs[str(self.completion_path)], expected)
+
+    def test_growth_after_fstat_completion_is_refused(self):
+        self.fallback_setup()
+        self.completion_path.write_bytes(self.valid_tsv())
+        import scope_production.storage as storage
+        original = storage.os.fstat
+        calls = []
+        def grow_after_first_fstat(fd):
+            result = original(fd)
+            if result.st_size == len(self.valid_tsv()):
+                calls.append(result)
+            if len(calls) == 1:
+                with open(self.completion_path, 'ab') as stream:
+                    stream.write(b'\n')
+            return result
+        with patch.object(storage.os, 'fstat', side_effect=grow_after_first_fstat):
+            with self.assertRaisesRegex(ValueError,
+                    '^scope content-addressed input changed or exceeds byte budget$'):
+                self.live()

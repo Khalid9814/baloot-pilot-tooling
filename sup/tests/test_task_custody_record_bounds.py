@@ -369,6 +369,20 @@ class CustodyBounds(unittest.TestCase):
         self.assertFalse(result)
         self.assertEqual(task_path.read_bytes(), oversized_lease)
 
+    def test_scan_mutate_refuses_when_job_vanishes_after_observation(self):
+        lease, values, job = self.initial_job()
+        raw = job.read_bytes()
+        task_raw = (self.state / 'task-leases/B15-550.json').read_bytes()
+        job.unlink()
+        result = custody.scan_mutate(
+            self.state,
+            job,
+            raw,
+            task_raw,
+            lambda: self.fail('a vanished job must not be mutated'),
+        )
+        self.assertFalse(result)
+
     def test_scan_hold_on_oversized_snapshot_is_refused_without_aborting(self):
         lease, values, job = self.initial_job()
         original_job = job.read_bytes()

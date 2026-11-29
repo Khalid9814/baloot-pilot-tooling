@@ -22,13 +22,23 @@ def recovery_submitted(_module_context, /, state):
 def recovery_unobserved(_module_context, /, state, now):
     try:
         path, field = _module_context['recovery_start_marker'](state)
-        if path.is_symlink():
-            raise ValueError('symlinked recovery startup marker')
-        started = _module_context['json'].loads(path.read_text())[field]
+        if not path.exists() and not path.is_symlink():
+            raise ValueError('missing recovery startup marker')
+        from repair_lifecycle.records import read
+        from decision_inventory import _unique_json_object
+        limit = 64 if field == 'submitted_at' else 4 * 1024 * 1024
+        raw = read(path, limit)
+        if raw is None:
+            raise ValueError('missing recovery startup marker')
+        record = _module_context['json'].loads(raw.decode('utf-8'),
+                                               object_pairs_hook=_unique_json_object)
+        if not isinstance(record, dict):
+            raise ValueError('invalid recovery startup marker')
+        started = record[field]
         if (type(started) not in (int, float) or not 0 < started <= now or
                 not _module_context['math'].isfinite(started)):
             raise ValueError('invalid recovery startup timestamp')
         severity = 'WARN' if now-started < _module_context['RECOVERY_STARTUP_GRACE_S'] else 'CRIT'
         return severity, 'recovery not yet observed; local enforcement checks continue'
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, ImportError):
         return 'CRIT', 'recovery not yet observed; startup marker missing or unreadable; local enforcement checks continue'

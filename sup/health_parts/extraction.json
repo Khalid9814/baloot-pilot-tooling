@@ -25,7 +25,9 @@
       "original_sha256": "da98edf9444c7273f78d741ca190018f4a71e2a0c5c74e45c14dbbef72afd309",
       "header": "def recovery_unobserved(state, now):\n",
       "body_sha256": "d9cbc5f4616b033c52f84742d0fe7f7d900ffbf63df6e7d33b595ef70cf5a18e",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "818d40080f6360f8b5d7a721f271091ca0148dc9f65198bda94283d6d72af5cb",
+      "behavior_reason": "B15-153: capture the selected recovery marker as a bounded regular-file snapshot and validate its timestamp before health severity."
     },
     {
       "name": "observation_deadline",

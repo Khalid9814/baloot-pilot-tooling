@@ -229,7 +229,8 @@ class OwnerManifestBounds(unittest.TestCase):
             raw = capture(path)
             if Path(path) == self.manifest and not changed:
                 captured_digest.append(hashlib.sha256(raw).hexdigest())
-                self.manifest.write_bytes(raw+b' ')
+                changed_manifest = dict(json.loads(raw), slice_id='S2')
+                self.manifest.write_bytes(json.dumps(changed_manifest).encode())
                 changed = True
             return raw
         try:
@@ -262,15 +263,39 @@ class OwnerManifestBounds(unittest.TestCase):
             ap.debate.verify_audit(self.root, 'S1', self.h.p.base, self.scope(), None, self.h.p.owner)
         self.assertEqual(str(raised.exception), 'packet agreement: missing receipt')
         self.manifest.write_bytes(saved)
-        with unittest.mock.patch.object(ap.debate.os, 'open', side_effect=OSError(errno.EACCES, 'denied')):
+        real_open = os.open
+        manifest_opens = []
+        def deny_manifest_only(path, *args, **kwargs):
+            if Path(path) == self.manifest:
+                manifest_opens.append(path)
+                raise OSError(errno.EACCES, 'denied')
+            return real_open(path, *args, **kwargs)
+        with unittest.mock.patch.object(ap.debate.os, 'open', side_effect=deny_manifest_only):
             with self.assertRaises(ValueError) as raised:
                 ap.debate.verify_audit(self.root, 'S1', self.h.p.base, self.scope(), None, self.h.p.owner)
+        self.assertEqual(len(manifest_opens), 1)
         self.assertEqual(str(raised.exception), 'packet agreement: receipt could not be read safely')
         self.manifest.write_bytes(b'[]')
         with self.assertRaises(ValueError) as raised:
             ap.debate.verify_audit(self.root, 'S1', self.h.p.base, self.scope(), None, self.h.p.owner)
         self.assertEqual(str(raised.exception), 'packet agreement: malformed receipt')
         self.manifest.write_bytes(saved)
+
+    def test_owner_manifest_decodes_strict_utf8(self):
+        saved = self.manifest.read_bytes()
+        template = json.dumps(dict(json.loads(saved), slice_id='SPLACEHOLDER')).encode()
+        invalid = template.replace(b'PLACEHOLDER', b'\xff')
+        valid = template.replace(b'PLACEHOLDER', 'é'.encode())
+        self.assertEqual(ap.debate.parse_receipt(valid)['slice_id'], 'Sé')
+        self.manifest.write_bytes(invalid)
+        try:
+            with self.assertRaises(ValueError) as raised:
+                ap.debate.verify_audit(self.root, 'S1', self.h.p.base, self.scope(), None, self.h.p.owner)
+            self.assertEqual(str(raised.exception), 'packet agreement: malformed receipt')
+            self.manifest.write_bytes(saved)
+            ap.debate.verify_audit(self.root, 'S1', self.h.p.base, self.scope(), None, self.h.p.owner)
+        finally:
+            self.manifest.write_bytes(saved)
 
 
 if __name__ == '__main__':

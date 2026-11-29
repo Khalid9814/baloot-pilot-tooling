@@ -69,6 +69,8 @@ class IsolationPolicyInputBounds(unittest.TestCase):
             destination = source / path.relative_to(SUP)
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, destination)
+        for name in ('executable_evidence.py', 'git_worktree_guard.py'):
+            shutil.copy2(SUP / name, source / name)
         return repo, home, source
 
     def _configuration(self, repo, home, source):

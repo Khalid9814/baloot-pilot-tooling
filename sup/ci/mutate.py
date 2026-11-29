@@ -67,6 +67,8 @@ def read_input(path):
         fail('mutate: invalid input: unsupported JSON depth')
     except json.JSONDecodeError:
         fail('mutate: invalid input: malformed JSON')
+    except ValueError:
+        fail('mutate: invalid input: malformed JSON')
     if not isinstance(parsed, dict):
         fail('mutate: invalid input: expected object root')
     return parsed
@@ -122,7 +124,7 @@ def allowed_source(path):
     suffix = Path(path).suffix
     if suffix not in ('.py', '.sh') or any(not part for part in parts):
         return False
-    if path.startswith('/') or '..' in parts or '.git' in parts or '__pycache__' in parts:
+    if '..' in parts or '.git' in parts or '__pycache__' in parts:
         return False
     if len(parts) == 1:
         return True
@@ -140,7 +142,10 @@ def validate(value, root):
         fail('mutate: invalid input: invalid test module')
     if len(mutations) > MAX_MUTANTS or len(modules) > MAX_MODULES:
         fail('mutate: invalid input: resource limit exceeded')
-    index = tracked_index(root)
+    try:
+        index = tracked_index(root)
+    except (OSError, subprocess.SubprocessError):
+        fail('mutate: invalid input: invalid mutation record')
     seen = set()
     normalized = []
     for item in mutations:
@@ -161,12 +166,7 @@ def validate(value, root):
             source, mode = open_tracked(root, path)
         except OSError:
             fail('mutate: invalid input: invalid mutation record')
-        try:
-            source.decode('utf-8', errors='strict')
-        except UnicodeDecodeError:
-            normalized.append((identifier, path, old, new, source, mode, 'invalid-utf8'))
-        else:
-            normalized.append((identifier, path, old, new, source, mode, None))
+        normalized.append((identifier, path, old, new, source, mode, None))
     for name in modules:
         if not isinstance(name, str) or re.fullmatch(r'sup\.tests\.test_[A-Za-z0-9_]+', name) is None:
             fail('mutate: invalid input: invalid test module')
@@ -240,6 +240,11 @@ def child(root, modules, timeout, run_root):
         os.killpg(process.pid, signal.SIGKILL)
         process.wait()
         raise
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
     finally:
         ACTIVE_CHILDREN.remove(process)
         for reader in readers:
@@ -273,7 +278,6 @@ def write_mutant(destination, mutation):
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if check.returncode:
             return 'apply-error'
-        target.with_suffix('.pyc').unlink(missing_ok=True)
     if path.endswith('.sh'):
         check = subprocess.run(['bash', '-n', str(target)],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)

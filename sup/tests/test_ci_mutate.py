@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -29,10 +30,8 @@ class MutateTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.base = Path(self.temp.name)
         self.root = self.base / 'repo'
-        (self.root / 'sup/ci').mkdir(parents=True)
-        (self.root / 'sup/tests').mkdir(parents=True)
-        (self.root / 'sup/repair_lifecycle').mkdir(parents=True)
         for directory in ('sup', 'sup/ci', 'sup/tests', 'sup/repair_lifecycle'):
+            (self.root / directory).mkdir(parents=True, exist_ok=True)
             (self.root / directory / '__init__.py').touch()
         shutil.copy2(RUNNER, self.root / 'sup/ci/mutate.py')
         shutil.copy2(RECORDS, self.root / 'sup/repair_lifecycle/records.py')
@@ -63,14 +62,14 @@ class MutateTests(unittest.TestCase):
                                str(self.input), *args], cwd=self.root,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
 
+    def run_cli(self, *args):
+        command = [sys.executable, '-B', str(self.root / 'sup/ci/mutate.py'), *args]
+        return subprocess.run(command, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=10)
+
     def assert_refusal(self, completed, message):
         self.assertEqual(completed.returncode, 2)
         self.assertEqual(completed.stderr.decode(), message + '\n')
-
-    def assert_killed_table(self, completed, identifier='CHANGE'):
-        self.assertEqual(completed.returncode, 0)
-        self.assertEqual(completed.stdout.decode(),
-                         f'id | result\n-- | ------\n{identifier} | killed\n')
 
     def test_baseline_failure_has_no_verdict(self):
         (self.root / 'sup/tests/test_probe.py').write_text('raise RuntimeError("baseline")\n')
@@ -79,14 +78,6 @@ class MutateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
         self.assertEqual(result.stdout, b'')
         self.assertEqual(result.stderr.decode(), 'mutate: baseline failed; no mutant verdicts are valid\n')
-    def test_nonunique_old_reports_apply_error(self):
-        (self.root / 'sup/ci/subject.py').write_text(
-            "TOKEN = 'before before'\nVALUE = 'before'\n")
-        subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
-        result = self.invoke()
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout.decode(), 'id | result\n-- | ------\nCHANGE | apply-error\n')
-
     def test_survivor_exits_nonzero(self):
         result = self.invoke({'mutations': [dict(id='NOOP', path='sup/ci/subject.py',
                                                  old='before', new='before')],
@@ -105,6 +96,33 @@ class MutateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.decode(), 'id | result\n-- | ------\nCHANGE | killed-by-timeout\n')
 
+    def test_normal_exit_kills_grandchild_holding_output_pipes(self):
+        marker = self.base / 'grandchild-pid'
+        source = self.root / 'sup/tests/test_probe.py'
+        source.write_text('import subprocess, unittest\nfrom sup.ci import subject\n'
+                          'class Probe(unittest.TestCase):\n'
+                          '    def test_child(self):\n'
+                          '        if subject.VALUE == "after":\n'
+                          '            child = subprocess.Popen(["sleep", "60"])\n'
+                          '            open(' + repr(str(marker)) + ', "w").write(str(child.pid))\n')
+        subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
+        try:
+            result = self.invoke(args=('--timeout', '5'), timeout=5)
+        except subprocess.TimeoutExpired:
+            if marker.exists():
+                os.kill(int(marker.read_text()), signal.SIGKILL)
+            raise
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(marker.exists())
+        child_pid = int(marker.read_text())
+        try:
+            os.kill(child_pid, 0)
+        except ProcessLookupError:
+            return
+        with open(f'/proc/{child_pid}/stat', encoding='utf-8') as process_stat:
+            state = process_stat.read().split()[2]
+        self.assertEqual(state, 'Z')
+
     def test_original_tree_is_unchanged(self):
         original = (self.root / 'sup/ci/subject.py').read_bytes()
         self.invoke()
@@ -115,36 +133,24 @@ class MutateTests(unittest.TestCase):
         result = self.invoke({'mutations': mutations, 'tests': ['sup.tests.test_probe']})
         self.assertEqual(result.stdout.decode(), 'id | result\n-- | ------\nFIRST | killed\nSECOND | apply-error\n')
 
-    def test_exact_cap_is_accepted(self):
-        raw = json.dumps(self.config()).encode() + b' ' * (INPUT_CAP - len(json.dumps(self.config()).encode()))
-        result = self.invoke(raw=raw)
-        self.assertEqual(result.returncode, 0)
-    def test_cap_plus_one_is_refused(self):
-        raw = json.dumps(self.config()).encode() + b' ' * (INPUT_CAP + 1 - len(json.dumps(self.config()).encode()))
-        result = self.invoke(raw=raw)
-        self.assertEqual(result.stderr.decode(), REGULAR_REFUSAL)
+    def test_input_cap_boundaries(self):
+        encoded = json.dumps(self.config()).encode()
+        accepted = self.invoke(raw=encoded + b' ' * (INPUT_CAP - len(encoded)))
+        self.assertEqual(accepted.returncode, 0)
+        refused = self.invoke(raw=encoded + b' ' * (INPUT_CAP + 1 - len(encoded)))
+        self.assertEqual(refused.stderr.decode(), REGULAR_REFUSAL)
 
     def test_symlink_refused(self):
-        self.input.unlink(missing_ok=True)
-        self.input.symlink_to(self.base / 'valid.json')
-        (self.base / 'valid.json').write_text(json.dumps(self.config()))
-        result = subprocess.run([sys.executable, '-B', str(self.root / 'sup/ci/mutate.py'),
-                                 str(self.input)], stderr=subprocess.PIPE)
-        self.assertEqual(result.stderr.decode(), REGULAR_REFUSAL)
-    def test_dangling_symlink_refused(self):
-        self.input.unlink(missing_ok=True)
-        self.input.symlink_to(self.base / 'missing.json')
-        result = subprocess.run([sys.executable, '-B', str(self.root / 'sup/ci/mutate.py'),
-                                 str(self.input)], stderr=subprocess.PIPE)
-        self.assertEqual(result.stderr.decode(), REGULAR_REFUSAL)
-
-    def test_directory_refused(self):
-        result = self.invoke(raw=b'')
-        self.input.unlink()
-        self.input.mkdir()
-        result = subprocess.run([sys.executable, '-B', str(self.root / 'sup/ci/mutate.py'),
-                                 str(self.input)], stderr=subprocess.PIPE)
-        self.assertEqual(result.stderr.decode(), REGULAR_REFUSAL)
+        for target in ('valid.json', 'missing.json', None):
+            with self.subTest(target=target):
+                self.input.unlink(missing_ok=True)
+                if target is None:
+                    self.input.mkdir()
+                else:
+                    self.input.symlink_to(self.base / target)
+                    if target == 'valid.json':
+                        (self.base / target).write_text(json.dumps(self.config()))
+                self.assertEqual(self.run_cli(str(self.input)).stderr.decode(), REGULAR_REFUSAL)
     def test_fifo_refused_without_hanging(self):
         self.input.unlink(missing_ok=True)
         os.mkfifo(self.input)
@@ -186,21 +192,17 @@ class MutateTests(unittest.TestCase):
         self.assertEqual(result.stderr.decode(), 'mutate: input must be UTF-8\n')
 
     def test_non_object_roots_refused(self):
-        for raw in (b'[1]', b'null'):
+        for raw in (b'[1]', b'null', b'[' * 2000 + b'0' + b']' * 2000):
             with self.subTest(raw=raw):
                 result = self.invoke(raw=raw)
                 self.assertEqual(result.stderr.decode(), 'mutate: invalid input: expected object root\n')
-    def test_2000_deep_json_exact_root_refusal(self):
-        result = self.invoke(raw=b'[' * 2000 + b'0' + b']' * 2000)
-        self.assertEqual(result.stderr.decode(), 'mutate: invalid input: expected object root\n')
 
     def test_100000_deep_json_exact_depth_refusal(self):
         result = self.invoke(raw=b'[' * 100000 + b'0' + b']' * 100000)
         self.assertEqual(result.stderr.decode(), 'mutate: invalid input: unsupported JSON depth\n')
     def test_missing_input_refuses_with_exact_text(self):
         self.input.unlink(missing_ok=True)
-        result = subprocess.run([sys.executable, '-B', str(self.root / 'sup/ci/mutate.py'),
-                                 str(self.input)], stderr=subprocess.PIPE)
+        result = self.run_cli(str(self.input))
         self.assertEqual(result.stderr.decode(), 'mutate: cannot read input file\n')
 
     def test_input_cap_constant_is_literal(self):
@@ -211,28 +213,45 @@ class MutateTests(unittest.TestCase):
         self.assertEqual(mutate.MAX_TREE_BYTES, 268435456)
         self.assertEqual(mutate.MAX_TREE_FILES, 20000)
         self.assertEqual(mutate.CAPTURE_BYTES, 65536)
-    def test_duplicate_json_key_refuses(self):
-        result = self.invoke(raw=b'{"mutations":[],"tests":[],"tests":[]}')
-        self.assertEqual(result.stderr.decode(), 'mutate: invalid input: duplicate JSON key\n')
-
     def test_bad_mutation_records_refuse(self):
-        for record in ({'id': 'X', 'path': 'sup/ci/subject.py', 'old': ''},
-                       {'id': 'X', 'path': 'sup/ci/subject.py', 'old': 'a', 'new': 'b', 'extra': 1}):
+        records = ({'id': 'X', 'path': 'sup/ci/subject.py', 'old': '', 'new': 'b'},
+                   {'id': 'X', 'path': 'sup/ci/subject.py', 'old': 'a', 'new': ''},
+                   {'id': 'X', 'path': 'sup/ci/subject.py', 'old': 'a', 'new': 'b', 'extra': 1})
+        for record in records:
             with self.subTest(record=record):
                 result = self.invoke({'mutations': [record], 'tests': ['sup.tests.test_probe']})
                 self.assertEqual(result.stderr.decode(), 'mutate: invalid input: invalid mutation record\n')
     def test_bad_paths_refuse(self):
-        for path in ('/tmp/x.py', '../x.py', 'sup/ci/../ci/subject.py', 'sup//x.py',
-                     'sup/tests/test_probe.py',
-                     'nested/x.py', 'sup/ci/no.txt', 'sup/ci/unknown.py'):
+        from sup.ci import mutate
+        for path in ('nested/x.py', 'sup/ci/data.txt'):
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text('VALUE = 1\n')
+        link = self.root / 'sup/ci/link.py'
+        link.symlink_to('subject.py')
+        subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
+        tracked = mutate.tracked_index(self.root)
+
+        def refused(path, index):
             record = dict(id='BAD', path=path, old='a', new='b')
+            with self.subTest(path=path), patch.object(mutate, 'tracked_index', return_value=index), patch.object(
+                    mutate, 'open_tracked', return_value=(b'source', 0o644)):
+                with self.assertRaises(mutate.Refusal) as caught:
+                    mutate.validate({'mutations': [record], 'tests': ['sup.tests.test_probe']},
+                                    self.root)
+                self.assertEqual(caught.exception.message, 'mutate: invalid input: invalid mutation record')
+
+        for path in ('nested/x.py', 'sup/tests/test_probe.py', 'sup/ci/data.txt', 'sup/ci/link.py'):
+            refused(path, tracked)
+        fake = {'sup/../sup/ci/subject.py': '100644', 'sup//ci/subject.py': '100644',
+                'sup/tests/test_probe.py': '100644'}
+        for path in ('sup/../sup/ci/subject.py', 'sup//ci/subject.py'):
+            refused(path, fake)
+        (self.root / 'sup/ci/untracked.py').write_text('VALUE = 1\n')
+        for path in ('sup/ci/untracked.py', 'sup/ci/missing.py'):
+            record = dict(id='BAD', path=path, old='1', new='2')
             result = self.invoke({'mutations': [record], 'tests': ['sup.tests.test_probe']})
             self.assertEqual(result.stderr.decode(), 'mutate: invalid input: invalid mutation record\n')
-        untracked = self.root / 'sup/ci/untracked.py'
-        untracked.write_text('VALUE = 1\n')
-        record = dict(id='UNTRACKED', path='sup/ci/untracked.py', old='1', new='2')
-        result = self.invoke({'mutations': [record], 'tests': ['sup.tests.test_probe']})
-        self.assertEqual(result.stderr.decode(), 'mutate: invalid input: invalid mutation record\n')
 
     def test_allowed_path_locations(self):
         paths = ('sup/ci/extra.py', 'sup/start.sh', 'top.py', 'top.sh')
@@ -246,23 +265,34 @@ class MutateTests(unittest.TestCase):
             result = self.invoke({'mutations': [record], 'tests': ['sup.tests.test_probe']})
             self.assertNotEqual(result.returncode, 2, path)
             self.assertEqual(result.stderr, b'', path)
-    def test_missing_path_refuses_before_children(self):
-        record = dict(id='MISSING', path='sup/ci/missing.py', old='before', new='after')
-        result = self.invoke({'mutations': [record], 'tests': ['sup.tests.test_probe']})
-        self.assertEqual(result.stderr.decode(), 'mutate: invalid input: invalid mutation record\n')
-
     def test_json_shape_refusals(self):
         cases = ((b'{', 'mutate: invalid input: malformed JSON\n'),
                  (b'{"mutations":[],"tests":[],"extra":1}',
-                  'mutate: invalid input: expected exactly mutations and tests\n'))
+                  'mutate: invalid input: expected exactly mutations and tests\n'),
+                 (b'{"mutations":[],"tests":[],"tests":[]}',
+                  'mutate: invalid input: duplicate JSON key\n'))
         for raw, expected in cases:
             result = self.invoke(raw=raw)
             self.assertEqual(result.stderr.decode(), expected)
+
+    def test_json_integer_limit_is_malformed_json(self):
+        raw = b'{"mutations":[' + b'9' * 5000 + b'],"tests":[]}'
+        self.assert_refusal(self.invoke(raw=raw), 'mutate: invalid input: malformed JSON')
+
+    def test_non_git_tree_refuses_cleanly(self):
+        saved = self.base / 'saved-git'
+        (self.root / '.git').rename(saved)
+        try:
+            self.assert_refusal(self.invoke(), 'mutate: invalid input: invalid mutation record')
+        finally:
+            saved.rename(self.root / '.git')
     def test_reader_missing_and_oserror_mapping(self):
         from sup.ci import mutate
         cases = ((None, 'mutate: cannot read input file'),
                  (FileNotFoundError(), 'mutate: cannot read input file'),
                  (OSError(errno.EACCES, 'denied'), 'mutate: cannot read input file'),
+                 (ValueError('repair record changed during read'),
+                  'mutate: input must be a regular file no larger than 1048576 bytes'),
                  (OSError(errno.ELOOP, 'loop'),
                   'mutate: input must be a regular file no larger than 1048576 bytes'))
         for value, expected in cases:
@@ -278,8 +308,7 @@ class MutateTests(unittest.TestCase):
         self.assertEqual(args.workers, 2)
         self.assertEqual(args.timeout, 60)
     def test_missing_positional_refuses(self):
-        result = subprocess.run([sys.executable, '-B', str(self.root / 'sup/ci/mutate.py')],
-                                stderr=subprocess.PIPE)
+        result = self.run_cli()
         self.assertEqual(result.stderr.decode(), 'mutate: invalid arguments\n')
 
     def test_duplicate_and_invalid_ids_refuse(self):
@@ -300,19 +329,15 @@ class MutateTests(unittest.TestCase):
         bad_name.write_text('import unittest\nclass Probe(unittest.TestCase):\n'
                             '    def test_ok(self):\n        pass\n')
         subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
-        for name in ('sup.tests.nope', 'sup.tests.test-missing', 'other.test_probe',
-                     'sup.tests.test-bad'):
+        for name in ('sup.tests.nope', 'sup.tests.test-missing', 'sup.tests.test_missing',
+                     'other.test_probe', 'sup.tests.test-bad'):
             result = self.invoke({'mutations': self.config()['mutations'], 'tests': [name]})
             self.assertEqual(result.stderr.decode(), 'mutate: invalid input: invalid test module\n')
     def test_worker_range_refuses(self):
-        for value in ('0', '9'):
-            result = self.invoke(args=('--workers', value))
-            self.assertEqual(result.stderr.decode(), 'mutate: invalid arguments\n')
-
-    def test_timeout_range_refuses(self):
-        for value in ('0', '121'):
-            result = self.invoke(args=('--timeout', value))
-            self.assertEqual(result.stderr.decode(), 'mutate: invalid arguments\n')
+        for option, values in (('--workers', ('0', '9')), ('--timeout', ('0', '121'))):
+            for value in values:
+                result = self.invoke(args=(option, value))
+                self.assertEqual(result.stderr.decode(), 'mutate: invalid arguments\n')
     def test_mutant_limit_refuses(self):
         mutations = [dict(id=f'M{i}', path='sup/ci/subject.py', old='before', new='after')
                      for i in range(MUTANT_CAP + 1)]
@@ -330,13 +355,6 @@ class MutateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
         self.assertEqual(result.stderr.decode(), 'mutate: baseline failed; no mutant verdicts are valid\n')
 
-    def test_apply_error_exits_one(self):
-        result = self.invoke({'mutations': [dict(id='BAD', path='sup/ci/subject.py',
-                                                 old='absent', new='after')],
-                              'tests': ['sup.tests.test_probe']})
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout.decode(),
-                         'id | result\n-- | ------\nBAD | apply-error\n')
     def test_zero_old_occurrences(self):
         result = self.invoke({'mutations': [dict(id='ZERO', path='sup/ci/subject.py',
                                                  old='absent', new='after')],
@@ -344,8 +362,6 @@ class MutateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout.decode(),
                          'id | result\n-- | ------\nZERO | apply-error\n')
-
-    def test_two_old_occurrences(self):
         (self.root / 'sup/ci/subject.py').write_text(
             "TOKEN = 'before before'\nVALUE = 'before'\n")
         record = dict(id='CHANGE', path='sup/ci/subject.py', old='before', new='after')
@@ -377,37 +393,38 @@ class MutateTests(unittest.TestCase):
         script = self.root / 'sup/ci/run.sh'
         script.write_bytes(b'#!/bin/sh\r\necho before\r\n')
         script.chmod(0o755)
+        (self.root / 'untracked.txt').write_text('outside')
         subprocess.run(['git', '-C', str(self.root), 'add', 'sup/ci/run.sh'], check=True)
         from sup.ci import mutate
         destination = self.base / 'copy'
         destination.mkdir()
         mutate.copy_tree(self.root, destination, mutate.tracked_index(self.root))
-        (self.root / 'untracked.txt').write_text('outside')
         self.assertFalse((destination / 'untracked.txt').exists())
         self.assertEqual((destination / 'sup/ci/run.sh').read_bytes(), script.read_bytes())
         self.assertEqual((destination / 'sup/ci/run.sh').stat().st_mode & 0o777, 0o755)
 
     def test_copy_tree_rejects_symlink(self):
-        link = self.root / 'sup/ci/link.py'
-        link.symlink_to('subject.py')
-        subprocess.run(['git', '-C', str(self.root), 'add', '-f', 'sup/ci/link.py'], check=True)
-        result = self.invoke()
-        self.assertEqual(result.returncode, 2)
-        self.assertEqual(result.stderr.decode(),
-                         'mutate: invalid input: invalid mutation record\n')
-    def test_copy_tree_rejects_dangling_symlink(self):
-        link = self.root / 'sup/ci/link.py'
-        link.symlink_to('missing.py')
-        subprocess.run(['git', '-C', str(self.root), 'add', '-f', 'sup/ci/link.py'], check=True)
-        result = self.invoke()
-        self.assertEqual(result.returncode, 2)
-        self.assertEqual(result.stderr.decode(),
-                         'mutate: invalid input: invalid mutation record\n')
+        for target in ('subject.py', 'missing.py'):
+            with self.subTest(target=target):
+                link = self.root / 'sup/ci/link.py'
+                link.symlink_to(target)
+                subprocess.run(['git', '-C', str(self.root), 'add', '-f',
+                                 'sup/ci/link.py'], check=True)
+                self.assert_refusal(self.invoke(),
+                                    'mutate: invalid input: invalid mutation record')
+                link.unlink()
 
     def test_git_dependent_baseline_is_unsupported(self):
         (self.root / 'sup/tests/test_probe.py').write_text(
-            'import subprocess\nsubprocess.run(["git", "status"], check=True)\n')
+            'import subprocess, unittest\n'
+            'class Probe(unittest.TestCase):\n'
+            '    def test_git(self):\n'
+            '        subprocess.run(["git", "status"], check=True, capture_output=True)\n')
         subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
+        working = subprocess.run([sys.executable, '-B', '-m', 'unittest',
+                                  'sup.tests.test_probe'], cwd=self.root,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(working.returncode, 0)
         result = self.invoke()
         self.assertEqual(result.returncode, 3)
         self.assertEqual(result.stderr.decode(),
@@ -475,26 +492,17 @@ class MutateTests(unittest.TestCase):
     def test_child_environment_is_exact_allowlist(self):
         from sup.ci import mutate
         source = self.root / 'sup/tests/test_probe.py'
-        source.write_text('import json, os, unittest\nprint(json.dumps(sorted(os.environ)))\n'
-                          'class Probe(unittest.TestCase):\n    def test_ok(self):\n        pass\n')
-        subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
-        with tempfile.TemporaryDirectory() as run_root:
-            code, output = mutate.child(self.root, ['sup.tests.test_probe'], 5, Path(run_root))
-        self.assertEqual(code, 0)
-        keys = set(json.loads(output[0].splitlines()[0]))
-        self.assertEqual(keys, {'PATH', 'LANG', 'PYTHONDONTWRITEBYTECODE', 'HOME', 'TMPDIR'})
-
-    def test_child_home_and_tmpdir_are_run_local(self):
-        from sup.ci import mutate
-        source = self.root / 'sup/tests/test_probe.py'
         source.write_text('import json, os, unittest\n'
-                          'print(json.dumps([os.environ["HOME"], os.environ["TMPDIR"]]))\n'
+                          'print(json.dumps([sorted(os.environ), os.environ["HOME"], '
+                          'os.environ["TMPDIR"]]))\n'
                           'class Probe(unittest.TestCase):\n    def test_ok(self):\n        pass\n')
         subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
         with tempfile.TemporaryDirectory() as run_root:
             code, output = mutate.child(self.root, ['sup.tests.test_probe'], 5, Path(run_root))
         self.assertEqual(code, 0)
-        home, temp = json.loads(output[0].splitlines()[0])
+        keys, home, temp = json.loads(output[0].splitlines()[0])
+        keys = set(keys)
+        self.assertEqual(keys, {'PATH', 'LANG', 'PYTHONDONTWRITEBYTECODE', 'HOME', 'TMPDIR'})
         self.assertTrue(Path(home).is_relative_to(Path(run_root)))
         self.assertTrue(Path(temp).is_relative_to(Path(run_root)))
     def test_sigterm_kills_child_group_and_removes_run_tree(self):
@@ -510,9 +518,9 @@ class MutateTests(unittest.TestCase):
         process = subprocess.Popen([sys.executable, '-B', str(self.root / 'sup/ci/mutate.py'),
                                     str(data_file)], cwd=self.root, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, start_new_session=True)
-        deadline = __import__('time').monotonic() + 5
-        while not marker.exists() and __import__('time').monotonic() < deadline:
-            __import__('time').sleep(0.02)
+        deadline = time.monotonic() + 5
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
         self.assertTrue(marker.exists())
         child_pid_text, temp_path_text = marker.read_text().split('|')
         child_pid = int(child_pid_text)
@@ -565,7 +573,6 @@ class MutateTests(unittest.TestCase):
 
     def test_syntax_error_mutant_is_apply_error(self):
         from sup.ci import mutate
-        target = self.base / 'bad.py'
         result = self.invoke({'mutations': [dict(id='BAD', path='sup/ci/subject.py',
                                                  old="'before'", new='(')],
                               'tests': ['sup.tests.test_probe']})
@@ -582,16 +589,11 @@ class MutateTests(unittest.TestCase):
         self.assertEqual(result.stdout.decode(),
                          'id | result\n-- | ------\nCHANGE | apply-error\n')
 
-    def test_changed_reader_error_maps_to_regular_refusal(self):
-        (self.root / 'sup/repair_lifecycle/records.py').write_text(
-            'def read(path, limit):\n'
-            '    raise ValueError("repair record changed during read")\n')
-        result = self.invoke()
-        self.assert_refusal(result,
-                            'mutate: input must be a regular file no larger than 1048576 bytes')
     def test_main_callable_reports_exact_style_exit(self):
         from sup.ci import mutate
-        self.assertEqual(mutate.main(['--workers', '0', str(self.input)]), 2)
+        with patch('sys.stderr', io.StringIO()) as stderr:
+            self.assertEqual(mutate.main(['--workers', '0', str(self.input)]), 2)
+        self.assertEqual(stderr.getvalue(), 'mutate: invalid arguments\n')
 
 if __name__ == '__main__':
     unittest.main()

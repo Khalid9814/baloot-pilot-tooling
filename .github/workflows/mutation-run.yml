@@ -1,0 +1,177 @@
+name: Mutation run
+
+# Owner approved opening this PR on 2026-11-29; merging it still needs the lesson 94 owner approval of the exact .github diff (sup/approve-github.sh).
+#
+# Purpose: move the mutation proof of decision 50 off khalidWorks. A supervisor starts this workflow by hand for ONE
+# exact PR head with a list of mutations; every mutation runs in its own job on a clean GitHub-hosted runner, in
+# parallel, and reports whether the focused test modules kill it.
+#
+# Trust model:
+# - workflow_dispatch loads this file from the default branch, so a PR can never edit the job that runs.
+#   Only users with write access can start it.
+# - The candidate runs exactly as in the qualification shards: read-only token, no secret, no environment, no
+#   artifact or cache that any other job consumes, and no check or status is published.
+# - Inputs reach the shell only through env variables (never through ${{ }} inside a script) and are validated
+#   first by the plan job: PR number, 40-hex head that must equal the PR's current head from the same repository,
+#   dotted sup.tests.* module names, and at most 40 mutations whose path is a sup/*.py file.
+# - Each mutation must match exactly once in its file, otherwise the job fails as apply-error (never as killed).
+#
+# Reading the result: job "baseline" must pass (tests pass on the unmutated head); a job "mutation <id>" is green
+# when the tests FAIL on the mutant (killed) and red when they pass (SURVIVED) or the mutation did not apply.
+# The step summary of each job states the verdict.
+#
+# Not covered (kept out on purpose): modules that need the provisioned bwrap/strace runtime fail their baseline and
+# are reported as such; run those through the normal hosted qualification.
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+      head:
+        description: Exact 40-hex head sha of the pull request
+        required: true
+      modules:
+        description: Space-separated dotted test modules, for example sup.tests.test_x sup.tests.test_y
+        required: true
+      mutations:
+        description: 'JSON list of {"id","path","old","new"}; "old" must occur exactly once in "path"'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-run-${{ inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    env:
+      PR: ${{ inputs.pr }}
+      HEAD: ${{ inputs.head }}
+      MODULES: ${{ inputs.modules }}
+      MUTATIONS: ${{ inputs.mutations }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Validate inputs and bind them to the pull request head
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[0-9]{1,6}$ ]]
+          [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]]
+          live=$(gh api "repos/$REPO/pulls/$PR" --jq '.head.sha + " " + .head.repo.full_name + " " + .state')
+          test "$live" = "$HEAD $REPO open"
+          python3 - <<'PY'
+          import json, os, re
+          modules = os.environ['MODULES'].split()
+          assert 1 <= len(modules) <= 20
+          for module in modules:
+              assert re.fullmatch(r'sup\.tests\.[A-Za-z0-9_]+', module), module
+          items = json.loads(os.environ['MUTATIONS'])
+          assert isinstance(items, list) and 1 <= len(items) <= 40
+          seen = set()
+          for item in items:
+              assert set(item) == {'id', 'path', 'old', 'new'}, item
+              assert re.fullmatch(r'[A-Za-z0-9_.-]{1,40}', item['id']), item['id']
+              assert item['id'] not in seen
+              seen.add(item['id'])
+              assert re.fullmatch(r'sup/[A-Za-z0-9_./-]+\.py', item['path']), item['path']
+              assert '..' not in item['path'].split('/')
+              assert isinstance(item['old'], str) and 1 <= len(item['old']) <= 2000
+              assert isinstance(item['new'], str) and len(item['new']) <= 2000
+              assert item['old'] != item['new']
+          include = [{'index': -1, 'label': 'baseline'}]
+          include += [{'index': i, 'label': 'mutation ' + item['id']} for i, item in enumerate(items)]
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('matrix=' + json.dumps({'include': include}) + '\n')
+          PY
+
+  run:
+    name: ${{ matrix.label }}
+    needs: plan
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      INDEX: ${{ matrix.index }}
+      HEAD: ${{ inputs.head }}
+      MODULES: ${{ inputs.modules }}
+      MUTATIONS: ${{ inputs.mutations }}
+    steps:
+      - name: Check out the exact candidate head
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.head }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install qualified Python series
+        id: python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12.16'
+
+      - name: Verify the checkout is the requested head
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD"
+
+      - name: Apply the mutation
+        if: ${{ matrix.index >= 0 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          item = json.loads(os.environ['MUTATIONS'])[int(os.environ['INDEX'])]
+          with open(item['path'], encoding='utf-8') as handle:
+              text = handle.read()
+          count = text.count(item['old'])
+          if count != 1:
+              raise SystemExit('apply-error: "old" occurs %d times in %s, expected exactly once' % (count, item['path']))
+          with open(item['path'], 'w', encoding='utf-8') as handle:
+              handle.write(text.replace(item['old'], item['new'], 1))
+          PY
+          git diff --stat
+
+      - name: Run the focused modules
+        shell: bash
+        run: |
+          set -uo pipefail
+          read -r -a modules <<< "$MODULES"
+          timeout --signal=TERM --kill-after=15s 15m python3 -B -m unittest "${modules[@]}"
+          rc=$?
+          if [ "$INDEX" = "-1" ]; then
+            if [ "$rc" = 0 ]; then
+              echo "baseline: PASS (the focused modules pass on the unmutated head)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "baseline: FAIL rc=$rc (the modules do not pass unmutated, so no mutation verdict is valid)" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ "$rc" = 0 ]; then
+            echo "SURVIVED: the focused modules still pass with this mutation" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+            echo "killed by timeout rc=$rc (weak kill: check by hand)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "killed rc=$rc" >> "$GITHUB_STEP_SUMMARY"
+          exit 0

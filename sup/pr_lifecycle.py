@@ -562,7 +562,8 @@ def publication_retired(state,pr):
     try:
         if path.is_symlink():return False
         from repair_lifecycle.records import read
-        record=json.loads(read(path,1024 * 1024,missing=None).decode('utf-8'));saved=record['identity']
+        record = json.loads(read(path, 1024 * 1024, missing=None).decode('utf-8'))
+        saved = record['identity']
         if record['host']=='sknana':
             snapshot=json.loads(read(Path(state)/'sknana-working.json',1024 * 1024,missing=None).decode('utf-8'))
             return remote_dead(snapshot,saved)
@@ -572,7 +573,8 @@ def publication_retired(state,pr):
         try:created=psutil.Process(saved['pid']).create_time()
         except psutil.NoSuchProcess:return True
         return boot!=saved['boot'] or created!=saved['created']
-    except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):return False
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return False
 if __name__=='__main__':
     try:
         if sys.argv[1:2] in (['--create'],['--resume-create']):

@@ -520,6 +520,7 @@ gh(){ echo '["autopilot:needs-fix","autopilot:escalated"]'; }
         recovery = next((self.root/'state').glob('task-incident-*'))
         self.git('reset', '--hard', self.base)
         shutil.copy2(ROOT/'sup/author_selfcheck.py', self.root/'tools/sup/author_selfcheck.py')
+        shutil.copytree(ROOT/'sup/repair_lifecycle', self.root/'tools/sup/repair_lifecycle', dirs_exist_ok=True)
         # The restored source has no package budget, so assembly must succeed
         # while the independent missing-budget rule still refuses publication.
         p = self.run_round(before=f'WRITER_RECOVERY={recovery}\nwriter_verification_restore\nexit $?\n')

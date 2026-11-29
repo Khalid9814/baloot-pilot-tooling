@@ -270,10 +270,14 @@ def scan_mutate(state,path,raw,task_raw,action,*,locked=False):
     from contextlib import nullcontext
     from repair_lifecycle.creation import locked as claim_lock
     with nullcontext() if locked else claim_lock(state):
-        if record_bytes(path) != raw:
-            return False
-        task_path = Path(state) / 'task-leases' / (path.stem + '.json')
-        if record_bytes(task_path, optional=True) != task_raw:
+        try:
+            if record_bytes(path) != raw:
+                return False
+            task_path = Path(state) / 'task-leases' / (path.stem + '.json')
+            if record_bytes(task_path, optional=True) != task_raw:
+                return False
+        except (OSError, ValueError):
+            # A snapshot that is now oversized or unreadable is a refused mutation, not a scan abort.
             return False
         action()
         return True

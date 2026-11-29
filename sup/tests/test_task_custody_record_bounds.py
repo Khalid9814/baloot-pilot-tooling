@@ -342,32 +342,45 @@ class CustodyBounds(unittest.TestCase):
         lease, values, job = self.initial_job()
         original_job = job.read_bytes()
         self.padded(job, json.loads(original_job), oversize=True)
-        with self.assertRaisesRegex(
-                ValueError,
-                'regular bounded repair record required: B15-550.json'):
-            custody.scan_mutate(
-                self.state,
-                job,
-                original_job,
-                self.write(
-                    self.state / 'task-leases/B15-550.json', lease,
-                ).read_bytes(),
-                lambda: self.fail('changed job must not be mutated'),
-            )
+        oversized_job = job.read_bytes()
+        result = custody.scan_mutate(
+            self.state,
+            job,
+            original_job,
+            self.write(
+                self.state / 'task-leases/B15-550.json', lease,
+            ).read_bytes(),
+            lambda: self.fail('changed job must not be mutated'),
+        )
+        self.assertFalse(result)
+        self.assertEqual(job.read_bytes(), oversized_job)
         self.padded(job, json.loads(original_job))
         task_path = self.state / 'task-leases/B15-550.json'
         original_lease = task_path.read_bytes()
         self.padded(task_path, lease, oversize=True)
-        with self.assertRaisesRegex(
-                ValueError,
-                'regular bounded repair record required: B15-550.json'):
-            custody.scan_mutate(
-                self.state,
-                job,
-                job.read_bytes(),
-                original_lease,
-                lambda: self.fail('changed lease must not be mutated'),
-            )
+        oversized_lease = task_path.read_bytes()
+        result = custody.scan_mutate(
+            self.state,
+            job,
+            job.read_bytes(),
+            original_lease,
+            lambda: self.fail('changed lease must not be mutated'),
+        )
+        self.assertFalse(result)
+        self.assertEqual(task_path.read_bytes(), oversized_lease)
+
+    def test_scan_hold_on_oversized_snapshot_is_refused_without_aborting(self):
+        lease, values, job = self.initial_job()
+        original_job = job.read_bytes()
+        task_path = self.state / 'task-leases/B15-550.json'
+        original_lease = task_path.read_bytes()
+        self.padded(job, json.loads(original_job), oversize=True)
+        oversized_job = job.read_bytes()
+        held = custody.scan_hold(
+            self.state, job, json.loads(original_job), 'reason', original_job, original_lease,
+        )
+        self.assertFalse(held)
+        self.assertEqual(job.read_bytes(), oversized_job)
 
     def test_initial_result_uses_bounded_job_reader(self):
         unused, unused_values, path = self.initial_job()

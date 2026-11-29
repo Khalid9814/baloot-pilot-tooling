@@ -11,6 +11,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
+import codecs
 import json
 import os
 import re
@@ -574,7 +575,16 @@ def live_completion(plan,state,repo,*,completions=None,context=None):
     else:
         bound=bind_sources(p,source,path,context=context)
         if bound and read_regular(source,MAX_PLAN_BYTES)!=raw:raise ValueError('live completion source changed while binding')
-    text=p.file(path,missing=b'').decode() if bound else (path.read_text() if path.exists() else '')
+    if bound:
+        text=p.file(path,missing=b'').decode()
+    else:
+        from scope_production.storage import read_regular
+        real=Path(os.path.realpath(path.parent))/path.name
+        try:
+            raw=read_regular(real,MAX_PLAN_BYTES)
+        except FileNotFoundError:
+            raw=b''
+        text=codecs.decode(raw,'utf-8')
     rows=read_records(text,identity_ids(obj,p))
     obj=apply(obj,rows,p);p.plan=obj
     return Completion(obj,read_records(text,identity_ids(obj,p)),p)

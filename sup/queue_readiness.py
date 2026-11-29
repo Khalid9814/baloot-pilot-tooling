@@ -101,9 +101,13 @@ def observe(packet,state,family='',source_name=None):
                 raise ValueError('claim census unavailable: '+str(error)) from error
             try:
                 if not stat.S_ISREG(os.fstat(fd).st_mode):continue
-                with os.fdopen(fd,'r',encoding='utf-8') as source:
-                    fd=-1;values.append(source.read())
-            except OSError as error:
+                with os.fdopen(fd,'rb') as source:
+                    fd=-1
+                    data=source.read(1024 * 1024 + 1)
+                if len(data)>1024 * 1024:
+                    raise ValueError('claim census unavailable: claim entry exceeds byte limit')
+                values.append(data.decode('utf-8'))
+            except (OSError,UnicodeError) as error:
                 raise ValueError('claim census unavailable: '+str(error)) from error
             finally:
                 if fd>=0:os.close(fd)

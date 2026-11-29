@@ -44,13 +44,30 @@ class ReadFailure:
     def __enter__(self): return self
     def __exit__(self, *args): self.source.close()
     def read(self, *args, **kwargs): raise OSError(errno.EIO, 'injected read failure')
+class ReadAudit:
+    def __init__(self, source, marker):
+        self.source = source
+        self.marker = marker
+    def __enter__(self): return self
+    def __exit__(self, *args): self.source.close()
+    def read(self, *args, **kwargs):
+        with open(self.marker, 'w') as target:
+            target.write(str(args[0] if args else None))
+        return self.source.read(*args, **kwargs)
 def guarded_fdopen(fd, *args, **kwargs):
     source = _fdopen(fd, *args, **kwargs)
+    grow = os.environ.get('INJECT_GROW')
+    if grow:
+        with open(grow, 'ab') as target:
+            target.write(b' ' * (2 * 1024 * 1024))
     marker = os.environ.get('INJECT_READ_MARKER')
     if marker:
         marker_fd = _open(marker, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.close(marker_fd)
         return ReadFailure(source)
+    audit = os.environ.get('INJECT_READ_AUDIT')
+    if audit:
+        return ReadAudit(source, audit)
     return source
 os.fdopen = guarded_fdopen
 ''')
@@ -63,7 +80,8 @@ os.fdopen = guarded_fdopen
         path.write_text(content)
         path.chmod(0o755)
 
-    def run_cli(self, *, cap='4', slot='9', inject=None, name=None, read_marker=None):
+    def run_cli(self, *, cap='4', slot='9', inject=None, name=None, read_marker=None,
+                grow=None, read_audit=None):
         env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'],
                    PYTHONPATH=str(self.python), CODEX_TASKS_DEVTOOLS=str(self.devtools),
                    PILOT_REPO=str(self.root), BALOOT_HOST=os.environ.get('BALOOT_HOST','khalidWorks'),
@@ -73,6 +91,10 @@ os.fdopen = guarded_fdopen
             env['INJECT_NAME'] = name or ''
         if read_marker:
             env['INJECT_READ_MARKER'] = str(read_marker)
+        if grow:
+            env['INJECT_GROW'] = str(grow)
+        if read_audit:
+            env['INJECT_READ_AUDIT'] = str(read_audit)
         result = subprocess.run([sys.executable, '-B', str(CLI), str(self.packet),
                                  str(self.state)], env=env, capture_output=True,
                                 text=True, timeout=10)
@@ -165,6 +187,54 @@ os.fdopen = guarded_fdopen
         result, row = self.run_cli(cap='1', slot='9')
         self.assertNotIn('A1 capacity', row['reasons'])
         self.assertNotIn('followup already active', row['reasons'])
+
+    def test_oversized_claim_entry_makes_census_unavailable(self):
+        claims = self.state / 'claims'
+        claims.mkdir()
+        valid = b'ordinary claim'
+        (claims / 'slot1').write_bytes(valid + b' ' * (1024 * 1024 + 1 - len(valid)))
+        audit = self.root / 'read-size'
+        self.assert_unavailable(read_audit=audit)
+        self.assertEqual(audit.read_text(), str(1024 * 1024 + 1))
+
+    def test_oversized_dedicated_entry_makes_census_unavailable(self):
+        valid = b'TASK-\n'
+        (self.state / 'dedicated-slot-1').write_bytes(
+            valid + b' ' * (1024 * 1024 + 1 - len(valid)))
+        audit = self.root / 'read-size'
+        self.assert_unavailable(read_audit=audit)
+        self.assertEqual(audit.read_text(), str(1024 * 1024 + 1))
+
+    def test_file_that_grows_after_type_check_is_bounded(self):
+        claims = self.state / 'claims'
+        claims.mkdir()
+        entry = claims / 'slot1'
+        entry.write_text('ordinary claim')
+        audit = self.root / 'read-size'
+        self.assert_unavailable(grow=entry, read_audit=audit)
+        self.assertEqual(audit.read_text(), str(1024 * 1024 + 1))
+
+    def test_exact_limit_claim_and_dedicated_entries_are_read(self):
+        claims = self.state / 'claims'
+        claims.mkdir()
+        valid = b'ordinary claim'
+        (claims / 'slot1').write_bytes(valid + b' ' * (1024 * 1024 - len(valid)))
+        result, row = self.run_cli()
+        self.assertNotEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn('claim census unavailable', ' '.join(row['reasons']))
+        (claims / 'slot1').unlink()
+        valid = b'TASK-\n'
+        (self.state / 'dedicated-slot-1').write_bytes(
+            valid + b' ' * (1024 * 1024 - len(valid)))
+        result, row = self.run_cli()
+        self.assertNotEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn('claim census unavailable', ' '.join(row['reasons']))
+
+    def test_utf16_claim_entry_is_unavailable(self):
+        claims = self.state / 'claims'
+        claims.mkdir()
+        (claims / 'slot1').write_bytes('ordinary claim'.encode('utf-16'))
+        self.assert_unavailable()
 
     def test_unexpected_regular_file_and_directory_open_errors_are_unavailable(self):
         claims = self.state / 'claims'

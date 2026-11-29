@@ -9,6 +9,7 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import hashlib
 import json
+import errno
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,24 @@ MARKER = re.compile(r' TELEGRAM update_id=([0-9]+) message_id=([1-9][0-9]*) from
 TEXT_REPLY_HINT = 'رُدّ على هذه الرسالة بنص جوابك'
 MAX_TEXT_ANSWER = 2000
 _MISSING = object()
+_ARCHIVE_LIMIT = 1024 * 1024
+
+
+def _read_archive(path):
+    from repair_lifecycle.records import read as read_record
+    try:
+        data = read_record(path, _ARCHIVE_LIMIT)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise ValueError('regular bounded repair record required: ' + path.name) from error
+        raise
+    if data is None:
+        raise FileNotFoundError(path)
+    try:
+        data.decode('utf-8')
+    except UnicodeDecodeError as error:
+        raise ValueError('Telegram archive is not valid UTF-8') from error
+    return data
 
 
 def _row_origin(row):
@@ -186,7 +205,8 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
 
             def evidence_reader(path, missing=b''):
                 if path.parent.name == 'owner-telegram':
-                    actual = raw(path, missing=b'')
+                    actual = (_read_archive(path) if read_file is None else
+                              raw(path, missing=b''))
                     expected = receipts.get(path.stem, b'')
                     if not isinstance(actual, bytes) or actual != expected:
                         raise ValueError('worker owner evidence invalid')
@@ -215,12 +235,18 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
     path = root/'owner-telegram'/f'{uid}.json'
     if read_file is None and path.parent.is_symlink():
         raise ValueError('symlinked Telegram archive directory')
-    data = evidence_reader(path) if validated is not None else raw(path)
+    data = evidence_reader(path) if validated is not None else (
+        _read_archive(path) if read_file is None else raw(path))
+    if read_file is not None and len(data) > _ARCHIVE_LIMIT:
+        raise ValueError('Telegram archive exceeds byte limit')
     if (read_file is None and
             (stat.S_IMODE(path.stat().st_mode) != 0o600 or path.stat().st_uid != os.getuid())):
         raise ValueError('unsafe Telegram archive permissions/owner')
     if hashlib.sha256(data).hexdigest() != digest: raise ValueError('Telegram archive sha256 mismatch')
-    update = json.loads(data)
+    try:
+        update = json.loads(data)
+    except RecursionError as error:
+        raise ValueError('Telegram archive is not valid JSON') from error
     typed = 'callback_query' not in update
     c = update['message'] if typed else update['callback_query']
     message = c['reply_to_message'] if typed else c['message']

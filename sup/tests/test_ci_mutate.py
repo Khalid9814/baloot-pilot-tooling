@@ -216,6 +216,8 @@ class MutateTests(unittest.TestCase):
     def test_bad_mutation_records_refuse(self):
         records = ({'id': 'X', 'path': 'sup/ci/subject.py', 'old': '', 'new': 'b'},
                    {'id': 'X', 'path': 'sup/ci/subject.py', 'old': 'a', 'new': ''},
+                   {'id': 'X', 'path': 'sup/ci/subject.py', 'old': 'a'},
+                   {'id': 'X', 'path': 'sup/ci/subject.py', 'new': 'b'},
                    {'id': 'X', 'path': 'sup/ci/subject.py', 'old': 'a', 'new': 'b', 'extra': 1})
         for record in records:
             with self.subTest(record=record):
@@ -227,11 +229,8 @@ class MutateTests(unittest.TestCase):
             target = self.root / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text('VALUE = 1\n')
-        link = self.root / 'sup/ci/link.py'
-        link.symlink_to('subject.py')
         subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
         tracked = mutate.tracked_index(self.root)
-
         def refused(path, index):
             record = dict(id='BAD', path=path, old='a', new='b')
             with self.subTest(path=path), patch.object(mutate, 'tracked_index', return_value=index), patch.object(
@@ -240,18 +239,26 @@ class MutateTests(unittest.TestCase):
                     mutate.validate({'mutations': [record], 'tests': ['sup.tests.test_probe']},
                                     self.root)
                 self.assertEqual(caught.exception.message, 'mutate: invalid input: invalid mutation record')
-
-        for path in ('nested/x.py', 'sup/tests/test_probe.py', 'sup/ci/data.txt', 'sup/ci/link.py'):
+        for path in ('nested/x.py', 'sup/tests/test_probe.py', 'sup/ci/data.txt'):
             refused(path, tracked)
+        refused('/sup/ci/subject.py', {'/sup/ci/subject.py': '100644'})
+        refused('sup/ci/subject.py', {**tracked, 'sup/ci/subject.py': '120000'})
         fake = {'sup/../sup/ci/subject.py': '100644', 'sup//ci/subject.py': '100644',
                 'sup/tests/test_probe.py': '100644'}
         for path in ('sup/../sup/ci/subject.py', 'sup//ci/subject.py'):
             refused(path, fake)
-        (self.root / 'sup/ci/untracked.py').write_text('VALUE = 1\n')
-        for path in ('sup/ci/untracked.py', 'sup/ci/missing.py'):
-            record = dict(id='BAD', path=path, old='1', new='2')
-            result = self.invoke({'mutations': [record], 'tests': ['sup.tests.test_probe']})
-            self.assertEqual(result.stderr.decode(), 'mutate: invalid input: invalid mutation record\n')
+        untracked = self.root / 'sup/ci/untracked.py'
+        untracked.write_text('VALUE = 1\n')
+        record = dict(id='BAD', path='sup/ci/untracked.py', old='1', new='2')
+        result = self.invoke({'mutations': [record], 'tests': ['sup.tests.test_probe']})
+        self.assertEqual(result.stderr.decode(), 'mutate: invalid input: invalid mutation record\n')
+        link = self.root / 'sup/ci/link.py'
+        link.symlink_to('subject.py')
+        record = dict(id='BAD', path='sup/ci/link.py', old='a', new='b')
+        with patch.object(mutate, 'tracked_index', return_value={**tracked, 'sup/ci/link.py': '100644'}):
+            with self.assertRaises(mutate.Refusal) as caught:
+                mutate.validate({'mutations': [record], 'tests': ['sup.tests.test_probe']}, self.root)
+        self.assertEqual(caught.exception.message, 'mutate: invalid input: invalid mutation record')
 
     def test_allowed_path_locations(self):
         paths = ('sup/ci/extra.py', 'sup/start.sh', 'top.py', 'top.sh')
@@ -274,11 +281,9 @@ class MutateTests(unittest.TestCase):
         for raw, expected in cases:
             result = self.invoke(raw=raw)
             self.assertEqual(result.stderr.decode(), expected)
-
     def test_json_integer_limit_is_malformed_json(self):
         raw = b'{"mutations":[' + b'9' * 5000 + b'],"tests":[]}'
         self.assert_refusal(self.invoke(raw=raw), 'mutate: invalid input: malformed JSON')
-
     def test_non_git_tree_refuses_cleanly(self):
         saved = self.base / 'saved-git'
         (self.root / '.git').rename(saved)
@@ -343,7 +348,6 @@ class MutateTests(unittest.TestCase):
                      for i in range(MUTANT_CAP + 1)]
         result = self.invoke({'mutations': mutations, 'tests': ['sup.tests.test_probe']})
         self.assertEqual(result.stderr.decode(), 'mutate: invalid input: resource limit exceeded\n')
-
     def test_module_limit_refuses(self):
         modules = ['sup.tests.test_probe'] * (MODULE_CAP + 1)
         result = self.invoke({'mutations': self.config()['mutations'], 'tests': modules})
@@ -354,7 +358,6 @@ class MutateTests(unittest.TestCase):
         result = self.invoke(args=('--timeout', '1'))
         self.assertEqual(result.returncode, 3)
         self.assertEqual(result.stderr.decode(), 'mutate: baseline failed; no mutant verdicts are valid\n')
-
     def test_zero_old_occurrences(self):
         result = self.invoke({'mutations': [dict(id='ZERO', path='sup/ci/subject.py',
                                                  old='absent', new='after')],
@@ -379,7 +382,6 @@ class MutateTests(unittest.TestCase):
         subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
         result = self.invoke()
         self.assertEqual(result.stderr.decode(), 'mutate: invalid input: resource limit exceeded\n')
-
     def test_tree_file_limit_refuses(self):
         runner = self.root / 'sup/ci/mutate.py'
         source = runner.read_text()
@@ -402,7 +404,6 @@ class MutateTests(unittest.TestCase):
         self.assertFalse((destination / 'untracked.txt').exists())
         self.assertEqual((destination / 'sup/ci/run.sh').read_bytes(), script.read_bytes())
         self.assertEqual((destination / 'sup/ci/run.sh').stat().st_mode & 0o777, 0o755)
-
     def test_copy_tree_rejects_symlink(self):
         for target in ('subject.py', 'missing.py'):
             with self.subTest(target=target):

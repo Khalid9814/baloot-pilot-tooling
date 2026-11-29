@@ -2,6 +2,7 @@
 import argparse
 import ctypes
 import importlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,11 @@ import uuid
 from install_node import check_system_executable, check_toolchain, read_pin, system_destination
 
 CODEX_VERSION = '0.169.0'
+PACKAGE_METADATA_MAX_BYTES = 65536
+_records_spec = importlib.util.spec_from_file_location(
+    'ci_prepare_records', Path(__file__).resolve().parents[1]/'repair_lifecycle'/'records.py')
+_records = importlib.util.module_from_spec(_records_spec)
+_records_spec.loader.exec_module(_records)
 
 
 def _fsync_path(path, directory=False):
@@ -88,7 +94,11 @@ def prepare(tree, root, codex, local):
     home = physical_directory(os.environ['HOME'])
     if root.is_relative_to(tree) or tree.is_relative_to(root):
         raise ValueError('provisioning root and candidate must be disjoint')
-    metadata = json.loads((codex/'package.json').read_text())
+    package_path = codex/'package.json'
+    package_data = _records.read(package_path, PACKAGE_METADATA_MAX_BYTES, missing=package_path)
+    if package_data is package_path:
+        raise FileNotFoundError(2, 'No such file or directory', str(package_path))
+    metadata = json.loads(package_data.decode('utf-8'))
     if metadata.get('name') != '@openai/codex' or metadata.get('version') != CODEX_VERSION:
         raise ValueError('expected exact @openai/codex@' + CODEX_VERSION)
     if not (codex/'bin/codex.js').is_file():

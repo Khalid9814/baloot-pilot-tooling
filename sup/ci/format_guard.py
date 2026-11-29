@@ -208,18 +208,24 @@ def main(argv=None):
                 literal=True,
             )
             changed = _added_lines(diff)
-            if not changed:
-                continue
             source = _source(root, args.head, path)
             with warnings.catch_warnings(record=True):
                 warnings.simplefilter("always", SyntaxWarning)
                 rows = _findings(path, source, changed)
             findings.extend((path, number, text) for number, text in rows)
-    except (InspectError, OSError, ValueError):
+    except (InspectError, OSError, ValueError, RecursionError, MemoryError):
         sys.stderr.write(INSPECT_ERROR)
         return 2
-    for path, number, text in sorted(findings, key=lambda item: (item[0], item[1])):
-        print(f"{path}:{number}: {text}")
+    output = "".join(
+        f"{path}:{number}: {text}\n"
+        for path, number, text in sorted(findings, key=lambda item: (item[0], item[1]))
+    )
+    try:
+        output.encode(sys.stdout.encoding or "utf-8", errors="strict")
+    except UnicodeEncodeError:
+        sys.stderr.write(INSPECT_ERROR)
+        return 2
+    sys.stdout.write(output)
     return 1 if findings else 0
 
 

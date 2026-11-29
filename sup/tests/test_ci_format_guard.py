@@ -30,7 +30,7 @@ class FormatGuardTests(unittest.TestCase):
             target.write_text(head_text, encoding="utf-8", newline="")
         if symlink:
             target.unlink()
-            target.symlink_to("missing-target.py")
+            os.symlink("missing-target.py", target)
         self.git(root, "add", "-A", "--", path)
         staged = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=root)
         if staged.returncode:
@@ -43,7 +43,7 @@ class FormatGuardTests(unittest.TestCase):
             ["git", *args], cwd=root, check=True, text=True, capture_output=True
         )
 
-    def call(self, root, base, head, extra_env=None, timeout=None):
+    def call(self, root, base, head, extra_env=None, timeout=None, text=True):
         env = os.environ.copy()
         if extra_env:
             env.update(extra_env)
@@ -59,17 +59,20 @@ class FormatGuardTests(unittest.TestCase):
                 "--head",
                 head,
             ],
-            text=True,
+            text=text,
             capture_output=True,
             env=env,
             timeout=timeout,
         )
 
-    def check(self, text, expected=1, path="sample.py"):
+    def check(self, text, expected=1, path="sample.py", expected_output=None):
         directory, root, base, head = self.repo(head_text=text, path=path)
         self.addCleanup(directory.cleanup)
         result = self.call(root, base, head)
         self.assertEqual(result.returncode, expected, result.stderr + result.stdout)
+        if expected == 1:
+            self.assertEqual(result.stdout, expected_output)
+            self.assertEqual(result.stderr, "")
         if expected == 2:
             self.assertEqual(result.stderr, format_guard.INSPECT_ERROR)
         if expected == 0:
@@ -107,52 +110,79 @@ class FormatGuardTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
 
     def test_real_diff_reports_statement_separator_only(self):
-        self.check("a = 1; b = 2\n")
+        self.check("a = 1; b = 2\n", expected_output="sample.py:1: a = 1; b = 2\n")
 
     def test_if_inline_body(self):
-        self.check("if yes: pass\n")
+        self.check("if yes: pass\n", expected_output="sample.py:1: if yes: pass\n")
 
     def test_for_inline_body(self):
-        self.check("for item in items: pass\n")
+        self.check("for item in items: pass\n", expected_output="sample.py:1: for item in items: pass\n")
 
     def test_async_for_inline_body(self):
-        self.check("async def f():\n    async for item in items: pass\n")
+        self.check(
+            "async def f():\n    async for item in items: pass\n",
+            expected_output="sample.py:2:     async for item in items: pass\n",
+        )
 
     def test_while_inline_body(self):
-        self.check("while yes: pass\n")
+        self.check("while yes: pass\n", expected_output="sample.py:1: while yes: pass\n")
+
+    def test_while_else_inline_body(self):
+        self.check(
+            "while yes:\n    pass\nelse: pass\n",
+            expected_output="sample.py:3: else: pass\n",
+        )
 
     def test_with_inline_body(self):
-        self.check("with thing: pass\n")
+        self.check("with thing: pass\n", expected_output="sample.py:1: with thing: pass\n")
 
     def test_async_with_inline_body(self):
-        self.check("async def f():\n    async with thing: pass\n")
+        self.check(
+            "async def f():\n    async with thing: pass\n",
+            expected_output="sample.py:2:     async with thing: pass\n",
+        )
 
     def test_try_inline_body(self):
-        self.check("try: pass\nexcept Exception:\n    pass\n")
+        self.check(
+            "try: pass\nexcept Exception:\n    pass\n",
+            expected_output="sample.py:1: try: pass\n",
+        )
 
     def test_except_inline_body(self):
-        self.check("try:\n    pass\nexcept Exception: pass\n")
+        self.check(
+            "try:\n    pass\nexcept Exception: pass\n",
+            expected_output="sample.py:3: except Exception: pass\n",
+        )
 
     def test_if_elif_else_inline_body(self):
-        self.check("if a:\n    pass\nelif b:\n    pass\nelse: pass\n")
+        self.check(
+            "if a:\n    pass\nelif b:\n    pass\nelse: pass\n",
+            expected_output="sample.py:5: else: pass\n",
+        )
 
     def test_loop_else_inline_body(self):
-        self.check("for item in items:\n    pass\nelse: pass\n")
+        self.check(
+            "for item in items:\n    pass\nelse: pass\n",
+            expected_output="sample.py:3: else: pass\n",
+        )
 
     def test_try_else_inline_body(self):
-        self.check("try:\n    pass\nexcept Exception:\n    pass\nelse: pass\n")
+        self.check(
+            "try:\n    pass\nexcept Exception:\n    pass\nelse: pass\n",
+            expected_output="sample.py:5: else: pass\n",
+        )
 
     def test_try_finally_inline_body(self):
-        self.check("try:\n    pass\nfinally: pass\n")
+        self.check("try:\n    pass\nfinally: pass\n", expected_output="sample.py:3: finally: pass\n")
 
     def test_def_inline_body(self):
-        self.check("def f(): pass\n")
+        self.check("def f(): pass\n", expected_output="sample.py:1: def f(): pass\n")
 
     def test_async_def_inline_body(self):
-        self.check("async def f(): pass\n")
+        self.check("async def f(): pass\n", expected_output="sample.py:1: async def f(): pass\n")
 
     def test_class_inline_body(self):
-        self.check("class C: pass\n")
+        self.check("class C: pass\n", expected_output="sample.py:1: class C: pass\n")
 
     def test_deleted_python_file_is_skipped(self):
         directory, root, base, head = self.repo("x = 1\n")
@@ -169,10 +199,16 @@ class FormatGuardTests(unittest.TestCase):
         self.check("# coding: latin-1\nx = 1\n", expected=2)
 
     def test_match_case_inline_body(self):
-        self.check("match value:\n    case 1: pass\n")
+        self.check(
+            "match value:\n    case 1: pass\n",
+            expected_output="sample.py:2:     case 1: pass\n",
+        )
 
     def test_except_star_inline_body(self):
-        self.check("try:\n    pass\nexcept* Exception: pass\n")
+        self.check(
+            "try:\n    pass\nexcept* Exception: pass\n",
+            expected_output="sample.py:3: except* Exception: pass\n",
+        )
 
     def test_reads_head_blob_not_worktree(self):
         directory, root, base, head = self.repo("y = 1\n", "x = 1\n")
@@ -248,13 +284,14 @@ class FormatGuardTests(unittest.TestCase):
 
     def test_width_120_passes_121_fails(self):
         self.check("x = '" + ("a" * 114) + "'\n", expected=0)
-        self.check("x = '" + ("a" * 115) + "'\n")
+        line = "x = '" + ("a" * 115) + "'"
+        self.check(line + "\n", expected_output=f"sample.py:1: {line}\n")
 
     def test_width_counts_codepoints(self):
         self.check("x = '" + ("é" * 114) + "'\n", expected=0)
 
     def test_single_line_hunk_without_count(self):
-        self.check("if yes: pass\n")
+        self.check("if yes: pass\n", expected_output="sample.py:1: if yes: pass\n")
 
     def test_deletion_only_hunk_reports_nothing(self):
         bad = "bad = 1; bad = 2\n"
@@ -264,6 +301,12 @@ class FormatGuardTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.assertEqual(self.call(root, base, head).returncode, 0)
 
+    def test_deletion_only_hunk_still_inspects_head_source(self):
+        directory, root, base, head = self.repo("if:\nremove = 1\n", "if:\n")
+        self.addCleanup(directory.cleanup)
+        result = self.call(root, base, head)
+        self.assertEqual((result.returncode, result.stderr), (2, format_guard.INSPECT_ERROR))
+
     def test_semicolons_inside_strings_are_ignored(self):
         self.check("text = ';'\nf = f\"{';'}\"\n", expected=0)
 
@@ -271,18 +314,28 @@ class FormatGuardTests(unittest.TestCase):
         self.check("x = 1  # ;\n", expected=0)
 
     def test_trailing_semicolon_is_reported(self):
-        self.check("x = 1;\n")
+        self.check("x = 1;\n", expected_output="sample.py:1: x = 1;\n")
+
+    def test_width_and_separator_emit_one_finding(self):
+        line = "x = 1; " + (" " * 115)
+        self.check(line + "\n", expected_output=f"sample.py:1: {line}\n")
 
     def test_crlf_lines_have_stable_output(self):
         boundary = "x = '" + ("a" * 114) + "'\r\n"
         self.check(boundary, expected=0)
-        result = self.check("x = 1;\r\n")
-        self.assertEqual(result.stdout, "sample.py:1: x = 1;\n")
+        directory, root, base, head = self.repo(head_text="x = 1;\r\n")
+        self.addCleanup(directory.cleanup)
+        result = self.call(root, base, head, text=False)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout, b"sample.py:1: x = 1;\n")
+        self.assertNotIn(b"\r", result.stdout)
 
     def test_unicode_line_separator_keeps_number(self):
-        result = self.check("x = ' ';\ny = 1;\n")
-        self.assertIn("sample.py:1: x = ' ';\n", result.stdout)
-        self.assertIn("sample.py:2: y = 1;\n", result.stdout)
+        self.check(
+            "x = ' ';\ny = 1;\n",
+            expected_output="sample.py:1: x = ' ';\nsample.py:2: y = 1;\n",
+        )
 
     def test_findings_sort_by_path_then_line(self):
         directory, root, base, head = self.repo("x = 1\n", path="z.py")
@@ -309,7 +362,8 @@ class FormatGuardTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         result = self.call(root, base, head)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("sample.py:1:", result.stdout)
+        self.assertEqual(result.stdout, f"sample.py:1: {' ' * 121}\n")
+        self.assertEqual(result.stderr, "")
 
     def test_pure_rename_checks_moved_lines(self):
         directory, root, base, head = self.repo("if yes: pass\n", "if yes: pass\n")
@@ -320,14 +374,18 @@ class FormatGuardTests(unittest.TestCase):
         head = self.git(root, "rev-parse", "HEAD").stdout.strip()
         result = self.call(root, base, head)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("renamed.py:1: if yes: pass", result.stdout)
+        self.assertEqual(result.stdout, "renamed.py:1: if yes: pass\n")
+        self.assertEqual(result.stderr, "")
 
     def test_space_and_non_ascii_paths_use_nul_names(self):
-        result = self.check("x = 1;\n", path="folder/café name.py")
-        self.assertTrue(result.stdout.startswith("folder/café name.py:1:"))
+        result = self.check(
+            "x = 1;\n",
+            path="folder/café name.py",
+            expected_output="folder/café name.py:1: x = 1;\n",
+        )
 
     def test_git_call_timeout_exits_two(self):
-        directory, root, base, head = self.repo(head_text="x = 1\n")
+        directory, root, base, head = self.repo(head_text="x = 2\n")
         self.addCleanup(directory.cleanup)
         shim_dir = root / "shim"
         shim_dir.mkdir()
@@ -353,7 +411,11 @@ class FormatGuardTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (2, format_guard.INSPECT_ERROR))
 
     def test_glob_path_is_literal(self):
-        self.check("x = 1;\n", path=":(exclude)guarded.py")
+        self.check(
+            "x = 1;\n",
+            path=":(exclude)guarded.py",
+            expected_output=":(exclude)guarded.py:1: x = 1;\n",
+        )
 
     def test_utf16_refuses(self):
         directory, root, base, head = self.repo()
@@ -366,7 +428,7 @@ class FormatGuardTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (2, format_guard.INSPECT_ERROR))
 
     def test_syntax_warning_is_captured(self):
-        self.check("x = 1 is 1\n", expected=0)
+        self.check('x = "\\d"\n', expected=0)
 
     def test_source_cap_is_accepted(self):
         source_cap = 1_048_576
@@ -397,13 +459,54 @@ class FormatGuardTests(unittest.TestCase):
         link_base = self.git(link_root, "rev-parse", "HEAD").stdout.strip()
         (link_root / "target.py").write_text("x = 1\n", encoding="utf-8")
         sample.unlink()
-        sample.symlink_to("target.py")
+        os.symlink("target.py", sample)
         self.git(link_root, "add", "-A")
         self.git(link_root, "commit", "-qm", "symlink")
         link_head = self.git(link_root, "rev-parse", "HEAD").stdout.strip()
         self.addCleanup(linked.cleanup)
         linked_result = self.call(link_root, link_base, link_head)
         self.assertEqual((linked_result.returncode, linked_result.stderr), (2, format_guard.INSPECT_ERROR))
+
+    def test_gitlink_mode_refuses(self):
+        directory, root, base, head = self.repo()
+        self.addCleanup(directory.cleanup)
+        self.git(root, "update-index", "--add", "--cacheinfo", f"160000,{head},module.py")
+        self.git(root, "commit", "-qm", "gitlink")
+        gitlink_head = self.git(root, "rev-parse", "HEAD").stdout.strip()
+        result = self.call(root, base, gitlink_head)
+        self.assertEqual((result.returncode, result.stderr), (2, format_guard.INSPECT_ERROR))
+        for entry in (b"160000 blob", b"100644 commit"):
+            record = entry + b" " + b"0" * 40 + b"\tmodule.py\0"
+            with mock.patch.object(format_guard, "_git", return_value=record) as git_call:
+                with self.assertRaises(format_guard.InspectError):
+                    format_guard._source(root, "head", "module.py")
+            git_call.assert_called_once()
+
+    def test_recursion_error_exits_two(self):
+        directory, root, base, head = self.repo(head_text="x = 2\n")
+        self.addCleanup(directory.cleanup)
+        for error in (RecursionError, MemoryError):
+            stderr = io.StringIO()
+            with mock.patch.object(format_guard, "_findings", side_effect=error):
+                with contextlib.redirect_stderr(stderr):
+                    result = format_guard.main(
+                        ["--git-root", str(root), "--base", base, "--head", head]
+                    )
+            self.assertEqual(result, 2)
+            self.assertEqual(stderr.getvalue(), format_guard.INSPECT_ERROR)
+
+    def test_non_utf8_finding_path_exits_two(self):
+        directory, root, base, _ = self.repo()
+        self.addCleanup(directory.cleanup)
+        raw_name = b"bad-\xff.py"
+        path = os.path.join(os.fsencode(root), raw_name)
+        with open(path, "wb") as source:
+            source.write(b"x = 1;\n")
+        subprocess.run([b"git", b"add", b"--", raw_name], cwd=os.fsencode(root), check=True)
+        subprocess.run(["git", "commit", "-qm", "non-utf8 path"], cwd=root, check=True)
+        head = self.git(root, "rev-parse", "HEAD").stdout.strip()
+        result = self.call(root, base, head, {"PYTHONIOENCODING": "utf-8"})
+        self.assertEqual((result.returncode, result.stderr), (2, format_guard.INSPECT_ERROR))
 
     def test_selftest_has_separate_format_guard_line(self):
         content = (Path(__file__).parents[1] / "selftest.sh").read_text(encoding="utf-8")

@@ -169,6 +169,12 @@ def configuration(cwd, profile='task'):
             raise ValueError('policy source aggregate too large')
         key = path.name if path.parent == source_root else str(path.relative_to(source_root))
         sources[key] = hashlib.sha256(value).hexdigest()
+    helper_sources = {}
+    for name in ('executable_evidence.py', 'git_worktree_guard.py'):
+        value = bounded_leaf(source_root / name, 1024 * 1024, 'policy source member')
+        if value is None:
+            raise ValueError('policy source member is not regular')
+        helper_sources[name] = hashlib.sha256(value).hexdigest()
     controls = git_config_snapshot(cwd)
     for name in ('config', 'hooks', 'info', 'config.worktree'):
         path = metadata / name
@@ -182,6 +188,7 @@ def configuration(cwd, profile='task'):
                 ro=sorted(set(ro)), login=login, dependency_trees=dependency_trees,
                 unsafe_git_metadata=unsafe_git_metadata, git_config_snapshot=controls,
                 cli=str(cli / 'bin/codex.js'), flags=CLI_FLAGS, sources=sources,
+                helper_sources=helper_sources,
                 model_hosts_status='CHATGPT_ONLY_OBSERVED_20261111_HARNESS_PRODUCT_REQUAL_PENDING')
     from executable_evidence import objects
     config['executable_objects']=objects(cwd)

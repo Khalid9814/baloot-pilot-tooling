@@ -204,7 +204,7 @@ def main(argv=None):
             diff = _git(
                 root,
                 ["diff", "--no-ext-diff", "--no-color", "--no-textconv", "--no-renames", "--unified=0",
-                 f"{args.base}..{args.head}", "--", path],
+                 "--inter-hunk-context=0", f"{args.base}..{args.head}", "--", path],
                 literal=True,
             )
             changed = _added_lines(diff)

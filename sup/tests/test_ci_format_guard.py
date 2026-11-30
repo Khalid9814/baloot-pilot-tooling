@@ -102,6 +102,14 @@ class FormatGuardTests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertEqual(result.stdout, f"sample.py:2: {added.rstrip()}\n")
 
+    def test_inter_hunk_context_config_does_not_widen_changed_lines(self):
+        base_text = "x = 1\na = 1; b = 2\ny = 1\n"
+        directory, root, base, head = self.repo(base_text, "x = 2\na = 1; b = 2\ny = 2\n")
+        self.addCleanup(directory.cleanup)
+        self.git(root, "config", "diff.interHunkContext", "2")
+        result = self.call(root, base, head)
+        self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+
     def test_real_diff_exempts_untouched_violation(self):
         old = "old = '" + ("x" * 130) + "'\n"
         directory, root, base, head = self.repo(old, old + "ok = 1\n")

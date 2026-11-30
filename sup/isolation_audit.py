@@ -14,6 +14,7 @@ import warnings
 import json
 from pathlib import Path
 import re
+from pr_lifecycle import save
 from isolation_policy import digest, visible
 from isolation_strace import open_result
 from isolation_audit_parts.shapes import load_json, loads_json, config as validate_config, receipt_shape, proxy_row
@@ -509,7 +510,7 @@ def seal(directory, config, run_id, mode, rc, complete, reason=None):
     receipt = dict(version=1, run_id=run_id, mode=mode, config_hash=digest(config),
                    launcher_complete=bool(complete), exit_code=rc, reason=reason,
                    files=files, refusals=refusals)
-    (directory / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    save(directory / 'receipt.json', json.dumps(receipt, indent=2) + '\n', text=True, durable=True)
     return receipt
 
 

@@ -35,6 +35,8 @@ class StateMethods:
             section, key = target
             with self._owner_api.locked(self.state/'.owner-telegram.lock'):
                 latest = self.load()
+                if not isinstance(latest, dict):
+                    latest = {}
                 incoming = data[section][key]
                 current = latest.get(section, {}).get(key, {})
                 # An in-flight notification worker may have loaded its snapshot
@@ -53,42 +55,46 @@ class StateMethods:
                 if section == 'questions' and latest.get(section, {}).get(key) is incoming:
                     prior = current or None
                     status = incoming.get('status')
-                    if (status not in MANAGED or
-                            (incoming.get('phase') is not None and incoming.get('phase') not in PHASES) or
-                            (prior and prior.get('phase') is not None and prior.get('phase') not in PHASES)):
-                        raise self._owner_api.Refused('operation state unavailable')
-                    try:
-                        from owner_telegram_parts.correction import recovery_eligible
+                    if status is not None:
+                        if (status not in MANAGED or
+                                (incoming.get('phase') is not None and incoming.get('phase') not in PHASES) or
+                                (prior and prior.get('phase') is not None and prior.get('phase') not in PHASES)):
+                            raise self._owner_api.Refused('operation state unavailable')
+                        try:
+                            from owner_telegram_parts.correction import recovery_eligible
 
-                        now = time.time()
-                        timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
-                        flags = (
-                            self.operation_pending(incoming),
-                            incoming.get('notification_pending') is True,
-                            incoming.get('result_notification_pending') is True,
-                            incoming.get('text_ack_pending') is True,
-                            recovery_eligible(self, incoming),
-                        )
-                        fields = derive_operation(incoming, prior, timestamp, now, flags)
-                    except Exception:
-                        fallback = {'id': incoming.get('id'), 'status': status}
-                        timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
-                        fields = derive_operation(
-                            fallback, None, timestamp, time.time(), (False, False, False, False, False)
-                        )
-                        fields.pop('last_transition_at', None)
-                        incoming.pop('last_transition_at', None)
-                    incoming.update(fields)
+                            now = time.time()
+                            timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                            flags = (
+                                self.operation_pending(incoming),
+                                incoming.get('notification_pending') is True,
+                                incoming.get('result_notification_pending') is True,
+                                incoming.get('text_ack_pending') is True,
+                                recovery_eligible(self, incoming),
+                            )
+                            fields = derive_operation(incoming, prior, timestamp, now, flags)
+                        except Exception:
+                            fallback = {'id': incoming.get('id'), 'status': status}
+                            timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                            fields = derive_operation(
+                                fallback, None, timestamp, time.time(), (False, False, False, False, False)
+                            )
+                            fields.pop('last_transition_at', None)
+                            incoming.pop('last_transition_at', None)
+                        incoming.update(fields)
                 latest['callback_acks'] = list(dict.fromkeys(
                     latest.get('callback_acks', [])+data.get('callback_acks', [])))
                 raw = self._owner_api.json.dumps(latest, ensure_ascii=False, sort_keys=True).encode()
                 self._owner_api.atomic(self.store, raw)
         else:
             durable = self.load()
+            durable_questions = durable.get('questions') if isinstance(durable, dict) else None
+            if not isinstance(durable_questions, dict):
+                durable_questions = {}
             snapshot = copy.deepcopy(data)
             staged = []
             for key, incoming in snapshot.get('questions', {}).items():
-                prior = durable.get('questions', {}).get(key)
+                prior = durable_questions.get(key)
                 if prior is not None and prior.get('status') == incoming.get('status'):
                     continue
                 if incoming.get('status') not in MANAGED:

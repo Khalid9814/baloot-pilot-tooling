@@ -59,6 +59,14 @@ class OperationState(unittest.TestCase):
         self.assertEqual(data['questions']['old'], old)
         self.assertEqual(self.bridge.load()['offset'], 4)
 
+    def test_list_shaped_durable_state_does_not_block_snapshot_save(self):
+        self.bridge._owner_api.atomic(self.bridge.store, b'[]')
+        old = {'id': 'old', 'status': 'recorded', 'phase': 'historical'}
+        data = {'offset': 4, 'questions': {'old': old}}
+        self.bridge.save(data)
+        self.assertEqual(self.bridge.load()['questions']['old'], old)
+        self.assertEqual(self.bridge.load()['offset'], 4)
+
     def test_callback_refusal_fixture_stays_unchanged(self):
         path = Path('sup/tests/test_owner_callback_refusal_reasons.py')
         self.assertTrue(path.is_file())
@@ -171,6 +179,16 @@ class OperationState(unittest.TestCase):
         self.assertEqual(self.bridge.store.read_bytes(), before)
         self.assertEqual(self.bridge.store.stat().st_mode & 0o777, mode)
         self.assertFalse(list(self.bridge.state.glob('*.tmp')))
+        self.bridge.operation.target = None
+
+    def test_stale_statusless_worker_save_preserves_clarification_binding(self):
+        binding = {'parent_id': 'parent'}
+        durable = {'questions': {'child': {'clarification_parent': binding}}}
+        self.bridge._owner_api.atomic(self.bridge.store, json.dumps(durable).encode())
+        stale = {'questions': {'child': {}}}
+        self.bridge.operation.target = ('questions', 'child')
+        self.bridge.save(stale)
+        self.assertEqual(self.bridge.load()['questions']['child']['clarification_parent'], binding)
         self.bridge.operation.target = None
 
     def test_bad_phase_is_targeted_refusal_but_untargeted_preservation(self):
@@ -362,7 +380,7 @@ class OperationState(unittest.TestCase):
         self.assertEqual([row['status'] for row in snapshots], ['worker-recording', 'sent'])
         self.assertEqual(snapshots[-1]['phase'], 'delivery')
         self.assertEqual(snapshots[-1]['reason_code'], 'delivery-pending')
-        self.assertNotEqual(snapshots[0]['last_transition_at'], snapshots[-1]['last_transition_at'])
+        self.assertEqual(snapshots[-1]['last_transition_at'], 'stamp-2')
 
     def test_duplicate_worker_recording_preserves_phase_and_timestamp(self):
         payload, _ = worker_fixture.WorkerIngress._evidence_envelope()

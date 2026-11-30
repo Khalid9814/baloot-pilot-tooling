@@ -14,24 +14,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 class RetainedAuthorBounds(RetainedAuthorCLI):
+    def assert_root_rejected_directly(self, value):
+        from merge_author import validate_retained_author
+        with self.assertRaises(ValueError) as raised:
+            validate_retained_author(value, self.pr['number'], self.pr['head']['sha'])
+        self.assertEqual(str(raised.exception), 'retained author assessment: invalid fields')
+
     def valid_bytes(self, size=None, **changes):
-        if size:
-            for length in range(size - 512, size + 512):
-                body = (f'Codex autopilot pre-review (APPROVE) on head `{self.pr["head"]["sha"]}`:\n'
-                        'VERDICT: APPROVE\n') + 'x' * length
-                self.comment['body'] = body
-                (self.root / 'comments.json').write_text(json.dumps([self.comment]))
-                value = self.create()
-                raw = json.dumps(value).encode()
-                if len(raw) == size:
-                    return raw
-                self.path.unlink()
         value = self.create()
         value.update(changes)
+        if size:
+            current = json.dumps(value).encode()
+            padding = size - len(current)
+            self.assertGreaterEqual(padding, 0)
+            self.comment['body'] += 'x' * padding
+            (self.root / 'comments.json').write_text(json.dumps([self.comment]))
+            self.path.unlink()
+            value = self.create()
         return json.dumps(value).encode()
 
     def assert_refused(self, raw, message='retained author assessment: invalid fields'):
-        self.refuse(raw, message)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_bytes(raw if isinstance(raw, bytes) else raw.encode())
+        before = self.path.read_bytes()
+        result = self.run_cli()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stderr.strip(), f'author evidence refused: {message}')
+        self.assertEqual(self.path.read_bytes(), before)
 
     def test_exact_cap_is_accepted(self):
         raw = self.valid_bytes(CAP)
@@ -50,31 +59,56 @@ class RetainedAuthorBounds(RetainedAuthorCLI):
         self.create()
         target = self.root / 'target'
         target.write_bytes(self.path.read_bytes())
+        before = target.read_bytes()
         self.path.unlink()
         self.path.symlink_to(target)
         result = self.run_cli()
-        self.assertIn('symlinked author assessment', result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stderr.strip(), 'author evidence refused: symlinked author assessment')
+        self.assertEqual(target.read_bytes(), before)
 
     def test_dangling_symlink_refuses(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.symlink_to(self.root / 'missing')
-        self.assertIn('symlinked author assessment', self.run_cli().stderr)
+        result = self.run_cli()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stderr.strip(), 'author evidence refused: symlinked author assessment')
+        self.assertTrue(self.path.is_symlink())
 
     def test_directory_maps_to_invalid_fields(self):
         self.path.mkdir(parents=True)
-        self.assertIn('retained author assessment: invalid fields', self.run_cli().stderr)
+        result = self.run_cli()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stderr.strip(),
+                         'author evidence refused: retained author assessment: invalid fields')
 
     def test_fifo_maps_to_invalid_fields_without_blocking(self):
         if not hasattr(os, 'mkfifo'):
             self.skipTest('FIFO unavailable')
         self.path.parent.mkdir(parents=True, exist_ok=True)
         os.mkfifo(self.path)
+        from repair_lifecycle.records import read
+        helper_result = []
+        def read_fifo():
+            try:
+                helper_result.append(read(self.path, 65536))
+            except Exception as error:
+                helper_result.append(error)
+        helper = threading.Thread(target=read_fifo, daemon=True)
+        helper.start()
+        helper.join(1)
+        self.assertFalse(helper.is_alive())
+        self.assertIsInstance(helper_result[0], ValueError)
+        self.assertEqual(str(helper_result[0]),
+                         f'regular bounded repair record required: {self.path.name}')
         result = []
         worker = threading.Thread(target=lambda: result.append(self.run_cli()), daemon=True)
         worker.start()
         worker.join(5)
         self.assertFalse(worker.is_alive())
-        self.assertIn('retained author assessment: invalid fields', result[0].stderr)
+        self.assertNotEqual(result[0].returncode, 0)
+        self.assertEqual(result[0].stderr.strip(),
+                         'author evidence refused: retained author assessment: invalid fields')
 
     def test_invalid_utf8_maps_to_invalid_fields(self):
         raw = self.valid_bytes().replace(b'checked', b'check\xff', 1)
@@ -105,43 +139,78 @@ class RetainedAuthorBounds(RetainedAuthorCLI):
 
     def test_missing_race_raises_file_not_found(self):
         import repair_lifecycle.records as records
+        import merge_author
+        self.create()
         with patch.object(records, 'read', return_value=None):
-            self.assertIsNone(records.read(self.path, CAP))
+            with self.assertRaises(FileNotFoundError):
+                merge_author.retain_author(self.state, self.pr, [self.comment])
 
     def test_helper_none_is_not_truthiness(self):
         import repair_lifecycle.records as records
-        self.assertIsNone(records.read(self.root / 'absent', CAP))
+        import merge_author
+        self.create()
+        with patch.object(records, 'read', return_value=b''):
+            with self.assertRaises(ValueError) as raised:
+                merge_author.retain_author(self.state, self.pr, [self.comment])
+        self.assertEqual(str(raised.exception), 'retained author assessment: invalid fields')
+
+    def test_reader_type_error_maps_to_invalid_fields(self):
+        import repair_lifecycle.records as records
+        import merge_author
+        self.create()
+        with patch.object(records, 'read', side_effect=TypeError('bad helper result')):
+            with self.assertRaises(ValueError) as raised:
+                merge_author.retain_author(self.state, self.pr, [self.comment])
+        self.assertEqual(str(raised.exception), 'retained author assessment: invalid fields')
 
     def test_array_root_maps_to_invalid_fields(self):
-        self.assert_refused(b'[]')
+        self.assert_refused(b'[1]')
+        fields = ['complete', 'head', 'authored_by', 'assessment_text', 'source']
+        self.assert_root_rejected_directly(fields)
 
     def test_array_root_rejects_truthiness(self):
-        self.assert_refused(b'[1]')
+        fields = ['complete', 'head', 'authored_by', 'assessment_text', 'source']
+        self.assert_root_rejected_directly(fields)
 
     def test_array_root_rejects_type_widening(self):
-        self.assert_refused(b'[1]')
+        fields = ['complete', 'head', 'authored_by', 'assessment_text', 'source']
+        self.assert_root_rejected_directly(fields)
 
     def test_null_root_maps_to_invalid_fields(self):
         self.assert_refused(b'null')
+        self.assert_root_rejected_directly(None)
 
     def test_null_root_rejects_truthiness(self):
-        self.assert_refused(b'null')
+        self.assert_root_rejected_directly(None)
 
     def test_null_root_rejects_type_widening(self):
-        self.assert_refused(b'null')
+        self.assert_root_rejected_directly(None)
 
     def test_2000_depth_is_parsed(self):
-        value = json.loads('[' * 2000 + '0' + ']' * 2000)
-        self.assertEqual(len(value), 1)
+        raw = ('[' * 2000 + ']' * 2000).encode()
+        self.assertEqual(len(raw), 4000)
+        self.assert_refused(raw)
+        import merge_author
+        parse = json.loads
+        with patch.object(merge_author.json, 'loads', wraps=parse) as parser:
+            with self.assertRaisesRegex(ValueError, 'retained author assessment: invalid fields'):
+                merge_author.retain_author(self.state, self.pr, [self.comment])
+        parser.assert_called_once()
 
     def test_30000_depth_keeps_existing_recursion_error(self):
-        raw = '[' * 30000 + '0' + ']' * 30000
-        self.assertEqual(len(raw), 60001)
-        with self.assertRaises(RecursionError):
-            json.loads(raw)
+        raw = ('[' * 30000 + ']' * 30000).encode()
+        self.assertEqual(len(raw), 60000)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_bytes(raw)
+        before = self.path.read_bytes()
+        result = self.run_cli()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('RecursionError', result.stderr)
+        self.assertEqual(self.path.read_bytes(), before)
 
     def test_100000_depth_refuses_at_cap(self):
-        raw = '[' * 100000 + '0' + ']' * 100000
+        raw = ('[' * 100000 + ']' * 100000).encode()
+        self.assertEqual(len(raw), 200000)
         self.assertGreater(len(raw), CAP)
         self.assert_refused(raw)
 
@@ -150,25 +219,65 @@ class RetainedAuthorBounds(RetainedAuthorCLI):
 
     def test_duplicate_key_refusal_remains(self):
         value = json.dumps(self.create())
-        self.assert_refused(value[:-1] + ',"complete":true}', 'duplicate JSON key')
+        self.assert_refused(
+            value[:-1] + ',"complete":true}',
+            'retained author assessment: duplicate JSON key',
+        )
 
     def test_retained_author_policy_refusal_remains(self):
         value = self.create()
         value['complete'] = False
         self.assert_refused(json.dumps(value))
 
+    def test_same_retained_assessment_is_idempotent(self):
+        expected = self.create()
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(self.path.read_text()), expected)
+
+    def test_changed_assessment_with_same_comment_id_refuses(self):
+        previous = self.create()
+        previous['assessment_text'] += ' changed'
+        self.path.write_text(json.dumps(previous))
+        before = self.path.read_bytes()
+        result = self.run_cli()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(
+            result.stderr.strip(),
+            'author evidence refused: retained author evidence hash differs; '
+            'explicit new assessment required',
+        )
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_new_comment_id_refreshes_retained_assessment(self):
+        self.create()
+        self.comment['id'] = 12
+        self.comment['html_url'] = (
+            f'https://github.com/Khalid9814/baloot-platform/issues/{self.pr["number"]}'
+            '#issuecomment-12'
+        )
+        (self.root / 'comments.json').write_text(json.dumps([self.comment]))
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(self.path.read_text())['source']['comment_id'], 12)
+
     def _race_case(self, mutate):
         import repair_lifecycle.records as records
         import merge_author
         self.create()
         original = records.os.read
+        changed = False
         def race(fd, size):
+            nonlocal changed
             data = original(fd, size)
-            mutate(self.path)
+            if not changed:
+                mutate(self.path)
+                changed = True
             return data
         with patch.object(records.os, 'read', side_effect=race):
-            with self.assertRaisesRegex(ValueError, 'retained author assessment: invalid fields'):
+            with self.assertRaises(ValueError) as raised:
                 merge_author.retain_author(self.state, self.pr, [self.comment])
+        self.assertEqual(str(raised.exception), 'retained author assessment: invalid fields')
 
     def test_growth_race_maps_to_invalid_fields(self):
         self._race_case(lambda path: path.write_bytes(path.read_bytes() + b' '))

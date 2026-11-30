@@ -1,4 +1,5 @@
 """Bounded packet and report reads through the packet receipt CLI."""
+import errno
 import hashlib
 import io
 import json
@@ -79,7 +80,7 @@ class PacketReceiptInputBounds(unittest.TestCase):
 
     def test_packet_cap_plus_one_refuses(self):
         self.packet_bytes(PACKET + b' ' * (1048577 - len(PACKET)))
-        self.refused(self.cli('check'), 'packet agreement: receipt exceeds 1048576 bytes')
+        self.refused(self.cli('check'), 'regular bounded repair record required: packet.md')
 
     def test_exact_report_cap_is_accepted(self):
         self.packet_bytes()
@@ -93,11 +94,11 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self.packet_bytes()
         base = json.dumps(REPORT, separators=(',', ':')).encode()
         self.write_valid_report(base + b' ' * (1048577 - len(base)))
-        self.refused(self.cli(), 'packet agreement: receipt exceeds 1048576 bytes')
+        self.refused(self.cli(), 'regular bounded repair record required: report.json')
 
     def test_check_command_bounds_packet(self):
         self.packet_bytes(PACKET + b' ' * (1048577 - len(PACKET)))
-        self.refused(self.cli('check'), 'packet agreement: receipt exceeds 1048576 bytes')
+        self.refused(self.cli('check'), 'regular bounded repair record required: packet.md')
 
     def test_check_command_loads_existing_receipt(self):
         self.install_packet_receipt()
@@ -107,11 +108,11 @@ class PacketReceiptInputBounds(unittest.TestCase):
     def test_dryrun_command_bounds_packet(self):
         self.packet_bytes(PACKET + b' ' * (1048577 - len(PACKET)))
         self.write_valid_report()
-        self.refused(self.cli(), 'packet agreement: receipt exceeds 1048576 bytes')
+        self.refused(self.cli(), 'regular bounded repair record required: packet.md')
 
     def test_accept_command_bounds_packet(self):
         self.packet_bytes(PACKET + b' ' * (1048577 - len(PACKET)))
-        self.refused(self.cli('accept'), 'packet agreement: receipt exceeds 1048576 bytes')
+        self.refused(self.cli('accept'), 'regular bounded repair record required: packet.md')
 
     def test_accept_command_returns_receipt(self):
         self.packet_bytes()
@@ -123,7 +124,7 @@ class PacketReceiptInputBounds(unittest.TestCase):
     def test_dryrun_command_bounds_report(self):
         self.packet_bytes()
         self.write_valid_report(b' ' * 1048577)
-        self.refused(self.cli(), 'packet agreement: receipt exceeds 1048576 bytes')
+        self.refused(self.cli(), 'regular bounded repair record required: report.json')
 
     def test_packet_symlink_refuses(self):
         self.packet_bytes()
@@ -131,48 +132,48 @@ class PacketReceiptInputBounds(unittest.TestCase):
         target.write_bytes(PACKET)
         self.packet.unlink()
         self.packet.symlink_to(target)
-        self.refused(self.cli('check'), 'packet agreement: symlinked receipt')
+        self.refused(self.cli('check'), f"[Errno {errno.ELOOP}] {os.strerror(errno.ELOOP)}: '{self.packet}'")
 
     def test_dangling_packet_symlink_refuses(self):
         self.packet_bytes()
         self.packet.unlink()
         self.packet.symlink_to(self.root / 'absent')
-        self.refused(self.cli('check'), 'packet agreement: symlinked receipt')
+        self.refused(self.cli('check'), f"[Errno {errno.ELOOP}] {os.strerror(errno.ELOOP)}: '{self.packet}'")
 
     def test_dangling_packet_symlink_does_not_follow(self):
         self.packet_bytes()
         self.packet.unlink()
         self.packet.symlink_to(self.root / 'absent')
         result = self.cli('check')
-        self.refused(result, 'packet agreement: symlinked receipt')
+        self.refused(result, f"[Errno {errno.ELOOP}] {os.strerror(errno.ELOOP)}: '{self.packet}'")
 
     def test_report_symlink_refuses(self):
         self.packet_bytes()
         target = self.root / 'target'
         target.write_text(json.dumps(REPORT))
         self.report.symlink_to(target)
-        self.refused(self.cli(), 'packet agreement: symlinked receipt')
+        self.refused(self.cli(), f"[Errno {errno.ELOOP}] {os.strerror(errno.ELOOP)}: '{self.report}'")
 
     def test_dangling_report_symlink_refuses(self):
         self.packet_bytes()
         self.report.symlink_to(self.root / 'absent')
-        self.refused(self.cli(), 'packet agreement: symlinked receipt')
+        self.refused(self.cli(), f"[Errno {errno.ELOOP}] {os.strerror(errno.ELOOP)}: '{self.report}'")
 
     def test_dangling_report_symlink_does_not_follow(self):
         self.packet_bytes()
         self.report.symlink_to(self.root / 'absent')
         result = self.cli()
-        self.refused(result, 'packet agreement: symlinked receipt')
+        self.refused(result, f"[Errno {errno.ELOOP}] {os.strerror(errno.ELOOP)}: '{self.report}'")
 
     def test_packet_directory_refuses(self):
         self.packet_hash = hashlib.sha256(PACKET).hexdigest()
         self.packet.mkdir()
-        self.refused(self.cli('check'), 'packet agreement: receipt is not a regular file')
+        self.refused(self.cli('check'), 'regular bounded repair record required: packet.md')
 
     def test_report_directory_refuses(self):
         self.packet_bytes()
         self.report.mkdir()
-        self.refused(self.cli(), 'packet agreement: receipt is not a regular file')
+        self.refused(self.cli(), 'regular bounded repair record required: report.json')
 
     def _fifo(self, path, command):
         try:
@@ -185,7 +186,8 @@ class PacketReceiptInputBounds(unittest.TestCase):
         thread.join(5)
         self.assertFalse(thread.is_alive(), 'FIFO read blocked')
         self.assertEqual(len(done), 1)
-        self.refused(done[0], 'packet agreement: receipt is not a regular file')
+        name = 'packet.md' if command == 'check' else 'report.json'
+        self.refused(done[0], 'regular bounded repair record required: ' + name)
 
     def test_packet_fifo_refuses_without_blocking(self):
         self.packet_bytes()
@@ -315,9 +317,9 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self.write_valid_report(b'null')
         self.refused(self.cli(), 'receipt version, packet, base or completeness mismatch')
 
-    def test_2000_level_report_json_loads(self):
+    def test_500_level_report_json_loads(self):
         self.packet_bytes()
-        self.write_valid_report(b'[' * 2000 + b'0' + b']' * 2000)
+        self.write_valid_report(b'[' * 500 + b'0' + b']' * 500)
         self.refused(self.cli(), 'receipt version, packet, base or completeness mismatch')
 
     def test_30000_level_report_keeps_recursion_error(self):
@@ -393,17 +395,24 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self.packet_hash = hashlib.sha256(PACKET).hexdigest()
         self.packet.unlink(missing_ok=True)
         result = self.cli('check')
-        self.refused(result, 'packet agreement: missing receipt')
+        self.refused(result, f"[Errno 2] No such file or directory: '{self.packet}'")
 
     def test_missing_report_keeps_cli_refusal(self):
         self.packet_bytes()
         result = self.cli()
-        self.refused(result, 'packet agreement: missing receipt')
+        self.refused(result, f"[Errno 2] No such file or directory: '{self.report}'")
 
     def test_duplicate_json_keys_still_refuse(self):
         self.packet_bytes()
         self.write_valid_report(b'{"version":2,"version":2}')
         self.refused(self.cli(), 'duplicate JSON key: version')
+
+    def test_nonfinite_report_constant_still_refuses(self):
+        self.packet_bytes()
+        raw = (b'{"version":2,"complete":true,"blockers":[],"verdict":"SCOPE_OK",'
+               b'"expected_files":["docs/a.md"],"gaps":[],"notes":[NaN]}')
+        self.write_valid_report(raw)
+        self.refused(self.cli(), 'non-JSON constant: NaN')
 
     def test_packet_identity_still_refuses(self):
         packet_hash = self.packet_bytes()

@@ -175,7 +175,16 @@ def position_directory(directory, agent, number):
     audit = root/'debate.json'
     if directory.is_symlink() or root.is_symlink() or audit.is_symlink():
         raise ValueError('symlinked position layout')
-    protocol = json.loads(audit.read_text()).get('protocol') if audit.exists() else None
+    protocol = None
+    if audit.exists():
+        from repair_lifecycle.records import read
+        raw = read(audit, 1048576)
+        if raw is None:
+            raise FileNotFoundError(audit)
+        record = json.loads(raw.decode('utf-8'))
+        if not isinstance(record, dict):
+            raise ValueError('debate protocol must be an object')
+        protocol = record.get('protocol')
     if protocol not in (None, NESTED_PROTOCOL, CONVERGENCE_PROTOCOL):
         raise ValueError('unknown debate protocol')
     manifest = directory/'position-layout.json'

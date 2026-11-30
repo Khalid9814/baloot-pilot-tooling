@@ -163,6 +163,18 @@ class PacketRetryRecordBounds(unittest.TestCase):
             "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
         )
 
+    def test_empty_receipt_refuses_as_invalid_json(self):
+        self.receipt.write_bytes(b'')
+        with self.assertRaises(json.JSONDecodeError):
+            self.verify()
+
+    def test_bom_prefixed_receipt_refuses(self):
+        content = json.dumps(self.row, sort_keys=True).encode()
+        self.receipt.write_bytes(b'\xef\xbb\xbf' + content)
+        with self.assertRaises(json.JSONDecodeError) as caught:
+            self.verify()
+        self.assertIn('BOM', str(caught.exception))
+
     def test_nonobject_roots_refuse(self):
         for content in (b'[1]', b'null'):
             with self.subTest(content=content):

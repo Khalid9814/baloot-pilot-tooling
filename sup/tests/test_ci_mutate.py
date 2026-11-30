@@ -364,10 +364,11 @@ class MutateTests(unittest.TestCase):
                   {'sup/ci/large.py': b'x' * 65}, 10),
                  ('MAX_TREE_FILES = 20000', 'MAX_TREE_FILES = 2',
                   {f'sup/ci/f{index}.py': b'' for index in range(3)}, 15))
+        runner = self.root / 'sup/ci/mutate.py'
+        source = runner.read_text()
         for original, limited, files, timeout in cases:
             with self.subTest(limit=limited):
-                runner = self.root / 'sup/ci/mutate.py'
-                runner.write_text(runner.read_text().replace(original, limited))
+                runner.write_text(source.replace(original, limited))
                 for path, content in files.items():
                     (self.root / path).write_bytes(content)
                 subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)

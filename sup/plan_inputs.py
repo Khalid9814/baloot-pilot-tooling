@@ -17,6 +17,7 @@ import tempfile
 from packet_scope import parse_expected
 
 MAX_QUEUE_PACKET_BYTES = 1048576
+QUEUE_PACKET_OPEN_ERROR = 'queue packet could not be opened safely'
 
 
 def packet_text(path):
@@ -31,13 +32,14 @@ def queue_packet_bytes(path):
 def _queue_read_failure_reason(path):
     try:
         info = os.lstat(path)
-    except FileNotFoundError:
-        return None
-    except OSError:
-        return 'queue packet could not be opened safely'
-    if stat.S_ISLNK(info.st_mode): return 'symlinked queue packet'
-    if not stat.S_ISREG(info.st_mode): return 'queue packet is not a regular file'
-    if info.st_size > MAX_QUEUE_PACKET_BYTES: return 'queue packet exceeds 1048576 bytes'
+    except (FileNotFoundError, OSError) as error:
+        return None if isinstance(error, FileNotFoundError) else QUEUE_PACKET_OPEN_ERROR
+    if stat.S_ISLNK(info.st_mode):
+        return 'symlinked queue packet'
+    if not stat.S_ISREG(info.st_mode):
+        return 'queue packet is not a regular file'
+    if info.st_size > MAX_QUEUE_PACKET_BYTES:
+        return 'queue packet exceeds 1048576 bytes'
     return 'queue packet changed during read'
 
 
@@ -107,7 +109,8 @@ def queue_inventory(state):
     unsafe_roots = {root for root in roots if root.is_symlink()}
     for root in unsafe_roots:
         problem = _queue_io_alert(state, root, 'symlinked queue root')
-        if problem: quarantined.append(problem)
+        if problem:
+            quarantined.append(problem)
     candidates = [p for p in queue_files(state)
                   if not any(p == root or root in p.parents for root in unsafe_roots)]
     for path in candidates:
@@ -117,21 +120,26 @@ def queue_inventory(state):
             continue
         except ValueError:
             reason = _queue_read_failure_reason(path)
-            if reason is None: continue
+            if reason is None:
+                continue
             problem = _queue_io_alert(state, path, reason)
-            if problem: quarantined.append(problem)
+            if problem:
+                quarantined.append(problem)
             continue
         except OSError as error:
-            reason = ('symlinked queue packet' if error.errno in (errno.ELOOP, errno.ENXIO)
-                      else 'queue packet could not be opened safely')
+            reason = 'symlinked queue packet' if error.errno in (errno.ELOOP, errno.ENXIO) else QUEUE_PACKET_OPEN_ERROR
             problem = _queue_io_alert(state, path, reason)
-            if problem: quarantined.append(problem)
+            if problem:
+                quarantined.append(problem)
             continue
-        if raw is None: continue
+        if raw is None:
+            continue
         text = raw.decode('utf-8', errors='surrogateescape')
         paths, problem = queue_scope(state, path, text)
-        if problem: quarantined.append(problem)
-        else: valid.append((path, text, paths))
+        if problem:
+            quarantined.append(problem)
+        else:
+            valid.append((path, text, paths))
     return valid, quarantined
 
 

@@ -65,6 +65,9 @@ class QueuePacketSizeBoundsTests(unittest.TestCase):
         with patch.object(plan_inputs, 'queue_packet_bytes', side_effect=FileNotFoundError):
             valid, bad = plan_inputs.queue_inventory(self.state)
         self.assertEqual((valid, bad), ([], []))
+        with patch.object(plan_inputs, 'queue_packet_bytes', return_value=None):
+            valid, bad = plan_inputs.queue_inventory(self.state)
+        self.assertEqual((valid, bad), ([], []))
 
     def test_queue_inventory_symlink_refuses_without_reading_target(self):
         target = self.root/'target'
@@ -171,18 +174,39 @@ class QueuePacketSizeBoundsTests(unittest.TestCase):
             _, bad = self.result(path)
         self.assertEqual(bad['reason'], 'queue packet changed during read')
 
+    def test_replacement_after_lstat_keeps_classification_snapshot(self):
+        path = self.packet('snapshot.md', b'x'*1048577)
+        real_lstat = os.lstat
+
+        def replace_after_lstat(value):
+            info = real_lstat(value)
+            if Path(value) == path:
+                path.unlink()
+                path.write_bytes(b'EXPECTED_FILES: src/a.py\n')
+            return info
+
+        with patch.object(plan_inputs, 'queue_packet_bytes', side_effect=ValueError('changed')):
+            with patch.object(plan_inputs.os, 'lstat', side_effect=replace_after_lstat):
+                _, bad = self.result(path)
+        self.assertEqual(bad['reason'], 'queue packet exceeds 1048576 bytes')
+
     def test_invalid_utf8_packet_refuses(self):
         encoded = json.dumps({'EXPECTED_FILES': 'PLACEHOLDER'}).replace(
             'PLACEHOLDER', 'src/__BAD__.py').encode().replace(b'__BAD__', b'\xff')
         path = self.packet('invalid.md', encoded)
-        _, bad = self.result(path)
+        with patch.object(plan_inputs, 'queue_scope', wraps=plan_inputs.queue_scope) as scope:
+            _, bad = self.result(path)
         self.assertEqual(bad['reason'], 'packet is not valid UTF-8')
+        text = scope.call_args.args[2]
+        self.assertEqual(text.encode('utf-8', errors='surrogateescape'), encoded)
 
     def test_valid_utf8_packet_twin_is_accepted(self):
-        path = self.packet('valid.md', b'EXPECTED_FILES: ["src/a.py"]\n')
+        raw = 'EXPECTED_FILES: ["src/a.py"]\nOBJECTIVE: "café"\n'.encode('utf-8')
+        path = self.packet('valid.md', raw)
         valid, bad = self.result(path)
         self.assertEqual(bad, None)
-        self.assertEqual(valid[0][1], b'EXPECTED_FILES: ["src/a.py"]\n'.decode('utf-8', errors='surrogateescape'))
+        self.assertEqual(valid[0][1], raw.decode('utf-8', errors='surrogateescape'))
+        self.assertEqual(valid[0][1].encode('utf-8', errors='surrogateescape'), raw)
 
     def test_utf16_packet_refuses(self):
         path = self.packet('utf16.md', b'\xff\xfe' + 'EXPECTED_FILES: src/a.py\n'.encode('utf-16'))
@@ -190,7 +214,7 @@ class QueuePacketSizeBoundsTests(unittest.TestCase):
         self.assertEqual(bad['reason'], 'packet is not valid UTF-8')
 
     def test_reader_is_bounded_and_no_prefix_is_admitted(self):
-        path = self.packet('large.md', b'EXPECTED_FILES: src/a.py\n' + b' '* (1048577-25))
+        path = self.packet('large.md', b'EXPECTED_FILES: src/a.py\n' + b' '* (1048578-25))
         import repair_lifecycle.records as records
         real_read = records.read
         captured = []
@@ -217,6 +241,8 @@ class QueuePacketSizeBoundsTests(unittest.TestCase):
         self.assertEqual(plan_inputs.packet_text(path), 'claim\udcff')
         expected = [(path, 'claim\udcff', path.stat().st_mtime)]
         self.assertEqual(plan_inputs.read_texts([path, self.root/'missing']), expected)
+        path.write_bytes(b'x'*1048577)
+        self.assertEqual(len(plan_inputs.packet_text(path)), 1048577)
 
 
 if __name__ == '__main__':

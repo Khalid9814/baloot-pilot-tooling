@@ -537,7 +537,7 @@ def verify_commands(path):
     return data
 
 
-def verify(directory, require_enforce=True):
+def verify(directory, require_enforce=True, *, snapshots=None):
     directory = Path(directory)
     receipt = load_json(directory / 'receipt.json', dict, 'invalid receipt evidence', _read_path)
     receipt_shape(receipt)
@@ -550,6 +550,8 @@ def verify(directory, require_enforce=True):
         raise ValueError('shadow evidence cannot prove isolation')
     if digest(config) != receipt['config_hash']:
         raise ValueError('sandbox configuration hash differs')
+    if snapshots is not None:
+        snapshots['config.json'] = config
     validate_config(config, require_cwd=False, require_policy=False)
     if config.get('purpose') == 'scoped-analysis':
         from isolate_parts.scope_contract import verify_files
@@ -562,7 +564,12 @@ def verify(directory, require_enforce=True):
     if actual != set(receipt['files']):
         raise ValueError('evidence inventory differs')
     for name, expected in receipt['files'].items():
-        if Path(name).name != name or sha(directory / name) != expected:
+        if Path(name).name != name:
+            raise ValueError('access log missing, truncated or modified: ' + name)
+        member = _read_path(directory / name)
+        if snapshots is not None and name == 'answer.sha256':
+            snapshots[name] = member
+        if hashlib.sha256(member).hexdigest() != expected:
             raise ValueError('access log missing, truncated or modified: ' + name)
     events, complete = access_events(directory, config, receipt['mode'])
     if not complete:

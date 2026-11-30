@@ -25,13 +25,16 @@ def evaluate(packet,state,facts):
             lease=captured[1]
         else:
             lease=None
-    except (OSError,ValueError,KeyError,TypeError):reasons.append('task custody unavailable');lease=None
+    except (OSError,ValueError,KeyError,TypeError):
+        reasons.append('task custody unavailable')
+        lease=None
     if lease is not None:
         try:
             own=(facts.get('own_task_generation')==lease.get('generation') and type(facts.get('own_task_pid')) is int and facts['own_task_pid']==lease.get('identity',{}).get('pid'))
             revised=lease.get('phase')=='terminal-held' and problem(state,packet.read_bytes()) is None
             if not own and not revised and (lease.get('phase') not in ('released','recovered') or lease.get('terminal')=='merged'):reasons.append('task already has custody or bound PR')
-        except (OSError,ValueError,KeyError,TypeError):reasons.append('task custody unavailable')
+        except (OSError,ValueError,KeyError,TypeError):
+            reasons.append('task custody unavailable')
     terminal=problem(state,packet.read_bytes())
     if terminal:reasons.append(terminal)
     def values(name):return re.findall(r'^'+name+r': *([^\r\n]*)$',text,re.M)
@@ -144,7 +147,8 @@ def observe(packet,state,family='',source_name=None):
         slot=state/('task-lease-slot'+os.environ['SLOT']+'.json')
         captured=record(slot,optional=True)
         if captured is not None:
-            lease=captured[1];own_pid=int(os.environ['TASK_OWNER_PID'])
+            lease=captured[1]
+            own_pid=int(os.environ['TASK_OWNER_PID'])
             if lease.get('identity',{}).get('pid')==own_pid:own_generation=lease.get('generation')
     facts=dict(own_task_generation=own_generation,own_task_pid=own_pid,packet_text=text,open_prs=opened,pr_states=prs,merged_prs=merged,a1_status=a1,dedicated=dedicated,family=family,
         source_name=source_name or packet.name,paused=pause.exists() and time.time()-pause.stat().st_mtime<21600,

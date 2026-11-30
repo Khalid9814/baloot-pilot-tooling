@@ -133,6 +133,9 @@ class QueueReadinessRecordBounds(unittest.TestCase):
         raw = json.dumps({'value': 'PLACEHOLDER'}).encode().replace(b'PLACEHOLDER', b'\xff')
         self.assert_lease_refused(raw)
 
+    def test_lease_malformed_json_refuses(self):
+        self.assert_lease_refused(b'{')
+
     def test_lease_valid_utf8_twin_is_accepted(self):
         self.write_object(self.lease_path, json.dumps({'value': 'valid'}).encode())
         self.assertNotIn('task custody unavailable', self.lease_result()['reasons'])
@@ -145,9 +148,8 @@ class QueueReadinessRecordBounds(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assert_lease_refused(raw)
 
-    @unittest.skip('task_custody.record accepts 2000 nested objects on this head')
     def test_lease_nested_json_refuses_cleanly(self):
-        nested = b'{"x":' + b'{"x":' * 2000 + b'0' + b'}' * 2000 + b'}'
+        nested = b'{"x":' + b'{"x":' * 100000 + b'0' + b'}' * 100000 + b'}'
         self.assert_lease_refused(nested)
 
     def test_lease_100000_depth_refuses_cleanly(self):
@@ -158,12 +160,18 @@ class QueueReadinessRecordBounds(unittest.TestCase):
         self.assertNotIn('task custody unavailable', self.lease_result()['reasons'])
 
     def test_matching_own_lease_is_not_blocked(self):
+        self.lease_path.write_text(json.dumps(self.lease))
         result = evaluate(self.packet, self.state, {
             'packet_text': PACKET_TEXT, 'own_task_generation': self.lease['generation'],
             'own_task_pid': 12345, 'open_prs': [], 'pr_states': {}, 'merged_prs': [],
             'dedicated': [], 'receipt': True, 'verifier': True, 'overlap': True,
         })
         self.assertNotIn('task already has custody or bound PR', result['reasons'])
+
+    def test_lease_fields_use_decoded_record(self):
+        self.lease_path.write_text(json.dumps(self.lease))
+        result = self.lease_result()
+        self.assertIn('task already has custody or bound PR', result['reasons'])
 
     def test_slot_exact_cap_is_accepted(self):
         self.write_object(self.slot_path, self.padded(json.dumps(self.lease).encode(), 1048576))
@@ -174,7 +182,7 @@ class QueueReadinessRecordBounds(unittest.TestCase):
         raw = self.padded(json.dumps(self.lease).encode(), 1048577)
         self.assert_slot_refused(raw, 'regular bounded repair record required: task-lease-slot9.json')
 
-    def test_slot_symlink_refuses(self):
+    def test_slot_symlink_refuses_instead_of_becoming_absent(self):
         target = self.root / 'slot-target.json'
         target.write_text(json.dumps(self.lease))
         self.slot_path.unlink()
@@ -213,22 +221,30 @@ class QueueReadinessRecordBounds(unittest.TestCase):
         raw = json.dumps({'value': 'PLACEHOLDER'}).encode().replace(b'PLACEHOLDER', b'\xff')
         self.assert_slot_refused(raw, "'utf-8' codec can't decode byte 0xff in position 11: invalid start byte")
 
+    def test_slot_malformed_json_refuses(self):
+        self.assert_slot_refused(
+            b'{',
+            'Expecting property name enclosed in double quotes: line 1 column 2 (char 1)',
+        )
+
     def test_slot_valid_utf8_twin_is_accepted(self):
         self.write_object(self.slot_path, json.dumps({'value': 'valid'}).encode())
         result, _ = self.run_cli()
         self.assertNotEqual(result.returncode, 2)
 
     def test_slot_utf16_refuses(self):
-        self.assert_slot_refused(json.dumps(self.lease).encode('utf-16'), "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte")
+        self.assert_slot_refused(
+            json.dumps(self.lease).encode('utf-16'),
+            "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+        )
 
     def test_slot_nonobject_roots_refuse(self):
         for raw in (b'[1]', b'null'):
             with self.subTest(raw=raw):
                 self.assert_slot_refused(raw, 'invalid task custody record')
 
-    @unittest.skip('task_custody.record accepts 2000 nested objects on this head')
     def test_slot_nested_json_refuses_cleanly(self):
-        nested = b'{"x":' + b'{"x":' * 2000 + b'0' + b'}' * 2000 + b'}'
+        nested = b'{"x":' + b'{"x":' * 100000 + b'0' + b'}' * 100000 + b'}'
         self.assert_slot_refused(nested, 'invalid task custody record')
 
     def test_slot_100000_depth_refuses_cleanly(self):
@@ -241,6 +257,12 @@ class QueueReadinessRecordBounds(unittest.TestCase):
         self.assertNotIn('invalid task custody record', row['reasons'])
 
     def test_slot_matching_owner_sets_generation(self):
+        self.lease_path.write_text(json.dumps(self.lease))
+        result, row = self.run_cli()
+        self.assertNotEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn('task already has custody or bound PR', row['reasons'])
+
+    def test_slot_fields_use_decoded_record(self):
         self.lease_path.write_text(json.dumps(self.lease))
         result, row = self.run_cli()
         self.assertNotEqual(result.returncode, 2, result.stdout + result.stderr)

@@ -18,10 +18,16 @@ def evaluate(packet,state,facts):
     from task_custody import code
     sid=code(text);reasons=[]
     lease_path=state/'task-leases'/(sid+'.json')
-    if lease_path.exists():
+    try:
+        from task_custody import record
+        captured=record(lease_path,optional=True)
+        if captured is not None:
+            lease=captured[1]
+        else:
+            lease=None
+    except (OSError,ValueError,KeyError,TypeError):reasons.append('task custody unavailable');lease=None
+    if lease is not None:
         try:
-            if lease_path.is_symlink():raise ValueError('symlink task custody')
-            lease=json.loads(lease_path.read_text())
             own=(facts.get('own_task_generation')==lease.get('generation') and type(facts.get('own_task_pid')) is int and facts['own_task_pid']==lease.get('identity',{}).get('pid'))
             revised=lease.get('phase')=='terminal-held' and problem(state,packet.read_bytes()) is None
             if not own and not revised and (lease.get('phase') not in ('released','recovered') or lease.get('terminal')=='merged'):reasons.append('task already has custody or bound PR')
@@ -134,9 +140,11 @@ def observe(packet,state,family='',source_name=None):
     source=next((g for g in follow.groups() if g),None) if follow else None
     own_generation=None;own_pid=None
     if os.environ.get('TASK_OWNER_PID','').isdecimal() and os.environ.get('SLOT','').isdecimal():
+        from task_custody import record
         slot=state/('task-lease-slot'+os.environ['SLOT']+'.json')
-        if slot.is_file() and not slot.is_symlink():
-            lease=json.loads(slot.read_text());own_pid=int(os.environ['TASK_OWNER_PID'])
+        captured=record(slot,optional=True)
+        if captured is not None:
+            lease=captured[1];own_pid=int(os.environ['TASK_OWNER_PID'])
             if lease.get('identity',{}).get('pid')==own_pid:own_generation=lease.get('generation')
     facts=dict(own_task_generation=own_generation,own_task_pid=own_pid,packet_text=text,open_prs=opened,pr_states=prs,merged_prs=merged,a1_status=a1,dedicated=dedicated,family=family,
         source_name=source_name or packet.name,paused=pause.exists() and time.time()-pause.stat().st_mtime<21600,

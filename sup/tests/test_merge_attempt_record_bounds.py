@@ -4,6 +4,7 @@ import os
 import errno
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,7 @@ import merge_record as writer
 
 class AttemptBounds(unittest.TestCase):
     def setUp(self):
-        self.temp = __import__('tempfile').TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.state = Path(self.temp.name)
         self.directory = self.state / 'merge-record-attempts'
@@ -27,29 +28,29 @@ class AttemptBounds(unittest.TestCase):
         self.p = writer.provider(repo=self.state, state=self.state)
         self.p.published = lambda _ref: self.value
 
-    def invoke(self, *, prior=False):
+    def invoke(self):
         with patch.object(writer, 'review_reference', return_value=('url', 1, 'stamp')):
             return writer.publish(7, self.value, list(self.comments), self.p)
 
-    def refusal(self, path, message, *, prior=False, threaded=False):
+    def refusal(self, message, *, threaded=False):
         calls = []
         with patch.object(writer, 'api', side_effect=lambda *a, **k: calls.append(a)):
             if threaded:
                 result = []
-                thread = threading.Thread(target=lambda: self._capture(result, prior), daemon=True)
+                thread = threading.Thread(target=lambda: self._capture(result), daemon=True)
                 thread.start()
                 thread.join(2)
                 self.assertFalse(thread.is_alive())
                 self.assertEqual(result, [message])
             else:
                 with self.assertRaises(ValueError) as caught:
-                    self.invoke(prior=prior)
+                    self.invoke()
                 self.assertEqual(str(caught.exception), message)
         self.assertEqual(calls, [])
 
-    def _capture(self, result, prior):
+    def _capture(self, result):
         try:
-            self.invoke(prior=prior)
+            self.invoke()
         except Exception as error:
             result.append(str(error))
 
@@ -76,128 +77,149 @@ class AttemptBounds(unittest.TestCase):
     def test_current_attempt_cap_plus_one_refuses(self):
         encoded = json.dumps(self.value).encode()
         self.write_current(encoded + b' ' * (65537 - len(encoded)))
-        self.refusal(self.current, f'regular bounded repair record required: {self.current.name}')
+        self.refusal(f'regular bounded repair record required: {self.current.name}')
 
     def test_prior_attempt_cap_plus_one_refuses(self):
         path = self.directory / (f'7-{self.head}-' + 'c' * 64 + '.json')
         encoded = json.dumps(dict(pr=7, head=self.head, body_sha256='b' * 64, phase='deferred')).encode()
         path.write_bytes(encoded + b' ' * (65537 - len(encoded)))
-        self.refusal(path, f'regular bounded repair record required: {path.name}', prior=True)
+        self.refusal(f'regular bounded repair record required: {path.name}')
 
     def test_missing_current_attempt_starts_new_publication(self):
         self.assertIsNotNone(self.invoke())
 
     def test_current_attempt_empty_file_is_malformed(self):
         self.write_current(b'')
-        self.refusal(self.current, 'merge-record attempt record malformed')
+        self.refusal('merge-record attempt record malformed')
 
     def test_prior_attempt_empty_file_is_malformed(self):
         path = self.directory / (f'7-{self.head}-' + 'c' * 64 + '.json')
         path.write_bytes(b'')
-        self.refusal(path, 'merge-record attempt record malformed', prior=True)
+        self.refusal('merge-record attempt record malformed')
 
-    def _invalid_case(self, prior, label, raw, expected='merge-record attempt record malformed'):
+    def _invalid_case(self, prior, raw, expected='merge-record attempt record malformed'):
         path = self.directory / (f'7-{self.head}-' + 'c' * 64 + '.json') if prior else self.current
         path.write_bytes(raw)
-        self.refusal(path, expected, prior=prior)
+        self.refusal(expected)
 
     def test_current_attempt_invalid_utf8_refuses(self):
         raw = json.dumps({'x': 'PLACEHOLDER'}).encode().replace(b'PLACEHOLDER', b'\xff')
-        self._invalid_case(False, 'utf8', raw)
+        self._invalid_case(False, raw)
 
     def test_current_attempt_valid_utf8_twin_is_accepted(self):
-        self.write_current(json.dumps(dict(self.value, body_sha256=writer.sha(self.raw.encode()))).encode())
+        twin = dict(self.value, body_sha256=writer.sha(self.raw.encode()), label='caf\u00e9')
+        self.write_current(json.dumps(twin, ensure_ascii=False).encode())
         self.assertIsNotNone(self.invoke())
 
     def test_prior_attempt_invalid_utf8_refuses(self):
         raw = json.dumps({'x': 'PLACEHOLDER'}).encode().replace(b'PLACEHOLDER', b'\xff')
-        self._invalid_case(True, 'utf8', raw)
+        self._invalid_case(True, raw)
 
     def test_prior_attempt_valid_utf8_twin_is_accepted(self):
         path = self.directory / (f'7-{self.head}-' + 'c' * 64 + '.json')
-        path.write_text(json.dumps(dict(pr=7, head=self.head, body_sha256='b' * 64, phase='deferred')))
+        twin = dict(pr=7, head=self.head, body_sha256='b' * 64, phase='deferred', label='caf\u00e9')
+        path.write_text(json.dumps(twin, ensure_ascii=False))
         self.assertIsNotNone(self.invoke())
 
     def test_current_attempt_utf16_refuses(self):
-        self._invalid_case(False, 'utf16', json.dumps(self.value).encode('utf-16'))
+        self._invalid_case(False, json.dumps(self.value).encode('utf-16'))
 
     def test_prior_attempt_utf16_refuses(self):
-        self._invalid_case(True, 'utf16', json.dumps(self.value).encode('utf-16'))
+        self._invalid_case(True, json.dumps(self.value).encode('utf-16'))
 
     def test_current_attempt_nonobject_roots_refuse(self):
         for raw in (b'[1]', b'null'):
             with self.subTest(raw=raw):
-                self._invalid_case(False, 'root', raw)
+                self._invalid_case(False, raw)
 
     def test_prior_attempt_nonobject_roots_refuse(self):
         for raw in (b'[1]', b'null'):
             with self.subTest(raw=raw):
-                self._invalid_case(True, 'root', raw)
+                self._invalid_case(True, raw)
 
     def test_current_attempt_nested_json_refuses_cleanly(self):
-        self._invalid_case(False, 'nested', b'[' * 2000 + b'0' + b']' * 2000)
+        raw = b'[' * 2000 + b'0' + b']' * 2000
+        with patch.object(writer.json, 'loads', side_effect=RecursionError):
+            self._invalid_case(False, raw)
 
     def test_prior_attempt_nested_json_refuses_cleanly(self):
-        self._invalid_case(True, 'nested', b'[' * 2000 + b'0' + b']' * 2000)
+        raw = b'[' * 2000 + b'0' + b']' * 2000
+        with patch.object(writer.json, 'loads', side_effect=RecursionError):
+            self._invalid_case(True, raw)
+
+    def test_current_attempt_recursion_error_is_malformed(self):
+        self.write_current(self.raw.encode())
+        with patch.object(writer.json, 'loads', side_effect=RecursionError):
+            with self.assertRaises(ValueError) as caught:
+                writer.read_attempt(self.current)
+        self.assertEqual(str(caught.exception), 'merge-record attempt record malformed')
+
+    def test_prior_attempt_recursion_error_is_malformed(self):
+        path = self.directory / (f'7-{self.head}-' + 'c' * 64 + '.json')
+        path.write_bytes(self.raw.encode())
+        with patch.object(writer.json, 'loads', side_effect=RecursionError):
+            with self.assertRaises(ValueError) as caught:
+                writer.read_attempt(path, prior=True)
+        self.assertEqual(str(caught.exception), 'merge-record attempt record malformed')
 
     def test_current_attempt_100000_depth_refuses_at_byte_cap(self):
-        self._invalid_case(False, 'deep', b'[' * 100000 + b'0' + b']' * 100000,
+        self._invalid_case(False, b'[' * 100000 + b'0' + b']' * 100000,
                           f'regular bounded repair record required: {self.current.name}')
 
     def test_prior_attempt_100000_depth_refuses_at_byte_cap(self):
         path = self.directory / (f'7-{self.head}-' + 'c' * 64 + '.json')
-        self._invalid_case(True, 'deep', b'[' * 100000 + b'0' + b']' * 100000,
+        self._invalid_case(True, b'[' * 100000 + b'0' + b']' * 100000,
                           f'regular bounded repair record required: {path.name}')
 
     def test_current_attempt_truncated_json_refuses(self):
-        self._invalid_case(False, 'truncated', b'{')
+        self._invalid_case(False, b'{')
 
     def test_prior_attempt_truncated_json_refuses(self):
-        self._invalid_case(True, 'truncated', b'{')
+        self._invalid_case(True, b'{')
 
     def test_current_attempt_bom_json_refuses(self):
-        self._invalid_case(False, 'bom', b'\xef\xbb\xbf' + self.raw.encode())
+        self._invalid_case(False, b'\xef\xbb\xbf' + self.raw.encode())
 
     def test_prior_attempt_bom_json_refuses(self):
-        self._invalid_case(True, 'bom', b'\xef\xbb\xbf' + self.raw.encode())
+        self._invalid_case(True, b'\xef\xbb\xbf' + self.raw.encode())
 
     def test_current_attempt_symlink_refuses(self):
         target = self.state / 'target'
         target.write_text(self.raw)
         self.current.symlink_to(target)
-        self.refusal(self.current, 'symlink merge-record attempt state')
+        self.refusal('symlink merge-record attempt state')
 
     def test_current_attempt_dangling_symlink_refuses(self):
         self.current.symlink_to(self.state / 'missing')
-        self.refusal(self.current, 'symlink merge-record attempt state')
+        self.refusal('symlink merge-record attempt state')
 
     def test_prior_attempt_symlink_refuses(self):
         path = self.directory / (f'7-{self.head}-' + 'c' * 64 + '.json')
         path.symlink_to(self.current)
-        self.refusal(path, 'symlink prior merge-record attempt', prior=True)
+        self.refusal('symlink prior merge-record attempt')
 
     def test_prior_attempt_dangling_symlink_refuses(self):
         path = self.directory / (f'7-{self.head}-' + 'c' * 64 + '.json')
         path.symlink_to(self.state / 'missing')
-        self.refusal(path, 'symlink prior merge-record attempt', prior=True)
+        self.refusal('symlink prior merge-record attempt')
 
     def test_current_attempt_directory_refuses(self):
         self.current.mkdir()
-        self.refusal(self.current, f'regular bounded repair record required: {self.current.name}')
+        self.refusal(f'regular bounded repair record required: {self.current.name}')
 
     def test_prior_attempt_directory_refuses(self):
         path = self.directory / (f'7-{self.head}-' + 'c' * 64 + '.json')
         path.mkdir()
-        self.refusal(path, f'regular bounded repair record required: {path.name}', prior=True)
+        self.refusal(f'regular bounded repair record required: {path.name}')
 
     def test_current_attempt_fifo_refuses_without_blocking(self):
         os.mkfifo(self.current)
-        self.refusal(self.current, f'regular bounded repair record required: {self.current.name}', threaded=True)
+        self.refusal(f'regular bounded repair record required: {self.current.name}', threaded=True)
 
     def test_prior_attempt_fifo_refuses_without_blocking(self):
         path = self.directory / (f'7-{self.head}-' + 'c' * 64 + '.json')
         os.mkfifo(path)
-        self.refusal(path, f'regular bounded repair record required: {path.name}', prior=True, threaded=True)
+        self.refusal(f'regular bounded repair record required: {path.name}', threaded=True)
 
     def test_current_attempt_growth_error_propagates(self):
         self.write_current(self.raw.encode())
@@ -221,7 +243,7 @@ class AttemptBounds(unittest.TestCase):
         with patch.object(writer, 'read', side_effect=ValueError(message)), \
                 patch.object(writer, 'api', side_effect=lambda *a, **k: calls.append(a)):
             with self.assertRaises(ValueError) as caught:
-                self.invoke(prior=prior)
+                self.invoke()
         self.assertEqual(str(caught.exception), message)
         self.assertEqual(calls, [])
 

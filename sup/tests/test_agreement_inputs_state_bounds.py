@@ -66,8 +66,9 @@ class ClarificationStateBounds(unittest.TestCase):
             return chunk
 
         with patch.object(records.os, 'read', side_effect=grow):
-            with self.assertRaisesRegex(ValueError, '^repair record exceeds byte limit$'):
+            with self.assertRaises(ValueError) as raised:
                 records.read(self.path, 4194304)
+            self.assertEqual(str(raised.exception), 'repair record exceeds byte limit')
 
     def test_growth_race_maps_to_none(self):
         self.cap_state()
@@ -102,8 +103,9 @@ class ClarificationStateBounds(unittest.TestCase):
             return result
 
         with patch.object(records.os, 'fstat', side_effect=changed):
-            with self.assertRaisesRegex(ValueError, '^repair record changed during read$'):
+            with self.assertRaises(ValueError) as raised:
                 records.read(self.path, 4096)
+            self.assertEqual(str(raised.exception), 'repair record changed during read')
 
     def test_metadata_race_maps_to_none(self):
         self.write(self.valid())
@@ -133,8 +135,33 @@ class ClarificationStateBounds(unittest.TestCase):
         self.path.symlink_to(self.root / 'missing')
         self.assertIsNone(self.state())
 
-    def test_directory_returns_none(self):
+    def test_directory_helper_message(self):
         self.path.mkdir()
+        with self.assertRaises(ValueError) as raised:
+            records.read(self.path, 4194304)
+        self.assertEqual(
+            str(raised.exception),
+            'regular bounded repair record required: owner-telegram-state.json')
+        self.assertIsNone(self.state())
+
+    def test_fifo_helper_message(self):
+        os.mkfifo(self.path)
+        with self.assertRaises(ValueError) as raised:
+            records.read(self.path, 4194304)
+        self.assertEqual(
+            str(raised.exception),
+            'regular bounded repair record required: owner-telegram-state.json')
+        self.assertIsNone(self.state())
+
+    def test_cap_plus_one_helper_message(self):
+        prefix = b'{"questions":{},"padding":"'
+        raw = prefix + b'x' * (4194305 - len(prefix) - 2) + b'"}'
+        self.write(raw)
+        with self.assertRaises(ValueError) as raised:
+            records.read(self.path, 4194304)
+        self.assertEqual(
+            str(raised.exception),
+            'regular bounded repair record required: owner-telegram-state.json')
         self.assertIsNone(self.state())
 
     def test_fifo_returns_none_without_blocking(self):
@@ -221,6 +248,27 @@ class ClarificationStateBounds(unittest.TestCase):
 
     def test_absent_state_returns_empty_mapping(self):
         self.assertEqual(self.state(), {})
+
+    def test_non_string_state_returns_empty_mapping(self):
+        owner = SimpleNamespace(state=1)
+        self.assertEqual(ai._clarification_state(owner), {})
+
+    def test_non_string_state_short_circuits_before_path(self):
+        owner = SimpleNamespace(state=1)
+        with patch.object(ai, 'Path', side_effect=AssertionError('invalid state reached Path')):
+            self.assertEqual(ai._clarification_state(owner), {})
+
+    def test_missing_state_attribute_returns_empty_mapping(self):
+        owner = SimpleNamespace()
+        self.assertEqual(ai._clarification_state(owner), {})
+
+    def test_null_root_returns_none(self):
+        self.write(b'null')
+        self.assertIsNone(self.state())
+
+    def test_empty_questions_list_returns_none(self):
+        self.write(b'{"questions":[]}')
+        self.assertIsNone(self.state())
 
     def test_missing_race_returns_none(self):
         self.write(self.valid())

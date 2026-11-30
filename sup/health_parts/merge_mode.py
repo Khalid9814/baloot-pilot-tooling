@@ -6,6 +6,7 @@ authorization: only a current exact Owner declaration can grant that exception.
 """
 import json
 from pathlib import Path
+from repair_lifecycle.records import read
 
 
 def plan_state(path, state):
@@ -17,10 +18,12 @@ def plan_state(path, state):
             marker=Path(state)/'enforcement-plan-installed'
             return 'lost' if marker.exists() or marker.is_symlink() else 'missing'
         if not path.is_file():return 'unavailable'
-        obj=json.loads(path.read_text())
+        raw=read(path,4194304)
+        if raw is None:return 'unavailable'
+        obj=json.loads(raw.decode('utf-8'))
         return ('installed' if isinstance(obj,dict) and isinstance(obj.get('slices'),list)
                 and isinstance(obj.get('execution_policy'),dict) else 'unavailable')
-    except (OSError,ValueError):return 'unavailable'
+    except (OSError,ValueError,RecursionError):return 'unavailable'
 
 
 def effective_enforcement_mode(state, plan='missing', require_completion=False, *, repo=None, pr=None):

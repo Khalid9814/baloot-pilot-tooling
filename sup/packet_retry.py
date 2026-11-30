@@ -37,10 +37,10 @@ def verify(state,raw,row):
     metadata=row['metadata'];validate_metadata(state,metadata)
     issued=dict(version=1,packet_sha256=sha(raw),metadata=metadata);digest=sha(json.dumps(issued,sort_keys=True).encode())
     if row['receipt']!=digest:raise ValueError('retry receipt identity mismatch')
-    saved_bytes=read(Path(state)/'packet-retries'/(digest+'.json'),65536)
+    receipt_path=Path(state)/'packet-retries'/(digest+'.json')
+    saved_bytes=read(receipt_path,65536)
     if saved_bytes is None:
-        raise FileNotFoundError(
-            2, 'No such file or directory', Path(state)/'packet-retries'/(digest+'.json'))
+        raise FileNotFoundError(2, 'No such file or directory', str(receipt_path))
     saved=json.loads(saved_bytes.decode('utf-8'))
     if saved!=row:raise ValueError('retry envelope differs from central issuance')
     if 'PREVIOUS-ATTEMPT-PATCH' in metadata and sha(Path(metadata['PREVIOUS-ATTEMPT-PATCH']).read_bytes())!=metadata.get('PREVIOUS_PATCH_SHA256'):raise ValueError('retained retry patch changed')

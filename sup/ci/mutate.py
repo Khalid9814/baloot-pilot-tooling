@@ -389,7 +389,6 @@ def main(argv=None):
         print(error.message, file=sys.stderr)
         return 2
     with tempfile.TemporaryDirectory(prefix='mutate-') as parent:
-        previous = signal.getsignal(signal.SIGTERM)
         def terminate(signum, frame):
             CANCELLED.set()
             with CHILD_LOCK:
@@ -402,7 +401,8 @@ def main(argv=None):
                 raise ChildTerminated()
 
         CANCELLED.clear()
-        signal.signal(signal.SIGTERM, terminate)
+        previous = signal.signal(signal.SIGTERM, terminate)
+        previous_interrupt = signal.signal(signal.SIGINT, terminate)
         try:
             try:
                 result = baseline(ROOT, modules, index, args.timeout, parent, snapshot)
@@ -435,6 +435,7 @@ def main(argv=None):
             return 3
         finally:
             signal.signal(signal.SIGTERM, previous)
+            signal.signal(signal.SIGINT, previous_interrupt)
             CANCELLED.clear()
     rows = ['id | result', '-- | ------']
     rows.extend(f'{mutation[0]} | {result}' for mutation, result in zip(mutations, results))

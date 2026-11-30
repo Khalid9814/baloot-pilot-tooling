@@ -123,32 +123,32 @@ class MutateHardeningTests(unittest.TestCase):
         self.assertEqual(process.returncode, 3)
         self.assertFalse(launched.exists())
     def test_sigterm_during_main_baseline_launch_kills_child(self):
-        marker = self.base / 'baseline-child-pid'
         self.input.write_text(json.dumps(self.config()))
-        script = (
-            'import os, signal, sys\nfrom sup.ci import mutate\n'
-            'original = mutate.subprocess.Popen\n'
-            'def launch(*args, **kwargs):\n'
-            '    if args[0][1:4] == ["-B", "-m", "unittest"]:\n'
-            '        process = original(["sleep", "6"], **kwargs)\n'
-            f'        open({str(marker)!r}, "w").write(str(process.pid))\n'
-            '        os.kill(os.getpid(), signal.SIGTERM)\n'
-            '        return process\n'
-            '    return original(*args, **kwargs)\n'
-            'mutate.subprocess.Popen = launch\n'
-            'raise SystemExit(mutate.main([sys.argv[1]]))\n')
-        started = time.monotonic()
-        result = subprocess.run([sys.executable, '-B', '-c', script, str(self.input)],
-                                cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                timeout=10)
-        self.assertEqual((result.returncode, time.monotonic() - started < 4), (3, True))
-        child_pid = int(marker.read_text())
-        try:
-            os.kill(child_pid, 0)
-        except ProcessLookupError:
-            return
-        os.killpg(child_pid, signal.SIGKILL)
-        self.fail('SIGTERM left the baseline child alive')
+        for signum, name in ((signal.SIGTERM, 'SIGTERM'), (signal.SIGINT, 'SIGINT')):
+            with self.subTest(signal=name):
+                script = (
+                    'import os, signal, sys\nfrom signal import SIGINT as I, getsignal as G\n'
+                    'from sup.ci import mutate\n'
+                    'original = mutate.subprocess.Popen\ndef launch(*args, **kwargs):\n'
+                    '    if args[0][1:4] == ["-B", "-m", "unittest"]:\n'
+                    '        process = original(["sleep", "6"], **kwargs)\n'
+                    f'        open({str(self.base / "baseline-child-pid")!r}, "w").write(str(process.pid))\n'
+                    f'        os.kill(os.getpid(), {signum})\n'
+                    '        return process\n    return original(*args, **kwargs)\n'
+                    'mutate.subprocess.Popen=launch\nold=G(I)\n'
+                    'code=mutate.main([sys.argv[1]])\nassert G(I) is old\nraise SystemExit(code)\n')
+                started = time.monotonic()
+                result = subprocess.run([sys.executable, '-B', '-c', script, str(self.input)],
+                                        cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        timeout=10)
+                self.assertEqual((result.returncode, time.monotonic() - started < 4), (3, True))
+                child_pid = int((self.base / 'baseline-child-pid').read_text())
+                try:
+                    os.kill(child_pid, 0)
+                except ProcessLookupError:
+                    continue
+                os.killpg(child_pid, signal.SIGKILL)
+                self.fail(name + ' left the baseline child alive')
     def test_child_registration_is_atomic_with_cancellation(self):
         from sup.ci import mutate
         source = (self.root / 'sup/ci/mutate.py').read_text()

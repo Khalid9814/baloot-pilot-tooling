@@ -197,6 +197,10 @@ class PlanRecordBounds(unittest.TestCase):
         self.plan.write_text(json.dumps(dict(slices='invalid', execution_policy={})))
         self.refused('invalid installed plan')
 
+    def test_non_dict_execution_policy_refused(self):
+        self.plan.write_text(json.dumps(dict(slices=[], execution_policy='invalid')))
+        self.refused('invalid installed plan')
+
 
 if __name__ == '__main__':
     unittest.main()

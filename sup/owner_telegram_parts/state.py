@@ -59,21 +59,30 @@ class StateMethods:
                         raise self._owner_api.Refused('operation state unavailable')
                     try:
                         from owner_telegram_parts.correction import recovery_eligible
-                        flags = (self.operation_pending(incoming), incoming.get('notification_pending') is True,
-                                 incoming.get('result_notification_pending') is True,
-                                 incoming.get('text_ack_pending') is True, recovery_eligible(self, incoming))
-                        fields = derive_operation(incoming, prior, time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-                                                  time.time(), flags)
+
+                        now = time.time()
+                        timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                        flags = (
+                            self.operation_pending(incoming),
+                            incoming.get('notification_pending') is True,
+                            incoming.get('result_notification_pending') is True,
+                            incoming.get('text_ack_pending') is True,
+                            recovery_eligible(self, incoming),
+                        )
+                        fields = derive_operation(incoming, prior, timestamp, now, flags)
                     except Exception:
                         fallback = {'id': incoming.get('id'), 'status': status}
-                        fields = derive_operation(fallback, None,
-                                                  time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-                                                  time.time(), (False, False, False, False, False))
+                        timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                        fields = derive_operation(
+                            fallback, None, timestamp, time.time(), (False, False, False, False, False)
+                        )
                         fields.pop('last_transition_at', None)
+                        incoming.pop('last_transition_at', None)
                     incoming.update(fields)
                 latest['callback_acks'] = list(dict.fromkeys(
                     latest.get('callback_acks', [])+data.get('callback_acks', [])))
-                self._owner_api.atomic(self.store, self._owner_api.json.dumps(latest, ensure_ascii=False, sort_keys=True).encode())
+                raw = self._owner_api.json.dumps(latest, ensure_ascii=False, sort_keys=True).encode()
+                self._owner_api.atomic(self.store, raw)
         else:
             durable = self.load()
             snapshot = copy.deepcopy(data)
@@ -86,21 +95,35 @@ class StateMethods:
                     continue
                 try:
                     from owner_telegram_parts.correction import recovery_eligible
-                    flags = (self.operation_pending(incoming), incoming.get('notification_pending') is True,
-                             incoming.get('result_notification_pending') is True,
-                             incoming.get('text_ack_pending') is True, recovery_eligible(self, incoming))
-                    fields = derive_operation(incoming, prior, time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-                                              time.time(), flags)
+
+                    if incoming.get('phase') is not None and incoming.get('phase') not in PHASES:
+                        raise ValueError('operation state unavailable')
+                    now = time.time()
+                    timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                    flags = (
+                        self.operation_pending(incoming),
+                        incoming.get('notification_pending') is True,
+                        incoming.get('result_notification_pending') is True,
+                        incoming.get('text_ack_pending') is True,
+                        recovery_eligible(self, incoming),
+                    )
+                    fields = derive_operation(incoming, prior, timestamp, now, flags)
+                    reset_age = False
                 except Exception:
                     fallback = {'id': incoming.get('id'), 'status': incoming.get('status')}
-                    fields = derive_operation(fallback, None,
-                                              time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-                                              time.time(), (False, False, False, False, False))
+                    timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                    fields = derive_operation(
+                        fallback, None, timestamp, time.time(), (False, False, False, False, False)
+                    )
                     fields.pop('last_transition_at', None)
-                staged.append((data['questions'][key], fields))
-            for original, fields in staged:
+                    reset_age = True
+                staged.append((data['questions'][key], fields, reset_age))
+            for original, fields, reset_age in staged:
+                if reset_age:
+                    original.pop('last_transition_at', None)
                 original.update(fields)
-            self._owner_api.atomic(self.store, self._owner_api.json.dumps(data, ensure_ascii=False, sort_keys=True).encode())
+            raw = self._owner_api.json.dumps(data, ensure_ascii=False, sort_keys=True).encode()
+            self._owner_api.atomic(self.store, raw)
 
     def call(self, method, payload, attempts=4):
         for attempt in range(attempts):

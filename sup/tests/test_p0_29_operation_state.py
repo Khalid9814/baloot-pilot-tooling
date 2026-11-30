@@ -1,4 +1,5 @@
 """Owner operation lifecycle persistence regressions."""
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -32,9 +33,12 @@ class OperationState(unittest.TestCase):
             ('recording', {}, 'recording', 'operation-recovery'),
             ('worker-recording', {}, 'recording', 'operation-recovery'),
             ('answered', {'pending': True}, 'completion', 'operation-recovery'),
+            ('answered', {'recovery': True}, 'completion', 'operation-recovery'),
             ('answered', {}, 'complete', 'operation-complete'),
             ('sent', {'notification': True}, 'notification', 'notification-pending'),
+            ('sent', {'text_ack': True}, 'notification', 'notification-pending'),
             ('answered', {'result_notification': True}, 'notification', 'notification-pending'),
+            ('answered', {'pending': True, 'notification': True}, 'notification', 'notification-pending'),
         ]
         for status, flags, phase, reason in cases:
             with self.subTest(status=status, flags=flags):
@@ -43,6 +47,8 @@ class OperationState(unittest.TestCase):
                 self.assertEqual(fields['phase'], phase)
                 self.assertEqual(fields['reason_code'], reason)
                 self.assertEqual(fields['operation_id'], 'row-id')
+        idless = derive_operation({'status': 'sent'}, None, 'stamp', 0, self.flags())
+        self.assertIsNone(idless['operation_id'])
 
     def test_unknown_question_row_survives_offset_snapshot_save(self):
         old = {'id': 'old', 'status': 'recorded', 'phase': 'historical', 'x': 2}
@@ -54,7 +60,9 @@ class OperationState(unittest.TestCase):
         self.assertEqual(self.bridge.load()['offset'], 4)
 
     def test_callback_refusal_fixture_stays_unchanged(self):
-        self.assertTrue(Path('sup/tests/test_owner_callback_refusal_reasons.py').is_file())
+        path = Path('sup/tests/test_owner_callback_refusal_reasons.py')
+        self.assertTrue(path.is_file())
+        self.assertIn('test_callback_refusal_reasons_are_audited_and_acknowledged', path.read_text())
 
     def test_untargeted_unknown_rows_do_not_block_managed_intake(self):
         old = {'id': 'old', 'status': 'recorded', 'phase': 'historical'}
@@ -71,6 +79,8 @@ class OperationState(unittest.TestCase):
         row = {'id': 'x', 'status': 'sent'}
         data = {'questions': {'x': row}}
         self.bridge.save(data)
+        self.assertEqual(row['phase'], 'delivery')
+        self.assertEqual(row['operation_id'], 'x')
         row['later'] = True
         self.assertTrue(data['questions']['x']['later'])
 
@@ -98,7 +108,15 @@ class OperationState(unittest.TestCase):
         self.assertEqual(fields['reason_code'], 'operation-rearmed')
 
     def test_unrecognized_snapshot_status_is_preserved(self):
-        self.assertIsNone(derive_operation({'status': 'recorded'}, None, 't', 0, self.flags()))
+        for row in ({'status': 'recorded'}, {'status': 'pending'}, {}):
+            self.assertIsNone(derive_operation(row, None, 't', 0, self.flags()))
+        old = {'id': 'pending', 'status': 'pending', 'phase': 'historical'}
+        data = {'offset': 0, 'questions': {'pending': old}}
+        self.bridge._owner_api.atomic(self.bridge.store, json.dumps(data).encode())
+        data['offset'] = 3
+        self.bridge.save(data)
+        self.assertEqual(self.bridge.load()['questions']['pending'], old)
+        self.assertEqual(self.bridge.load()['offset'], 3)
 
     def test_effective_phase_disagreement_or_missing_metadata_has_unknown_age(self):
         row = {'id': 'x', 'status': 'sent', 'phase': 'complete',
@@ -113,6 +131,12 @@ class OperationState(unittest.TestCase):
                 row = {'id': 'x', 'status': 'answered', field: 100}
                 result = derive_operation(row, None, 't', 10, self.flags())
                 self.assertEqual(result['phase'], 'completion')
+                phase, age = effective_phase(dict(row, phase='completion'), 10, self.flags())
+                self.assertEqual(phase, 'completion')
+                self.assertIsNone(age)
+                phase, age = effective_phase(dict(row, phase='complete'), 101, self.flags())
+                self.assertEqual(phase, 'complete')
+                self.assertIsNone(age)
 
     def test_successful_save_preserves_mode_and_key_order(self):
         data = {'questions': {'z': {'id': 'z', 'status': 'sent'},
@@ -129,11 +153,15 @@ class OperationState(unittest.TestCase):
         data = {'questions': {'x': dict(row, notification_pending=True)}}
         self.bridge.save(data)
         self.assertEqual(data['questions']['x']['phase'], 'delivery')
+        phase, age = effective_phase(data['questions']['x'], 0, self.flags(notification=True))
+        self.assertEqual(phase, 'notification')
+        self.assertIsNone(age)
 
     def test_targeted_bad_derivation_refuses_only_selected_row(self):
         data = {'questions': {'bad': {'id': 'bad', 'status': 'recorded'},
                               'other': {'id': 'other', 'status': 'sent'}}}
         self.bridge._owner_api.atomic(self.bridge.store, json.dumps(data).encode())
+        data['offset'] = 9
         before = self.bridge.store.read_bytes()
         mode = self.bridge.store.stat().st_mode & 0o777
         self.bridge.operation.target = ('questions', 'bad')
@@ -151,11 +179,21 @@ class OperationState(unittest.TestCase):
         self.bridge._owner_api.atomic(self.bridge.store, json.dumps(data).encode())
         self.bridge.save(data)
         self.assertEqual(self.bridge.load()['questions']['x']['phase'], 'bad-phase')
+        self.bridge._owner_api.atomic(
+            self.bridge.store,
+            json.dumps({'questions': {'x': {'id': 'x', 'status': 'sent', 'phase': 'delivery'}}}).encode(),
+        )
         self.bridge.operation.target = ('questions', 'x')
         with self.assertRaises(Exception) as caught:
             self.bridge.save(data)
         self.assertEqual(str(caught.exception), 'operation state unavailable')
         self.bridge.operation.target = None
+        transitioned = {'questions': {'x': dict(row, status='answered')}}
+        self.bridge.save(transitioned)
+        saved = self.bridge.load()['questions']['x']
+        self.assertEqual(saved['status'], 'answered')
+        self.assertEqual(saved['phase'], 'complete')
+        self.assertNotIn('last_transition_at', saved)
 
     def test_untargeted_symlink_store_refuses_before_write(self):
         target = self.owner.root / 'target.json'
@@ -178,9 +216,11 @@ class OperationState(unittest.TestCase):
             with self.subTest(section=section):
                 row = {'payload': {'status': 'opaque'}}
                 data = {section: {'k': row}}
+                raw_before = json.dumps(row, sort_keys=True).encode()
                 self.bridge.operation.target = (section, 'k')
                 self.bridge.save(data)
                 self.assertEqual(row, {'payload': {'status': 'opaque'}})
+                self.assertEqual(json.dumps(row, sort_keys=True).encode(), raw_before)
         self.bridge.operation.target = None
 
     def test_direct_ingress_stamps_each_atomic_status_write(self):
@@ -190,26 +230,39 @@ class OperationState(unittest.TestCase):
             worker_fixture._owner_files(root)
             state_path = root / 'owner-telegram-state.json'
             state_path.write_text(json.dumps({'questions': {'qid': {
-                'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent'}}}))
+                'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent',
+                'phase': 'delivery', 'last_transition_at': 'old-stamp'}}}))
             paths = (state_path, root / 'ledger', root / 'chain.tsv', root / 'plan.json')
             original = owner_record.atomic
             snapshots = []
+            original_derive = ingress.derive_operation
+            prior_aliases = []
 
             def capture(path, raw):
                 if Path(path) == state_path:
                     snapshots.append(json.loads(raw)['questions']['qid'].copy())
                 return original(path, raw)
 
-            with patch.object(ingress, '_paths', return_value=paths), \
+            def capture_derive(row, prior, timestamp, now_epoch, flags):
+                prior_aliases.append(prior is row)
+                return original_derive(row, prior, timestamp, now_epoch, flags)
+
+            with patch.object(ingress.time, 'strftime', side_effect=['stamp-1', 'stamp-2']), \
+                    patch.object(ingress.time, 'time', side_effect=[10, 11]), \
+                    patch.object(ingress, '_paths', return_value=paths), \
                     patch.object(ingress, '_evidence', return_value=('K', 'Approve?', 'yes')), \
                     patch.object(ingress, 'require_owner'), \
                     patch.object(owner_record, 'record', side_effect=worker_fixture._append_mock_worker_record), \
+                    patch.object(ingress, 'derive_operation', side_effect=capture_derive), \
                     patch.object(owner_record, 'atomic', side_effect=capture):
                 ingress.submit(json.dumps(payload).encode())
         self.assertEqual([row['status'] for row in snapshots],
                          ['worker-recording', 'answered'])
         self.assertEqual([row['phase'] for row in snapshots], ['recording', 'complete'])
-        self.assertTrue(all(row.get('last_transition_at') for row in snapshots))
+        self.assertEqual([row['reason_code'] for row in snapshots],
+                         ['operation-recovery', 'operation-complete'])
+        self.assertEqual([row['last_transition_at'] for row in snapshots], ['stamp-1', 'stamp-2'])
+        self.assertEqual(prior_aliases, [False, False])
 
     def test_targeted_custody_winner_is_the_only_derived_row(self):
         durable = {'questions': {'winner': {'id': 'w', 'status': 'sent'},
@@ -225,15 +278,13 @@ class OperationState(unittest.TestCase):
         self.bridge.operation.target = None
 
     def test_recognized_status_predicate_error_does_not_block_post_send(self):
-        self.bridge.operation.target = ('questions', 'sent')
-        data = {'questions': {'sent': {'id': 'sent', 'status': 'sent'}}}
-        with patch.object(self.bridge, 'operation_pending', side_effect=ValueError('predicate')):
-            self.bridge.save(data)
-        row = self.bridge.load()['questions']['sent']
+        with patch.object(self.bridge, 'operation_pending', side_effect=[False, ValueError('predicate')]):
+            self.bridge.ask('POST-SEND-KEY', 'accepted question')
+        rows = self.bridge.load()['questions']
+        row = next(value for value in rows.values() if value.get('key') == 'POST-SEND-KEY')
         self.assertEqual(row['status'], 'sent')
         self.assertEqual(row['phase'], 'delivery')
         self.assertNotIn('last_transition_at', row)
-        self.bridge.operation.target = None
 
     def test_idle_queue_age_uses_ingress_transition_timestamp(self):
         stamp = '2026-11-30T10:00:00Z'
@@ -243,20 +294,26 @@ class OperationState(unittest.TestCase):
         self.assertEqual(phase, 'complete')
         self.assertEqual(age, stamp)
 
-    def test_ingress_invalid_prior_phase_uses_status_fallback(self):
-        row = {'id': 'x', 'status': 'worker-recording'}
-        ingress._stamp_operation(row, {'id': 'x', 'status': 'sent', 'phase': 'invalid'})
-        self.assertEqual(row['phase'], 'recording')
-        self.assertNotIn('last_transition_at', row)
+    def test_effective_phase_rejects_noncanonical_timestamps(self):
+        stamps = ('2026-11-30T10:00:00', '2026-11-30T10:00:00+00:00',
+                  '2026-11-30T10:00:00.000Z', 'not-a-time')
+        for stamp in stamps:
+            with self.subTest(stamp=stamp):
+                row = {'id': 'x', 'status': 'answered', 'phase': 'complete',
+                       'last_transition_at': stamp}
+                phase, age = effective_phase(row, 0, self.flags())
+                self.assertEqual(phase, 'complete')
+                self.assertIsNone(age)
 
-    def test_direct_ingress_rollback_stamps_delivery(self):
+    def test_ingress_invalid_prior_phase_uses_status_fallback(self):
         payload, _ = worker_fixture.WorkerIngress._evidence_envelope()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             worker_fixture._owner_files(root)
             state_path = root / 'owner-telegram-state.json'
             state_path.write_text(json.dumps({'questions': {'qid': {
-                'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent'}}}))
+                'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent',
+                'phase': 'invalid', 'last_transition_at': 'stale-stamp'}}}))
             paths = (state_path, root / 'ledger', root / 'chain.tsv', root / 'plan.json')
             original = owner_record.atomic
             snapshots = []
@@ -269,13 +326,76 @@ class OperationState(unittest.TestCase):
             with patch.object(ingress, '_paths', return_value=paths), \
                     patch.object(ingress, '_evidence', return_value=('K', 'Approve?', 'yes')), \
                     patch.object(ingress, 'require_owner'), \
+                    patch.object(owner_record, 'record', side_effect=worker_fixture._append_mock_worker_record), \
+                    patch.object(owner_record, 'atomic', side_effect=capture):
+                ingress.submit(json.dumps(payload).encode())
+        self.assertEqual(snapshots[0]['phase'], 'recording')
+        self.assertNotIn('last_transition_at', snapshots[0])
+
+    def test_direct_ingress_rollback_stamps_delivery(self):
+        payload, _ = worker_fixture.WorkerIngress._evidence_envelope()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            worker_fixture._owner_files(root)
+            state_path = root / 'owner-telegram-state.json'
+            state_path.write_text(json.dumps({'questions': {'qid': {
+                'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'sent',
+                'phase': 'delivery', 'last_transition_at': 'old-stamp'}}}))
+            paths = (state_path, root / 'ledger', root / 'chain.tsv', root / 'plan.json')
+            original = owner_record.atomic
+            snapshots = []
+
+            def capture(path, raw):
+                if Path(path) == state_path:
+                    snapshots.append(json.loads(raw)['questions']['qid'].copy())
+                return original(path, raw)
+
+            with patch.object(ingress.time, 'strftime', side_effect=['stamp-1', 'stamp-2']), \
+                    patch.object(ingress.time, 'time', side_effect=[10, 11]), \
+                    patch.object(ingress, '_paths', return_value=paths), \
+                    patch.object(ingress, '_evidence', return_value=('K', 'Approve?', 'yes')), \
+                    patch.object(ingress, 'require_owner'), \
                     patch.object(owner_record, 'record', side_effect=ValueError('rollback')), \
                     patch.object(owner_record, 'atomic', side_effect=capture), \
                     self.assertRaisesRegex(ValueError, 'rollback'):
                 ingress.submit(json.dumps(payload).encode())
         self.assertEqual([row['status'] for row in snapshots], ['worker-recording', 'sent'])
         self.assertEqual(snapshots[-1]['phase'], 'delivery')
-        self.assertTrue(snapshots[-1]['last_transition_at'])
+        self.assertEqual(snapshots[-1]['reason_code'], 'delivery-pending')
+        self.assertNotEqual(snapshots[0]['last_transition_at'], snapshots[-1]['last_transition_at'])
+
+    def test_duplicate_worker_recording_preserves_phase_and_timestamp(self):
+        payload, _ = worker_fixture.WorkerIngress._evidence_envelope()
+        stamp = '2026-11-30T10:00:00Z'
+        digest = hashlib.sha256(b'yes').hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            worker_fixture._owner_files(root)
+            state_path = root / 'owner-telegram-state.json'
+            state_path.write_text(json.dumps({'questions': {'qid': {
+                'id': 'qid', 'key': 'K', 'question': 'Approve?', 'status': 'worker-recording',
+                'worker_answer_sha256': digest, 'phase': 'recording',
+                'reason_code': 'operation-recovery', 'last_transition_at': stamp}}}))
+            paths = (state_path, root / 'ledger', root / 'chain.tsv', root / 'plan.json')
+            original = owner_record.atomic
+            snapshots = []
+
+            def capture(path, raw):
+                if Path(path) == state_path:
+                    snapshots.append(json.loads(raw)['questions']['qid'].copy())
+                return original(path, raw)
+
+            with patch.object(ingress.time, 'strftime', side_effect=['stamp-1', 'stamp-2']), \
+                    patch.object(ingress.time, 'time', side_effect=[10, 11]), \
+                    patch.object(ingress, '_paths', return_value=paths), \
+                    patch.object(ingress, '_evidence', return_value=('K', 'Approve?', 'yes')), \
+                    patch.object(ingress, 'require_owner'), \
+                    patch.object(owner_record, 'record', side_effect=worker_fixture._append_mock_worker_record), \
+                    patch.object(owner_record, 'atomic', side_effect=capture):
+                ingress.submit(json.dumps(payload).encode())
+        self.assertEqual(snapshots[0]['phase'], 'recording')
+        self.assertEqual(snapshots[0]['reason_code'], 'operation-recovery')
+        self.assertEqual(snapshots[0]['last_transition_at'], stamp)
 
 
 if __name__ == '__main__':

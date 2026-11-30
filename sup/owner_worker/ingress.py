@@ -238,6 +238,7 @@ def _stamp_operation(row, prior):
         fields = derive_operation(fallback, None, stamp, time.time(),
                                   (False, False, False, False, False))
         fields.pop('last_transition_at', None)
+        row.pop('last_transition_at', None)
     row.update(fields)
 
 

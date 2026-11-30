@@ -113,7 +113,7 @@
       },
       {
         "adapted_sha256": "29e746735ae44a20161e45fff8b55aeaa757d828e1237c12a936a96137652ee5",
-        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Issue #454 decision 25.1: require the bound continuation receipt answer to be literal اعتمد before consume or deferred release; aliases require fresh Telegram approval."
+        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Issue #454 decision 25.1: require the bound continuation receipt answer to be literal \u0627\u0639\u062a\u0645\u062f before consume or deferred release; aliases require fresh Telegram approval."
       }
     ]
   },
@@ -132,7 +132,7 @@
       },
       {
         "adapted_sha256": "2d0bd3901407561a9eb1f389cb58319460d76ba5f7e4d0c46665eca579388632",
-        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Issue #454 decision 25.1: require the bound continuation receipt answer to be literal اعتمد before consume or deferred release; aliases require fresh Telegram approval."
+        "reason": "Issue7 A2-05/06/07 and A6-06: central lease-bound repair attempts, immutable content checkpoints and idempotent continuation/credit custody; compatibility counts are projections only. Issue #454 decision 25.1: require the bound continuation receipt answer to be literal \u0627\u0639\u062a\u0645\u062f before consume or deferred release; aliases require fresh Telegram approval."
       }
     ]
   },
@@ -464,7 +464,7 @@
     "module": "sup/owner_telegram_parts/state.py",
     "name": "save",
     "original_sha256": "3c14a2c0b244536de6bd2a9510d1caf351266b8a11a7bb98979b939c0237dfa7",
-    "adapted_sha256": "377fffd7aafb80fa8ddb514d2bfd815f7bd83c59daacd1603358260218aa466d",
+    "adapted_sha256": "eca271f13f22972a29ca445ee911540c7d67537c098eb4fcf3a9d39624b29288",
     "reason": "P0-29r: persist selected operation lifecycle transitions and preserve historical snapshot rows.",
     "history": [
       {
@@ -530,7 +530,7 @@
     "name": "poll_once",
     "original_sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
     "adapted_sha256": "47df292d8ae13503ee26f3c3e902f44de7c5a9e2bf9fc7f463b2ff5c4834745f",
-    "reason": "Issue #496: keep clarification inline for wait=False and join only this poll’s submissions."
+    "reason": "Issue #496: keep clarification inline for wait=False and join only this poll\u2019s submissions."
   },
   {
     "entry": "sup/owner_telegram.py",

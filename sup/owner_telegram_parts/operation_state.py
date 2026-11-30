@@ -51,4 +51,8 @@ def effective_phase(row, now_epoch, flags):
         parsed = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
     except (AttributeError, TypeError, ValueError):
         return fields['phase'], None
+    if parsed.tzinfo is None:
+        return fields['phase'], None
+    if parsed.isoformat(timespec='seconds').replace('+00:00', 'Z') != stamp:
+        return fields['phase'], None
     return fields['phase'], stamp

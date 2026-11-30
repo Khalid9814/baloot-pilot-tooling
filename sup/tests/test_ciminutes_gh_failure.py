@@ -35,16 +35,18 @@ class GhResponseTest(unittest.TestCase):
         gh = self.load_gh()
         result = subprocess.CompletedProcess([], 1, "", "SECRET stderr")
         with patch("subprocess.run", return_value=result):
-            with self.assertRaisesRegex(RuntimeError, "^gh API request failed$") as raised:
+            with self.assertRaises(RuntimeError) as raised:
                 gh("runs")
+        self.assertEqual(str(raised.exception), "gh API request failed")
         self.assertNotIn("SECRET", str(raised.exception))
 
     def test_nonzero_json_page_refuses(self):
         gh = self.load_gh()
         result = subprocess.CompletedProcess([], 1, "[]", "")
         with patch("subprocess.run", return_value=result):
-            with self.assertRaisesRegex(RuntimeError, "^gh API request failed$"):
+            with self.assertRaises(RuntimeError) as raised:
                 gh("runs")
+        self.assertEqual(str(raised.exception), "gh API request failed")
 
     def test_empty_success_body_refuses(self):
         self.assert_invalid("")
@@ -57,6 +59,12 @@ class GhResponseTest(unittest.TestCase):
 
     def test_invalid_utf8_inside_json_string_refuses(self):
         self.assert_child_bytes(b'["bad\xff"]')
+
+    def test_invalid_utf8_stderr_refuses(self):
+        self.assert_child_stderr_bytes(b"SECRET\xff")
+
+    def test_valid_utf8_json_string_is_accepted(self):
+        self.assert_child_bytes_accepted('["café"]'.encode("utf-8"))
 
     def test_utf16_child_output_refuses(self):
         self.assert_child_bytes("[]".encode("utf-16"))
@@ -73,19 +81,52 @@ class GhResponseTest(unittest.TestCase):
         gh = self.load_gh()
         result = subprocess.CompletedProcess([], 0, stdout, "SECRET stderr")
         with patch("subprocess.run", return_value=result):
-            with self.assertRaisesRegex(RuntimeError, "^gh API response invalid$") as raised:
+            with self.assertRaises(RuntimeError) as raised:
                 gh("runs")
+        self.assertEqual(str(raised.exception), "gh API response invalid")
         self.assertNotIn("SECRET", str(raised.exception))
 
     def assert_child_bytes(self, content):
         gh = self.load_gh()
-        code = "import sys; sys.stdout.buffer.write(bytes.fromhex(sys.argv[1]))"
+        code = "import sys\nsys.stdout.buffer.write(bytes.fromhex(sys.argv[1]))"
         original_run = subprocess.run
+
         def run_child(args, **kwargs):
             return original_run([sys.executable, "-c", code, content.hex()], **kwargs)
+
         with patch("subprocess.run", side_effect=run_child) as run:
-            with self.assertRaisesRegex(RuntimeError, "^gh API response invalid$"):
+            with self.assertRaises(RuntimeError) as raised:
                 gh("runs")
+        self.assertEqual(str(raised.exception), "gh API response invalid")
+        self.assertEqual(run.call_args.kwargs["encoding"], "utf-8")
+        self.assertNotIn("text", run.call_args.kwargs)
+
+    def assert_child_stderr_bytes(self, content):
+        gh = self.load_gh()
+        code = "import sys\nsys.stderr.buffer.write(bytes.fromhex(sys.argv[1]))"
+        original_run = subprocess.run
+
+        def run_child(args, **kwargs):
+            return original_run([sys.executable, "-c", code, content.hex()], **kwargs)
+
+        with patch("subprocess.run", side_effect=run_child) as run:
+            with self.assertRaises(RuntimeError) as raised:
+                gh("runs")
+        self.assertEqual(str(raised.exception), "gh API response invalid")
+        self.assertNotIn("SECRET", str(raised.exception))
+        self.assertEqual(run.call_args.kwargs["encoding"], "utf-8")
+        self.assertNotIn("text", run.call_args.kwargs)
+
+    def assert_child_bytes_accepted(self, content):
+        gh = self.load_gh()
+        code = "import sys\nsys.stdout.buffer.write(bytes.fromhex(sys.argv[1]))"
+        original_run = subprocess.run
+
+        def run_child(args, **kwargs):
+            return original_run([sys.executable, "-c", code, content.hex()], **kwargs)
+
+        with patch("subprocess.run", side_effect=run_child) as run:
+            self.assertEqual(gh("runs"), ["café"])
         self.assertEqual(run.call_args.kwargs["encoding"], "utf-8")
         self.assertNotIn("text", run.call_args.kwargs)
 
@@ -93,7 +134,7 @@ class GhResponseTest(unittest.TestCase):
 class GhCallerTest(unittest.TestCase):
     def test_caller_success_uses_hourly_and_executor_paths(self):
         now = datetime.utcnow()
-        start = now - timedelta(hours=2)
+        start = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
         hours = 0
         def run(args, **kwargs):
             nonlocal hours
@@ -117,7 +158,8 @@ class GhCallerTest(unittest.TestCase):
         self.assertIn("TOTAL_MIN", output.getvalue())
 
     def test_caller_failure_aborts_report_without_retry_or_partial_output(self):
-        start = datetime.utcnow() - timedelta(hours=2)
+        now = datetime.utcnow()
+        start = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
         calls = 0
         def run(args, **kwargs):
             nonlocal calls
@@ -131,10 +173,11 @@ class GhCallerTest(unittest.TestCase):
         output = io.StringIO()
         try:
             with patch("subprocess.run", side_effect=run), contextlib.redirect_stdout(output):
-                with self.assertRaisesRegex(RuntimeError, "^gh API request failed$"):
+                with self.assertRaises(RuntimeError) as raised:
                     runpy.run_path(str(SCRIPT))
         finally:
             sys.argv = saved
+        self.assertEqual(str(raised.exception), "gh API request failed")
         self.assertEqual(calls, 2)
         self.assertNotIn("TOTAL_MIN", output.getvalue())
         self.assertNotIn("SECRET", output.getvalue())

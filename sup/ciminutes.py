@@ -18,8 +18,7 @@ END = datetime.utcnow()
 F = "%Y-%m-%dT%H:%M:%SZ"
 def gh(path):
     try:
-        out = subprocess.run(["gh", "api", "--paginate", "--slurp", path], capture_output=True,
-                             encoding="utf-8")
+        out = subprocess.run(["gh", "api", "--paginate", "--slurp", path], capture_output=True, encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise RuntimeError("gh API response invalid") from exc
     if out.returncode:

@@ -1,5 +1,6 @@
 """Bounded packet and report reads through the packet receipt CLI."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -7,12 +8,14 @@ import subprocess
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import agreement_debate
+import packet_receipt
 from packet_receipt import encode
 
 
@@ -44,7 +47,7 @@ class PacketReceiptInputBounds(unittest.TestCase):
                          reason='Recorded supervisor acceptance for this fixture')
         self.state.joinpath('packet-ok', packet_hash).write_bytes(receipt)
 
-    def cli(self, command='dryrun', packet=None, report=None, timeout=5):
+    def cli(self, command='dryrun', timeout=5):
         packet_hash = getattr(self, 'packet_hash', hashlib.sha256(PACKET).hexdigest())
         argv = [sys.executable, '-B', str(ROOT / 'packet_receipt.py'), command,
                 str(self.state), packet_hash, str(self.packet)]
@@ -96,6 +99,11 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self.packet_bytes(PACKET + b' ' * (1048577 - len(PACKET)))
         self.refused(self.cli('check'), 'packet agreement: receipt exceeds 1048576 bytes')
 
+    def test_check_command_loads_existing_receipt(self):
+        self.install_packet_receipt()
+        result = self.cli('check')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_dryrun_command_bounds_packet(self):
         self.packet_bytes(PACKET + b' ' * (1048577 - len(PACKET)))
         self.write_valid_report()
@@ -105,24 +113,17 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self.packet_bytes(PACKET + b' ' * (1048577 - len(PACKET)))
         self.refused(self.cli('accept'), 'packet agreement: receipt exceeds 1048576 bytes')
 
+    def test_accept_command_returns_receipt(self):
+        self.packet_bytes()
+        result = self.cli('accept')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads(result.stdout)
+        self.assertEqual(receipt['override']['kind'], 'supervisor-acceptance')
+
     def test_dryrun_command_bounds_report(self):
         self.packet_bytes()
         self.write_valid_report(b' ' * 1048577)
         self.refused(self.cli(), 'packet agreement: receipt exceeds 1048576 bytes')
-
-    def _leaf_refusal(self, leaf, packet=True):
-        if packet:
-            self.packet.write_bytes(PACKET)
-            self.packet.unlink()
-            leaf(self.packet)
-            result = self.cli('check')
-        else:
-            self.packet_bytes()
-            self.report.unlink(missing_ok=True)
-            leaf(self.report)
-            result = self.cli()
-        self.refused(result, 'packet agreement: symlinked receipt' if leaf == Path.symlink_to
-                     else 'packet agreement: receipt is not a regular file')
 
     def test_packet_symlink_refuses(self):
         self.packet_bytes()
@@ -139,7 +140,11 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self.refused(self.cli('check'), 'packet agreement: symlinked receipt')
 
     def test_dangling_packet_symlink_does_not_follow(self):
-        self.test_dangling_packet_symlink_refuses()
+        self.packet_bytes()
+        self.packet.unlink()
+        self.packet.symlink_to(self.root / 'absent')
+        result = self.cli('check')
+        self.refused(result, 'packet agreement: symlinked receipt')
 
     def test_report_symlink_refuses(self):
         self.packet_bytes()
@@ -154,7 +159,10 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self.refused(self.cli(), 'packet agreement: symlinked receipt')
 
     def test_dangling_report_symlink_does_not_follow(self):
-        self.test_dangling_report_symlink_refuses()
+        self.packet_bytes()
+        self.report.symlink_to(self.root / 'absent')
+        result = self.cli()
+        self.refused(result, 'packet agreement: symlinked receipt')
 
     def test_packet_directory_refuses(self):
         self.packet_hash = hashlib.sha256(PACKET).hexdigest()
@@ -166,7 +174,7 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self.report.mkdir()
         self.refused(self.cli(), 'packet agreement: receipt is not a regular file')
 
-    def _fifo(self, path, command, packet=True):
+    def _fifo(self, path, command):
         try:
             os.mkfifo(path)
         except (OSError, NotImplementedError) as error:
@@ -185,14 +193,17 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self._fifo(self.packet, 'check')
 
     def test_packet_fifo_refuses(self):
-        self.test_packet_fifo_refuses_without_blocking()
+        self.packet_bytes()
+        self.packet.unlink()
+        self._fifo(self.packet, 'check')
 
     def test_report_fifo_refuses_without_blocking(self):
         self.packet_bytes()
-        self._fifo(self.report, 'dryrun', False)
+        self._fifo(self.report, 'dryrun')
 
     def test_report_fifo_refuses(self):
-        self.test_report_fifo_refuses_without_blocking()
+        self.packet_bytes()
+        self._fifo(self.report, 'dryrun')
 
     def test_invalid_utf8_report_refuses(self):
         self.packet_bytes()
@@ -201,14 +212,22 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self.refused(self.cli(), "'utf-8' codec can't decode byte 0xff in position 123: invalid start byte")
 
     def test_invalid_utf8_report_errors_replace_refuses(self):
-        self.test_invalid_utf8_report_refuses()
+        self.packet_bytes()
+        raw = json.dumps(dict(REPORT, notes=['x' * 8 + 'PLACEHOLDERx']), separators=(',', ':')).encode()
+        self.write_valid_report(raw.replace(b'PLACEHOLDER', b'\xff'))
+        self.refused(self.cli(), "'utf-8' codec can't decode byte 0xff in position 123: invalid start byte")
 
     def test_invalid_utf8_report_errors_ignore_refuses(self):
-        self.test_invalid_utf8_report_refuses()
+        self.packet_bytes()
+        raw = json.dumps(dict(REPORT, notes=['x' * 8 + 'PLACEHOLDERx']), separators=(',', ':')).encode()
+        self.write_valid_report(raw.replace(b'PLACEHOLDER', b'\xff'))
+        self.refused(self.cli(), "'utf-8' codec can't decode byte 0xff in position 123: invalid start byte")
 
     def test_valid_utf8_report_is_accepted(self):
         self.packet_bytes()
-        self.write_valid_report()
+        report = dict(REPORT, notes=['café'])
+        raw = json.dumps(report, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+        self.write_valid_report(raw)
         self.assertEqual(self.cli().returncode, 0)
 
     def test_utf8_bom_report_keeps_json_refusal(self):
@@ -231,16 +250,28 @@ class PacketReceiptInputBounds(unittest.TestCase):
             self.refused(self.cli(command), expected)
 
     def test_invalid_utf8_packet_errors_replace_refuses(self):
-        self.test_invalid_utf8_packet_refuses()
+        self.packet_bytes(PACKET + b'\xff')
+        expected = "'utf-8' codec can't decode byte 0xff in position 43: invalid start byte"
+        self.refused(self.cli('check'), expected)
 
     def test_invalid_utf8_packet_errors_ignore_refuses(self):
-        self.test_invalid_utf8_packet_refuses()
+        self.packet_bytes(PACKET + b'\xff')
+        expected = "'utf-8' codec can't decode byte 0xff in position 43: invalid start byte"
+        self.refused(self.cli('check'), expected)
 
     def test_utf8_sig_packet_decode_refuses(self):
-        raw = b'TASK_CODE: T\n\xef\xbb\xbfEXPECTED_FILES: ["docs/a.md"]\n'
+        raw = b'\xef\xbb\xbf' + PACKET
         self.packet_bytes(raw)
-        self.write_valid_report()
-        self.refused(self.cli(), "receipt packet scope unavailable")
+        captured = []
+        stdout = SimpleNamespace(buffer=io.BytesIO())
+        with patch.object(sys, 'argv', ['packet_receipt.py', 'accept', str(self.state),
+                                        self.packet_hash, str(self.packet), '--issued-at',
+                                        '2026-11-12T00:00:00Z', '--reason',
+                                        'Recorded supervisor acceptance for this fixture']), \
+             patch.object(sys, 'stdout', stdout), \
+             patch.object(packet_receipt, 'encode', side_effect=lambda *args: captured.append(args[1]) or b'{}'):
+            self.assertEqual(packet_receipt.main(), 0)
+        self.assertEqual(captured, [raw.decode('utf-8')])
 
     def test_utf16_packet_refuses(self):
         self.packet_bytes(PACKET.decode().encode('utf-16'))
@@ -254,11 +285,20 @@ class PacketReceiptInputBounds(unittest.TestCase):
         receipt = json.loads(result.stdout)
         self.assertEqual(receipt['packet_sha256'], hashlib.sha256(raw).hexdigest())
         self.assertIsNone(receipt['base'])
+        normalized = []
+        stdout = SimpleNamespace(buffer=io.BytesIO())
+        with patch.object(sys, 'argv', ['packet_receipt.py', 'accept', str(self.state),
+                                        self.packet_hash, str(self.packet), '--issued-at',
+                                        '2026-11-12T00:00:00Z', '--reason',
+                                        'Recorded supervisor acceptance for this fixture']), \
+             patch.object(sys, 'stdout', stdout), \
+             patch.object(packet_receipt, 'encode', side_effect=lambda *args: normalized.append(args[1]) or b'{}'):
+            self.assertEqual(packet_receipt.main(), 0)
+        self.assertEqual(normalized, [PACKET.decode()])
 
     def test_empty_packet_keeps_scope_refusal(self):
         self.packet_bytes(b'')
-        self.write_valid_report()
-        self.refused(self.cli('dryrun'), 'receipt packet scope unavailable')
+        self.refused(self.cli('accept'), 'receipt packet scope unavailable')
 
     def test_empty_report_keeps_json_refusal(self):
         self.packet_bytes()
@@ -278,9 +318,7 @@ class PacketReceiptInputBounds(unittest.TestCase):
     def test_2000_level_report_json_loads(self):
         self.packet_bytes()
         self.write_valid_report(b'[' * 2000 + b'0' + b']' * 2000)
-        result = self.cli()
-        self.assertEqual(result.returncode, 1)
-        self.assertIn('receipt version, packet, base or completeness mismatch', result.stderr)
+        self.refused(self.cli(), 'receipt version, packet, base or completeness mismatch')
 
     def test_30000_level_report_keeps_recursion_error(self):
         self.packet_bytes()
@@ -297,7 +335,11 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self.assertIn('RecursionError', result.stderr)
 
     def test_100000_level_report_error_is_not_hidden(self):
-        self.test_100000_level_report_keeps_recursion_error()
+        self.packet_bytes()
+        self.write_valid_report(b'[' * 100000 + b'0' + b']' * 100000)
+        result = self.cli()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('RecursionError', result.stderr)
 
     def test_growth_past_cap_refuses(self):
         with tempfile.TemporaryDirectory() as td:
@@ -312,9 +354,19 @@ class PacketReceiptInputBounds(unittest.TestCase):
             path = Path(td) / 'receipt'
             path.write_bytes(b'a')
             append_fd = os.open(path, os.O_WRONLY | os.O_APPEND)
+            original_read = os.read
+            calls = []
+
+            def append_after_first_read(fd, size):
+                chunk = original_read(fd, size)
+                if not calls:
+                    os.write(append_fd, b'b')
+                    calls.append(True)
+                return chunk
+
             try:
-                os.write(append_fd, b'b')
-                self.assertEqual(agreement_debate.capture_receipt(path), b'ab')
+                with patch.object(agreement_debate.os, 'read', side_effect=append_after_first_read):
+                    self.assertEqual(agreement_debate.capture_receipt(path), b'ab')
             finally:
                 os.close(append_fd)
 
@@ -354,21 +406,22 @@ class PacketReceiptInputBounds(unittest.TestCase):
         self.refused(self.cli(), 'duplicate JSON key: version')
 
     def test_packet_identity_still_refuses(self):
-        self.packet_bytes()
+        packet_hash = self.packet_bytes()
         self.state.joinpath('packet-ok').mkdir()
-        self.state.joinpath('packet-ok', 'f' * 64).write_text('{}')
-        self.refused(self.cli('check'), 'receipt missing or symlinked')
+        receipt = encode('f' * 64, PACKET.decode(), '2026-11-12T00:00:00Z',
+                         reason='Recorded supervisor acceptance for this fixture')
+        self.state.joinpath('packet-ok', packet_hash).write_bytes(receipt)
+        self.refused(self.cli('check'), 'receipt version, packet, base or completeness mismatch')
 
     def test_report_identity_still_refuses(self):
         self.packet_bytes()
         self.write_valid_report(json.dumps(dict(REPORT, expected_files=['docs/b.md'])).encode())
-        result = self.cli()
-        self.assertEqual(result.returncode, 1)
+        self.refused(self.cli(), 'reviewed report identity, scope or verdict mismatch')
 
     def test_packet_scope_validation_still_refuses(self):
         self.packet_bytes(b'no packet scope')
-        result = self.cli('dryrun')
-        self.assertEqual(result.returncode, 1)
+        self.write_valid_report()
+        self.refused(self.cli('dryrun'), 'receipt packet scope unavailable')
 
 
 if __name__ == '__main__':

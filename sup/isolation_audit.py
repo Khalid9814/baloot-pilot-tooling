@@ -550,9 +550,9 @@ def verify(directory, require_enforce=True, *, snapshots=None):
         raise ValueError('shadow evidence cannot prove isolation')
     if digest(config) != receipt['config_hash']:
         raise ValueError('sandbox configuration hash differs')
+    validate_config(config, require_cwd=False, require_policy=False)
     if snapshots is not None:
         snapshots['config.json'] = config
-    validate_config(config, require_cwd=False, require_policy=False)
     if config.get('purpose') == 'scoped-analysis':
         from isolate_parts.scope_contract import verify_files
         verify_files(directory, config)  # bound scoped members before generic file hashing
@@ -567,10 +567,10 @@ def verify(directory, require_enforce=True, *, snapshots=None):
         if Path(name).name != name:
             raise ValueError('access log missing, truncated or modified: ' + name)
         member = _read_path(directory / name)
-        if snapshots is not None and name == 'answer.sha256':
-            snapshots[name] = member
         if hashlib.sha256(member).hexdigest() != expected:
             raise ValueError('access log missing, truncated or modified: ' + name)
+        if snapshots is not None and name == 'answer.sha256':
+            snapshots[name] = member
     events, complete = access_events(directory, config, receipt['mode'])
     if not complete:
         raise ValueError('syscall log is incomplete')

@@ -15,6 +15,7 @@ import base64,json,re
 from pathlib import Path
 from plan_records import sha
 from pr_lifecycle import save
+from repair_lifecycle.records import read
 FIELDS={'REQUEUED','GATE-MERGED','GATE-A1-DONE','PREVIOUS_PATCH_SHA256','PREVIOUS-ATTEMPT-PATCH'}
 def validate_metadata(state,metadata):
     if not isinstance(metadata,dict) or not metadata or set(metadata)-FIELDS or any(not isinstance(v,str) or not v or '\n' in v for v in metadata.values()):raise ValueError('invalid retry metadata')
@@ -36,7 +37,11 @@ def verify(state,raw,row):
     metadata=row['metadata'];validate_metadata(state,metadata)
     issued=dict(version=1,packet_sha256=sha(raw),metadata=metadata);digest=sha(json.dumps(issued,sort_keys=True).encode())
     if row['receipt']!=digest:raise ValueError('retry receipt identity mismatch')
-    saved=json.loads((Path(state)/'packet-retries'/(digest+'.json')).read_text())
+    saved_bytes=read(Path(state)/'packet-retries'/(digest+'.json'),65536)
+    if saved_bytes is None:
+        raise FileNotFoundError(
+            2, 'No such file or directory', Path(state)/'packet-retries'/(digest+'.json'))
+    saved=json.loads(saved_bytes.decode('utf-8'))
     if saved!=row:raise ValueError('retry envelope differs from central issuance')
     if 'PREVIOUS-ATTEMPT-PATCH' in metadata and sha(Path(metadata['PREVIOUS-ATTEMPT-PATCH']).read_bytes())!=metadata.get('PREVIOUS_PATCH_SHA256'):raise ValueError('retained retry patch changed')
     return metadata

@@ -18,7 +18,6 @@ class MutateHardeningTests(unittest.TestCase):
     tearDown = shared.MutateTests.tearDown
     invoke = shared.MutateTests.invoke
     config = shared.MutateTests.config
-
     def test_tree_reader_stops_at_limit_plus_one(self):
         from sup.ci import mutate
         path = self.root / 'sup/ci/subject.py'
@@ -41,7 +40,18 @@ class MutateHardeningTests(unittest.TestCase):
         os.mkfifo(self.root / 'sup/ci/fifo.py')
         with self.assertRaises(OSError):
             mutate.open_tracked(self.root, 'sup/ci/fifo.py')
-
+    def test_tree_resource_limit_boundaries(self):
+        from sup.ci import mutate
+        paths = ('sup/ci/subject.py', 'sup/ci/extra.py')
+        (self.root / paths[0]).write_bytes(b'123')
+        (self.root / paths[1]).write_bytes(b'456')
+        index = dict.fromkeys(paths, '100644')
+        with patch.object(mutate, 'MAX_TREE_BYTES', 5):
+            with self.assertRaises(mutate.Refusal):
+                mutate.read_snapshot(self.root, index)
+        with patch.object(mutate, 'MAX_TREE_FILES', 1):
+            with self.assertRaises(mutate.Refusal):
+                mutate.read_snapshot(self.root, index)
     def test_snapshot_is_shared_by_baseline_and_mutant_copies(self):
         from sup.ci import mutate
         dependency = self.root / 'sup/ci/dependency.py'
@@ -63,8 +73,7 @@ class MutateHardeningTests(unittest.TestCase):
             mutation = ('CHANGE', 'sup/ci/subject.py', 'before', 'after', expected, 0o644, None)
             mutate.run_one(self.root, [], mutation, 1, self.base, snapshot, index)
         self.assertEqual(observed, [expected, expected])
-
-    def test_normal_exit_does_not_wait_for_detached_pipe_holder(self):
+    def test_detached_pipe_holder_is_bounded_by_run_deadline(self):
         marker = self.base / 'detached-pid'
         source = self.root / 'sup/tests/test_probe.py'
         source.write_text(
@@ -78,7 +87,7 @@ class MutateHardeningTests(unittest.TestCase):
             f'            open({str(marker)!r}, "w").write(str(child.pid))\n')
         subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
         try:
-            result = self.invoke(args=('--timeout', '1'), timeout=4)
+            result = self.invoke(args=('--timeout', '2'), timeout=6)
         finally:
             if marker.exists():
                 try:
@@ -86,7 +95,7 @@ class MutateHardeningTests(unittest.TestCase):
                 except ProcessLookupError:
                     pass
         self.assertEqual(result.returncode, 1)
-
+        self.assertEqual(result.stderr, b'')
     def test_sigterm_during_worker_prevents_mutant_launch(self):
         delayed = self.base / 'worker-delayed'
         launched = self.base / 'mutant-launched'
@@ -118,9 +127,12 @@ class MutateHardeningTests(unittest.TestCase):
         _, stderr = process.communicate(timeout=5)
         self.assertEqual(process.returncode, 3)
         self.assertFalse(launched.exists())
-
     def test_child_registration_is_atomic_with_cancellation(self):
         from sup.ci import mutate
+        source = (self.root / 'sup/ci/mutate.py').read_text()
+        handler = source.split('        def terminate(signum, frame):', 1)[1].split(
+            '        CANCELLED.clear()', 1)[0]
+        self.assertIn('            with CHILD_LOCK:', handler)
         started = threading.Event()
         release = threading.Event()
         draining = threading.Event()

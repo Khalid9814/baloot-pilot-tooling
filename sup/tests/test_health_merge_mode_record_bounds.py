@@ -135,6 +135,19 @@ class HealthMergeModeRecordBounds(unittest.TestCase):
         with patch.object(merge_mode, 'read', return_value=None):
             self.assertEqual(merge_mode.plan_state(self.plan, self.state), 'unavailable')
 
+    def test_schema_conditions_are_checked_separately(self):
+        cases = (
+            {'slices': {}, 'execution_policy': {}},
+            {'slices': 'x', 'execution_policy': {}},
+            {'slices': None, 'execution_policy': {}},
+            {'slices': [], 'execution_policy': []},
+            {'slices': [], 'execution_policy': 'x'},
+            {'slices': [], 'execution_policy': None},
+        )
+        for case in cases:
+            with self.subTest(case=case):
+                self.assertEqual(self.write_plan(json.dumps(case).encode()), 'unavailable')
+
     def test_race_refusals_map_to_unavailable(self):
         for message in (
             'repair record exceeds byte limit',

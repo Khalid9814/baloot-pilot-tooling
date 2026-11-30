@@ -36,8 +36,7 @@ class MutateHardeningTests(unittest.TestCase):
                 mutate.open_tracked(self.root, 'sup/ci/subject.py', 4)
         self.assertEqual(sum(reads), 5)
         os.mkfifo(self.root / 'sup/ci/fifo.py')
-        with self.assertRaises(OSError):
-            mutate.open_tracked(self.root, 'sup/ci/fifo.py')
+        self.assertRaises(OSError, mutate.open_tracked, self.root, 'sup/ci/fifo.py')
     def test_tree_resource_limit_boundaries(self):
         from sup.ci import mutate
         paths = ('sup/ci/subject.py', 'sup/ci/extra.py')
@@ -124,24 +123,34 @@ class MutateHardeningTests(unittest.TestCase):
         self.assertFalse(launched.exists())
     def test_sigterm_during_main_baseline_launch_kills_child(self):
         self.input.write_text(json.dumps(self.config()))
-        for signum, name in ((signal.SIGTERM, 'SIGTERM'), (signal.SIGINT, 'SIGINT')):
+        cases = ((signal.SIGTERM, 'SIGTERM', 0), (signal.SIGINT, 'SIGINT', 0), (signal.SIGINT, 'reader-race', 1))
+        for signum, name, reader_race in cases:
             with self.subTest(signal=name):
+                if reader_race:
+                    source = (self.root / 'sup/ci/mutate.py').read_text().replace(
+                        '        for reader in readers:\n            reader.start()',
+                        '        for reader in readers:\n            reader.start()\n'
+                        '            if reader is readers[0]: os.kill(os.getpid(), signal.SIGINT)')
+                    (self.root / 'sup/ci/mutate.py').write_text(source)
                 script = (
-                    'import os, signal, sys\nfrom signal import SIGINT as I, getsignal as G\n'
+                    'import os, signal, sys\n'
+                    'from signal import SIGINT as I, SIGTERM as T, getsignal as G\n'
                     'from sup.ci import mutate\n'
                     'original = mutate.subprocess.Popen\ndef launch(*args, **kwargs):\n'
                     '    if args[0][1:4] == ["-B", "-m", "unittest"]:\n'
                     '        process = original(["sleep", "6"], **kwargs)\n'
                     f'        open({str(self.base / "baseline-child-pid")!r}, "w").write(str(process.pid))\n'
-                    f'        os.kill(os.getpid(), {signum})\n'
+                    f'        if not {reader_race!r}: os.kill(os.getpid(), {signum})\n'
                     '        return process\n    return original(*args, **kwargs)\n'
-                    'mutate.subprocess.Popen=launch\nold=G(I)\n'
-                    'code=mutate.main([sys.argv[1]])\nassert G(I) is old\nraise SystemExit(code)\n')
+                    'mutate.subprocess.Popen=launch\n'
+                    'old=(G(I), G(T))\n'
+                    'code=mutate.main([sys.argv[1]])\nassert (G(I), G(T)) == old\n'
+                    'raise SystemExit(code)\n')
                 started = time.monotonic()
                 result = subprocess.run([sys.executable, '-B', '-c', script, str(self.input)],
-                                        cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                        timeout=10)
+                                        cwd=self.root, capture_output=True, timeout=10)
                 self.assertEqual((result.returncode, time.monotonic() - started < 4), (3, True))
+                self.assertEqual(result.stderr, b'mutate: baseline failed; no mutant verdicts are valid\n')
                 child_pid = int((self.base / 'baseline-child-pid').read_text())
                 try:
                     os.kill(child_pid, 0)

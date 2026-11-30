@@ -69,8 +69,6 @@ def read_input(path):
         raise
     except RecursionError:
         fail('mutate: invalid input: unsupported JSON depth')
-    except json.JSONDecodeError:
-        fail('mutate: invalid input: malformed JSON')
     except ValueError:
         fail('mutate: invalid input: malformed JSON')
     if not isinstance(parsed, dict):
@@ -292,7 +290,8 @@ def child(root, modules, timeout, run_root):
             pass
     finally:
         for reader in readers:
-            reader.join()
+            if reader.ident is not None:
+                reader.join()
         if process is not None:
             with CHILD_LOCK:
                 if process in ACTIVE_CHILDREN:

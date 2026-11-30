@@ -29,6 +29,11 @@ class ProtocolBoundsTests(unittest.TestCase):
     def locate(self):
         return debate.position_directory(self.root, 'codex', 1)
 
+    def assert_error(self, error_type, message, callback):
+        with self.assertRaises(error_type) as raised:
+            callback()
+        self.assertEqual(str(raised.exception), message)
+
     def padded_record(self, size):
         record = b'{"protocol":null}'
         return record + b' ' * (size - len(record))
@@ -39,8 +44,7 @@ class ProtocolBoundsTests(unittest.TestCase):
 
     def test_cap_plus_one_refuses(self):
         self.write_audit(self.padded_record(1048577))
-        with self.assertRaisesRegex(ValueError, '^regular bounded repair record required: debate.json$'):
-            self.locate()
+        self.assert_error(ValueError, 'regular bounded repair record required: debate.json', self.locate)
 
     def test_growth_race_refuses(self):
         self.write_audit(self.padded_record(1048576))
@@ -56,8 +60,7 @@ class ProtocolBoundsTests(unittest.TestCase):
             return original_read(fd, size)
 
         with patch.object(records.os, 'read', side_effect=growing_read):
-            with self.assertRaisesRegex(ValueError, '^repair record exceeds byte limit$'):
-                self.locate()
+            self.assert_error(ValueError, 'repair record exceeds byte limit', self.locate)
 
     def test_growth_race_is_not_swallowed(self):
         self.write_audit(self.padded_record(1048576))
@@ -73,8 +76,7 @@ class ProtocolBoundsTests(unittest.TestCase):
             return original_read(fd, size)
 
         with patch.object(records.os, 'read', side_effect=growing_read):
-            with self.assertRaises(ValueError):
-                self.locate()
+            self.assert_error(ValueError, 'repair record exceeds byte limit', self.locate)
 
     def test_metadata_race_refuses(self):
         self.write_audit(b'{"protocol":null}')
@@ -92,8 +94,7 @@ class ProtocolBoundsTests(unittest.TestCase):
             return result
 
         with patch.object(records.os, 'fstat', side_effect=changing_fstat):
-            with self.assertRaisesRegex(ValueError, '^repair record changed during read$'):
-                self.locate()
+            self.assert_error(ValueError, 'repair record changed during read', self.locate)
 
     def test_metadata_race_is_not_swallowed(self):
         self.write_audit(b'{"protocol":null}')
@@ -111,25 +112,21 @@ class ProtocolBoundsTests(unittest.TestCase):
             return result
 
         with patch.object(records.os, 'fstat', side_effect=changing_fstat):
-            with self.assertRaises(ValueError):
-                self.locate()
+            self.assert_error(ValueError, 'repair record changed during read', self.locate)
 
     def test_symlink_refuses(self):
         target = self.root / 'target.json'
         target.write_text('{"protocol":null}')
         self.audit.symlink_to(target)
-        with self.assertRaisesRegex(ValueError, '^symlinked position layout$'):
-            self.locate()
+        self.assert_error(ValueError, 'symlinked position layout', self.locate)
 
     def test_dangling_symlink_refuses(self):
         self.audit.symlink_to(self.root / 'missing.json')
-        with self.assertRaisesRegex(ValueError, '^symlinked position layout$'):
-            self.locate()
+        self.assert_error(ValueError, 'symlinked position layout', self.locate)
 
     def test_directory_refuses(self):
         self.audit.mkdir()
-        with self.assertRaisesRegex(ValueError, '^regular bounded repair record required: debate.json$'):
-            self.locate()
+        self.assert_error(ValueError, 'regular bounded repair record required: debate.json', self.locate)
 
     def test_fifo_refuses_without_blocking(self):
         if not hasattr(os, 'mkfifo'):
@@ -147,6 +144,7 @@ class ProtocolBoundsTests(unittest.TestCase):
         worker.start()
         worker.join(1)
         self.assertFalse(worker.is_alive())
+        self.assertEqual(len(result), 1)
         self.assertEqual(str(result[0]), 'regular bounded repair record required: debate.json')
 
     def test_invalid_utf8_refuses(self):
@@ -158,18 +156,21 @@ class ProtocolBoundsTests(unittest.TestCase):
 
     def test_invalid_utf8_errors_replace_refuses(self):
         self.write_audit(b'{"protocol":"\xff"}')
-        with self.assertRaises(UnicodeDecodeError):
-            self.locate()
+        self.assert_error(UnicodeDecodeError,
+                          "'utf-8' codec can't decode byte 0xff in position 13: invalid start byte",
+                          self.locate)
 
     def test_invalid_utf8_errors_ignore_refuses(self):
         self.write_audit(b'{"protocol":"\xff"}')
-        with self.assertRaises(UnicodeDecodeError):
-            self.locate()
+        self.assert_error(UnicodeDecodeError,
+                          "'utf-8' codec can't decode byte 0xff in position 13: invalid start byte",
+                          self.locate)
 
     def test_utf8_bom_preserves_json_decode_error(self):
         self.write_audit(b'\xef\xbb\xbf{"protocol":null}')
-        with self.assertRaisesRegex(json.JSONDecodeError, '^Unexpected UTF-8 BOM'):
-            self.locate()
+        self.assert_error(json.JSONDecodeError,
+                          'Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)',
+                          self.locate)
 
     def test_valid_utf8_twin_is_accepted(self):
         self.write_audit('{"protocol":null}'.encode('utf-8'))
@@ -177,13 +178,13 @@ class ProtocolBoundsTests(unittest.TestCase):
 
     def test_utf16_refuses(self):
         self.write_audit('{"protocol":null}'.encode('utf-16'))
-        with self.assertRaises(UnicodeDecodeError):
-            self.locate()
+        self.assert_error(UnicodeDecodeError,
+                          "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+                          self.locate)
 
     def test_empty_file_preserves_json_decode_error(self):
         self.write_audit(b'')
-        with self.assertRaisesRegex(json.JSONDecodeError, '^Expecting value'):
-            self.locate()
+        self.assert_error(json.JSONDecodeError, 'Expecting value: line 1 column 1 (char 0)', self.locate)
 
     def test_missing_race_raises_file_not_found(self):
         self.write_audit(b'{"protocol":null}')
@@ -194,39 +195,32 @@ class ProtocolBoundsTests(unittest.TestCase):
 
     def test_array_root_refuses_with_protocol_object_message(self):
         self.write_audit(b'[]')
-        with self.assertRaisesRegex(ValueError, '^debate protocol must be an object$'):
-            self.locate()
+        self.assert_error(ValueError, 'debate protocol must be an object', self.locate)
 
     def test_array_root_rejects_truthiness(self):
         self.write_audit(b'[1]')
-        with self.assertRaisesRegex(ValueError, '^debate protocol must be an object$'):
-            self.locate()
+        self.assert_error(ValueError, 'debate protocol must be an object', self.locate)
 
     def test_array_root_rejects_type_widening(self):
         self.write_audit(b'[]')
-        with self.assertRaisesRegex(ValueError, '^debate protocol must be an object$'):
-            self.locate()
+        self.assert_error(ValueError, 'debate protocol must be an object', self.locate)
 
     def test_null_root_refuses_with_protocol_object_message(self):
         self.write_audit(b'null')
-        with self.assertRaisesRegex(ValueError, '^debate protocol must be an object$'):
-            self.locate()
+        self.assert_error(ValueError, 'debate protocol must be an object', self.locate)
 
     def test_null_root_rejects_truthiness(self):
         self.write_audit(b'null')
-        with self.assertRaisesRegex(ValueError, '^debate protocol must be an object$'):
-            self.locate()
+        self.assert_error(ValueError, 'debate protocol must be an object', self.locate)
 
     def test_null_root_rejects_type_widening(self):
         self.write_audit(b'null')
-        with self.assertRaisesRegex(ValueError, '^debate protocol must be an object$'):
-            self.locate()
+        self.assert_error(ValueError, 'debate protocol must be an object', self.locate)
 
     def test_helper_none_is_not_truthiness(self):
         self.write_audit(b'{"protocol":null}')
         with patch.object(records, 'read', return_value=b''):
-            with self.assertRaises(json.JSONDecodeError):
-                self.locate()
+            self.assert_error(json.JSONDecodeError, 'Expecting value: line 1 column 1 (char 0)', self.locate)
 
     def test_2000_depth_is_accepted(self):
         raw = b'{"protocol":null,"x":' + b'[' * 2000 + b'0' + b']' * 2000 + b'}'
@@ -236,30 +230,31 @@ class ProtocolBoundsTests(unittest.TestCase):
     def test_30000_depth_keeps_existing_recursion_error(self):
         raw = b'{"protocol":null,"x":' + b'[' * 30000 + b'0' + b']' * 30000 + b'}'
         self.write_audit(raw)
-        with self.assertRaises(RecursionError):
-            self.locate()
+        self.assert_error(RecursionError,
+                          'maximum recursion depth exceeded while decoding a JSON array from a unicode string',
+                          self.locate)
 
     def test_100000_depth_keeps_existing_recursion_error(self):
         raw = b'{"protocol":null,"x":' + b'[' * 100000 + b'0' + b']' * 100000 + b'}'
         self.write_audit(raw)
-        with self.assertRaises(RecursionError):
-            self.locate()
+        self.assert_error(RecursionError,
+                          'maximum recursion depth exceeded while decoding a JSON array from a unicode string',
+                          self.locate)
 
     def test_absent_audit_preserves_flat_layout(self):
         self.assertEqual(self.locate(), self.root)
 
     def test_protocol_allowlist_remains(self):
         self.write_audit(b'{"protocol":"unknown"}')
-        with self.assertRaisesRegex(ValueError, '^unknown debate protocol$'):
-            self.locate()
+        self.assert_error(ValueError, 'unknown debate protocol', self.locate)
 
     def test_declared_layout_policy_remains(self):
         self.write_audit(json.dumps({'protocol': debate.NESTED_PROTOCOL}).encode())
         round_dir = self.root / 'round-1'
         round_dir.mkdir()
         (round_dir / 'position-layout.json').write_text(json.dumps(debate.position_layout(1)))
-        with self.assertRaisesRegex(ValueError, '^position layout manifest differs from protocol$'):
-            debate.position_directory(round_dir, 'codex', 1)
+        self.assert_error(ValueError, 'position layout manifest differs from protocol',
+                          lambda: debate.position_directory(round_dir, 'codex', 1))
 
 
 if __name__ == '__main__':

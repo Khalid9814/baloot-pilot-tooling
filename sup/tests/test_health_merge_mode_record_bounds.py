@@ -74,23 +74,31 @@ class HealthMergeModeRecordBounds(unittest.TestCase):
         target = self.root / 'target.json'
         target.write_text('{}')
         self.plan.symlink_to(target)
-        self.assertEqual(merge_mode.plan_state(self.plan, self.state), 'unavailable')
+        with patch.object(merge_mode, 'read') as bounded_read:
+            self.assertEqual(merge_mode.plan_state(self.plan, self.state), 'unavailable')
+        bounded_read.assert_not_called()
 
     def test_dangling_symlink_refuses(self):
         self.plan.symlink_to(self.root / 'absent')
-        self.assertEqual(merge_mode.plan_state(self.plan, self.state), 'unavailable')
+        with patch.object(merge_mode, 'read') as bounded_read:
+            self.assertEqual(merge_mode.plan_state(self.plan, self.state), 'unavailable')
+        bounded_read.assert_not_called()
 
     def test_directory_refuses(self):
         self.plan.mkdir()
-        self.assertEqual(merge_mode.plan_state(self.plan, self.state), 'unavailable')
+        with patch.object(merge_mode, 'read') as bounded_read:
+            self.assertEqual(merge_mode.plan_state(self.plan, self.state), 'unavailable')
+        bounded_read.assert_not_called()
 
     def test_fifo_refuses_without_blocking(self):
         os.mkfifo(self.plan)
         result = []
-        worker = threading.Thread(target=lambda: result.append(
-            merge_mode.plan_state(self.plan, self.state)), daemon=True)
-        worker.start()
-        worker.join(1)
+        with patch.object(merge_mode, 'read') as bounded_read:
+            worker = threading.Thread(target=lambda: result.append(
+                merge_mode.plan_state(self.plan, self.state)), daemon=True)
+            worker.start()
+            worker.join(1)
+        bounded_read.assert_not_called()
         self.assertFalse(worker.is_alive())
         self.assertEqual(result, ['unavailable'])
 
@@ -99,7 +107,9 @@ class HealthMergeModeRecordBounds(unittest.TestCase):
         self.assertEqual(self.write_plan(valid.replace(b'"x"', b'"\xff"')), 'unavailable')
 
     def test_valid_utf8_twin_is_accepted(self):
-        raw = json.dumps({'slices': [], 'execution_policy': {}, 'value': 'x'}).encode()
+        raw = json.dumps(
+            {'slices': [], 'execution_policy': {}, 'value': 'é'}, ensure_ascii=False
+        ).encode('utf-8')
         self.assertEqual(self.write_plan(raw), 'installed')
 
     def test_utf16_refuses(self):
@@ -123,6 +133,23 @@ class HealthMergeModeRecordBounds(unittest.TestCase):
     def test_caller_policy_validation_remains(self):
         self.assertEqual(self.write_plan(b'{"slices":[]}'), 'unavailable')
         with patch.object(merge_mode, 'read', return_value=None):
+            self.assertEqual(merge_mode.plan_state(self.plan, self.state), 'unavailable')
+
+    def test_race_refusals_map_to_unavailable(self):
+        for message in (
+            'repair record exceeds byte limit',
+            'repair record changed during read',
+        ):
+            with self.subTest(message=message):
+                self.plan.write_bytes(b'{}')
+                with patch.object(merge_mode, 'read', side_effect=ValueError(message)):
+                    self.assertEqual(
+                        merge_mode.plan_state(self.plan, self.state), 'unavailable'
+                    )
+
+    def test_read_oserror_maps_to_unavailable(self):
+        self.plan.write_bytes(b'{}')
+        with patch.object(merge_mode, 'read', side_effect=OSError('read failed')):
             self.assertEqual(merge_mode.plan_state(self.plan, self.state), 'unavailable')
 
 

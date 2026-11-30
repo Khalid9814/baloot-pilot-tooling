@@ -19,11 +19,13 @@ def plan_state(path, state):
             return 'lost' if marker.exists() or marker.is_symlink() else 'missing'
         if not path.is_file():return 'unavailable'
         raw=read(path,4194304)
-        if raw is None:return 'unavailable'
+        if raw is None:
+            return 'unavailable'
         obj=json.loads(raw.decode('utf-8'))
         return ('installed' if isinstance(obj,dict) and isinstance(obj.get('slices'),list)
                 and isinstance(obj.get('execution_policy'),dict) else 'unavailable')
-    except (OSError,ValueError,RecursionError):return 'unavailable'
+    except (OSError,ValueError,RecursionError):
+        return 'unavailable'
 
 
 def effective_enforcement_mode(state, plan='missing', require_completion=False, *, repo=None, pr=None):

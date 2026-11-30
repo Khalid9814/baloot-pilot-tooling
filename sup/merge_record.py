@@ -15,6 +15,7 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import argparse
+import errno
 import fcntl
 import json
 import os
@@ -28,6 +29,29 @@ from merge_slot import REPO, review_reference, pages as merge_pages
 from merge_enforcement import merge_document
 from plan_records import sha, independent, HEX40
 from plan_evidence import Provider
+from repair_lifecycle.records import read
+
+
+ATTEMPT_MAX_BYTES = 65536
+
+
+def read_attempt(path, *, prior=False):
+    try:
+        raw = read(path, ATTEMPT_MAX_BYTES)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            message = 'symlink prior merge-record attempt' if prior else 'symlink merge-record attempt state'
+            raise ValueError(message) from error
+        raise
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise ValueError('merge-record attempt record malformed') from None
+    if not isinstance(value, dict):
+        raise ValueError('merge-record attempt record malformed')
+    return value
 
 
 class APIError(ValueError):
@@ -159,7 +183,7 @@ def publish(pr,value,comments,p=None):
     if directory.is_symlink():raise ValueError('symlink merge-record attempt directory')
     directory.mkdir(parents=True,exist_ok=True)
     attempt_path=directory/f'{pr}-{head}-{raw_sha}.json';lock_path=directory/f'{pr}-{head}.lock'
-    if attempt_path.is_symlink() or lock_path.is_symlink():
+    if lock_path.is_symlink():
         raise ValueError('symlink merge-record attempt state')
     with lock_path.open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
@@ -168,8 +192,7 @@ def publish(pr,value,comments,p=None):
         if len(matches)>1:raise ValueError('duplicate exact merge-record comments require reconciliation')
         for previous_path in sorted(directory.glob(f'{pr}-{head}-*.json')):
             if previous_path==attempt_path:continue
-            if previous_path.is_symlink():raise ValueError('symlink prior merge-record attempt')
-            previous=json.loads(previous_path.read_bytes())
+            previous=read_attempt(previous_path,prior=True)
             if previous.get('pr')!=pr or previous.get('head')!=head or not re.fullmatch(
                     r'[0-9a-f]{64}',str(previous.get('body_sha256',''))):
                 raise ValueError('prior merge-record attempt identity malformed')
@@ -188,7 +211,7 @@ def publish(pr,value,comments,p=None):
                 save(previous_path,previous)
             elif previous.get('phase') not in ('observed','rejected','deferred'):
                 raise ValueError('prior merge-record attempt phase malformed')
-        attempt=json.loads(attempt_path.read_bytes()) if attempt_path.exists() else None
+        attempt=read_attempt(attempt_path)
         expected=dict(pr=pr,head=head,body_sha256=raw_sha,deadline=0)
         if attempt is not None:
             if any(attempt.get(k)!=v for k,v in expected.items() if k!='deadline'):

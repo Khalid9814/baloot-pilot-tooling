@@ -1,4 +1,5 @@
 import io
+import json
 import os
 from pathlib import Path
 import signal
@@ -12,7 +13,6 @@ from unittest.mock import patch
 
 from sup.tests import test_ci_mutate as shared
 
-
 class MutateHardeningTests(unittest.TestCase):
     setUp = shared.MutateTests.setUp
     tearDown = shared.MutateTests.tearDown
@@ -24,12 +24,10 @@ class MutateHardeningTests(unittest.TestCase):
         path.write_bytes(b'12345')
         reads = []
         original = os.read
-
         def counted(descriptor, amount):
             data = original(descriptor, amount)
             reads.append(len(data))
             return data
-
         with patch.object(mutate.os, 'read', side_effect=counted):
             self.assertEqual(mutate.open_tracked(self.root, 'sup/ci/subject.py', 5)[0], b'12345')
             path.write_bytes(b'x' * 65536)
@@ -63,11 +61,9 @@ class MutateHardeningTests(unittest.TestCase):
         dependency.write_text("VALUE = 'dependency-after'\n")
         expected = b"VALUE = 'dependency-before'\n"
         observed = []
-
         def child(tree, modules, timeout, run_root):
             observed.append((tree / 'sup/ci/dependency.py').read_bytes())
             return (0 if len(observed) == 1 else 1), (b'', b'')
-
         with patch.object(mutate, 'child', side_effect=child):
             self.assertEqual(mutate.baseline(self.root, [], index, 1, self.base, snapshot), 0)
             mutation = ('CHANGE', 'sup/ci/subject.py', 'before', 'after', expected, 0o644, None)
@@ -127,6 +123,32 @@ class MutateHardeningTests(unittest.TestCase):
         _, stderr = process.communicate(timeout=5)
         self.assertEqual(process.returncode, 3)
         self.assertFalse(launched.exists())
+    def test_sigterm_during_main_baseline_launch_kills_child(self):
+        marker = self.base / 'baseline-child-pid'
+        self.input.write_text(json.dumps(self.config()))
+        script = (
+            'import os, signal, sys\nfrom sup.ci import mutate\n'
+            'original = mutate.subprocess.Popen\n'
+            'def launch(*args, **kwargs):\n'
+            '    if args[0][1:4] == ["-B", "-m", "unittest"]:\n'
+            '        process = original(["sleep", "60"], **kwargs)\n'
+            f'        open({str(marker)!r}, "w").write(str(process.pid))\n'
+            '        os.kill(os.getpid(), signal.SIGTERM)\n'
+            '        return process\n'
+            '    return original(*args, **kwargs)\n'
+            'mutate.subprocess.Popen = launch\n'
+            'raise SystemExit(mutate.main([sys.argv[1]]))\n')
+        result = subprocess.run([sys.executable, '-B', '-c', script, str(self.input)],
+                                cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=5)
+        self.assertEqual(result.returncode, 3)
+        child_pid = int(marker.read_text())
+        try:
+            os.kill(child_pid, 0)
+        except ProcessLookupError:
+            return
+        os.killpg(child_pid, signal.SIGKILL)
+        self.fail('SIGTERM left the baseline child alive')
     def test_child_registration_is_atomic_with_cancellation(self):
         from sup.ci import mutate
         source = (self.root / 'sup/ci/mutate.py').read_text()
@@ -135,49 +157,34 @@ class MutateHardeningTests(unittest.TestCase):
         self.assertIn('            with CHILD_LOCK:', handler)
         started = threading.Event()
         release = threading.Event()
-        draining = threading.Event()
-        drain_release = threading.Event()
+        cancelling = threading.Event()
         killed = threading.Event()
         joined = []
         original_join = threading.Thread.join
-
         class FakeProcess:
             pid = 4321
             stdout = io.BytesIO()
             stderr = io.BytesIO()
-
             def wait(self, timeout=None):
-                self.assert_killed()
-                return 0
-
-            @staticmethod
-            def assert_killed():
                 if not killed.wait(2):
                     raise AssertionError('cancellation missed the registered process')
-
+                return 0
         def launch(*args, **kwargs):
             started.set()
             if not release.wait(2):
                 raise AssertionError('test did not release process launch')
             return FakeProcess()
-
         mutate.CANCELLED.clear()
         mutate.ACTIVE_CHILDREN.clear()
         self.addCleanup(mutate.CANCELLED.clear)
         self.addCleanup(mutate.ACTIVE_CHILDREN.clear)
-
-        def drain(stream, retained, deadline):
-            draining.set()
-            drain_release.wait(2)
         def observe_join(reader, *args, **kwargs):
             if threading.current_thread().name == 'child-worker':
                 joined.append(bool(mutate.ACTIVE_CHILDREN))
             return original_join(reader, *args, **kwargs)
-
         with tempfile.TemporaryDirectory() as run_root:
             with patch.object(mutate.subprocess, 'Popen', side_effect=launch), \
                     patch.object(mutate.os, 'killpg', side_effect=lambda *args: killed.set()), \
-                    patch.object(mutate, 'drain', side_effect=drain), \
                     patch.object(threading.Thread, 'join', new=observe_join):
                 worker = threading.Thread(
                     target=mutate.child,
@@ -185,19 +192,16 @@ class MutateHardeningTests(unittest.TestCase):
                     name='child-worker')
                 worker.start()
                 self.assertTrue(started.wait(1))
-
                 def cancel():
                     mutate.CANCELLED.set()
+                    cancelling.set()
                     with mutate.CHILD_LOCK:
                         for process in tuple(mutate.ACTIVE_CHILDREN):
                             mutate.os.killpg(process.pid, signal.SIGKILL)
-
                 stopper = threading.Thread(target=cancel)
                 stopper.start()
-                time.sleep(0.05)
+                self.assertTrue(cancelling.wait(1))
                 release.set()
-                self.assertTrue(draining.wait(1))
-                drain_release.set()
                 worker.join(3)
                 stopper.join(3)
                 self.assertFalse(worker.is_alive())

@@ -247,28 +247,41 @@ def child(root, modules, timeout, run_root):
         'TMPDIR': str(temp),
     }
     deadline = time.monotonic() + timeout
-    with CHILD_LOCK:
-        if CANCELLED.is_set():
-            raise ChildTerminated()
-        process = subprocess.Popen(
-            [sys.executable, '-B', '-m', 'unittest', *modules], cwd=root,
-            env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            start_new_session=True)
-        ACTIVE_CHILDREN.append(process)
-    output = [bytearray(), bytearray()]
-    readers = [threading.Thread(target=drain, args=(process.stdout, output[0], deadline)),
-               threading.Thread(target=drain, args=(process.stderr, output[1], deadline))]
-    for reader in readers:
-        reader.start()
+    process = None
+    readers = []
     try:
+        with CHILD_LOCK:
+            if CANCELLED.is_set():
+                raise ChildTerminated()
+            old_mask = None
+            if threading.current_thread() is threading.main_thread():
+                old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+            try:
+                process = subprocess.Popen(
+                    [sys.executable, '-B', '-m', 'unittest', *modules], cwd=root,
+                    env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    start_new_session=True)
+                ACTIVE_CHILDREN.append(process)
+            finally:
+                if old_mask is not None:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+        output = [bytearray(), bytearray()]
+        readers = [threading.Thread(target=drain, args=(process.stdout, output[0], deadline)),
+                   threading.Thread(target=drain, args=(process.stderr, output[1], deadline))]
+        for reader in readers:
+            reader.start()
         code = process.wait(timeout=max(0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
         process.wait()
         code = None
     except (KeyboardInterrupt, ChildTerminated):
-        os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
+        if process is not None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
         raise
     else:
         try:
@@ -278,10 +291,12 @@ def child(root, modules, timeout, run_root):
     finally:
         for reader in readers:
             reader.join()
-        with CHILD_LOCK:
-            ACTIVE_CHILDREN.remove(process)
-        process.stdout.close()
-        process.stderr.close()
+        if process is not None:
+            with CHILD_LOCK:
+                if process in ACTIVE_CHILDREN:
+                    ACTIVE_CHILDREN.remove(process)
+            process.stdout.close()
+            process.stderr.close()
     return code, tuple(bytes(item) for item in output)
 
 

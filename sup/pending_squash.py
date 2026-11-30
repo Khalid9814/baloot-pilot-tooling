@@ -17,7 +17,8 @@ def prepare(state,pr,old,result,generation,branch,grant,bundle=None):
     row=dict(pr=pr,old_head=old,result=result,generation=generation,branch=branch,grant=grant,phase='pending',bundle=bundle)
     if path.exists():
         raw=read(path,65536)
-        if raw is None:raise FileNotFoundError(path)
+        if raw is None:
+            raise FileNotFoundError(path)
         previous=json.loads(raw.decode('utf-8'))
         # Lease handoff may resume the exact retained result; it cannot create another squash.
         if any(previous.get(k)!=row[k] for k in ('old_head','result','branch','grant')):raise ValueError('different pending squash result')

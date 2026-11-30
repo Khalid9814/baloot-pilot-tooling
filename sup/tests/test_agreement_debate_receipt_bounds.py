@@ -146,9 +146,12 @@ class ReceiptBounds(unittest.TestCase):
         config_path = self.round/'codex/codex-isolation/config.json'
         config = json.loads(config_path.read_text())
         old_hash = config['position']['revision_sha256']
-        def verify_stub(ev):
+        def verify_stub(ev, snapshots=None):
             agent = 'codex' if ev.parent == self.round/'codex' else 'claude'
             metadata, _ = pa.document(self.round/agent/(agent+'-position.md'))
+            if snapshots is not None:
+                snapshots['config.json'] = json.loads((ev / 'config.json').read_text())
+                snapshots['answer.sha256'] = (ev / 'answer.sha256').read_bytes()
             return {'run_id': metadata['run_id']}
         for raw, parser_side_effect in ((b'[]', None), (b'['*20000, RecursionError)):
             with self.subTest(receipt_size=len(raw)):

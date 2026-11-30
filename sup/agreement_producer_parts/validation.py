@@ -31,8 +31,10 @@ def position_checks(_module_context, /, directory, base, number, reject):
             raw_revision = (_module_context['debate'].capture_receipt(work/'revision.json')
                             if number > 1 else None)
             meta, body = _module_context['pa'].document(work/name)
-            ev = work/(agent.lower()+'-isolation'); receipt = _module_context['verify'](ev)
-            cfg = _module_context['json'].loads((ev/'config.json').read_text())
+            ev = work/(agent.lower()+'-isolation')
+            snapshots = {}
+            receipt = _module_context['verify'](ev, snapshots=snapshots)
+            cfg = snapshots['config.json']
             _module_context['pa'].require(meta.get('author') == agent and meta.get('fresh') is True and
                        meta.get('role') == ('independent-position' if number == 1 else 'revised-position') and
                        meta.get('attestation') == (_module_context['pa'].ATTESTATION if number == 1 else _module_context['debate'].REVISION_ATTESTATION) and
@@ -49,9 +51,10 @@ def position_checks(_module_context, /, directory, base, number, reject):
             _module_context['pa'].require(cfg.get('profile') == 'position' and cfg.get('purpose','packet-position') == 'packet-position' and cfg.get('extra_mounts', []) == [] and
                        set(cfg['hosts']) <= _module_context['POSITION_HOSTS'] | {'mcp.context7.com', 'api.anthropic.com'} and
                        _module_context['surface'](cfg) == {k:cfg[k] for k in ('mounts', 'skeleton_dirs')}, 'position surface differs')
+            answer_digest = snapshots['answer.sha256'].decode().strip()
             _module_context['pa'].require(meta.get('time') == cfg.get('position_time') and
                        _module_context['re'].fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', meta.get('time', '')) and
-                       (ev/'answer.sha256').read_text().strip() == _module_context['pa'].sha(work/name), 'position output/time differs')
+                       answer_digest == _module_context['pa'].sha(work/name), 'position output/time differs')
             try:
                 _module_context['pa'].validate_position(body)
             except ValueError as error:

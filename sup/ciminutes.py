@@ -17,11 +17,20 @@ START = datetime.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ") if len(sys.argv) > 
 END = datetime.utcnow()
 F = "%Y-%m-%dT%H:%M:%SZ"
 def gh(path):
-    out = subprocess.run(["gh", "api", "--paginate", "--slurp", path], capture_output=True, text=True)
     try:
-        return json.loads(out.stdout or "[]")
-    except Exception:
-        return []
+        out = subprocess.run(["gh", "api", "--paginate", "--slurp", path], capture_output=True,
+                             encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise RuntimeError("gh API response invalid") from exc
+    if out.returncode:
+        raise RuntimeError("gh API request failed")
+    try:
+        pages = json.loads(out.stdout)
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise RuntimeError("gh API response invalid") from exc
+    if not isinstance(pages, list):
+        raise RuntimeError("gh API response invalid")
+    return pages
 runs = {}
 t = START
 while t < END:

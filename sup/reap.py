@@ -301,12 +301,16 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None, state=None):
         say(f"disk cleanup deferred: process references unknown: {exc}; consecutive={count}{alert}", dry)
         return [], []
     if not dry:defer_observation(state,None,now)
+    current_unreadable = False
     try:
         with open(A + "/baloot-state/current") as f:
             cur = f.read().split()
         cur = cur[1] if len(cur) > 1 else ""
-    except OSError:
+    except FileNotFoundError:
         cur = ""
+    except (OSError, UnicodeDecodeError):
+        cur = ""
+        current_unreadable = True
     removed, kept_inuse = [], 0
     for e in sorted(os.scandir(runs), key=lambda x: x.name) if os.path.isdir(runs) else []:
         d = e.path
@@ -319,13 +323,19 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None, state=None):
         if any(under(r, d) for r in refs):
             kept_inuse += 1
             continue
+        if current_unreadable:
+            say("disk cleanup deferred: current path unreadable", dry)
+            continue
         if not dry:
             from resource_lifetime import retire
             def eligible(path):
                 try:
                     current=Path(A+'/baloot-state/current').read_text().split()
                     current=current[1] if len(current)>1 else ''
-                except OSError:current=''
+                except FileNotFoundError:current=''
+                except (OSError, UnicodeDecodeError):
+                    say("disk cleanup deferred: current path unreadable", dry)
+                    return False
                 try:fresh_refs=used_paths(procs())
                 except OSError:return False
                 return (not fresh_refs.blocks_foreign_target(path) and not protects(Path(A)/'baloot-state',path) and str(path)!=current.rstrip('/') and now-newest_mtime(path)>=DAY and

@@ -4,6 +4,7 @@ import io
 import hashlib
 import json
 import os
+import stat
 from pathlib import Path
 import subprocess
 import sys
@@ -106,6 +107,7 @@ class ReceiptPublication(unittest.TestCase):
                     self.assertEqual(result['delivery_status'], 'delivered')
                 if status == 'woken':
                     self.assertTrue(result['woken'])
+                self.assertEqual(stat.S_IMODE(receipt.stat().st_mode), 0o600)
                 self.assert_no_temps(receipt)
 
     def test_queued_receipt_is_durable_and_atomic(self):
@@ -127,28 +129,28 @@ class ReceiptPublication(unittest.TestCase):
             locks, reminder, receipt = self.fixture(root)
             prior = {'token': 'prior', 'delivery_status': 'failed', 'woken': False}
             token = 'PILOT-LOCK-REMINDER:' + hashlib.sha256(reminder.read_bytes()).hexdigest()
+            if transition == 'queued':
+                prior = dict(token=token, delivery_status='queued', woken=False)
             if transition == 'normalized':
                 prior = dict(token=token, url='https://fixture/legacy', woken=False)
             if transition == 'woken':
                 prior = dict(token=token, url='https://fixture/posted', woken=False,
                              delivery_status='delivered')
-            if transition == 'queued':
-                prior = dict(token=token, delivery_status='failed', woken=False)
-            if transition == 'delivered':
-                prior = dict(token=token, delivery_status='failed', woken=False)
             receipt.write_text(json.dumps(prior) + '\n')
             previous = receipt.read_bytes()
             real_replace = os.replace
             replacements = []
-            fail_at = 2 if transition == 'delivered' else 1
+            fail_at = 2 if transition in ('queued', 'delivered') else 1
             def fail_replace(source, destination):
                 if Path(destination) == receipt:
                     replacements.append(destination)
                     if len(replacements) == fail_at:
                         raise OSError('injected replace error')
                 return real_replace(source, destination)
+            post_error = OSError('injected replace error') if transition == 'queued' else None
             with patch.object(module, 'pages', return_value=[]), \
-                 patch.object(module, 'run', return_value='https://fixture/posted'), \
+                 patch.object(module, 'run', side_effect=post_error,
+                               return_value='https://fixture/posted'), \
                  patch.object(module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)), \
                  patch.object(os, 'replace', side_effect=fail_replace), \
                  patch.object(sys, 'argv', ['plan-reminders.py', '--locks', str(locks.root),
@@ -158,7 +160,9 @@ class ReceiptPublication(unittest.TestCase):
             self.assertEqual(result, 1)
             self.assertEqual(stderr.getvalue(), 'lock reminder refused: injected replace error\n')
             if transition == 'delivered':
-                self.assertEqual(json.loads(receipt.read_text())['delivery_status'], 'failed')
+                self.assertEqual(receipt.read_bytes(), json.dumps(dict(
+                    token=token, url='https://fixture/posted', woken=False,
+                    delivery_status='failed')).encode() + b'\n')
             else:
                 self.assertEqual(receipt.read_bytes(), previous)
             self.assert_no_temps(receipt)
@@ -171,25 +175,30 @@ class ReceiptPublication(unittest.TestCase):
             self.run_cli(module, locks, root / 'state')
             self.assertTrue(json.loads(receipt.read_text())['woken'])
 
-    def test_publication_failure_removes_temporary_file(self):
-        self.test_delivered_receipt_is_durable_and_atomic()
-
     def test_failed_receipt_uses_durable_publication(self):
         module = consumer_module()
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            locks, reminder, receipt = self.fixture(root)
-            previous = dict(token='prior', url='https://fixture/prior', woken=False,
-                            delivery_status='failed')
-            receipt.write_text(json.dumps(previous) + '\n')
-            original = subprocess.CalledProcessError(1, ['gh'])
-            with patch.object(module, 'pages', side_effect=original), \
-                 patch.object(module, 'save', side_effect=OSError('injected fsync error')):
-                with self.assertRaises(subprocess.CalledProcessError) as caught:
-                    module.deliver(locks.root, root / 'state')
-            self.assertIs(caught.exception, original)
-            self.assertEqual(json.loads(receipt.read_text()), previous)
-            self.assert_no_temps(receipt)
+        for fault in ('replace', 'fsync'):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                locks, reminder, receipt = self.fixture(root)
+                previous = dict(token='prior', url='https://fixture/prior', woken=False,
+                                delivery_status='failed')
+                receipt.write_text(json.dumps(previous) + '\n')
+                previous_bytes = receipt.read_bytes()
+                original = subprocess.CalledProcessError(1, ['gh'])
+                with patch.object(module, 'pages', side_effect=original):
+                    if fault == 'replace':
+                        with patch.object(os, 'replace', side_effect=OSError('persistent replace error')):
+                            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                                module.deliver(locks.root, root / 'state')
+                    else:
+                        with patch.object(os, 'fsync', side_effect=OSError('persistent fsync error')):
+                            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                                module.deliver(locks.root, root / 'state')
+                self.assertIs(caught.exception, original)
+                self.assertEqual(receipt.read_bytes(), previous_bytes)
+                self.assert_no_temps(receipt)
+
 
 
 if __name__ == '__main__':

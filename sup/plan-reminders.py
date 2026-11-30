@@ -66,8 +66,10 @@ def deliver(locks,state):
                     save(receipt,json.dumps(done)+'\n',text=True,durable=True)
                 except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
                     failed=dict(done,token=token,woken=False,delivery_status='failed')
-                    try:save(receipt,json.dumps(failed)+'\n',text=True,durable=True)
-                    except OSError:pass
+                    try:
+                        save(receipt,json.dumps(failed)+'\n',text=True,durable=True)
+                    except OSError:
+                        pass
                     raise
             elif done.get('delivery_status')=='delivered':
                 save(receipt,json.dumps(done)+'\n',text=True,durable=True)

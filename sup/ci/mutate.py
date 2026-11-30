@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 INPUT_MAX_BYTES = 1_048_576
@@ -22,6 +23,8 @@ MAX_TREE_BYTES = 268435456
 MAX_TREE_FILES = 20000
 CAPTURE_BYTES = 65536
 ACTIVE_CHILDREN = []
+CANCELLED = threading.Event()
+CHILD_LOCK = threading.RLock()
 sys.path.insert(0, str(ROOT / 'sup'))
 from repair_lifecycle import records
 
@@ -92,7 +95,7 @@ def tracked_index(root):
     return result
 
 
-def open_tracked(root, relative):
+def open_tracked(root, relative, limit=MAX_TREE_BYTES):
     parts = relative.split('/')
     descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -109,10 +112,12 @@ def open_tracked(root, relative):
                 raise OSError(errno.EINVAL, 'not a regular file')
             data = bytearray()
             while True:
-                chunk = os.read(leaf, 65536)
+                chunk = os.read(leaf, min(65536, limit + 1 - len(data)))
                 if not chunk:
                     return bytes(data), stat.S_IMODE(info.st_mode)
                 data.extend(chunk)
+                if len(data) > limit:
+                    raise Refusal('mutate: invalid input: resource limit exceeded')
         finally:
             os.close(leaf)
     finally:
@@ -131,6 +136,26 @@ def allowed_source(path):
     return parts[0] == 'sup' and not path.startswith('sup/tests/')
 
 
+def read_snapshot(root, index):
+    selected = []
+    total = 0
+    for path, mode in sorted(index.items()):
+        if path.startswith(('.git/',)) or '/__pycache__/' in path or path.startswith('__pycache__/'):
+            continue
+        if len(selected) >= MAX_TREE_FILES:
+            fail('mutate: invalid input: resource limit exceeded')
+        remaining = MAX_TREE_BYTES - total
+        try:
+            data, actual_mode = open_tracked(root, path, remaining)
+        except Refusal:
+            raise
+        except OSError:
+            fail('mutate: invalid input: invalid mutation record')
+        total += len(data)
+        selected.append((path, data, actual_mode))
+    return selected
+
+
 def validate(value, root):
     if set(value) != {'mutations', 'tests'}:
         fail('mutate: invalid input: expected exactly mutations and tests')
@@ -146,6 +171,8 @@ def validate(value, root):
         index = tracked_index(root)
     except (OSError, subprocess.SubprocessError):
         fail('mutate: invalid input: invalid mutation record')
+    snapshot = read_snapshot(root, index)
+    sources = {path: (data, mode) for path, data, mode in snapshot}
     seen = set()
     normalized = []
     for item in mutations:
@@ -162,10 +189,9 @@ def validate(value, root):
         seen.add(identifier)
         if not allowed_source(path) or path not in index or index[path] not in ('100644', '100755'):
             fail('mutate: invalid input: invalid mutation record')
-        try:
-            source, mode = open_tracked(root, path)
-        except OSError:
+        if path not in sources:
             fail('mutate: invalid input: invalid mutation record')
+        source, mode = sources[path]
         normalized.append((identifier, path, old, new, source, mode, None))
     for name in modules:
         if not isinstance(name, str) or re.fullmatch(r'sup\.tests\.test_[A-Za-z0-9_]+', name) is None:
@@ -173,23 +199,11 @@ def validate(value, root):
         module_path = name.replace('.', '/') + '.py'
         if module_path not in index or index[module_path] not in ('100644', '100755'):
             fail('mutate: invalid input: invalid test module')
-    return normalized, modules, index
+    return normalized, modules, index, snapshot
 
 
-def copy_tree(root, destination, index):
-    total = 0
-    selected = []
-    for path, mode in sorted(index.items()):
-        if path.startswith(('.git/',)) or '/__pycache__/' in path or path.startswith('__pycache__/'):
-            continue
-        try:
-            data, actual_mode = open_tracked(root, path)
-        except (OSError, Refusal):
-            fail('mutate: invalid input: invalid mutation record')
-        total += len(data)
-        selected.append((path, data, actual_mode))
-        if len(selected) > MAX_TREE_FILES or total > MAX_TREE_BYTES:
-            fail('mutate: invalid input: resource limit exceeded')
+def copy_tree(root, destination, index, snapshot=None):
+    selected = read_snapshot(root, index) if snapshot is None else snapshot
     for path, data, mode in selected:
         target = destination / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -198,9 +212,21 @@ def copy_tree(root, destination, index):
     return selected
 
 
-def drain(stream, retained):
+def drain(stream, retained, deadline):
+    try:
+        descriptor = stream.fileno()
+    except (AttributeError, OSError, ValueError):
+        descriptor = None
+    if descriptor is not None:
+        os.set_blocking(descriptor, False)
     while True:
-        chunk = stream.read(8192)
+        if time.monotonic() >= deadline:
+            break
+        try:
+            chunk = stream.read(8192) if descriptor is None else os.read(descriptor, 8192)
+        except BlockingIOError:
+            time.sleep(0.01)
+            continue
         if not chunk:
             break
         remaining = CAPTURE_BYTES - len(retained)
@@ -220,18 +246,22 @@ def child(root, modules, timeout, run_root):
         'HOME': str(home),
         'TMPDIR': str(temp),
     }
-    process = subprocess.Popen(
-        [sys.executable, '-B', '-m', 'unittest', *modules], cwd=root,
-        env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        start_new_session=True)
-    ACTIVE_CHILDREN.append(process)
+    deadline = time.monotonic() + timeout
+    with CHILD_LOCK:
+        if CANCELLED.is_set():
+            raise ChildTerminated()
+        process = subprocess.Popen(
+            [sys.executable, '-B', '-m', 'unittest', *modules], cwd=root,
+            env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            start_new_session=True)
+        ACTIVE_CHILDREN.append(process)
     output = [bytearray(), bytearray()]
-    readers = [threading.Thread(target=drain, args=(process.stdout, output[0])),
-               threading.Thread(target=drain, args=(process.stderr, output[1]))]
+    readers = [threading.Thread(target=drain, args=(process.stdout, output[0], deadline)),
+               threading.Thread(target=drain, args=(process.stderr, output[1], deadline))]
     for reader in readers:
         reader.start()
     try:
-        code = process.wait(timeout=timeout)
+        code = process.wait(timeout=max(0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
         process.wait()
@@ -246,9 +276,10 @@ def child(root, modules, timeout, run_root):
         except ProcessLookupError:
             pass
     finally:
-        ACTIVE_CHILDREN.remove(process)
         for reader in readers:
             reader.join()
+        with CHILD_LOCK:
+            ACTIVE_CHILDREN.remove(process)
         process.stdout.close()
         process.stderr.close()
     return code, tuple(bytes(item) for item in output)
@@ -286,13 +317,14 @@ def write_mutant(destination, mutation):
     return None
 
 
-def run_one(root, modules, mutation, timeout, parent):
+def run_one(root, modules, mutation, timeout, parent, snapshot, index):
     with tempfile.TemporaryDirectory(prefix='mutant-', dir=parent) as name:
         run_root = Path(name)
         destination = run_root / 'tree'
         destination.mkdir()
-        index = tracked_index(root)
-        copy_tree(root, destination, index)
+        if CANCELLED.is_set():
+            raise ChildTerminated()
+        copy_tree(root, destination, index, snapshot)
         error = write_mutant(destination, mutation)
         if error:
             return error
@@ -301,12 +333,12 @@ def run_one(root, modules, mutation, timeout, parent):
             'killed-by-timeout' if code is None else 'SURVIVED')
 
 
-def baseline(root, modules, index, timeout, parent):
+def baseline(root, modules, index, timeout, parent, snapshot):
     with tempfile.TemporaryDirectory(prefix='baseline-', dir=parent) as name:
         run_root = Path(name)
         destination = run_root / 'tree'
         destination.mkdir()
-        copy_tree(root, destination, index)
+        copy_tree(root, destination, index, snapshot)
         code, _ = child(destination, modules, timeout, run_root)
         return code
 
@@ -335,24 +367,27 @@ def main(argv=None):
         return 2
     try:
         value = read_input(args.input)
-        mutations, modules, index = validate(value, ROOT)
+        mutations, modules, index, snapshot = validate(value, ROOT)
     except Refusal as error:
         print(error.message, file=sys.stderr)
         return 2
     with tempfile.TemporaryDirectory(prefix='mutate-') as parent:
         previous = signal.getsignal(signal.SIGTERM)
         def terminate(signum, frame):
-            for process in tuple(ACTIVE_CHILDREN):
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+            CANCELLED.set()
+            with CHILD_LOCK:
+                for process in tuple(ACTIVE_CHILDREN):
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
             raise ChildTerminated()
 
+        CANCELLED.clear()
         signal.signal(signal.SIGTERM, terminate)
         try:
             try:
-                result = baseline(ROOT, modules, index, args.timeout, parent)
+                result = baseline(ROOT, modules, index, args.timeout, parent, snapshot)
             except Refusal as error:
                 print(error.message, file=sys.stderr)
                 return 2
@@ -363,23 +398,26 @@ def main(argv=None):
                 return 3
 
             def execute(mutation):
-                return run_one(ROOT, modules, mutation, args.timeout, parent)
+                return run_one(ROOT, modules, mutation, args.timeout, parent, snapshot, index)
 
             with ThreadPoolExecutor(max_workers=args.workers) as pool:
                 try:
                     results = list(pool.map(execute, mutations))
                 except KeyboardInterrupt:
-                    for process in tuple(ACTIVE_CHILDREN):
-                        try:
-                            os.killpg(process.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
+                    CANCELLED.set()
+                    with CHILD_LOCK:
+                        for process in tuple(ACTIVE_CHILDREN):
+                            try:
+                                os.killpg(process.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
                     raise
         except (KeyboardInterrupt, ChildTerminated):
             print('mutate: baseline failed; no mutant verdicts are valid', file=sys.stderr)
             return 3
         finally:
             signal.signal(signal.SIGTERM, previous)
+            CANCELLED.clear()
     rows = ['id | result', '-- | ------']
     rows.extend(f'{mutation[0]} | {result}' for mutation, result in zip(mutations, results))
     print('\n'.join(rows))

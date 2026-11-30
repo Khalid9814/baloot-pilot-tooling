@@ -132,6 +132,17 @@ class PendingSquashRecordBounds(unittest.TestCase):
             "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
         )
 
+    def test_empty_receipt_refuses_as_invalid_json(self):
+        self.path.write_bytes(b'')
+        with self.assertRaises(json.JSONDecodeError):
+            pending_squash.prepare(*self.args)
+
+    def test_bom_prefixed_receipt_refuses(self):
+        self.path.write_bytes(b'\xef\xbb\xbf' + json.dumps(self.row).encode())
+        with self.assertRaises(json.JSONDecodeError) as caught:
+            pending_squash.prepare(*self.args)
+        self.assertIn('BOM', str(caught.exception))
+
     def test_array_root_refuses(self):
         self.path.write_bytes(b'[1]')
         with self.assertRaises(AttributeError) as caught:

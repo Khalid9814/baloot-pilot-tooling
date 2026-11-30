@@ -464,9 +464,17 @@
     "module": "sup/owner_telegram_parts/state.py",
     "name": "save",
     "original_sha256": "3c14a2c0b244536de6bd2a9510d1caf351266b8a11a7bb98979b939c0237dfa7",
-    "adapted_sha256": "1a70e3c0911caa84180e09acf825dd2584f5a6892b037f76a6aa453b00201aa0",
-    "reason": "Issue #463: stale workers retain newer clarification bindings and correction intent.",
+    "adapted_sha256": "3309b8a31da7f1f1846dc271844b0bfe99fa122ea55602ac02bb403a162356b7",
+    "reason": "P0-29r repair: tolerate historical durable shapes and skip statusless lifecycle handling.",
     "history": [
+      {
+        "adapted_sha256": "eca271f13f22972a29ca445ee911540c7d67537c098eb4fcf3a9d39624b29288",
+        "reason": "P0-29r: persist selected operation lifecycle transitions and preserve historical snapshot rows."
+      },
+      {
+        "adapted_sha256": "1a70e3c0911caa84180e09acf825dd2584f5a6892b037f76a6aa453b00201aa0",
+        "reason": "Issue #463: stale workers retain newer clarification bindings and correction intent."
+      },
       {
         "adapted_sha256": "74e824a1e7e6fc8a0ae544a5c572e54455c36e523b2304cc9a6cebbbd5406faa",
         "reason": "B15-07: stale workers preserve newer correction intent through same-update recovery."

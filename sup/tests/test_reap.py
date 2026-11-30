@@ -140,6 +140,12 @@ class Disk(Base):
         removed, _ = reap.disk(True, ps=[], runs=self.runs, repo=f"{self.d}/none")
         self.assertEqual(removed, [candidate])
 
+    def test_missing_current_marker_preserves_real_cleanup(self):
+        candidate = self.run_dir("prep1.no-marker-real", OLD)
+        removed, _ = reap.disk(False, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [candidate])
+        self.assertFalse(os.path.exists(candidate))
+
     def test_readable_empty_markers_preserve_cleanup_behavior(self):
         for value in ("", "   \n", "one"):
             with self.subTest(value=value):

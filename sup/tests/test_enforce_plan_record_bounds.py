@@ -70,6 +70,18 @@ class PlanRecordBounds(unittest.TestCase):
         with patch.object(records.os, 'read', side_effect=growing_read):
             self.refused('repair record exceeds byte limit')
 
+    def test_disappears_after_existence_check_refuses(self):
+        self.write_valid()
+        stderr = io.StringIO()
+        with patch.object(enforce_plan, 'read', return_value=None):
+            with contextlib.redirect_stderr(stderr):
+                with self.assertRaises(FileNotFoundError) as caught:
+                    enforce_plan.load(self.plan, self.state)
+        self.assertEqual(str(caught.exception), str(self.plan))
+        self.assertEqual(stderr.getvalue(), 'plan unavailable; merge refused: ' + str(self.plan) + '\n')
+        alert = json.loads((self.state / 'enforcement-plan-alert.json').read_text())
+        self.assertEqual(alert['reason'], 'plan unavailable: ' + str(self.plan))
+
     def test_metadata_race_refuses(self):
         self.write_valid()
         original = records.os.fstat
@@ -80,10 +92,19 @@ class PlanRecordBounds(unittest.TestCase):
             result = original(fd)
             calls += 1
             if calls == 2:
-                return os.stat_result((result.st_mode, result.st_ino, result.st_dev,
-                                       result.st_nlink, result.st_uid, result.st_gid,
-                                       result.st_size + 1, result.st_atime,
-                                       result.st_mtime, result.st_ctime))
+                fields = (
+                    result.st_mode,
+                    result.st_ino,
+                    result.st_dev,
+                    result.st_nlink,
+                    result.st_uid,
+                    result.st_gid,
+                    result.st_size + 1,
+                    result.st_atime,
+                    result.st_mtime,
+                    result.st_ctime,
+                )
+                return os.stat_result(fields)
             return result
 
         with patch.object(records.os, 'fstat', side_effect=changing_fstat):
@@ -123,12 +144,14 @@ class PlanRecordBounds(unittest.TestCase):
 
     def test_invalid_utf8_refuses(self):
         data = json.dumps(dict(slices=[], execution_policy={}, note='PLACEHOLDER'))
-        self.plan.write_bytes(data.replace('PLACEHOLDER', '\xff'.encode('latin-1').decode('latin-1')).encode('latin-1'))
+        encoded = data.encode('utf-8')
+        self.plan.write_bytes(encoded.replace(b'PLACEHOLDER', b'\xff'))
         self.refused("'utf-8' codec can't decode byte 0xff in position 48: invalid start byte")
 
     def test_valid_utf8_twin_is_accepted(self):
-        self.plan.write_text(json.dumps(dict(slices=[], execution_policy={}, note='valid')))
-        self.assertEqual(enforce_plan.load(self.plan, self.state)['note'], 'valid')
+        payload = dict(slices=[], execution_policy={}, note='café')
+        self.plan.write_text(json.dumps(payload, ensure_ascii=False))
+        self.assertEqual(enforce_plan.load(self.plan, self.state)['note'], 'café')
 
     def test_utf16_refuses(self):
         self.plan.write_bytes(json.dumps(VALID).encode('utf-16'))
@@ -139,6 +162,14 @@ class PlanRecordBounds(unittest.TestCase):
             with self.subTest(value=value):
                 self.plan.write_text(value)
                 self.refused('invalid installed plan')
+
+    def test_2000_depth_is_accepted_without_recursion_error(self):
+        nested = '[' * 2000 + '0' + ']' * 2000
+        self.plan.write_text('{"slices": [], "execution_policy": {}, "extra": ' + nested + '}')
+        loaded = enforce_plan.load(self.plan, self.state)
+        self.assertEqual(loaded['slices'], [])
+        self.assertEqual(loaded['execution_policy'], {})
+        self.assertEqual(len(loaded['extra']), 1)
 
     def test_100000_depth_refuses_cleanly(self):
         self.plan.write_text('[' * 100000 + '0' + ']' * 100000)
@@ -156,8 +187,11 @@ class PlanRecordBounds(unittest.TestCase):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             self.assertIsNone(enforce_plan.load(self.plan, self.state))
-        self.assertIn('UNINSTALLED_PLAN', stderr.getvalue())
-        self.assertEqual(json.loads((self.state / 'enforcement-plan-alert.json').read_text())['severity'], 'WARN')
+        reason = ('UNINSTALLED_PLAN: plan admission, freeze and ruleset execution unavailable; '
+                  'independent merge gates remain enforced')
+        self.assertEqual(stderr.getvalue(), reason + ': ' + str(self.plan) + '\n')
+        alert = json.loads((self.state / 'enforcement-plan-alert.json').read_text())
+        self.assertEqual(alert, {'severity': 'WARN', 'reason': reason})
 
     def test_caller_policy_validation_remains(self):
         self.plan.write_text(json.dumps(dict(slices='invalid', execution_policy={})))

@@ -25,15 +25,16 @@ def load(path,state):
             print(reason+': '+str(path),file=sys.stderr)
             if marker.exists():raise ValueError(reason)
             return None
-        raw=read(path,4194304)
-        if raw is None:raise FileNotFoundError(path)
-        obj=json.loads(raw.decode('utf-8'))
+        raw = read(path, 4194304)
+        if raw is None:
+            raise FileNotFoundError(path)
+        obj = json.loads(raw.decode('utf-8'))
         if not isinstance(obj,dict) or not isinstance(obj.get('slices'),list) or not isinstance(obj.get('execution_policy'),dict):
             raise ValueError('invalid installed plan')
         marker.write_text(str(path.resolve())+'\n')
         alert.unlink(missing_ok=True)
         return obj
-    except (OSError,ValueError,RecursionError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         alert.write_text(json.dumps(dict(severity='CRIT',reason='plan unavailable: '+str(e)))+'\n')
         print('plan unavailable; merge refused: '+str(e),file=sys.stderr)
         raise

@@ -91,7 +91,11 @@ def retain_author(state, pr, comments):
     if path.is_symlink(): raise ValueError('symlinked author assessment')
     if path.exists():
         try:
-            previous=json.loads(path.read_text(), object_pairs_hook=unique_author_object)
+            from repair_lifecycle.records import read
+            raw = read(path, 65536)
+            if raw is None:
+                raise FileNotFoundError(path)
+            previous = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_author_object)
         except ValueError as error:
             if 'duplicate JSON key' in str(error): raise
             raise ValueError('retained author assessment: invalid fields') from None

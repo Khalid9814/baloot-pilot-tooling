@@ -74,9 +74,8 @@ class MutateTests(unittest.TestCase):
         (self.root / 'sup/tests/test_probe.py').write_text('raise RuntimeError("baseline")\n')
         subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
         result = self.invoke()
-        self.assertEqual(result.returncode, 3)
-        self.assertEqual(result.stdout, b'')
-        self.assertEqual(result.stderr.decode(), 'mutate: baseline failed; no mutant verdicts are valid\n')
+        self.assertEqual((result.returncode, result.stdout, result.stderr.decode()),
+                         (3, b'', 'mutate: baseline failed; no mutant verdicts are valid\n'))
     def test_survivor_exits_nonzero(self):
         result = self.invoke({'mutations': [dict(id='NOOP', path='sup/ci/subject.py',
                                                  old='before', new='before')],
@@ -84,6 +83,12 @@ class MutateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout.decode(),
                          'id | result\n-- | ------\nNOOP | SURVIVED\n')
+    def test_killed_and_survived_mutants_exit_nonzero(self):
+        config = self.config()
+        config['mutations'].append(dict(id='NOOP', path='sup/ci/subject.py', old='before', new='before'))
+        result = self.invoke(config)
+        self.assertEqual((result.returncode, result.stdout.decode()),
+                         (1, 'id | result\n-- | ------\nCHANGE | killed\nNOOP | SURVIVED\n'))
     def test_timeout_is_killed_by_timeout(self):
         (self.root / 'sup/tests/test_probe.py').write_text(
             'import time\nimport unittest\nfrom sup.ci import subject\n'
@@ -342,23 +347,21 @@ class MutateTests(unittest.TestCase):
         (self.root / 'sup/tests/test_probe.py').write_text('import time\ntime.sleep(2)\n')
         subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
         result = self.invoke(args=('--timeout', '1'))
-        self.assertEqual(result.returncode, 3)
-        self.assertEqual(result.stderr.decode(), 'mutate: baseline failed; no mutant verdicts are valid\n')
+        self.assertEqual((result.returncode, result.stderr.decode()),
+                         (3, 'mutate: baseline failed; no mutant verdicts are valid\n'))
     def test_zero_old_occurrences(self):
         result = self.invoke({'mutations': [dict(id='ZERO', path='sup/ci/subject.py',
                                                  old='absent', new='after')],
                               'tests': ['sup.tests.test_probe']})
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout.decode(),
-                         'id | result\n-- | ------\nZERO | apply-error\n')
+        self.assertEqual((result.returncode, result.stdout.decode()),
+                         (1, 'id | result\n-- | ------\nZERO | apply-error\n'))
         (self.root / 'sup/ci/subject.py').write_text(
             "TOKEN = 'before before'\nVALUE = 'before'\n")
         record = dict(id='CHANGE', path='sup/ci/subject.py', old='before', new='after')
         subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
         result = self.invoke({'mutations': [record], 'tests': ['sup.tests.test_probe']})
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout.decode(),
-                         'id | result\n-- | ------\nCHANGE | apply-error\n')
+        self.assertEqual((result.returncode, result.stdout.decode()),
+                         (1, 'id | result\n-- | ------\nCHANGE | apply-error\n'))
     def test_tree_byte_and_file_limits_refuse(self):
         cases = (('MAX_TREE_BYTES = 268435456', 'MAX_TREE_BYTES = 64',
                   {'sup/ci/large.py': b'x' * 65}, 10),
@@ -411,9 +414,8 @@ class MutateTests(unittest.TestCase):
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(working.returncode, 0)
         result = self.invoke()
-        self.assertEqual(result.returncode, 3)
-        self.assertEqual(result.stderr.decode(),
-                         'mutate: baseline failed; no mutant verdicts are valid\n')
+        self.assertEqual((result.returncode, result.stderr.decode()),
+                         (3, 'mutate: baseline failed; no mutant verdicts are valid\n'))
     def test_child_output_is_drained_and_capped(self):
         from sup.ci import mutate
         source = self.root / 'sup/tests/test_probe.py'
@@ -560,9 +562,8 @@ class MutateTests(unittest.TestCase):
         result = self.invoke({'mutations': [dict(id='BAD', path='sup/ci/subject.py',
                                                  old="'before'", new='(')],
                               'tests': ['sup.tests.test_probe']})
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout.decode(),
-                         'id | result\n-- | ------\nBAD | apply-error\n')
+        self.assertEqual((result.returncode, result.stdout.decode()),
+                         (1, 'id | result\n-- | ------\nBAD | apply-error\n'))
     def test_invalid_utf8_source_is_apply_error(self):
         path = self.root / 'sup/ci/unimported.py'
         path.write_bytes(b"VALUE = '\xff'\n")

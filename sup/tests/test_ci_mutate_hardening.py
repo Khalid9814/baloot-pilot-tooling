@@ -90,8 +90,7 @@ class MutateHardeningTests(unittest.TestCase):
                     os.kill(int(marker.read_text()), signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stderr, b'')
+        self.assertEqual((result.returncode, result.stderr), (1, b''))
     def test_sigterm_during_worker_prevents_mutant_launch(self):
         delayed = self.base / 'worker-delayed'
         launched = self.base / 'mutant-launched'

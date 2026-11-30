@@ -332,7 +332,8 @@ def disk(dry, now=None, runs=RUNS, repo=REPO, ps=None, state=None):
                 try:
                     current=Path(A+'/baloot-state/current').read_text().split()
                     current=current[1] if len(current)>1 else ''
-                except FileNotFoundError:current=''
+                except FileNotFoundError:
+                    current = ''
                 except (OSError, UnicodeDecodeError):
                     say("disk cleanup deferred: current path unreadable", dry)
                     return False

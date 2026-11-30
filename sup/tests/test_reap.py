@@ -142,7 +142,8 @@ class Disk(Base):
 
     def test_missing_current_marker_preserves_real_cleanup(self):
         candidate = self.run_dir("prep1.no-marker-real", OLD)
-        removed, _ = reap.disk(False, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        with patch.object(reap, "procs", return_value=[]):
+            removed, _ = reap.disk(False, ps=[], runs=self.runs, repo=f"{self.d}/none")
         self.assertEqual(removed, [candidate])
         self.assertFalse(os.path.exists(candidate))
 
@@ -157,7 +158,8 @@ class Disk(Base):
     def test_empty_current_marker_preserves_real_cleanup(self):
         candidate = self.run_dir("prep1.empty-real", OLD)
         self.current_file("")
-        removed, _ = reap.disk(False, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        with patch.object(reap, "procs", return_value=[]):
+            removed, _ = reap.disk(False, ps=[], runs=self.runs, repo=f"{self.d}/none")
         self.assertEqual(removed, [candidate])
         self.assertFalse(os.path.exists(candidate))
 

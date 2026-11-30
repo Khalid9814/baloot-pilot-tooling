@@ -28,3 +28,4 @@ def install_helpers(sup):
     for name in ('packet_receipt.py','packet_dryrun_verdict.py','packet_scope.py','packet_fields.py',
                  'nochange_preflight.py','plan_inputs.py'):
         shutil.copyfile(source/name,Path(sup)/name)
+    shutil.copytree(source/'repair_lifecycle',Path(sup)/'repair_lifecycle',dirs_exist_ok=True)

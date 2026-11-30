@@ -157,7 +157,9 @@ class QueueReadinessRecordBounds(unittest.TestCase):
 
     def test_absent_lease_remains_optional(self):
         self.lease_path.unlink()
-        self.assertNotIn('task custody unavailable', self.lease_result()['reasons'])
+        reasons = self.lease_result()['reasons']
+        self.assertNotIn('task custody unavailable', reasons)
+        self.assertNotIn('task already has custody or bound PR', reasons)
 
     def test_matching_own_lease_is_not_blocked(self):
         self.lease_path.write_text(json.dumps(self.lease))

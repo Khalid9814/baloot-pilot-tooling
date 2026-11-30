@@ -67,6 +67,16 @@ class OperationState(unittest.TestCase):
         self.assertEqual(self.bridge.load()['questions']['old'], old)
         self.assertEqual(self.bridge.load()['offset'], 4)
 
+    def test_targeted_save_over_list_shaped_durable_state(self):
+        self.bridge._owner_api.atomic(self.bridge.store, b'[]')
+        row = {'id': 'x', 'status': 'sent'}
+        self.bridge.operation.target = ('questions', 'x')
+        self.addCleanup(setattr, self.bridge.operation, 'target', None)
+        self.bridge.save({'offset': 0, 'questions': {'x': row}})
+        saved = self.bridge.load()
+        self.assertEqual(saved['questions']['x']['status'], 'sent')
+        self.assertEqual(saved['questions']['x']['phase'], 'delivery')
+
     def test_callback_refusal_fixture_stays_unchanged(self):
         path = Path('sup/tests/test_owner_callback_refusal_reasons.py')
         self.assertTrue(path.is_file())

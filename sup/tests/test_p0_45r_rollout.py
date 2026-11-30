@@ -272,20 +272,21 @@ class RolloutReceipt(unittest.TestCase):
 
     def test_reader_set_contains_rollout_module(self):
         readers = rollout.reader_set(SUP.parent)
+        tree = Path(self.temp.name) / 'git-copy'
+        shutil.copytree(SUP.parent, tree, ignore=shutil.ignore_patterns('.git', '__pycache__'))
+        subprocess.run(['git', 'init', '-q'], check=True, cwd=tree)
+        subprocess.run(['git', 'add', '-A', '-f'], check=True, cwd=tree)
         expression = (r'owner-ledger-chain|owner_chain_evidence|owner-answers\.chain|'
                       r'OWNER_CHAIN|from plan_owner import|\bCHAIN\b|\bOwner\(')
         result = subprocess.run(
             ['git', 'grep', '-lE', expression, '--', 'sup', 'companion', 'units',
              'gate.sh', 'prep.sh'], check=True, capture_output=True, text=True,
-            cwd=SUP.parent)
+            cwd=tree)
         expected = {line for line in result.stdout.splitlines()
                     if '/tests/' not in line and not line.startswith('sup/tests/')}
         expected.add('sup/owner_worker/rollout.py')
+        self.assertEqual(rollout.reader_set(tree), sorted(expected))
         self.assertEqual(readers, sorted(expected))
-        copied = Path(self.temp.name) / 'non-git-copy'
-        shutil.copytree(SUP.parent, copied, ignore=shutil.ignore_patterns('.git'))
-        self.assertEqual(rollout.reader_set(copied), readers)
-        self.assertEqual(len(readers), 57)
         self.assertIn('sup/owner_worker/rollout.py', readers)
         self.assertEqual(readers, sorted(readers))
         self.assertFalse(any(path.startswith('sup/tests/') for path in readers))

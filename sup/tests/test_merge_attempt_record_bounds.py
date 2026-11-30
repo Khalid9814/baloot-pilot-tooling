@@ -267,6 +267,15 @@ class AttemptBounds(unittest.TestCase):
                 writer.read_attempt(self.current)
         self.assertEqual(str(caught.exception), 'symlink merge-record attempt state')
 
+    def test_unreadable_attempt_record_propagates_for_current_and_prior(self):
+        for prior in (False, True):
+            with self.subTest(prior=prior):
+                error = PermissionError(errno.EACCES, 'denied')
+                with patch.object(writer, 'read', side_effect=error):
+                    with self.assertRaises(PermissionError) as caught:
+                        writer.read_attempt(self.current, prior=prior)
+                self.assertIs(caught.exception, error)
+
 
 if __name__ == '__main__':
     unittest.main()

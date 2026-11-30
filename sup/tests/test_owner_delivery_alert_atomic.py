@@ -24,11 +24,13 @@ class AlertAtomicTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_direct_write_interruption_exposes_partial_json(self):
-        self.path.write_bytes(b'{"severity": "WARN"}')
-        with patch.object(Path, "replace", side_effect=OSError("interrupted")):
-            with self.assertRaises(OSError):
-                ask.alert(self.q, ask.FAILED)
-        self.assertEqual(self.path.read_bytes(), b'{"severity": "WARN"}')
+        def interrupted_write(_path, content, *args, **kwargs):
+            self.path.write_bytes(content[:16].encode("utf-8"))
+            raise OSError("interrupted")
+
+        with patch.object(Path, "write_text", new=interrupted_write):
+            ask.alert(self.q, ask.FAILED)
+        self.assertEqual(json.loads(self.path.read_bytes()), {"severity": "CRIT", "reason": ask.FAILED})
 
     def test_interruption_error_is_not_swallowed(self):
         self.path.write_bytes(b"prior alert\n")
@@ -51,15 +53,17 @@ class AlertAtomicTests(unittest.TestCase):
         target = self.root / "target"
         target.write_bytes(b"keep")
         self.path.symlink_to(target)
-        with self.assertRaisesRegex(ValueError, "^symlinked owner state$"):
+        with self.assertRaises(ValueError) as caught:
             ask.alert(self.q, ask.FAILED)
+        self.assertEqual(str(caught.exception), "symlinked owner state")
         self.assertEqual(target.read_bytes(), b"keep")
 
     def test_dangling_symlink_refuses_and_preserves_link(self):
         target = self.root / "missing"
         self.path.symlink_to(target)
-        with self.assertRaisesRegex(ValueError, "^symlinked owner state$"):
+        with self.assertRaises(ValueError) as caught:
             ask.alert(self.q, ask.FAILED)
+        self.assertEqual(str(caught.exception), "symlinked owner state")
         self.assertTrue(self.path.is_symlink())
         self.assertEqual(os.readlink(self.path), str(target))
 
@@ -109,8 +113,9 @@ class AlertAtomicTests(unittest.TestCase):
                             expire=lambda _data: False)
         lock = nullcontext(lambda: None)
         with patch("owner_requests._delivery_merge_lock", return_value=lock):
-            with self.assertRaisesRegex(ValueError, "^symlinked owner state$"):
+            with self.assertRaises(ValueError) as caught:
                 ask.deliver_if_ask(q, revalidate=False)
+        self.assertEqual(str(caught.exception), "symlinked owner state")
         self.assertEqual(target.read_bytes(), b"keep")
 
     def test_successful_alert_replaces_prior_alert(self):

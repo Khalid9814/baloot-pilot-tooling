@@ -16,6 +16,7 @@ import argparse
 from datetime import datetime
 import errno
 import hashlib
+from io import BytesIO as B, TextIOWrapper as T
 import json
 import os
 from pathlib import Path
@@ -155,17 +156,18 @@ def problem(state, packet_hash, text):
 
 
 def main():
+    from agreement_debate import capture_receipt
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('command', choices=('check','dryrun','accept'))
     ap.add_argument('state'); ap.add_argument('packet_hash'); ap.add_argument('packet')
     ap.add_argument('--report'); ap.add_argument('--reviewed-base'); ap.add_argument('--issued-at'); ap.add_argument('--reason')
     a = ap.parse_args()
     try:
-        text = Path(a.packet).read_text()
+        text = T(B(capture_receipt(a.packet)), encoding='utf-8', newline=None).read()
         if a.command == 'check': load(a.state, a.packet_hash, text)
         else:
-            report = json.loads(Path(a.report).read_text(), object_pairs_hook=unique_object,
-                                parse_constant=invalid_constant) if a.command == 'dryrun' else None
+            report = json.loads(T(B(capture_receipt(a.report)), encoding='utf-8', newline=None).read(),
+                object_pairs_hook=unique_object, parse_constant=invalid_constant) if a.command == 'dryrun' else None
             sys.stdout.buffer.write(encode(a.packet_hash, text, a.issued_at, report, a.reviewed_base,
                                            a.reason if a.command == 'accept' else None))
         return 0

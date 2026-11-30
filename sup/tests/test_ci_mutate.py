@@ -477,26 +477,26 @@ class MutateTests(unittest.TestCase):
     def test_child_environment_is_exact_allowlist(self):
         from sup.ci import mutate
         source = self.root / 'sup/tests/test_probe.py'
-        source.write_text('import json, os, unittest\n'
+        source.write_text('import json, os, signal, unittest\n'
                           'print(json.dumps([sorted(os.environ), os.environ["HOME"], '
-                          'os.environ["TMPDIR"]]))\n'
+                          'os.environ["TMPDIR"], signal.SIGTERM in '
+                          'signal.pthread_sigmask(signal.SIG_BLOCK, set())]))\n'
                           'class Probe(unittest.TestCase):\n    def test_ok(self):\n        pass\n')
         subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
         with tempfile.TemporaryDirectory() as run_root:
             code, output = mutate.child(self.root, ['sup.tests.test_probe'], 5, Path(run_root))
-        self.assertEqual(code, 0)
-        keys, home, temp = json.loads(output[0].splitlines()[0])
-        keys = set(keys)
-        self.assertEqual(keys, {'PATH', 'LANG', 'PYTHONDONTWRITEBYTECODE', 'HOME', 'TMPDIR'})
-        self.assertTrue(Path(home).is_relative_to(Path(run_root)))
-        self.assertTrue(Path(temp).is_relative_to(Path(run_root)))
+        keys, home, temp, sigterm_blocked = json.loads(output[0].splitlines()[0])
+        self.assertEqual(set(keys), {'PATH', 'LANG', 'PYTHONDONTWRITEBYTECODE', 'HOME', 'TMPDIR'})
+        self.assertEqual((code, sigterm_blocked, mutate.LAUNCHING), (0, False, False))
+        self.assertTrue(all(Path(path).is_relative_to(Path(run_root)) for path in (home, temp)))
     def test_sigterm_kills_child_group_and_removes_run_tree(self):
         marker = self.base / 'tmpdir-marker'
         source = self.root / 'sup/tests/test_probe.py'
-        source.write_text('import os, time\n'
-                          'open(' + repr(str(marker)) + ', "w").write('
-                          'str(os.getpid()) + "|" + os.environ["TMPDIR"])\n'
-                          'time.sleep(60)\n')
+        source.write_text(f'import os, signal, time\nsignal.signal(signal.SIGTERM, lambda *args: '
+                          f'open({str(marker)!r}, "w").write(\n'
+                          '    str(os.getpid()) + "|" + os.environ["TMPDIR"]))\n'
+                          'os.kill(os.getpid(), signal.SIGTERM)\n'
+                          f'assert os.path.exists({str(marker)!r})\ntime.sleep(60)\n')
         subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
         data_file = self.base / 'config.json'
         data_file.write_text(json.dumps(self.config()))
@@ -504,7 +504,7 @@ class MutateTests(unittest.TestCase):
                                     str(data_file)], cwd=self.root, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, start_new_session=True)
         deadline = time.monotonic() + 5
-        while not marker.exists() and time.monotonic() < deadline:
+        while not marker.exists() and process.poll() is None and time.monotonic() < deadline:
             time.sleep(0.02)
         self.assertTrue(marker.exists())
         child_pid_text, temp_path_text = marker.read_text().split('|')
@@ -524,7 +524,6 @@ class MutateTests(unittest.TestCase):
         self.assertEqual(process.returncode, 3)
         self.assertEqual(stderr.decode(), 'mutate: baseline failed; no mutant verdicts are valid\n')
         self.assertFalse(temp_path.exists())
-
     def test_keyboard_interrupt_kills_child_group_and_removes_run_tree(self):
         from sup.ci import mutate
 

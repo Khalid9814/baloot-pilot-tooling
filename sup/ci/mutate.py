@@ -25,6 +25,7 @@ CAPTURE_BYTES = 65536
 ACTIVE_CHILDREN = []
 CANCELLED = threading.Event()
 CHILD_LOCK = threading.RLock()
+LAUNCHING = False
 sys.path.insert(0, str(ROOT / 'sup'))
 from repair_lifecycle import records
 
@@ -235,6 +236,7 @@ def drain(stream, retained, deadline):
 
 
 def child(root, modules, timeout, run_root):
+    global LAUNCHING
     home = run_root / 'home'
     temp = run_root / 'tmp'
     home.mkdir(parents=True, exist_ok=True)
@@ -253,9 +255,8 @@ def child(root, modules, timeout, run_root):
         with CHILD_LOCK:
             if CANCELLED.is_set():
                 raise ChildTerminated()
-            old_mask = None
-            if threading.current_thread() is threading.main_thread():
-                old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+            launching = threading.current_thread() is threading.main_thread()
+            LAUNCHING = launching
             try:
                 process = subprocess.Popen(
                     [sys.executable, '-B', '-m', 'unittest', *modules], cwd=root,
@@ -263,8 +264,9 @@ def child(root, modules, timeout, run_root):
                     start_new_session=True)
                 ACTIVE_CHILDREN.append(process)
             finally:
-                if old_mask is not None:
-                    signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+                LAUNCHING = False
+            if launching and CANCELLED.is_set():
+                raise ChildTerminated()
         output = [bytearray(), bytearray()]
         readers = [threading.Thread(target=drain, args=(process.stdout, output[0], deadline)),
                    threading.Thread(target=drain, args=(process.stderr, output[1], deadline))]
@@ -396,7 +398,8 @@ def main(argv=None):
                         os.killpg(process.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-            raise ChildTerminated()
+            if not LAUNCHING:
+                raise ChildTerminated()
 
         CANCELLED.clear()
         signal.signal(signal.SIGTERM, terminate)

@@ -131,17 +131,18 @@ class MutateHardeningTests(unittest.TestCase):
             'original = mutate.subprocess.Popen\n'
             'def launch(*args, **kwargs):\n'
             '    if args[0][1:4] == ["-B", "-m", "unittest"]:\n'
-            '        process = original(["sleep", "60"], **kwargs)\n'
+            '        process = original(["sleep", "6"], **kwargs)\n'
             f'        open({str(marker)!r}, "w").write(str(process.pid))\n'
             '        os.kill(os.getpid(), signal.SIGTERM)\n'
             '        return process\n'
             '    return original(*args, **kwargs)\n'
             'mutate.subprocess.Popen = launch\n'
             'raise SystemExit(mutate.main([sys.argv[1]]))\n')
+        started = time.monotonic()
         result = subprocess.run([sys.executable, '-B', '-c', script, str(self.input)],
                                 cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                timeout=5)
-        self.assertEqual(result.returncode, 3)
+                                timeout=10)
+        self.assertEqual((result.returncode, time.monotonic() - started < 4), (3, True))
         child_pid = int(marker.read_text())
         try:
             os.kill(child_pid, 0)

@@ -2,10 +2,14 @@
 import json
 import os
 import stat
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from sup.tests.test_isolation import PublicationFlowTests
+from isolation_audit import seal
+from pr_lifecycle import save
 
 
 class ReceiptPublicationTests(PublicationFlowTests):
@@ -29,6 +33,50 @@ class ReceiptPublicationTests(PublicationFlowTests):
         self.assertEqual(answer, 'verified fixture answer')
         self.assertTrue(receipt['launcher_complete'])
         self.assertEqual(seen, ['replace'])
+
+    def test_published_receipt_has_private_mode(self):
+        import isolate
+
+        original_seal = isolate.seal
+        seen = []
+
+        def seal_and_check(directory, *args):
+            receipt = original_seal(directory, *args)
+            target = Path(directory) / 'receipt.json'
+            self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o600)
+            seen.append('private_mode')
+            return receipt
+
+        with patch.object(isolate, 'seal', side_effect=seal_and_check):
+            rc, _, _, _ = self.invoke([0])
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen, ['private_mode'])
+
+    def test_stray_receipt_temporary_fails_closed(self):
+        import isolate
+        from isolation_audit import verify
+
+        original_verify = verify
+        planted = []
+
+        def verify_with_stray(directory):
+            if not planted:
+                (Path(directory) / '.receipt.jsonabc123').write_text('stray')
+                planted.append(True)
+            try:
+                return original_verify(directory)
+            except ValueError as error:
+                self.assertEqual(str(error), 'evidence inventory differs')
+                raise
+
+        with patch.object(isolate, 'verify', side_effect=verify_with_stray):
+            rc, _, _, receipt = self.invoke([0])
+        self.assertEqual(rc, 125)
+        self.assertEqual(planted, [True])
+        self.assertEqual(
+            receipt['refusals'],
+            [dict(name='.receipt.jsonabc123', reason='unknown_name')],
+        )
 
     def test_main_receipt_fsync_order(self):
         original_fsync = os.fsync
@@ -73,10 +121,6 @@ class ReceiptPublicationTests(PublicationFlowTests):
         self.assertEqual(receipt['reason'], 'injected receipt file fsync failure')
 
     def test_publication_failure_removes_temporary_file(self):
-        import tempfile
-        from pathlib import Path
-        from sup.pr_lifecycle import save
-
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             target = directory / 'receipt.json'
@@ -87,10 +131,6 @@ class ReceiptPublicationTests(PublicationFlowTests):
             self.assertEqual(list(directory.iterdir()), [])
 
     def test_persistent_publication_faults_escape_with_exact_errors(self):
-        import tempfile
-        from pathlib import Path
-        from sup.pr_lifecycle import save
-
         original_fsync = os.fsync
         original_replace = os.replace
         for boundary, expected in (
@@ -117,7 +157,7 @@ class ReceiptPublicationTests(PublicationFlowTests):
                 with patch('pr_lifecycle.os.fsync', side_effect=fsync), \
                         patch('pr_lifecycle.os.replace', side_effect=replace):
                     with self.assertRaises(OSError) as caught:
-                        save(target, '{}\n', text=True, durable=True)
+                        seal(directory, {}, 'fixture', 'prove', 0, True)
                 self.assertEqual(str(caught.exception), expected)
                 self.assertEqual(list(directory.iterdir()),
                                  [target] if boundary == 'directory_fsync' else [])

@@ -34,10 +34,10 @@ def _timestamp(value):
 def collect(state_root, now, context):
     """Return static alerts and incident identities from a bounded state snapshot."""
     path = Path(state_root) / 'owner-telegram-state.json'
-    if not path.exists() and not path.is_symlink():
-        context['outcomes']['owner-operations'] = 'healthy'
-        return {}, {}
     try:
+        if not path.exists() and not path.is_symlink():
+            context['outcomes']['owner-operations'] = 'healthy'
+            return {}, {}
         from sup.repair_lifecycle.records import read
         raw = read(path)
     except (OSError, ValueError):

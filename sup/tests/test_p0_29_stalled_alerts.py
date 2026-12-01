@@ -294,6 +294,23 @@ class StalledOperationAlerts(unittest.TestCase):
             self.assertIn(previous, opened)
             self.assertIn('owner-operations-unavailable', opened)
 
+    def test_unreadable_symlink_target_publishes_exact_unavailable_alert(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            context = make_context(Path(temporary))
+            blocked = Path(temporary) / 'blocked'
+            blocked.mkdir()
+            target = blocked / 'owner-state'
+            target.mkdir()
+            state_path(context).symlink_to(target, target_is_directory=True)
+            blocked.chmod(0)
+            try:
+                publish(context, True)
+            finally:
+                blocked.chmod(0o700)
+            state = json.loads((Path(context['W']) / 'state.json').read_text())
+            expected = 'owner operation state unavailable; stall observation incomplete'
+            self.assertEqual(state['owner-operations-unavailable']['msg'], expected)
+
     def test_directory_and_symlink_state_are_unavailable(self):
         for kind in ('directory', 'symlink'):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as temporary:

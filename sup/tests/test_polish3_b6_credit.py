@@ -90,7 +90,7 @@ class ContinuedCredit(unittest.TestCase):
         before={p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file()}
         r=self.run_credit()
         self.assertNotEqual(r.returncode,0)
-        self.assertIn('new policy incident',r.stderr)
+        self.assertEqual(r.stderr.strip(),'new policy incident requires a distinct disposition')
         self.assertEqual((self.state/'fixcount-7').read_text(),'6\n')
         self.assertEqual(before,{p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file()})
 
@@ -114,7 +114,7 @@ class ContinuedCredit(unittest.TestCase):
         before={p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file()}
         result=self.fixture.credit(self.root,self.proof,self.proof_sha,env=env)
         self.assertNotEqual(result.returncode,0)
-        self.assertIn('continuation incident differs',result.stderr)
+        self.assertEqual(result.stderr.strip(),'continuation incident differs')
         self.assertEqual((self.state/'fixcount-7').read_text(),'7\n')
         self.assertEqual(before,{p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file()})
 

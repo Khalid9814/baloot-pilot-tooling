@@ -9,8 +9,35 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 from .records import digest, read
 from . import rounds
+
+
+def restore_record(path, raw):
+    path = Path(path)
+    if raw is None:
+        path.unlink(missing_ok=True)
+        descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        return
+    fd, temporary = tempfile.mkstemp(prefix='.' + path.name, dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 def proof(path, expected, pr, kind):
@@ -45,14 +72,22 @@ def perform(state, pr, kind, proof_path, expected):
     generation = claimed.stdout.strip()
     lease = dict(host='khalidWorks', pid=os.getpid(), generation=generation)
     from .records import lease_identity
-    from claim_snapshot import acquire, release, validate_locked
+    from claim_snapshot import acquire_locked, release, restore_acquire, validate_locked
     identity = lease_identity(state, pr, lease)['identity']
     holder = dict(host='khalidWorks', pid=os.getpid(), boot_id=identity['boot'],
                   start_time=identity['created'], claim_generation=generation)
     snapshot = None
+    lease_path = state / f'.claim-lease-{pr}.json'
+    lifecycle_path = state / f'pr-lifecycle-{pr}.json'
+    fixcount_path = state / f'fixcount-{pr}'
+    previous_lease = None
+    authoritative_before = None
+    committed = False
     try:
-        snapshot = acquire(state, pr, holder)
         from pr_lifecycle import claim_mutex, load, save
+        with claim_mutex(state):
+            previous_lease = read(lease_path, 4 * 1024 * 1024)
+            snapshot = acquire_locked(state, pr, holder)
         with claim_mutex(state):
             validate_locked(state, pr, holder, snapshot['token'])
             if (state / f'.owner-consume-{pr}.json').exists() or (state / f'.owner-consume-{pr}.json').is_symlink():
@@ -82,16 +117,29 @@ def perform(state, pr, kind, proof_path, expected):
             records = row.setdefault('maintenance_proofs', {})
             if expected in records and records[expected] != raw.hex(): raise ValueError('maintenance proof collision')
             records[expected] = raw.hex()
+            authoritative_before = (read(lifecycle_path, 32 * 1024 * 1024),
+                                    read(fixcount_path, 64))
             validate_locked(state, pr, holder, snapshot['token'])
-            save(state / f'pr-lifecycle-{pr}.json', row, durable=True)
-            validate_locked(state, pr, holder, snapshot['token'])
-            save(state / f'fixcount-{pr}', str(rounds.count(row)) + '\n', text=True, durable=True)
+            try:
+                save(lifecycle_path, row, durable=True)
+                validate_locked(state, pr, holder, snapshot['token'])
+                save(fixcount_path, str(rounds.count(row)) + '\n', text=True, durable=True)
+            except BaseException:
+                try:
+                    restore_record(lifecycle_path, authoritative_before[0])
+                finally:
+                    restore_record(fixcount_path, authoritative_before[1])
+                raise
+            committed = True
             return dict(count=rounds.count(row), proof_sha256=expected,
                         reconciliation='fresh bound gate evidence required; existing incident/evidence preserved')
     finally:
         try:
             if snapshot is not None:
-                release(state, pr, holder, snapshot['token'])
+                if committed:
+                    release(state, pr, holder, snapshot['token'])
+                else:
+                    restore_acquire(state, pr, holder, snapshot['token'], previous_lease)
         finally:
             subprocess.run(['bash', str(sup / 'claim.sh'), 'release', str(pr), 'khalidWorks',
                             str(os.getpid()), generation], timeout=40, env=env, check=True)

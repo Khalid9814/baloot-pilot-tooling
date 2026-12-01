@@ -95,13 +95,19 @@ def acquired(state, req, pr):
 def released(state, pr, claim):
     sup = Path(__file__).resolve().parents[1]
     from claim_snapshot import release
-    release(state, pr, claim['holder'], claim['token'])
     base = claim['claim']
-    result = subprocess.run(['bash', str(sup / 'claim.sh'), 'release', str(pr), base['host'],
-                             str(base['pid']), base['generation']],
-                            env=dict(os.environ, BALOOT_STATE=str(state)),
-                            capture_output=True, text=True, timeout=40)
-    if result.returncode: raise ValueError('fresh PR claim release unresolved; retain custody')
+    try:
+        release(state, pr, claim['holder'], claim['token'])
+    finally:
+        try:
+            result = subprocess.run(['bash', str(sup / 'claim.sh'), 'release', str(pr), base['host'],
+                                     str(base['pid']), base['generation']],
+                                    env=dict(os.environ, BALOOT_STATE=str(state)),
+                                    capture_output=True, text=True, timeout=40)
+        except Exception as exc:
+            raise ValueError('fresh PR claim release unresolved; retain custody') from exc
+        if result.returncode:
+            raise ValueError('fresh PR claim release unresolved; retain custody')
 
 
 def create(state, value, *, existing_pr=None):

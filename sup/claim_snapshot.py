@@ -286,6 +286,31 @@ def validate_locked(state,pr,holder,token): return _locked(state,pr,'validate',h
 def renew_locked(state,pr,holder,token): return _locked(state,pr,'renew',holder,token)
 def release_locked(state,pr,holder,token): return _locked(state,pr,'release',holder,token)
 
+def restore_acquire(state,pr,holder,token,previous):
+    """Undo one acquired lease only while its exact token still owns the row."""
+    pr=_pr(pr)
+    path=_lease_path(state,pr)
+    with claim_mutex(state):
+        row=_load_lease(state,pr)
+        if row is None: _refuse('wrong holder')
+        _identity_match(state,pr,row,holder,token)
+        if previous is None:
+            path.unlink(missing_ok=True)
+            sync_dir(state)
+            return
+        if not isinstance(previous,bytes): _refuse('lease rollback invalid')
+        path.parent.mkdir(parents=True,exist_ok=True)
+        fd,tmp=tempfile.mkstemp(prefix='.'+path.name,dir=path.parent)
+        try:
+            with os.fdopen(fd,'wb') as stream:
+                stream.write(previous)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(tmp,path)
+            sync_dir(state)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+
 def _public(operation,state,pr,holder,token=None):
     with claim_mutex(state): return _locked(state,pr,operation,holder,token)
 def acquire(state,pr,holder): return _public('acquire',state,pr,holder)

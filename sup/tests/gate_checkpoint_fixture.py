@@ -26,9 +26,9 @@ request=dict(schema='repair-maintenance/v1',operation='adopt',repo='Khalid9814/b
     reason='Explicit private fixture zero-history baseline',sources={'fixture':hashlib.sha256(b'private fixture baseline').hexdigest()},
     inventory=legacy_inventory(state,pr),baseline=0,unknown=False)
 proof=state/('fixture-adoption-'+str(pr)+'.json');raw=(json.dumps(request,sort_keys=True)+'\\n').encode();proof.write_bytes(raw)
+decision_inventory.publish_current(state)
 result=subprocess.run([sys.executable,str(sup/'pr_lifecycle.py'),'--maintenance',str(state),str(pr),'adopt',str(proof),hashlib.sha256(raw).hexdigest()],capture_output=True,text=True,timeout=20)
 if result.returncode:raise AssertionError('private adoption refused: '+result.stderr)
-decision_inventory.publish_current(state)
 result=subprocess.run(
     ['bash',str(sup/'claim.sh'),'claim-repair-leased-v1',str(pr),'khalidWorks',str(pid)],
     capture_output=True,

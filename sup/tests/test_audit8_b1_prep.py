@@ -33,6 +33,10 @@ class PrepFixture(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / 'state').mkdir()
+        from sup import decision_inventory
+        (self.root / 'state/decision-inventory.json').write_text(
+            json.dumps(decision_inventory.snapshot(self.root / 'state'))
+        )
         (self.root / 'state/counter-projections').mkdir()
         from sup import decision_inventory
         (self.root / 'state/decision-inventory.json').write_text(

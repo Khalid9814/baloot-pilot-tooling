@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from sup import decision_inventory
 
 GH = r'''import fcntl,json,os,subprocess,sys
 from pathlib import Path
@@ -43,6 +44,7 @@ else:raise SystemExit('unexpected fixture provider operation')
 
 
 def install(root, state, *, request=None, repo=None, run=None):
+    decision_inventory.publish_current(state)
     root=Path(root);directory=root/'creation-bin';directory.mkdir(exist_ok=True)
     config=dict(state=str(state),head='a'*40,repo=str(repo) if repo else None,run=str(run) if run else None)
     if request is not None:config['expected']={k:request[k] for k in ('repo','branch','base','title','body','labels')}

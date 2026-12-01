@@ -18,6 +18,7 @@ import unittest
 from unittest.mock import patch
 
 import state_generation as sg
+from sup import decision_inventory
 from repair_lifecycle import maintenance
 from repair_lifecycle.records import digest, legacy_inventory
 from repair_lifecycle.creation_ready import ready
@@ -35,6 +36,7 @@ def adopted(state, *, baseline=1, worker=None):
                  reason='Reviewed isolated migration explicitly covers the retained host counter inventories', sources=sources)
     path = state.parent / 'reviewed-counter-adoption.json'
     path.write_text(json.dumps(proof, sort_keys=True))
+    (state / 'decision-inventory.json').write_text(json.dumps(decision_inventory.snapshot(state)))
     with patch.dict(os.environ, BALOOT_HOST='khalidWorks'):
         maintenance.perform(state, 7, 'adopt', path, hashlib.sha256(path.read_bytes()).hexdigest())
     if not ready(state, 7):

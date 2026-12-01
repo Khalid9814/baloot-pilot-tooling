@@ -14,6 +14,13 @@ from pr_lifecycle import load, transact
 from repair_lifecycle.records import legacy_inventory
 
 
+def inventory(state):
+    import decision_inventory
+    (state / 'decision-inventory.json').write_text(
+        json.dumps(decision_inventory.snapshot(state))
+    )
+
+
 def install(root):
     directory = Path(root) / 'sup'
     from sup.tests.c2_fixture_runtime import install as install_runtime
@@ -27,11 +34,14 @@ def install(root):
 
 
 def environment(state, **extra):
+    inventory(state)
     return dict(os.environ, BALOOT_STATE=str(state), BALOOT_HOST='khalidWorks', **extra)
 
 
 def proof(root, operation, **fields):
     root = Path(root)
+    state = root / 'baloot-state'
+    inventory(state)
     primary = root / 'baloot-state/evidence-7.md'
     raw = primary.read_bytes() if primary.exists() else b'private fixture evidence'
     sources={'primary-evidence': hashlib.sha256(raw).hexdigest()}
@@ -60,6 +70,7 @@ def adopt(root, baseline):
 
 def claim(root):
     root = Path(root); state = root / 'baloot-state'
+    inventory(state)
     result = subprocess.run(['bash', str(root / 'sup/claim.sh'), 'claim-repair-v1', '7',
                              'khalidWorks', str(os.getpid())], env=environment(state),
                             capture_output=True, text=True, timeout=40)

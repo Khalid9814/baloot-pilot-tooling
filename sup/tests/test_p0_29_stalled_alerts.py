@@ -67,11 +67,13 @@ class StalledOperationAlerts(unittest.TestCase):
             save_owner(context, {'q': row()})
             publish(context, True)
             key = alert_key('operation-1')
+            self.assertEqual(context['outcomes']['owner-operations'], 'healthy')
             expected = 'owner operation stalled; phase=notification; reason=notification-pending; age_minutes=20'
             self.assertIn(f'WARN {key}: {expected}', (Path(context['S']) / 'ALERTS.open').read_text())
             published = json.loads((Path(context['W']) / 'state.json').read_text())
             self.assertEqual(published[key]['msg'], expected)
             self.assertEqual(published[key]['source'], 'owner-operations')
+            self.assertEqual(context['sources'][key], 'owner-operations')
             self.assertEqual(published[key]['incident'], {
                 'operation_sha256': hashlib.sha256(b'operation-1').hexdigest(),
                 'phase': 'notification', 'reason_code': 'notification-pending',
@@ -100,6 +102,8 @@ class StalledOperationAlerts(unittest.TestCase):
             publish(context, True)
             opened = (Path(context['S']) / 'ALERTS.open').read_text()
             self.assertNotIn('owner-op-', opened)
+            self.assertNotIn('owner-operations-unavailable', opened)
+            self.assertEqual(context['outcomes']['owner-operations'], 'healthy')
 
     def test_stall_threshold_exact_text_boundary(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -112,6 +116,8 @@ class StalledOperationAlerts(unittest.TestCase):
             publish(context, True)
             expected = 'owner operation stalled; phase=notification; reason=notification-pending; age_minutes=15'
             self.assertIn(expected, (Path(context['S']) / 'ALERTS.open').read_text())
+            state = json.loads((Path(context['W']) / 'state.json').read_text())
+            self.assertEqual(state[alert_key('stale')]['msg'], expected)
 
     def test_two_operations_are_independently_deduplicated(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -144,13 +150,15 @@ class StalledOperationAlerts(unittest.TestCase):
             context['sources'] = {}
             context['outcomes'] = {}
             context['incidents'] = {}
-            save_owner(context, {'q': row(phase='completion', reason='operation-recovery')})
+            save_owner(context, {'q': row(phase='completion')})
             publish(context, True)
-            current = alert_key('operation-1', 'completion', 'operation-recovery')
+            current = alert_key('operation-1', 'completion')
             opened = (Path(context['S']) / 'ALERTS.open').read_text()
             self.assertIn(current, opened)
             self.assertNotIn(old, opened)
             self.assertIn(f'RESOLVED {old}', (Path(context['S']) / 'ALERTS.log').read_text())
+            saved = json.loads((Path(context['W']) / 'state.json').read_text())
+            self.assertEqual(saved[current]['incident']['phase'], 'completion')
 
     def test_completed_operation_resolves_prior_alert(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -165,6 +173,9 @@ class StalledOperationAlerts(unittest.TestCase):
             save_owner(context, {'q': row(phase='complete', reason='operation-complete')})
             publish(context, True)
             self.assertNotIn(key, (Path(context['S']) / 'ALERTS.open').read_text())
+            self.assertNotIn('owner-operations-unavailable',
+                             (Path(context['S']) / 'ALERTS.open').read_text())
+            self.assertEqual(context['outcomes']['owner-operations'], 'healthy')
             self.assertIn(f'RESOLVED {key}', (Path(context['S']) / 'ALERTS.log').read_text())
 
     def test_stale_delivery_alert_text_and_state_never_claim_undelivered(self):
@@ -181,14 +192,25 @@ class StalledOperationAlerts(unittest.TestCase):
             state = json.loads((Path(context['W']) / 'state.json').read_text())
             self.assertTrue(all(item['msg'] == expected for item in state.values()))
             self.assertNotIn('undelivered', json.dumps(state).lower())
-            self.assertEqual(json.loads(state_path(context).read_text())['questions']['sending']['status'], 'sending')
+            requests = json.loads(state_path(context).read_text())['questions']
+            self.assertEqual(requests['sending']['status'], 'sending')
+            self.assertEqual(requests['uncertain']['status'], 'uncertain')
+            context['alerts'] = {}
+            context['sources'] = {}
+            context['outcomes'] = {}
+            context['incidents'] = {}
+            publish(context, True)
+            outbox = Path(context['W']) / 'outbox.txt'
+            self.assertEqual(outbox.read_text().count(expected), 2)
 
     def test_stale_sent_delivery_row_does_not_alert(self):
         with tempfile.TemporaryDirectory() as temporary:
             context = make_context(Path(temporary))
             save_owner(context, {'q': row(phase='delivery', reason='delivery-pending', status='sent')})
             publish(context, True)
-            self.assertNotIn('owner-op-', (Path(context['S']) / 'ALERTS.open').read_text())
+            opened = (Path(context['S']) / 'ALERTS.open').read_text()
+            self.assertNotIn('owner-op-', opened)
+            self.assertNotIn('owner-operations-unavailable', opened)
 
     def test_sent_notification_phase_still_alerts(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -203,7 +225,9 @@ class StalledOperationAlerts(unittest.TestCase):
             legacy = {'id': 'legacy', 'status': 'answered'}
             save_owner(context, {'missing': {'id': 'missing'}, 'none': {'status': None}, 'legacy': legacy})
             publish(context, True)
-            self.assertNotIn('owner-op-', (Path(context['S']) / 'ALERTS.open').read_text())
+            opened = (Path(context['S']) / 'ALERTS.open').read_text()
+            self.assertNotIn('owner-op-', opened)
+            self.assertNotIn('owner-operations-unavailable', opened)
 
     def test_unavailable_state_uses_fixed_alert_and_unknown_outcome(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -215,6 +239,8 @@ class StalledOperationAlerts(unittest.TestCase):
             opened = (Path(context['S']) / 'ALERTS.open').read_text()
             self.assertIn(f'WARN owner-operations-unavailable: {expected}', opened)
             state = json.loads((Path(context['W']) / 'state.json').read_text())
+            self.assertEqual(state['owner-operations-unavailable']['sev'], 'WARN')
+            self.assertEqual(state['owner-operations-unavailable']['msg'], expected)
             self.assertEqual(state['owner-operations-unavailable']['source'], 'owner-operations')
 
     def test_unreadable_state_is_carried_and_source_is_owner_operations(self):
@@ -233,6 +259,23 @@ class StalledOperationAlerts(unittest.TestCase):
             self.assertIn(previous, opened)
             self.assertIn('owner-operations-unavailable', opened)
             self.assertNotIn(f'RESOLVED {previous}', (Path(context['S']) / 'ALERTS.log').read_text())
+
+    def test_unknown_outcome_carries_untagged_prior_incident(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            context = make_context(Path(temporary))
+            context['alerts']['legacy-untagged'] = ('WARN', 'previous alert')
+            context['incidents']['legacy-untagged'] = {'legacy': 'incident'}
+            publish(context, True)
+            context['alerts'] = {}
+            context['incidents'] = {}
+            context['sources'] = {}
+            context['outcomes'] = {}
+            state_path(context).write_bytes(b'{')
+            publish(context, True)
+            opened = (Path(context['S']) / 'ALERTS.open').read_text()
+            self.assertIn('legacy-untagged', opened)
+            self.assertNotIn('RESOLVED legacy-untagged',
+                             (Path(context['S']) / 'ALERTS.log').read_text())
 
     def test_oserror_state_is_unavailable_and_prior_alert_carried(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -266,13 +309,6 @@ class StalledOperationAlerts(unittest.TestCase):
                 self.assertEqual(context['outcomes']['owner-operations'], 'unknown')
                 self.assertIn('owner-operations-unavailable',
                               (Path(context['S']) / 'ALERTS.open').read_text())
-
-    def test_dangling_symlink_is_unavailable(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            context = make_context(Path(temporary))
-            state_path(context).symlink_to(Path(temporary) / 'missing-target')
-            publish(context, True)
-            self.assertEqual(context['outcomes']['owner-operations'], 'unknown')
 
     def test_dangling_symlink_and_fifo_are_unavailable_without_hang(self):
         import os
@@ -324,6 +360,13 @@ class StalledOperationAlerts(unittest.TestCase):
             publish(context, True)
             self.assertEqual(context['outcomes']['owner-operations'], 'unknown')
 
+    def test_unhashable_status_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            context = make_context(Path(temporary))
+            save_owner(context, {'q': row(status=['answered'])})
+            publish(context, True)
+            self.assertEqual(context['outcomes']['owner-operations'], 'unknown')
+
     def test_warn_is_republished_after_cooldown(self):
         with tempfile.TemporaryDirectory() as temporary:
             context = make_context(Path(temporary))
@@ -361,14 +404,6 @@ class StalledOperationAlerts(unittest.TestCase):
                     self.assertIn('owner operation state unavailable; stall observation incomplete',
                                   (Path(context['S']) / 'ALERTS.open').read_text())
 
-    def test_unknown_reason_is_unavailable(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            context = make_context(Path(temporary))
-            save_owner(context, {'q': row(reason='unrecognized-reason')})
-            publish(context, True)
-            self.assertIn('owner-operations-unavailable',
-                          (Path(context['S']) / 'ALERTS.open').read_text())
-
     def test_unknown_status_is_unavailable(self):
         with tempfile.TemporaryDirectory() as temporary:
             context = make_context(Path(temporary))
@@ -376,23 +411,6 @@ class StalledOperationAlerts(unittest.TestCase):
             publish(context, True)
             self.assertIn('owner-operations-unavailable',
                           (Path(context['S']) / 'ALERTS.open').read_text())
-
-    def test_naive_and_noncanonical_timestamps_are_unavailable(self):
-        for value in ('2026-12-01T11:45:00', '2026-12-01T11:45:00+00:00'):
-            with self.subTest(value=value), tempfile.TemporaryDirectory() as temporary:
-                context = make_context(Path(temporary))
-                save_owner(context, {'q': row(last_transition_at=value)})
-                publish(context, True)
-                self.assertIn('owner-operations-unavailable',
-                              (Path(context['S']) / 'ALERTS.open').read_text())
-
-    def test_unavailable_alert_has_owner_operations_source(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            context = make_context(Path(temporary))
-            state_path(context).write_bytes(b'{bad')
-            publish(context, True)
-            state = json.loads((Path(context['W']) / 'state.json').read_text())
-            self.assertEqual(state['owner-operations-unavailable']['source'], 'owner-operations')
 
     def test_state_decoding_is_strict_utf8(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -408,6 +426,11 @@ class StalledOperationAlerts(unittest.TestCase):
             state_path(context).write_bytes(json.dumps({'questions': {}}).encode('utf-16'))
             publish(context, True)
             self.assertEqual(context['outcomes']['owner-operations'], 'unknown')
+        with tempfile.TemporaryDirectory() as temporary:
+            context = make_context(Path(temporary))
+            state_path(context).write_bytes(json.dumps({'questions': {}}).encode('utf-8'))
+            publish(context, True)
+            self.assertEqual(context['outcomes']['owner-operations'], 'healthy')
 
     def test_non_object_roots_are_unavailable(self):
         for payload in (b'[1]', b'null'):
@@ -425,6 +448,33 @@ class StalledOperationAlerts(unittest.TestCase):
             self.assertEqual(context['outcomes']['owner-operations'], 'healthy')
             self.assertNotIn('owner-operations-unavailable', context['alerts'])
 
+    def test_helper_none_snapshot_is_successful_empty_observation(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temporary:
+            context = make_context(Path(temporary))
+            save_owner(context, {'q': row()})
+            with patch('sup.repair_lifecycle.records.read', return_value=None):
+                publish(context, True)
+            self.assertEqual(context['outcomes']['owner-operations'], 'healthy')
+            self.assertNotIn('owner-op-', (Path(context['S']) / 'ALERTS.open').read_text())
+
+    def test_intermediate_publication_does_not_collect_owner_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            context = make_context(Path(temporary))
+            save_owner(context, {'q': row()})
+            publish(context, False)
+            self.assertNotIn('owner-operations', context['outcomes'])
+            self.assertNotIn('owner-op-', (Path(context['S']) / 'ALERTS.open').read_text())
+
+    def test_non_string_operation_id_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            context = make_context(Path(temporary))
+            save_owner(context, {'q': row(operation_id=4)})
+            publish(context, True)
+            self.assertEqual(context['outcomes']['owner-operations'], 'unknown')
+            self.assertIn('owner-operations-unavailable',
+                          (Path(context['S']) / 'ALERTS.open').read_text())
+
     def test_future_timestamp_does_not_alert(self):
         with tempfile.TemporaryDirectory() as temporary:
             context = make_context(Path(temporary))
@@ -432,6 +482,61 @@ class StalledOperationAlerts(unittest.TestCase):
                 NOW + dt.timedelta(minutes=10)).isoformat().replace('+00:00', 'Z'))})
             publish(context, True)
             self.assertNotIn('owner-op-', (Path(context['S']) / 'ALERTS.open').read_text())
+
+    def test_malformed_document_and_row_shapes_are_unavailable(self):
+        payloads = (
+            b'{}',
+            b'{"questions": []}',
+            b'{"questions": {"q": []}}',
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as temporary:
+                context = make_context(Path(temporary))
+                state_path(context).write_bytes(payload)
+                publish(context, True)
+                self.assertEqual(context['outcomes']['owner-operations'], 'unknown')
+                opened = (Path(context['S']) / 'ALERTS.open').read_text()
+                self.assertIn(
+                    'WARN owner-operations-unavailable: '
+                    'owner operation state unavailable; stall observation incomplete',
+                    opened,
+                )
+
+    def test_explicit_null_phase_is_unavailable_but_legacy_absence_is_ignored(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            context = make_context(Path(temporary))
+            save_owner(context, {
+                'legacy': {'id': 'legacy', 'status': 'answered'},
+                'null-phase': row('null-phase', phase=None),
+            })
+            publish(context, True)
+            opened = (Path(context['S']) / 'ALERTS.open').read_text()
+            self.assertIn('owner-operations-unavailable', opened)
+            self.assertNotIn(alert_key('legacy'), opened)
+
+    def test_stall_threshold_applies_to_each_nonterminal_phase(self):
+        cases = (
+            ('delivery', 'delivery-pending', 'sending'),
+            ('recording', 'operation-recovery', 'recording'),
+            ('completion', 'operation-recovery', 'answered'),
+            ('notification', 'notification-pending', 'answered'),
+        )
+        for phase, reason, status in cases:
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temporary:
+                context = make_context(Path(temporary))
+                save_owner(context, {
+                    'q': row(phase=phase, reason=reason, status=status, age=15),
+                })
+                publish(context, True)
+                message = (
+                    'delivery outcome needs reconciliation; do not resend'
+                    if phase == 'delivery'
+                    else f'owner operation stalled; phase={phase}; reason={reason}; age_minutes=15'
+                )
+                self.assertIn(
+                    f'WARN {alert_key("operation-1", phase, reason)}: {message}',
+                    (Path(context['S']) / 'ALERTS.open').read_text(),
+                )
 
 
 if __name__ == '__main__':

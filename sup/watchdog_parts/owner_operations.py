@@ -61,9 +61,9 @@ def collect(state_root, now, context):
                 continue
             if status not in STATUSES:
                 raise ValueError('unknown owner status')
-            phase = row.get('phase')
-            if phase is None:
+            if 'phase' not in row:
                 continue
+            phase = row.get('phase')
             reason = row.get('reason_code')
             if phase not in PHASES or reason not in REASONS:
                 raise ValueError('unknown owner lifecycle label')

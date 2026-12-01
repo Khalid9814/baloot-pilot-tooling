@@ -442,30 +442,24 @@ def export_exact(state,pr,requested_revision,generation,*,captured_payload=None)
     if current!=generation:raise ValueError('central code generation mismatch: requested='+generation+' central='+current)
     with (Path(state)/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        record=snapshot(state);actual=pr_revision(record,pr)
+        record = snapshot(state, claim_locked=True)
+        actual = pr_revision(record, pr)
         if actual!=requested_revision:raise ValueError('central PR revision mismatch: requested='+requested_revision+' central='+actual)
         files=authority_files(record,pr)
         for name,row in files.items():
             if 'data' not in row:
+                if name == 'evidence/index.sqlite3':
+                    captured=record['files'][name]
+                    if captured['sha256'] != row['sha256']:
+                        raise ValueError('central authority changed: ' + name)
+                    row['data']=captured['data']
+                    continue
                 path=Path(state)/name
                 if path.is_symlink():raise ValueError('symlink authority: '+name)
                 raw=path.read_bytes()
-                if name=='evidence/index.sqlite3':
-                    from primary_evidence_parts.evidence import canonical_index_digest
-                    import sqlite3,tempfile,os
-                    fd,temp=tempfile.mkstemp(prefix='.receipt-index-',dir=Path(state))
-                    os.close(fd)
-                    try:
-                        Path(temp).write_bytes(raw)
-                        connection=sqlite3.connect(temp)
-                        try:
-                            from primary_evidence_parts.evidence import _validated_rows
-                            digest=canonical_index_digest(_validated_rows(connection))
-                        finally:connection.close()
-                    finally:os.unlink(temp)
-                else:
-                    digest=hashlib.sha256(raw).hexdigest()
-                if digest!=row['sha256']:raise ValueError('central authority changed: '+name)
+                digest = hashlib.sha256(raw).hexdigest()
+                if digest != row['sha256']:
+                    raise ValueError('central authority changed: ' + name)
                 row['data']=base64.b64encode(raw).decode()
         return dict(version=1,files=files,revision=revision(files),pr=str(pr),requested_revision=requested_revision,
                     code_generation=generation,authority_code=authority_code(captured_payload))
@@ -493,7 +487,8 @@ def publish(state,*args,**kwargs):
 def _publish_locked(state,status,generation,reason='',pr=None,requested_revision=None,requested_generation=None,manifest_path=None):
     from state_generation import snapshot,pr_revision
     if status!='ok':reason=reason.strip() or 'sync failed without a phase diagnostic'
-    try:record=snapshot(state)
+    try:
+        record = snapshot(state, claim_locked=True)
     except (OSError,ValueError,TypeError,KeyError) as exc:
         if status=='ok':raise
         # A failed state read must not prevent recording the original failure.

@@ -83,13 +83,18 @@ def verify(path,pr,head):
         finally:os.close(fd)
     identity=Path(str(path)+'.identity.json')
     sidecar=capture(identity,4096,'identity sidecar')
+    raw=capture(path,32*1024*1024,'primary evidence')
+    return verify_bytes(path,pr,head,raw,sidecar)
+
+def verify_bytes(path,pr,head,transcript,sidecar):
+    path=Path(path)
+    if os.path.lexists(path.parent/f'.claim-install-{pr}.json'):raise ValueError('claim snapshot recovery required')
     try:record=json.loads(sidecar)
     except (UnicodeDecodeError,json.JSONDecodeError) as exc:raise ValueError('identity sidecar malformed JSON') from exc
     if not isinstance(record,dict):raise ValueError('identity sidecar malformed schema')
-    raw=capture(path,32*1024*1024,'primary evidence')
-    if (not raw.strip() or record.get('version')!=1 or record.get('pr')!=int(pr) or
+    if (not transcript.strip() or record.get('version')!=1 or record.get('pr')!=int(pr) or
             record.get('head')!=head or not isinstance(record.get('run'),str) or not record.get('run') or
-            not isinstance(record.get('sha256'),str) or record.get('sha256')!=sha(raw)):
+            not isinstance(record.get('sha256'),str) or record.get('sha256')!=sha(transcript)):
         raise ValueError('primary evidence missing/stale/unbound')
     return True
 
@@ -126,6 +131,15 @@ def collection_locked(path,pr,head,op,reason=''):
                     (state/f'ESCALATE-{pr}').exists()):
                 raise ValueError(row.get('reason') or 'previous collection interrupted before producing fresh evidence')
         row=dict(head=head,epoch=epoch,status='collecting',reason='',retry_generations=retries)
+        if credits:
+            import sqlite3
+            import jsonschema
+            from primary_evidence_parts.preserve import preserve_original
+            try:
+                reference=preserve_original(state,int(pr),pending(lifecycle))
+            except (sqlite3.Error,jsonschema.ValidationError) as error:
+                raise ValueError('original evidence archive failed') from error
+            if reference is not None:row['original_evidence']=reference
     elif op=='fail':
         if same and row.get('status')=='failed':return False
         row=dict(head=head,epoch=epoch,status='failed',reason=reason,

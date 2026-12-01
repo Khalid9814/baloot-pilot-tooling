@@ -212,12 +212,9 @@ def _load_lease(state,pr):
 
 def _store(state,pr,row):
     path=_lease_path(state,pr); path.parent.mkdir(parents=True,exist_ok=True)
-    fd,tmp=tempfile.mkstemp(prefix='.'+path.name,dir=path.parent)
-    try:
-        with os.fdopen(fd,'wb') as stream:
-            stream.write(json.dumps(row,sort_keys=True,separators=(',',':')).encode());stream.flush();os.fsync(stream.fileno())
-        os.replace(tmp,path);sync_dir(Path(state))
-    finally: Path(tmp).unlink(missing_ok=True)
+    from owner_record import atomic
+    raw=json.dumps(row,sort_keys=True,separators=(',',':')).encode()
+    atomic(path, raw)
 
 def _identity_match(state,pr,row,holder,token):
     token_sha256=hashlib.sha256(token.encode()).hexdigest() if isinstance(token,str) else None
@@ -295,23 +292,14 @@ def restore_acquire(state,pr,holder,token,previous):
         if row is None:
             _refuse('wrong holder')
         _identity_match(state,pr,row,holder,token)
+        from owner_record import atomic, syncdir
         if previous is None:
             path.unlink(missing_ok=True)
-            sync_dir(state)
+            syncdir(path.parent)
             return
         if not isinstance(previous, bytes):
             _refuse('lease rollback invalid')
-        path.parent.mkdir(parents=True,exist_ok=True)
-        fd,tmp=tempfile.mkstemp(prefix='.'+path.name,dir=path.parent)
-        try:
-            with os.fdopen(fd,'wb') as stream:
-                stream.write(previous)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(tmp,path)
-            sync_dir(state)
-        finally:
-            Path(tmp).unlink(missing_ok=True)
+        atomic(path, previous)
 
 def _public(operation,state,pr,holder,token=None):
     with claim_mutex(state): return _locked(state,pr,operation,holder,token)

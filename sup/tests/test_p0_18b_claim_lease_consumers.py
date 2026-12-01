@@ -325,7 +325,6 @@ class ClaimLeaseConsumers(unittest.TestCase):
             if (state / name).exists()
         }
         acquire = claim_snapshot.acquire_locked
-
         def acquire_then_change(*args):
             row = acquire(*args)
             lease_path.write_text('{"scope":"after"}\n')
@@ -354,11 +353,9 @@ class ClaimLeaseConsumers(unittest.TestCase):
         import pr_lifecycle
         save_calls = []
         save = pr_lifecycle.save
-
         def record_save(*args, **kwargs):
             save_calls.append(args[0])
             return save(*args, **kwargs)
-
         def fail_at_boundary(*args):
             nonlocal calls
             calls += 1
@@ -383,6 +380,7 @@ class ClaimLeaseConsumers(unittest.TestCase):
 
     def test_restore_acquire_rejects_stale_token(self):
         import claim_snapshot
+        import owner_record
         fixture = self.adopted_fixture()
         claim = fixture.claimed_row()
         path = fixture.state / '.claim-lease-7.json'
@@ -398,17 +396,17 @@ class ClaimLeaseConsumers(unittest.TestCase):
 
         fixture = self.adopted_fixture()
         original = fixture.claimed_row()
-        claim_snapshot.release(fixture.state, 7, original['holder'], original['token'])
-        previous = (fixture.state / '.claim-lease-7.json').read_bytes()
-        subprocess.run(['bash', str(SUP / 'claim.sh'), 'release', '7', 'khalidWorks', str(os.getpid()),
-                        original['holder']['claim_generation']],
-                       env=dict(os.environ, BALOOT_STATE=str(fixture.state)), check=True,
-                       capture_output=True, text=True, timeout=20)
-        current = fixture.claimed_row()
-        claim_snapshot.restore_acquire(
-            fixture.state, 7, current['holder'], current['token'], previous
-        )
-        self.assertEqual((fixture.state / '.claim-lease-7.json').read_bytes(), previous)
+        path = fixture.state / '.claim-lease-7.json'
+        with patch.object(owner_record, 'atomic', wraps=owner_record.atomic) as durable_write:
+            claim_snapshot.release(fixture.state, 7, original['holder'], original['token'])
+            previous = (fixture.state / '.claim-lease-7.json').read_bytes()
+            subprocess.run(['bash', str(SUP / 'claim.sh'), 'release', '7', 'khalidWorks', str(os.getpid()),
+                            original['holder']['claim_generation']],
+                           env=dict(os.environ, BALOOT_STATE=str(fixture.state)), check=True,
+                           capture_output=True, text=True, timeout=20)
+            current = fixture.claimed_row()
+            claim_snapshot.restore_acquire(fixture.state, 7, current['holder'], current['token'], previous)
+        self.assertEqual((durable_write.call_count, durable_write.call_args.args), (2, (path, previous)))
 
     def test_creation_release_runs_claim_cleanup_after_expired_lease(self):
         from repair_lifecycle import creation
@@ -429,6 +427,7 @@ class ClaimLeaseConsumers(unittest.TestCase):
         self.assertEqual(str(raised.exception), 'fresh PR claim release unresolved; retain custody')
 
     def test_maintenance_save_failure_restores_authoritative_preimages(self):
+        import owner_record
         import pr_lifecycle
         from repair_lifecycle import maintenance
         fixture = self.adopted_fixture()
@@ -439,7 +438,6 @@ class ClaimLeaseConsumers(unittest.TestCase):
         before = {name: (state / name).read_bytes() for name in paths}
         save = pr_lifecycle.save
         calls = 0
-
         def fail_second(path, *args, **kwargs):
             nonlocal calls
             calls += 1
@@ -449,13 +447,16 @@ class ClaimLeaseConsumers(unittest.TestCase):
             if calls == 1:
                 path.write_bytes(path.read_bytes() + b' ')
             return result
-
         with patch.dict(os.environ, BALOOT_HOST='khalidWorks'):
-            with patch.object(pr_lifecycle, 'save', side_effect=fail_second):
+            with patch.object(pr_lifecycle, 'save', side_effect=fail_second), \
+                    patch.object(owner_record, 'atomic', wraps=owner_record.atomic) as durable_write:
                 with self.assertRaises(OSError) as raised:
                     maintenance.perform(state, 7, 'adopt', proof, expected)
         self.assertEqual(str(raised.exception), 'fixture save failure')
         self.assertEqual({name: (state / name).read_bytes() for name in paths}, before)
+        writes = [args for args, _ in durable_write.call_args_list if args[0].name in paths]
+        self.assertEqual([(args[0].name, args[1]) for args in writes],
+                         [(name, before[name]) for name in paths])
 
     def test_all_production_consumers_require_leases(self):
         from sup.tests.test_p0_18_claim_lease_adoption import legacy_consumers
@@ -541,7 +542,6 @@ class ClaimLeaseConsumers(unittest.TestCase):
             '[ "$REVIEW_CLAIM_GENERATION" = "$first_generation" ] || exit 25',
         ))
         result = self.cloud_shell(fixture, body)
-
         self.assertEqual(result.returncode, 0, result.stderr)
 
 

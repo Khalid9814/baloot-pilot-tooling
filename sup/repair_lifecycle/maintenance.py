@@ -9,35 +9,18 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
 from .records import digest, read
 from . import rounds
 
 
 def restore_record(path, raw):
     path = Path(path)
+    from owner_record import atomic, syncdir
     if raw is None:
         path.unlink(missing_ok=True)
-        descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
+        syncdir(path.parent)
         return
-    fd, temporary = tempfile.mkstemp(prefix='.' + path.name, dir=path.parent)
-    try:
-        with os.fdopen(fd, 'wb') as stream:
-            stream.write(raw)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    atomic(path, raw)
 
 
 def proof(path, expected, pr, kind):

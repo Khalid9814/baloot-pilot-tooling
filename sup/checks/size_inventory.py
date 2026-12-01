@@ -135,7 +135,7 @@ def _candidate_revisions(root,read):
         if str(error).startswith('duplicate JSON key: '):
             raise
         raise ValueError('malformed candidate size revisions') from error
-    except (UnicodeError,RecursionError,json.JSONDecodeError) as error:
+    except (ImportError,UnicodeError,RecursionError,json.JSONDecodeError) as error:
         raise ValueError('malformed candidate size revisions') from error
 
 

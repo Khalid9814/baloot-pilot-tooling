@@ -34,6 +34,21 @@ def answer(row):
                 creation_receipt=row['creation_receipt'])
 
 
+def ensure_empty_decision_inventory(state):
+    """Publish the initial empty generation before the first leased claim."""
+    from decision_inventory import PATTERN, publish_current
+    from pr_lifecycle import claim_mutex
+    inventory = Path(state) / 'decision-inventory.json'
+    if read_record(inventory, 1024 * 1024) is not None:
+        return
+    with claim_mutex(state):
+        if read_record(inventory, 1024 * 1024) is not None:
+            return
+        if any(PATTERN.fullmatch(path.name) for path in Path(state).iterdir()):
+            raise ValueError('decision inventory unavailable')
+        publish_current(state, locked=True)
+
+
 def recover(state, path, row):
     """Recover only our committed lifecycle; never reset later attempts."""
     from .records import read
@@ -54,6 +69,7 @@ def recover(state, path, row):
 
 def acquired(state, req, pr):
     sup = Path(__file__).resolve().parents[1]
+    ensure_empty_decision_inventory(state)
     argv = ['bash', str(sup / 'claim.sh'), 'claim-repair-leased-v1', str(pr), req['host'], str(req['pid'])]
     if req['host'] == 'sknana':
         argv += [req['boot'], str(req['created'])]

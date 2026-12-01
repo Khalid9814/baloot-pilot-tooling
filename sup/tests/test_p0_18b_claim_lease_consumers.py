@@ -265,8 +265,10 @@ class ClaimLeaseConsumers(unittest.TestCase):
         fixture = Creation()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
+        (fixture.state / 'decision-inventory.json').unlink()
         with patch.object(records, 'lease_identity', wraps=records.lease_identity) as identity:
             claim = creation.acquired(fixture.state, fixture.request, 7)
+        self.assertTrue((fixture.state / 'decision-inventory.json').is_file())
         self.assertEqual(claim['holder']['claim_generation'], claim['claim']['generation'])
         creation.released(fixture.state, 7, claim)
 

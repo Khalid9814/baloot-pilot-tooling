@@ -319,9 +319,35 @@ class SizeRevisionGrant(unittest.TestCase):
         assert_message(self, 'malformed candidate size revisions', self.candidate_result, raw)
 
     def test_deep_json_is_refused_without_recursion_error(self):
-        raw = b'{"version":1,"revisions":' + b'[' * 2000 + b']' * 2000 + b'}'
+        depth = 100000
+        raw = b'{"version":1,"revisions":' + b'[' * depth + b']' * depth + b'}'
         self.write_candidate(raw)
-        assert_message(self, 'invalid candidate size revision successor', self.check_candidate)
+        with patch.object(size_inventory, '_REVISION_LIMIT', len(raw)):
+            assert_message(
+                self,
+                'malformed candidate size revisions',
+                self.candidate_result,
+                raw,
+            )
+
+    def test_deep_trusted_grant_is_refused_without_recursion_error(self):
+        depth = 100000
+        raw = (
+            json.dumps(self.grant).encode()[:-1]
+            + b',"deep":'
+            + b'[' * depth
+            + b'0'
+            + b']' * depth
+            + b'}'
+        )
+        self._install_grant(raw)
+        self.base = self._commit()
+        with patch.object(size_inventory, '_GRANT_LIMIT', len(raw)):
+            assert_message(
+                self,
+                'generated cmdlink differs from trusted standalone exception',
+                self.inspect,
+            )
 
     def test_zero_appended_successors_do_not_authorize_new_output(self):
         self.write_candidate({'version': 1, 'revisions': []})

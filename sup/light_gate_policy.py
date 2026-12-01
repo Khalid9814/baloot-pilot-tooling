@@ -9,6 +9,8 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import re
 import stat
+from dataclasses import dataclass
+import json
 from pathlib import Path
 from plan_records import sha
 
@@ -52,3 +54,22 @@ def authorized(owner,author,code,title,codes):
         pair=re.fullmatch(r'- [0-9TZ:-]+ OWNER chat LIGHT-GATE(?: TELEGRAM [^\n]+)? Question: «([^«»]+)» Answer verbatim: «([^«»]+)»\s*',latest[-1])
         allowed=bool(pair and pair[1]==QUESTION and pair[2].strip() in {'نعم','اعتمد','اعتمده','موافق','نعم اعتمده','نعم عمّمه','عمّمه'})
     return allowed
+
+
+@dataclass(frozen=True)
+class LightGateReceipt:
+    author: str
+    code: str
+    title: str
+    exclusions: tuple | None
+    exclusions_available: bool
+    authorized: bool
+    key: str
+
+
+def resolve_receipt(owner,author,code,title,codes):
+    decision=authorized(owner,author,code,title,codes)
+    exclusions=None if codes is None else tuple(codes)
+    value=dict(author=author,code=code,title=title,exclusions=exclusions,authorized=decision)
+    raw=json.dumps(value,sort_keys=True,separators=(',',':'),allow_nan=False).encode('utf-8')
+    return LightGateReceipt(author,code,title,exclusions,codes is not None,decision,sha(raw))

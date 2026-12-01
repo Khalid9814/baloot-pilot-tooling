@@ -66,19 +66,22 @@ class OwnerAnswerRegistry(unittest.TestCase):
                 self.assertEqual(callback_answers(malformed), {})
 
     def test_each_closed_question_family_keeps_its_mapping(self):
-        questions = (
-            'Approve change?',
-            'Authorize change?',
-            'Add to EXPECTED_FILES for change?',
-            'Continue repairs for change?',
-            'Merge #7?',
-            'تدمج #7؟',
-            'GITHUB-APPROVAL approve?',
-            'GITHUB-APPROVAL authorize action?',
+        families = (
+            ('Approve', 'Approve change?', 'Approve x؟'),
+            ('Authorize', 'Authorize change?', 'Authorize x؟'),
+            ('Add to EXPECTED_FILES', 'Add to EXPECTED_FILES for change?',
+             'Add to EXPECTED_FILES for x؟'),
+            ('Continue repairs', 'Continue repairs for change?', 'Continue repairs for x؟'),
+            ('Merge', 'Merge #7?', 'Merge #x؟'),
+            ('تدمج', 'تدمج #7؟', 'تدمج #x؟'),
+            ('approve action', 'GITHUB-APPROVAL approve?', None),
+            ('authorize action', 'GITHUB-APPROVAL authorize action?', None),
         )
-        for question in questions:
-            with self.subTest(question=question):
+        for family, question, arabic_question in families:
+            with self.subTest(family=family):
                 self.assertEqual(callback_answers(question), AUTHORITY)
+                if arabic_question is not None:
+                    self.assertEqual(callback_answers(arabic_question), AUTHORITY)
 
     def test_closed_question_families_require_nonempty_single_line_bodies(self):
         for prefix, suffix in (
@@ -95,6 +98,7 @@ class OwnerAnswerRegistry(unittest.TestCase):
 
     def test_newline_semantics_match_current_main(self):
         self.assertEqual(callback_answers('Question line one\nline two؟ (نعم / لا)'), AUTHORITY)
+        self.assertEqual(callback_answers('؟ (نعم / لا)'), AUTHORITY)
         self.assertEqual(callback_answers('Approve x\ny?'), {})
         for malformed in (
             'Question line one؟ (نعم/لا)',

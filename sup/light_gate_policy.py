@@ -61,15 +61,34 @@ class LightGateReceipt:
     author: str
     code: str
     title: str
-    exclusions: tuple | None
+    exclusions: tuple[str, ...] | None
     exclusions_available: bool
     authorized: bool
     key: str
 
 
-def resolve_receipt(owner,author,code,title,codes):
-    decision=authorized(owner,author,code,title,codes)
-    exclusions=None if codes is None else tuple(codes)
-    value=dict(author=author,code=code,title=title,exclusions=exclusions,authorized=decision)
-    raw=json.dumps(value,sort_keys=True,separators=(',',':'),allow_nan=False).encode('utf-8')
-    return LightGateReceipt(author,code,title,exclusions,codes is not None,decision,sha(raw))
+def resolve_receipt(owner, author, code, title, codes):
+    decision = authorized(owner, author, code, title, codes)
+    exclusions = None if codes is None else tuple(codes)
+    value = {
+        'author': author,
+        'code': code,
+        'title': title,
+        'exclusions': exclusions,
+        'authorized': decision,
+    }
+    raw = json.dumps(
+        value,
+        sort_keys=True,
+        separators=(',', ':'),
+        allow_nan=False,
+    ).encode('utf-8')
+    return LightGateReceipt(
+        author,
+        code,
+        title,
+        exclusions,
+        codes is not None,
+        decision,
+        sha(raw),
+    )

@@ -402,6 +402,9 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
                 row=current['files'].get(name)
                 if two_way(name) and row and row['sha256']!=previous.get('received_hashes',{}).get(name):
                     preserve_versions(state,'deleted-'+sha(name.encode()),dict(local={name:row},remote={}),[name])
+            retained_tuples = _state_policy.IndexTransfer.reconcile_install(
+                globals(), current, incoming, deferred,
+            )
             # Retain every losing central replica before any replacement/unlink.
             # Backup/alert failures and destination races still fail closed.
             replicas=[(name,incoming['files'][name]) for name,_,_ in staged if name not in deferred and (central_replica(name) or counter_authority(incoming,name))]
@@ -419,7 +422,7 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
                 label=', '.join(names) if len(names)<=16 else str(len(names))+' central replica records'
                 print('STATE-AUTHORITY resolved: '+label+'; '+alert['reason']+'; '+alert['backup'],file=sys.stderr)
             install_members={}
-            if database_payload is not None:
+            if database_payload is not None and 'evidence/index.sqlite3' not in deferred:
                 from primary_evidence_parts.evidence import merged_index_payload
                 local_db=state/'evidence'/'index.sqlite3'
                 install_members['evidence/index.sqlite3']=merged_index_payload(
@@ -427,12 +430,13 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             for name,tmp,path in staged:
                 if name not in deferred and tmp is not None:install_members[name]=tmp.read_bytes()
             for name in incoming.get('deleted',[]):
-                if name not in deferred:install_members[name]=None
+                if name not in deferred and name not in retained_tuples:
+                    install_members[name]=None
             if install_members:
                 from pr_lifecycle import install_set
                 install_set(state,install_members)
             installed(state,incoming,deferred)
-            changed = database_payload is not None
+            changed = database_payload is not None and 'evidence/index.sqlite3' not in deferred
             changed = changed or any(
                 tmp is not None and name not in deferred for name, tmp, _ in staged
             )
@@ -442,7 +446,7 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             # For an unresolved conflict this is the observed central version,
             # not a chosen winner. Its names remain deferred on BOTH receivers.
             expected=dict(conflict_expected,**{n:r['sha256'] for n,r in incoming['files'].items()})
-            expected.update({n:None for n in incoming.get('deleted',[])})
+            expected.update({n:None for n in incoming.get('deleted',[]) if n not in retained_tuples})
             # Equality is a peer observation, rechecked against our baseline and
             # current bytes. A stale observation cannot resolve an alert.
             for name,digest in incoming.get('equal_hashes',{}).items():
@@ -461,7 +465,11 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             received.update({n:expected[n] for n in acknowledged})
             receipt=dict(version=1,attempt=uuid.uuid4().hex,revision=revision(incoming['files']),installed_revision=result['revision'],
                          received_hashes=received,deferred=sorted(pending),
-                         pending_deletions=sorted((set(previous.get('pending_deletions',[]))|set(incoming.get('deleted',[])))-acknowledged),
+                         pending_deletions=sorted(
+                             (set(previous.get('pending_deletions', []))
+                              | set(incoming.get('deleted', [])))
+                             - acknowledged - retained_tuples
+                         ),
                          expected_hashes=expected,installed_hashes=dict({n:r['sha256'] for n,r in observed.items()},
                              **{n:observed.get(n,{}).get('sha256') for n in expected}))
             if exact_pr is not None and previous.get('peer'):
@@ -573,6 +581,8 @@ def exchange(local,remote,previous=None,heads=None):
         if name not in remote['files'] and (not two_way(name) or name in previous):
             deleted.append(name);continue
         if name not in remote['files'] and two_way(name):push[name]=row
+    _state_policy.IndexTransfer.complete_manifest(globals(), pull, remote, local)
+    _state_policy.IndexTransfer.complete_manifest(globals(), push, local, remote)
     return dict(pull=dict(version=1,files=pull,deleted=deleted,revision=revision(pull),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal,counter_projections=projections),push=dict(version=1,files=push,revision=revision(push),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal))
 
 if __name__=='__main__':main()

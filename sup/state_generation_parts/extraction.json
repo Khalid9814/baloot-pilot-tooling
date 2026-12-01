@@ -1,7 +1,7 @@
 {
   "parent_commit": "86dbcc9e86c7df822681112b5a7a3cd8c6263c40",
   "parent_sha256": "3a8a17a1e8c4b0106aba7abddee3d13468ced7df98afb905c48665000f0d503d",
-  "entry_sha256": "f61f24a7ba97f951e3a51b6a00c5f087fff7315550f9e2076e002e4b2689f896",
+  "entry_sha256": "7e401087135f0c1fea5d40cf681af10a476ce8f9895e29140543c0a1e0949dee",
   "functions": [
     {
       "name": "two_way",

@@ -249,3 +249,34 @@ def pr_revision(_module_context, /, record, pr):
             or (name in terminal and name.startswith('task-terminal/'))
         }
     )
+
+
+class IndexTransfer:
+    @staticmethod
+    def tuple_names(context, record):
+        row = record.get('files', {}).get('evidence/index.sqlite3')
+        if row is None:
+            return set()
+        from primary_evidence_parts.evidence import prepare_index_transfer
+        return set(prepare_index_transfer(row, context['tempfile'].gettempdir())[1])
+
+    @staticmethod
+    def complete_manifest(context, manifest, source, peer):
+        row = manifest.get('evidence/index.sqlite3')
+        if (row is None or
+                peer.get('files', {}).get('evidence/index.sqlite3', {}).get('sha256') == row['sha256']):
+            return
+        from primary_evidence_parts.evidence import prepare_index_transfer
+        _, tuples, _ = prepare_index_transfer(row, context['tempfile'].gettempdir())
+        for name, digest in tuples.items():
+            if source['files'].get(name, {}).get('sha256') != digest:
+                raise ValueError('indexed evidence tuple incomplete or stale')
+            manifest[name] = source['files'][name]
+
+    @staticmethod
+    def reconcile_install(context, current, incoming, deferred):
+        helpers = context['_state_policy'].IndexTransfer
+        names = helpers.tuple_names(context, current) | helpers.tuple_names(context, incoming)
+        group = names | {'evidence/index.sqlite3'}
+        deferred.update(group if group.intersection(deferred) else ())
+        return names

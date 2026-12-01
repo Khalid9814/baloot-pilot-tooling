@@ -86,6 +86,9 @@ class ScopeReleaseRetry(unittest.TestCase):
                     first = f.stored_question(request)
                     binding = first['release_binding']
                     self.assertEqual(first['application'], 'release-deferred')
+                    self.assertEqual(
+                        first['release_error'],
+                        'tooling code generation unavailable' + chr(59) + ' release deferred')
                     self.assertTrue(first['completion_pending'])
                     self.assertEqual(len((f.root/'ledger').read_text().splitlines()), ledger_lines + 1)
                     self.assertEqual(binding['operation'], 'scope')
@@ -112,6 +115,17 @@ class ScopeReleaseRetry(unittest.TestCase):
                 finally:
                     generation.stop()
                     f.doCleanups()
+
+    def test_unexpected_generation_error_propagates(self):
+        import code_generation
+
+        generation = patch.object(
+            telegram.Bridge, 'release_generation', telegram.ContinuationMethods.release_generation)
+        generation.start()
+        self.addCleanup(generation.stop)
+        with patch.object(code_generation, 'source_generation', side_effect=RuntimeError('unexpected')):
+            with self.assertRaisesRegex(RuntimeError, 'unexpected'):
+                self.f.bridge.release_generation()
 
     def test_scope_refusal_stays_terminal(self):
         f = self.f

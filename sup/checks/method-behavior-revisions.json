@@ -124,7 +124,7 @@
     "name": "release_generation",
     "original_sha256": "6686faea368b7705f4c33f31d4a4c5f646bc636e0c9364e3aa34ab942a0d500b",
     "adapted_sha256": "3bccde77e09e13c861ab92544adb97080937d24124172fa0669382573003ac14",
-    "reason": "Issue #622: treat missing code generation imports and provider imports as durable pre-mutation deferrals."
+    "reason": "Issue #622: missing code generation imports/providers become durable pre-mutation deferrals."
   },
   {
     "entry": "sup/owner_telegram.py",

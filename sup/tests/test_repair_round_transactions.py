@@ -192,7 +192,6 @@ class Transactions(RoundFixture, unittest.TestCase):
             path.name: path.read_bytes()
             for path in self.state.iterdir()
             if path.is_file() and not path.is_symlink()
-            and not path.name.startswith('.claim-lease')
         }
         claim_result=subprocess.CompletedProcess([],0,self.lease['generation']+'\n','')
         with patch.dict(os.environ,{'BALOOT_HOST':'khalidWorks'}),patch('repair_lifecycle.maintenance.subprocess.run',return_value=claim_result):
@@ -202,7 +201,6 @@ class Transactions(RoundFixture, unittest.TestCase):
             path.name: path.read_bytes()
             for path in self.state.iterdir()
             if path.is_file() and not path.is_symlink()
-            and not path.name.startswith('.claim-lease')
         }
         self.assertEqual(after, before)
         self.assertTrue((self.state/'.owner-consume-7.json').is_symlink())

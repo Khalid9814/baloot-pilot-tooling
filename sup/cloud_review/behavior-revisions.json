@@ -5,8 +5,8 @@
     "historical_sha256": "4ad61a378a36c35a25d1436a83890492e792ae4ac59f9caf6d4aa72e97b745f9",
     "reason": "Issue 18b adopts token-bound claims, with issue07 history and extraction proof retained.",
     "prior_current_path": "sup/cloud_review/history/issue18b-claims.sh.before",
-    "prior_current_sha256": "e9ae4d2dbb256a7299d2616b66df686737e39ce08a57223e5e5d0c5550f5f884",
-    "current_sha256": "29452f641e6c8f24e91bdb65e47a1796e17df4ffbebfaa7be31a593e60428ee9"
+    "prior_current_sha256": "439bd6cf79fa2b7f8ae9374ecc772ac597c21ca6b8631b69d82e425053d19170",
+    "current_sha256": "51756caa8bb5f4ca809f2c1e4fcbd08b9ddd4f9e4c8a2e657170445cffc97190"
   },
   {
     "path": "sup/cloud_review/publication.sh",

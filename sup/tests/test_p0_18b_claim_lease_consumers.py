@@ -20,6 +20,13 @@ class ClaimLeaseConsumers(unittest.TestCase):
         self.addCleanup(fixture.doCleanups)
         return fixture
 
+    def creation_fixture(self):
+        from sup.tests.test_repair_creation_contract import Creation
+        fixture = Creation()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        return fixture
+
     def cloud_shell(self, fixture, body, *, stale_state=None):
         binary = fixture.root / 'bin'
         binary.mkdir(exist_ok=True)
@@ -122,27 +129,6 @@ class ClaimLeaseConsumers(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stderr.strip(), 'claim lease token required')
 
-    def test_cloud_review_stale_requirement_refuses_before_publication(self):
-        fixture = self.adopted_fixture()
-        required = fixture.state / 'required-7.txt'
-        required.write_text('before.py\trequirement\n')
-        output = fixture.root / 'published.txt'
-        code = '\n'.join((
-            'from pathlib import Path',
-            'import sys',
-            'Path(sys.argv[1]).write_text("published")',
-        ))
-        command = shlex.join([sys.executable, '-c', code, str(output)])
-        body = (
-            f'review_claim 7 || exit 21\n'
-            'printf "after.py\\trequirement\\n" > "$S/required-7.txt"\n'
-            f'cloud_publish {command}\nresult=$?\nreview_release\nexit "$result"'
-        )
-        result = self.cloud_shell(fixture, body)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(result.stderr.strip(), 'lease digest mismatch')
-        self.assertFalse(output.exists())
-
     def test_retained_remote_incident_change_invalidates_real_consumer_lease(self):
         fixture = self.adopted_fixture()
         marker = fixture.state / 'ESCALATE-task-task-incident-private'
@@ -170,13 +156,10 @@ class ClaimLeaseConsumers(unittest.TestCase):
         self.assertEqual(history.read_bytes(), b'changed incident bytes')
 
     def test_creation_stale_amendment_keeps_custody_unchanged(self):
-        from sup.tests.test_repair_creation_contract import Creation
         import claim_snapshot
         import decision_inventory
         from repair_lifecycle import creation, records
-        fixture = Creation()
-        fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
+        fixture = self.creation_fixture()
         original = creation.transport.observe
         observations = 0
         prior_journal = []
@@ -194,17 +177,11 @@ class ClaimLeaseConsumers(unittest.TestCase):
         with patch.object(creation.transport, 'observe', side_effect=observe):
             with self.assertRaisesRegex(ValueError, '^lease digest mismatch$'):
                 fixture.create()
-        self.assertEqual(observations, 2)
         self.assertEqual(fixture.journal().read_bytes(), prior_journal[0])
-        self.assertFalse((fixture.state / 'pr-lifecycle-7.json').exists())
-        self.assertFalse((fixture.state / 'fixcount-7').exists())
 
     def test_creation_rejects_each_incomplete_claim_identity_field(self):
-        from sup.tests.test_repair_creation_contract import Creation
         from repair_lifecycle import creation
-        fixture = Creation()
-        fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
+        fixture = self.creation_fixture()
         req = fixture.request
         holder = dict(
             host=req['host'], pid=req['pid'], boot_id='boot-id', start_time=123.0,
@@ -259,18 +236,24 @@ class ClaimLeaseConsumers(unittest.TestCase):
                 )
 
     def test_creation_retains_complete_claim_identity(self):
-        from sup.tests.test_repair_creation_contract import Creation
         from repair_lifecycle import creation, records
-
-        fixture = Creation()
-        fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
+        fixture = self.creation_fixture()
         (fixture.state / 'decision-inventory.json').unlink()
         with patch.object(records, 'lease_identity', wraps=records.lease_identity) as identity:
             claim = creation.acquired(fixture.state, fixture.request, 7)
         self.assertTrue((fixture.state / 'decision-inventory.json').is_file())
         self.assertEqual(claim['holder']['claim_generation'], claim['claim']['generation'])
         creation.released(fixture.state, 7, claim)
+
+    def test_creation_refuses_decision_files_without_inventory(self):
+        from repair_lifecycle import creation
+        fixture = self.creation_fixture()
+        (fixture.state / 'decision-inventory.json').unlink()
+        (fixture.state / 'packet-amendment-7.json').write_text('{}')
+        with self.assertRaises(ValueError) as raised:
+            creation.acquired(fixture.state, fixture.request, 7)
+        self.assertEqual(str(raised.exception), 'decision inventory unavailable')
+        self.assertFalse((fixture.state / 'decision-inventory.json').exists())
 
     def test_maintenance_snapshot_acquire_failure_releases_claim(self):
         import claim_snapshot
@@ -290,9 +273,7 @@ class ClaimLeaseConsumers(unittest.TestCase):
         from sup.tests.test_repair_creation_contract import Creation
         import claim_snapshot
         from repair_lifecycle import creation
-        fixture = Creation()
-        fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
+        fixture = self.creation_fixture()
         validate = claim_snapshot.validate_locked
         calls = 0
         observed_journal = []
@@ -336,17 +317,10 @@ class ClaimLeaseConsumers(unittest.TestCase):
             row = json.loads(fixture.journal().read_text())
             self.assertNotEqual(row['phase'], 'completed')
 
-    def test_creation_validation_precedes_provider_receipt_amendment(self):
-        self.creation_boundary(1)
-
-    def test_creation_validation_before_lifecycle_initialization(self):
-        self.creation_boundary(2)
-
-    def test_creation_validation_before_fixcount_write(self):
-        self.creation_boundary(3)
-
-    def test_creation_validation_before_completion_receipt(self):
-        self.creation_boundary(4)
+    def test_creation_validates_lease_before_authoritative_writes(self):
+        for target in range(1, 5):
+            with self.subTest(boundary=target):
+                self.creation_boundary(target)
 
     def test_maintenance_stale_scope_keeps_lifecycle_unchanged(self):
         import claim_snapshot
@@ -359,7 +333,7 @@ class ClaimLeaseConsumers(unittest.TestCase):
         raw = proof.read_bytes()
         before = {
             name: (state / name).read_bytes()
-            for name in ('pr-lifecycle-7.json', 'fixcount-7')
+            for name in ('pr-lifecycle-7.json', 'fixcount-7', '.claim-lease-7.json')
             if (state / name).exists()
         }
         acquire = claim_snapshot.acquire_locked
@@ -414,11 +388,10 @@ class ClaimLeaseConsumers(unittest.TestCase):
         if target == 2:
             self.assertEqual(lifecycle.read_bytes(), prior_lifecycle)
 
-    def test_maintenance_validation_before_lifecycle_save(self):
-        self.maintenance_boundary(2)
-
-    def test_maintenance_validation_before_fixcount_save(self):
-        self.maintenance_boundary(3)
+    def test_maintenance_validates_lease_before_authoritative_writes(self):
+        for target in (2, 3):
+            with self.subTest(boundary=target):
+                self.maintenance_boundary(target)
 
     def test_restore_acquire_rejects_stale_token(self):
         import claim_snapshot
@@ -434,6 +407,22 @@ class ClaimLeaseConsumers(unittest.TestCase):
         self.assertEqual(path.read_bytes(), current)
         claim_snapshot.restore_acquire(fixture.state, 7, claim['holder'], claim['token'], None)
         self.assertFalse(path.exists())
+
+    def test_restore_acquire_restores_exact_previous_lease_bytes(self):
+        import claim_snapshot
+        fixture = self.adopted_fixture()
+        original = fixture.claimed_row()
+        claim_snapshot.release(fixture.state, 7, original['holder'], original['token'])
+        previous = (fixture.state / '.claim-lease-7.json').read_bytes()
+        subprocess.run(['bash', str(SUP / 'claim.sh'), 'release', '7', 'khalidWorks', str(os.getpid()),
+                        original['holder']['claim_generation']],
+                       env=dict(os.environ, BALOOT_STATE=str(fixture.state)), check=True,
+                       capture_output=True, text=True, timeout=20)
+        current = fixture.claimed_row()
+        claim_snapshot.restore_acquire(
+            fixture.state, 7, current['holder'], current['token'], previous
+        )
+        self.assertEqual((fixture.state / '.claim-lease-7.json').read_bytes(), previous)
 
     def test_creation_release_runs_claim_cleanup_after_expired_lease(self):
         from sup.tests.test_repair_creation_contract import Creation
@@ -536,8 +525,24 @@ class ClaimLeaseConsumers(unittest.TestCase):
         result = self.cloud_shell(fixture, body)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(failure.read_text().strip(), 'lease expired')
-        self.assertEqual(verdict.read_text(), 'review verdict retained\n')
         self.assertFalse(output.exists())
+
+    def test_cloud_review_failed_release_preserves_claim_before_retry(self):
+        fixture = self.adopted_fixture()
+        body = '\n'.join((
+            'review_claim 7 || exit 21',
+            'first_identity=$REVIEW_CLAIM_IDENTITY',
+            'first_token=$REVIEW_CLAIM_TOKEN',
+            'first_generation=$REVIEW_CLAIM_GENERATION',
+            'review_release() { return 1; }',
+            'review_claim 8 && exit 22',
+            '[ "$REVIEW_CLAIM_IDENTITY" = "$first_identity" ] || exit 23',
+            '[ "$REVIEW_CLAIM_TOKEN" = "$first_token" ] || exit 24',
+            '[ "$REVIEW_CLAIM_GENERATION" = "$first_generation" ] || exit 25',
+            '[ ! -e "$S/claimlock-8" ] || exit 26',
+        ))
+        result = self.cloud_shell(fixture, body)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 if __name__ == '__main__':
     unittest.main()

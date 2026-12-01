@@ -32,7 +32,7 @@ review_release() {
   REVIEW_CLAIM_IDENTITY=
 }
 review_claim() {
-  review_release
+  review_release || return 1
   [ "${BALOOT_HOST:-khalidWorks}" = khalidWorks ] || return 1
   local result
   local identity

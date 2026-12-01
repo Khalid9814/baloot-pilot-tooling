@@ -37,6 +37,140 @@ class Base(unittest.TestCase):
 
 
 class Disk(Base):
+    def current_file(self, value="next"):
+        state = Path(self.d) / "baloot-state"
+        state.mkdir(exist_ok=True)
+        marker = state / "current"
+        marker.write_text(value)
+        return marker
+
+    def test_unreadable_current_refuses_dry_run(self):
+        candidate = self.run_dir("prep1.readerr", OLD)
+        marker = self.current_file()
+        real_open = open
+
+        def failing_open(path, *args, **kwargs):
+            if path == str(marker):
+                raise PermissionError("private detail")
+            return real_open(path, *args, **kwargs)
+
+        with patch("builtins.open", side_effect=failing_open), patch.object(reap, "say") as say:
+            removed, _ = reap.disk(True, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [])
+        self.assertTrue(os.path.exists(candidate))
+        say.assert_called_once_with("disk cleanup deferred: current path unreadable", True)
+
+    def test_unreadable_current_refuses_real_cleanup(self):
+        candidate = self.run_dir("prep1.readerr", OLD)
+        marker = self.current_file()
+        real_open = open
+
+        def failing_open(path, *args, **kwargs):
+            if path == str(marker):
+                raise PermissionError("private detail")
+            return real_open(path, *args, **kwargs)
+
+        with patch("builtins.open", side_effect=failing_open), patch.object(reap, "say") as say:
+            removed, _ = reap.disk(False, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [])
+        self.assertTrue(os.path.exists(candidate))
+        say.assert_called_once_with("disk cleanup deferred: current path unreadable", False)
+
+    def test_invalid_utf8_current_refuses_dry_run(self):
+        candidate = self.run_dir("prep1.readerr", OLD)
+        marker = self.current_file()
+        marker.write_bytes(bytes((255,)))
+        with patch.object(reap, "say") as say:
+            removed, _ = reap.disk(True, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [])
+        self.assertTrue(os.path.exists(candidate))
+        say.assert_called_once_with("disk cleanup deferred: current path unreadable", True)
+
+    def test_inner_current_oserror_refuses_real_cleanup(self):
+        candidate = self.run_dir("prep1.readerr", OLD)
+        marker = self.current_file()
+        real_read_text = Path.read_text
+
+        def failing_read(path, *args, **kwargs):
+            if path == marker:
+                raise PermissionError("private detail")
+            return real_read_text(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", failing_read), patch.object(reap, "say") as say:
+            removed, _ = reap.disk(False, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [])
+        self.assertTrue(os.path.exists(candidate))
+        say.assert_called_once_with("disk cleanup deferred: current path unreadable", False)
+
+    def test_inner_current_decode_failure_refuses_real_cleanup(self):
+        candidate = self.run_dir("prep1.readerr", OLD)
+        marker = self.current_file()
+        real_read_text = Path.read_text
+
+        def failing_read(path, *args, **kwargs):
+            if path == marker:
+                raise UnicodeDecodeError("utf-8", bytes((255,)), 0, 1, "invalid")
+            return real_read_text(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", failing_read), patch.object(reap, "say") as say:
+            removed, _ = reap.disk(False, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [])
+        self.assertTrue(os.path.exists(candidate))
+        say.assert_called_once_with("disk cleanup deferred: current path unreadable", False)
+
+    def test_unreadable_current_reports_once_per_candidate(self):
+        first = self.run_dir("prep1.readerr", OLD)
+        second = self.run_dir("prep2.readerr", OLD)
+        marker = self.current_file()
+        real_open = open
+
+        def failing_open(path, *args, **kwargs):
+            if path == str(marker):
+                raise PermissionError("private detail")
+            return real_open(path, *args, **kwargs)
+
+        with patch("builtins.open", side_effect=failing_open), patch.object(reap, "say") as say:
+            removed, _ = reap.disk(True, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [])
+        self.assertEqual(say.call_count, 2)
+        self.assertTrue(os.path.exists(first) and os.path.exists(second))
+
+    def test_missing_current_marker_preserves_cleanup_behavior(self):
+        candidate = self.run_dir("prep1.no-marker", OLD)
+        removed, _ = reap.disk(True, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [candidate])
+
+    def test_missing_current_marker_preserves_real_cleanup(self):
+        candidate = self.run_dir("prep1.no-marker-real", OLD)
+        with patch.object(reap, "procs", return_value=[]):
+            removed, _ = reap.disk(False, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [candidate])
+        self.assertFalse(os.path.exists(candidate))
+
+    def test_readable_empty_markers_preserve_cleanup_behavior(self):
+        for value in ("", "   \n", "one"):
+            with self.subTest(value=value):
+                candidate = self.run_dir("prep1.empty-" + str(len(value)), OLD)
+                self.current_file(value)
+                removed, _ = reap.disk(True, ps=[], runs=self.runs, repo=f"{self.d}/none")
+                self.assertIn(candidate, removed)
+
+    def test_empty_current_marker_preserves_real_cleanup(self):
+        candidate = self.run_dir("prep1.empty-real", OLD)
+        self.current_file("")
+        with patch.object(reap, "procs", return_value=[]):
+            removed, _ = reap.disk(False, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [candidate])
+        self.assertFalse(os.path.exists(candidate))
+
+    def test_bom_current_marker_still_parses_second_token(self):
+        candidate = self.run_dir("prep1.current", OLD)
+        self.current_file("\ufeffnext " + candidate)
+        with patch.object(reap, "say") as say:
+            removed, _ = reap.disk(True, ps=[], runs=self.runs, repo=f"{self.d}/none")
+        self.assertEqual(removed, [])
+        say.assert_not_called()
+
     def test_removes_only_idle_unused_run_dirs(self):
         old, new, used, base = self.run_dir("prep1.aaaa", OLD), self.run_dir("prep1.bbbb", 3600), self.run_dir("prep2.cccc", OLD), self.run_dir("main-baseline", OLD)
         ps = [(1, f"{used}/repo", ["node", "x"], UNIT, 0)]

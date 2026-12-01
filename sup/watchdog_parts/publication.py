@@ -12,6 +12,13 @@ def publish(_module_context, /, final):
     from .notification_publication import commit_publication,recover_publication
     recover_publication(_module_context['W'])
     _module_context['capture_source']()
+    if final:
+        from .owner_operations import collect
+        owner_alerts, owner_incidents = collect(
+            _module_context['S'], _module_context['now'], _module_context
+        )
+        _module_context['alerts'].update(owner_alerts)
+        _module_context['incidents'].update(owner_incidents)
     observed=dict(_module_context['alerts'])
     for key,value in list(observed.items()):
         if not isinstance(value,(tuple,list)) or len(value)!=2 or value[0] not in ('WARN','CRIT') or not isinstance(value[1],str):

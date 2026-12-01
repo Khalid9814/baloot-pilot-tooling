@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import stat
 import sys
+import time
 
 import jsonschema
 
@@ -26,6 +27,7 @@ sys.path.insert(0, str(SUP))
 # LIBRARY_ADMISSION: owner block parsing | repo:sup/plan_owner.py#PAIR |
 #     PAIR.fullmatch(block) | existing repository parser checked 2026-11-27 | sup/owner_worker/ingress.py
 import owner_record
+from owner_telegram_parts.operation_state import derive_operation
 import decision_inventory
 from decision_inventory import _reject_json_constant, _unique_json_object
 from owner_channel import _row_origin, require as require_owner, state_root
@@ -191,8 +193,12 @@ def submit(raw):
                 question.get('worker_answer_sha256') != answer_digest):
             _quarantine(state_path.parent, raw)
             raise ValueError('conflicting worker response quarantined')
+        prior = dict(question)
+        duplicate = question.get('status') == 'worker-recording'
         question['status'] = 'worker-recording'
         question['worker_answer_sha256'] = answer_digest
+        if not duplicate:
+            _stamp_operation(question, prior)
         owner_record.atomic(state_path, json.dumps(data, ensure_ascii=False).encode())
         marker = 'WORKER question_id=' + envelope['question_id'] + ' storage_key=' + envelope['storage_key']
         try:
@@ -200,14 +206,18 @@ def submit(raw):
                 ledger, chain, plan, bound_key, bound_question, bound_answer,
                 marker=marker, origin='worker')
         except ValueError as error:
+            prior = dict(question)
             question['status'] = 'sent'
             question.pop('worker_answer_sha256', None)
+            _stamp_operation(question, prior)
             owner_record.atomic(state_path, json.dumps(data, ensure_ascii=False).encode())
             if 'worker receipt identity collision' in str(error):
                 _quarantine(state_path.parent, raw)
                 raise ValueError('conflicting worker response quarantined') from error
             raise
+        prior = dict(question)
         question.update(status='answered', receipt=receipt)
+        _stamp_operation(question, prior)
         owner_record.atomic(state_path, json.dumps(data, ensure_ascii=False).encode())
         chain_text = owner_record._snapshot(chain, owner_record.MAX_CHAIN_BYTES)
         rows = CHAIN.decode(chain_text)
@@ -216,6 +226,20 @@ def submit(raw):
         if len(matched) != 1:
             raise ValueError('worker receipt reconciliation failed')
         return build_receipt(envelope, raw, receipt, matched[0][3])
+
+
+def _stamp_operation(row, prior):
+    stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+    try:
+        fields = derive_operation(row, prior, stamp, time.time(),
+                                  (False, False, False, False, False))
+    except Exception:
+        fallback = {'id': row.get('id'), 'status': row.get('status')}
+        fields = derive_operation(fallback, None, stamp, time.time(),
+                                  (False, False, False, False, False))
+        fields.pop('last_transition_at', None)
+        row.pop('last_transition_at', None)
+    row.update(fields)
 
 
 def build_receipt(envelope, raw, record_receipt, chain_sha256, answer=None):

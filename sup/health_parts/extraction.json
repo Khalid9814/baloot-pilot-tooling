@@ -1,7 +1,7 @@
 {
   "parent_commit": "dc2dc5c00ab89a430df25786a541e8e69327b10c",
   "parent_sha256": "e336dd6c7beeb2c9668c70c9a44c2a6d24b0a84b35673bcca3f2e7bf10e8dc8c",
-  "entry_sha256": "9fcf02e4bb02f9dfcb5646e149b22fdd4e42a1ea0e652ca4937a4924c2837289",
+  "entry_sha256": "c48f75e44f990c84295778a6f605b585985b68501a7f41488f1f92e0368faf87",
   "functions": [
     {
       "name": "recovery_start_marker",
@@ -25,7 +25,9 @@
       "original_sha256": "da98edf9444c7273f78d741ca190018f4a71e2a0c5c74e45c14dbbef72afd309",
       "header": "def recovery_unobserved(state, now):\n",
       "body_sha256": "d9cbc5f4616b033c52f84742d0fe7f7d900ffbf63df6e7d33b595ef70cf5a18e",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "818d40080f6360f8b5d7a721f271091ca0148dc9f65198bda94283d6d72af5cb",
+      "behavior_reason": "B15-153: capture the selected recovery marker as a bounded regular-file snapshot and validate its timestamp before health severity."
     },
     {
       "name": "observation_deadline",

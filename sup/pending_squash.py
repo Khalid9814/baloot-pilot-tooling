@@ -10,12 +10,16 @@ if __name__ == '__main__':
 import fcntl,json,os,sys,tempfile
 from pathlib import Path
 from pr_lifecycle import save
+from repair_lifecycle.records import read
 
 def prepare(state,pr,old,result,generation,branch,grant,bundle=None):
     path=Path(state)/f'pending-squash-{pr}.json'
     row=dict(pr=pr,old_head=old,result=result,generation=generation,branch=branch,grant=grant,phase='pending',bundle=bundle)
     if path.exists():
-        previous=json.loads(path.read_text())
+        raw=read(path,65536)
+        if raw is None:
+            raise FileNotFoundError(path)
+        previous=json.loads(raw.decode('utf-8'))
         # Lease handoff may resume the exact retained result; it cannot create another squash.
         if any(previous.get(k)!=row[k] for k in ('old_head','result','branch','grant')):raise ValueError('different pending squash result')
         if previous['phase']=='published':raise ValueError('squash authority already completed')

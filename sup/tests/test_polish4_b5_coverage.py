@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import time
@@ -127,6 +128,7 @@ class Coverage(unittest.TestCase):
             packet = root/'packet.md'
             packet.write_text('# PRIORITY TASK\nTASK_CODE: SAFE\nEXPECTED_FILES: ["docs/guide.md"]\n')
             install_helpers(root/'sup')
+            shutil.copytree(ROOT/'sup/repair_lifecycle',root/'sup/repair_lifecycle',dirs_exist_ok=True)
             for name in ('accept-packet.sh', 'queue-gate.sh', 'packet-hash.sh', 'verifier-slice-check.py', 'nochange_preflight.py','task_terminal.py','task_custody.py','pr_lifecycle.py','claim_identity.py'):
                 text = (ROOT/'sup'/name).read_text().replace('/home/khalid/work/baloot-autopilot3', str(root))
                 text = text.replace('/home/khalid/work/baloot-platform', str(root))

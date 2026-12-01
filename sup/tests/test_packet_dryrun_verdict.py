@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -139,6 +140,7 @@ class ShellIntegration(unittest.TestCase):
             (pilot / 'rules').mkdir()
             (pilot / 'rules/library-docs.md').write_text('fixture policy')
             install_helpers(pilot/'sup')
+            shutil.copytree(ROOT/'sup/repair_lifecycle',pilot/'sup/repair_lifecycle',dirs_exist_ok=True)
             for name in ('packet-dryrun.sh', 'packet_dryrun_verdict.py', 'packet_fields.py',
                          'packet_scope.py', 'nochange_preflight.py', 'packet-hash.sh',
                          'preparation_stage.py', 'pr_lifecycle.py', 'task_terminal.py',

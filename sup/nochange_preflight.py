@@ -17,7 +17,7 @@ from pathlib import Path
 
 
 def read(path):
-    return Path(path).read_text(encoding='utf-8', errors='replace') if Path(path).is_file() else ''
+    return Path(path).read_text(encoding='utf-8') if Path(path).is_file() else ''
 
 
 def findings(text):

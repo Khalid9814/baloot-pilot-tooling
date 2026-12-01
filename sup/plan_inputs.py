@@ -16,9 +16,31 @@ import tempfile
 
 from packet_scope import parse_expected
 
+MAX_QUEUE_PACKET_BYTES = 1048576
+QUEUE_PACKET_OPEN_ERROR = 'queue packet could not be opened safely'
+
 
 def packet_text(path):
     return path.read_bytes().decode('utf-8', errors='surrogateescape')
+
+
+def queue_packet_bytes(path):
+    from repair_lifecycle.records import read
+    return read(path, MAX_QUEUE_PACKET_BYTES)
+
+
+def _queue_read_failure_reason(path):
+    try:
+        info = os.lstat(path)
+    except (FileNotFoundError, OSError) as error:
+        return None if isinstance(error, FileNotFoundError) else QUEUE_PACKET_OPEN_ERROR
+    if stat.S_ISLNK(info.st_mode):
+        return 'symlinked queue packet'
+    if not stat.S_ISREG(info.st_mode):
+        return 'queue packet is not a regular file'
+    if info.st_size > MAX_QUEUE_PACKET_BYTES:
+        return 'queue packet exceeds 1048576 bytes'
+    return 'queue packet changed during read'
 
 
 def publish_alert(state, alert, row):
@@ -87,38 +109,37 @@ def queue_inventory(state):
     unsafe_roots = {root for root in roots if root.is_symlink()}
     for root in unsafe_roots:
         problem = _queue_io_alert(state, root, 'symlinked queue root')
-        if problem: quarantined.append(problem)
+        if problem:
+            quarantined.append(problem)
     candidates = [p for p in queue_files(state)
                   if not any(p == root or root in p.parents for root in unsafe_roots)]
     for path in candidates:
         try:
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            try:
-                info = os.fstat(fd)
-                if not stat.S_ISREG(info.st_mode):
-                    raise ValueError('queue packet is not a regular file')
-                chunks = []
-                while True:
-                    chunk = os.read(fd, 65536)
-                    if not chunk: break
-                    chunks.append(chunk)
-                text = b''.join(chunks).decode('utf-8', errors='surrogateescape')
-            finally:
-                os.close(fd)
+            raw = queue_packet_bytes(path)
         except FileNotFoundError:
             continue
-        except (OSError, ValueError) as error:
-            if isinstance(error, OSError) and error.errno not in (errno.ELOOP, errno.ENXIO):
-                # Other open/read failures also fail closed without exposing packet bytes.
-                reason = 'queue packet could not be opened safely'
-            else:
-                reason = str(error) if isinstance(error, ValueError) else 'symlinked queue packet'
+        except ValueError:
+            reason = _queue_read_failure_reason(path)
+            if reason is None:
+                continue
             problem = _queue_io_alert(state, path, reason)
-            if problem: quarantined.append(problem)
+            if problem:
+                quarantined.append(problem)
             continue
+        except OSError as error:
+            reason = 'symlinked queue packet' if error.errno in (errno.ELOOP, errno.ENXIO) else QUEUE_PACKET_OPEN_ERROR
+            problem = _queue_io_alert(state, path, reason)
+            if problem:
+                quarantined.append(problem)
+            continue
+        if raw is None:
+            continue
+        text = raw.decode('utf-8', errors='surrogateescape')
         paths, problem = queue_scope(state, path, text)
-        if problem: quarantined.append(problem)
-        else: valid.append((path, text, paths))
+        if problem:
+            quarantined.append(problem)
+        else:
+            valid.append((path, text, paths))
     return valid, quarantined
 
 

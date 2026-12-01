@@ -10,6 +10,7 @@
 # checked 2026-11-24 | sup/lessons/recovery.py
 """
 
+import argparse
 import errno
 import fcntl
 import hashlib
@@ -278,10 +279,11 @@ def recover_pending_locked(rules, queue):
     return _recover_locked(rules, queue)
 
 
-def recover_pending(rules, queue):
+def recover_pending(rules, queue, lock_path=None):
     """Try pack-time recovery without waiting behind an active lesson writer."""
     rules = Path(rules)
-    lock_path = rules / 'standing-lessons.md.lock'
+    if lock_path is None:
+        lock_path = rules / 'standing-lessons.md.lock'
     descriptor = os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
@@ -300,10 +302,30 @@ def recover_pending(rules, queue):
 def main(argv=None):
     import sys
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 2:
+    positional_count = len([arg for arg in args if not arg.startswith('-')])
+    if positional_count != 2 or args.count('--nonblocking') > 1:
         raise SystemExit('usage: recovery.py <rules> <queue>')
+    parser = argparse.ArgumentParser(
+        prog='recovery.py',
+        usage='recovery.py <rules> <queue>',
+        description='Try journal recovery without waiting for an active writer.',
+        add_help=False,
+    )
+    parser.add_argument('--nonblocking', action='store_true', help='defer when the lesson lock is busy')
+    parser.add_argument('rules')
+    parser.add_argument('queue')
+    parsed = parser.parse_args(args)
+    nonblocking = parsed.nonblocking
+    positional = [parsed.rules, parsed.queue]
     try:
-        result = _recover_locked(args[0], args[1])
+        if nonblocking:
+            try:
+                lock_path = (Path(positional[0]) / 'standing-lessons.md.lock').resolve(strict=True)
+                result = recover_pending(*positional, lock_path=lock_path)
+            except FileNotFoundError as error:
+                raise JournalRefusal(INVALID_TRANSACTION) from error
+        else:
+            result = _recover_locked(*positional)
         if result is INSTALLER_INTENT:
             raise JournalRefusal(INVALID_TRANSACTION)
         if result is True:

@@ -7,6 +7,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
+import errno
 import hashlib
 import json
 import os
@@ -18,6 +19,24 @@ MARKER = re.compile(r' TELEGRAM update_id=([0-9]+) message_id=([1-9][0-9]*) from
 TEXT_REPLY_HINT = 'رُدّ على هذه الرسالة بنص جوابك'
 MAX_TEXT_ANSWER = 2000
 _MISSING = object()
+_ARCHIVE_LIMIT = 1024 * 1024
+
+
+def _read_archive(path):
+    from repair_lifecycle.records import read as read_record
+    try:
+        data = read_record(path, _ARCHIVE_LIMIT)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise ValueError('regular bounded repair record required: ' + path.name) from error
+        raise
+    if data is None:
+        raise FileNotFoundError(path)
+    try:
+        data.decode('utf-8')
+    except UnicodeDecodeError as error:
+        raise ValueError('Telegram archive is not valid UTF-8') from error
+    return data
 
 
 def _row_origin(row):
@@ -30,20 +49,29 @@ def _row_origin(row):
     return row[5]
 
 
+_AUTHORITY_ANSWERS = {'a': 'اعتمد', 'r': 'لا'}
+_CALLBACK_ANSWER_REGISTRY = (
+    (re.compile(r'Choose packet for [A-Za-z0-9][A-Za-z0-9._-]*: A \(Codex\) or B \(Claude\)\?'),
+     {'A': 'A', 'B': 'B'}),
+    (re.compile(r'توافق على تعديل \.github في #[1-9][0-9]* head=[0-9a-f]{12} diff=[0-9a-f]{12}؟'),
+     _AUTHORITY_ANSWERS),
+    (re.compile(r'Squash published history for [A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]* '
+                r'#[1-9][0-9]* head=[0-9a-f]{40}\?'), _AUTHORITY_ANSWERS),
+    (re.compile(r'Approve .+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'Authorize .+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'Add to EXPECTED_FILES for .+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'Continue repairs for .+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'Merge #.+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'تدمج #.+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]* (?:approve|authorize action)\?'), _AUTHORITY_ANSWERS),
+    (re.compile(r'.*؟ \(نعم / لا\)', re.DOTALL), _AUTHORITY_ANSWERS),
+)
+
+
 def callback_answers(question):
-    if re.fullmatch(r'Choose packet for [A-Za-z0-9][A-Za-z0-9._-]*: A \(Codex\) or B \(Claude\)\?', question):
-        return {'A': 'A', 'B': 'B'}
-    # Authority prompts are button questions only when their complete canonical
-    # identity is present. Their consumers still independently verify authority.
-    if re.fullmatch(r'توافق على تعديل \.github في #[1-9][0-9]* head=[0-9a-f]{12} diff=[0-9a-f]{12}؟', question):
-        return {'a': 'اعتمد', 'r': 'لا'}
-    if re.fullmatch(r'Squash published history for [A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]* #[1-9][0-9]* head=[0-9a-f]{40}\?', question):
-        return {'a': 'اعتمد', 'r': 'لا'}
-    # Closed answer forms come from the question, never its routing key.
-    if (re.fullmatch(r'(?:Approve |Authorize |Add to EXPECTED_FILES for |Continue repairs for |Merge #|تدمج #).+[?؟]', question) or
-        re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]* (?:approve|authorize action)\?', question) or
-        question.endswith('؟ (نعم / لا)')):
-        return {'a': 'اعتمد', 'r': 'لا'}
+    for pattern, answers in _CALLBACK_ANSWER_REGISTRY:
+        if pattern.fullmatch(question):
+            return dict(answers)
     return {}
 
 
@@ -186,7 +214,8 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
 
             def evidence_reader(path, missing=b''):
                 if path.parent.name == 'owner-telegram':
-                    actual = raw(path, missing=b'')
+                    actual = (_read_archive(path) if read_file is None else
+                              raw(path, missing=b''))
                     expected = receipts.get(path.stem, b'')
                     if not isinstance(actual, bytes) or actual != expected:
                         raise ValueError('worker owner evidence invalid')
@@ -215,12 +244,18 @@ def require(block, rows, state=None, read_file=None, selected_span=None):
     path = root/'owner-telegram'/f'{uid}.json'
     if read_file is None and path.parent.is_symlink():
         raise ValueError('symlinked Telegram archive directory')
-    data = evidence_reader(path) if validated is not None else raw(path)
+    data = evidence_reader(path) if validated is not None else (
+        _read_archive(path) if read_file is None else raw(path))
+    if read_file is not None and len(data) > _ARCHIVE_LIMIT:
+        raise ValueError('Telegram archive exceeds byte limit')
     if (read_file is None and
             (stat.S_IMODE(path.stat().st_mode) != 0o600 or path.stat().st_uid != os.getuid())):
         raise ValueError('unsafe Telegram archive permissions/owner')
     if hashlib.sha256(data).hexdigest() != digest: raise ValueError('Telegram archive sha256 mismatch')
-    update = json.loads(data)
+    try:
+        update = json.loads(data)
+    except RecursionError as error:
+        raise ValueError('Telegram archive is not valid JSON') from error
     typed = 'callback_query' not in update
     c = update['message'] if typed else update['callback_query']
     message = c['reply_to_message'] if typed else c['message']

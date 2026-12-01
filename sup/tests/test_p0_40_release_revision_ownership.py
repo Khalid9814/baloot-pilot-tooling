@@ -1,4 +1,5 @@
 """Integrated two-host proof for shared release revisions and ownership."""
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -11,8 +12,7 @@ sys.path.insert(0, str(SUP))
 import pr_lifecycle
 import state_generation
 import sync_result
-from sup.tests.test_fix4_a_sync import EvidenceCustodySync
-from sup.tests.test_fix4_a_sync import record
+import sup.tests.test_fix4_a_sync as sync_fixture
 
 
 class Payload:
@@ -36,7 +36,9 @@ class ReleaseRevisionOwnership(unittest.TestCase):
     grant = 'a' * 64
 
     def fixture(self, root):
-        fixture_case = EvidenceCustodySync('test_sidecar_conflict_is_never_installed_separately')
+        fixture_case = sync_fixture.EvidenceCustodySync(
+            'test_sidecar_conflict_is_never_installed_separately'
+        )
         worker, central = fixture_case.fixture(root)
         (worker / 'working-1726').write_text('stale active worker claim')
         (worker / 'pr-lifecycle-1726.json').write_text(json.dumps(
@@ -50,6 +52,7 @@ class ReleaseRevisionOwnership(unittest.TestCase):
         (grants / f'continue-{self.pr}-{self.grant}.json').write_text(
             json.dumps(dict(version=1, identity=self.grant, pr=self.pr))
         )
+        # This grant lock path is synthetic; the fabricated file does not prove verify_grant.
         with pr_lifecycle.claim_mutex(central):
             first = pr_lifecycle.apply_locked(central, self.pr, 'continue', grant=self.grant)
         self.assertEqual(first['epoch'], 5)
@@ -59,12 +62,12 @@ class ReleaseRevisionOwnership(unittest.TestCase):
     def transfer(self, worker, central):
         worker_before = state_generation.snapshot(worker, 'sknana')
         central_before = state_generation.snapshot(central, 'khalidWorks')
-        previous = record({'guidance-1727.md': b'old unrelated guidance'})['files']
+        previous = sync_fixture.record({'guidance-1727.md': b'old unrelated guidance'})['files']
         exchanged = state_generation.exchange(
             worker_before,
             central_before,
             {name: row['sha256'] for name, row in previous.items()},
-            {'1726': EvidenceCustodySync.head},
+            {'1726': sync_fixture.EvidenceCustodySync.head},
         )
         state_generation.install(worker, exchanged['pull'], worker_before)
         state_generation.install(central, exchanged['push'], central_before)
@@ -109,12 +112,12 @@ class ReleaseRevisionOwnership(unittest.TestCase):
                     for name in evidence_names
                 }
             before = state_generation.pr_revision(state_generation.snapshot(worker, 'sknana'), self.pr)
-            prior = record({'guidance-1727.md': b'old unrelated guidance'})['files']
+            prior = sync_fixture.record({'guidance-1727.md': b'old unrelated guidance'})['files']
             first_plan = state_generation.exchange(
                 state_generation.snapshot(worker, 'sknana'),
                 state_generation.snapshot(central, 'khalidWorks'),
                 {name: row['sha256'] for name, row in prior.items()},
-                {'1726': EvidenceCustodySync.head},
+                {'1726': sync_fixture.EvidenceCustodySync.head},
             )
             self.assertIn('guidance-1727.md', first_plan['pull']['files'])
             projection = worker / 'counter-projections' / f'{self.pr}.json'
@@ -165,6 +168,41 @@ class ReleaseRevisionOwnership(unittest.TestCase):
 
             revision, manifest, manifest_path, row = self.export_install_publish(worker, central)
             self.assertTrue(sync_result.success(row, self.generation, revision, self.pr))
+            expected_state = state_generation.snapshot(worker, 'sknana')
+            _, installation = sync_result.outstanding(worker)
+            expected_receipt = dict(
+                version=1,
+                attempt=row['attempt'],
+                status='ok',
+                transport='complete',
+                converged=True,
+                deferred_names=[],
+                unresolved_prs=[],
+                installation={
+                    key: installation[key]
+                    for key in (
+                        'attempt',
+                        'deferred',
+                        'pending_deletions',
+                        'expected_hashes',
+                        'installed_hashes',
+                        'peer',
+                    )
+                    if key in installation
+                },
+                observed_hashes={},
+                observed=row['observed'],
+                code_generation=self.generation,
+                state_revision=expected_state['revision'],
+                pr_revisions={
+                    str(pr): state_generation.pr_revision(expected_state, pr)
+                    for pr in (self.pr, 1727)
+                },
+                reason='',
+                history=row['history'],
+                supersedes=[],
+            )
+            self.assertEqual(row, expected_receipt)
             self.assertEqual(row['status'], 'ok')
             self.assertEqual(row['pr_revisions'][str(self.pr)], revision)
             self.assertEqual(manifest['requested_revision'], revision)
@@ -244,7 +282,7 @@ class ReleaseRevisionOwnership(unittest.TestCase):
                 'invalid exact authority manifest for requested PR revision',
             )
 
-    def test_wrong_worker_claim_refuses_before_release(self):
+    def test_changed_worker_authority_refuses_before_release(self):
         with tempfile.TemporaryDirectory() as directory:
             worker, central = self.fixture(Path(directory))
             self.transfer(worker, central)
@@ -254,9 +292,8 @@ class ReleaseRevisionOwnership(unittest.TestCase):
             changed.write_bytes(b'changed after exact authority installation')
             actual = state_generation.pr_revision(state_generation.snapshot(worker, 'sknana'), self.pr)
             reason = (
-                f'worker PR revision mismatch: requested={revision} worker={actual}'
-                + chr(59)
-                + f' differing files: guidance-{self.pr}.md'
+                f'worker PR revision mismatch: requested={revision} worker={actual}; '
+                f'differing files: guidance-{self.pr}.md'
             )
             refused = sync_result.publish(
                 worker,
@@ -289,11 +326,188 @@ class ReleaseRevisionOwnership(unittest.TestCase):
                 manifest_path=manifest_path,
             )
             reason = (
-                f'worker PR revision mismatch: requested={revision} worker={revision}'
-                + chr(59)
-                + ' differing files: '
+                f'worker PR revision mismatch: requested={revision} worker={revision}; '
+                'differing files: '
             )
             self.assertEqual((refused['status'], refused['reason']), ('failed', reason))
+
+    def test_success_requires_exact_complete_fresh_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker, central = self.fixture(Path(directory))
+            self.transfer(worker, central)
+            revision, _, _, row = self.export_install_publish(worker, central)
+            cases = (
+                ('wrong generation', row, 'b' * 64, revision, None),
+                ('failed row', dict(row, status='failed'), self.generation, revision, None),
+                (
+                    'deferred PR authority',
+                    dict(row, deferred_names=[f'guidance-{self.pr}.md']),
+                    self.generation,
+                    revision,
+                    None,
+                ),
+                (
+                    'stale receipt',
+                    row,
+                    self.generation,
+                    revision,
+                    row['observed'] + 10 ** 9,
+                ),
+            )
+            for label, receipt, generation, requested, now in cases:
+                with self.subTest(label=label):
+                    self.assertFalse(
+                        sync_result.success(
+                            receipt,
+                            generation,
+                            requested,
+                            self.pr,
+                            now=now,
+                        )
+                    )
+
+    def test_publish_rejects_wrong_requested_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker, central = self.fixture(Path(directory))
+            self.transfer(worker, central)
+            revision, _, manifest_path, _ = self.export_install_publish(worker, central)
+            refused = sync_result.publish(
+                worker,
+                'ok',
+                'b' * 64,
+                pr=self.pr,
+                requested_revision=revision,
+                requested_generation=self.generation,
+                manifest_path=manifest_path,
+            )
+            self.assertEqual(
+                (refused['status'], refused['reason']),
+                ('failed', 'receipt code generation mismatch'),
+            )
+
+    def test_install_exact_rejects_wrong_manifest_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker, central = self.fixture(Path(directory))
+            self.transfer(worker, central)
+            revision, manifest, _, _ = self.export_install_publish(worker, central)
+            wrong_generation = dict(manifest, code_generation='b' * 64)
+            with self.assertRaises(ValueError) as caught:
+                sync_result.install_exact(
+                    worker,
+                    wrong_generation,
+                    self.pr,
+                    revision,
+                    self.generation,
+                )
+            self.assertEqual(
+                str(caught.exception),
+                'code generation mismatch: requested='
+                + self.generation
+                + ' worker='
+                + self.generation
+                + ' central='
+                + 'b' * 64,
+            )
+
+    def test_install_exact_rejects_wrong_authority_code(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker, central = self.fixture(Path(directory))
+            self.transfer(worker, central)
+            revision, manifest, _, _ = self.export_install_publish(worker, central)
+            wrong_code = dict(manifest, authority_code='b' * 64)
+            with self.assertRaises(ValueError) as caught:
+                sync_result.install_exact(
+                    worker,
+                    wrong_code,
+                    self.pr,
+                    revision,
+                    self.generation,
+                )
+            self.assertEqual(
+                str(caught.exception),
+                'state_generation.py authority code mismatch: worker rules differ from central',
+            )
+
+    def test_export_exact_rejects_stale_central_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker, central = self.fixture(Path(directory))
+            self.transfer(worker, central)
+            central_record = state_generation.snapshot(central, 'khalidWorks')
+            actual = state_generation.pr_revision(central_record, self.pr)
+            stale = actual[:-1] + ('0' if actual[-1] != '0' else '1')
+            with self.assertRaises(ValueError) as caught:
+                sync_result.export_exact(
+                    central,
+                    self.pr,
+                    stale,
+                    self.generation,
+                    captured_payload=Payload(self.generation),
+                )
+            self.assertEqual(
+                str(caught.exception),
+                f'central PR revision mismatch: requested={stale} central={actual}',
+            )
+
+    def test_export_exact_rejects_wrong_central_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker, central = self.fixture(Path(directory))
+            self.transfer(worker, central)
+            central_record = state_generation.snapshot(central, 'khalidWorks')
+            revision = state_generation.pr_revision(central_record, self.pr)
+            with self.assertRaises(ValueError) as caught:
+                sync_result.export_exact(
+                    central,
+                    self.pr,
+                    revision,
+                    'b' * 64,
+                    captured_payload=Payload(self.generation),
+                )
+            self.assertEqual(
+                str(caught.exception),
+                'central code generation mismatch: requested='
+                + 'b' * 64
+                + ' central='
+                + self.generation,
+            )
+
+    def test_install_exact_does_not_install_unrelated_pr_authority(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker, central = self.fixture(Path(directory))
+            self.transfer(worker, central)
+            revision, manifest, _, _ = self.export_install_publish(worker, central)
+            unrelated = 'guidance-1727.md'
+            if (worker / unrelated).exists():
+                (worker / unrelated).unlink()
+            extra = sync_fixture.record({unrelated: b'unrelated injected authority'})['files'][unrelated]
+            manifest['files'][unrelated] = extra
+            with self.assertRaises(ValueError) as caught:
+                sync_result.install_exact(worker, manifest, self.pr, revision, self.generation)
+            self.assertEqual(str(caught.exception), 'unsafe state member: ' + unrelated)
+
+    def test_revision_hash_uses_file_hashes_and_authority_overlay(self):
+        files = {
+            'guidance-1726.md': {'sha256': '1' * 64},
+            'counter-projections/1726.json': {'sha256': '2' * 64},
+        }
+        canonical = json.dumps(
+            {'guidance-1726.md': '1' * 64},
+            sort_keys=True,
+            separators=(',', ':'),
+        ).encode()
+        expected = hashlib.sha256(canonical).hexdigest()
+        self.assertEqual(state_generation.revision(files), expected)
+
+        authority = {'guidance-1726.md': {'sha256': '3' * 64}}
+        authority_canonical = json.dumps(
+            {'guidance-1726.md': '3' * 64},
+            sort_keys=True,
+            separators=(',', ':'),
+        ).encode()
+        expected_pr = hashlib.sha256(authority_canonical).hexdigest()
+        self.assertEqual(
+            state_generation.pr_revision({'files': {}, 'authority': authority}, self.pr),
+            expected_pr,
+        )
 
 
 if __name__ == '__main__':

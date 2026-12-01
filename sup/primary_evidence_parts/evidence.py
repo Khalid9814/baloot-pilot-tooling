@@ -1,6 +1,7 @@
 """Immutable, indexed primary evidence publication and resolution."""
-# LIBRARY_ADMISSION: index serialization | sqlite3 stdlib Python 3.12 | sqlite3.connect, execute, fetchall, fetchone,
-#     in_transaction, close | Python 3.12 Library Reference sqlite3, checked 2026-11-27 |
+# LIBRARY_ADMISSION: index serialization and consistent snapshot | sqlite3 stdlib Python 3.12 |
+#     sqlite3.connect, Connection.backup, Connection.execute, fetchall, fetchone, in_transaction, close |
+#     PRAGMA integrity_check | Python 3.12 Library Reference sqlite3, checked 2026-11-28 |
 #     sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: shared lock | in-repo pr_lifecycle |
 #   claim_mutex(state), held-lock boundary | sup/pr_lifecycle.py origin/main 5b051c5 |
@@ -170,6 +171,244 @@ def _read(path, limit):
 
 def _digest(raw):
     return hashlib.sha256(raw).hexdigest()
+
+
+def describe_index_group(rows, pr, artifacts=None, *, complete=True):
+    """Describe and optionally validate one PR's indexed evidence group."""
+    from .index import canonical_digest, rows_for_pr
+    selected = rows_for_pr(rows, pr)
+    expected = {}
+    records = {}
+    for row in selected:
+        base = 'evidence/%s/%s/%s/' % (row['pr'], row['head'], row['run'])
+        expected[base + 'transcript.md'] = row['transcript_sha256']
+        expected[base + 'identity.json'] = row['identity_sha256']
+        records[base + 'transcript.md'] = row
+        records[base + 'identity.json'] = row
+    supplied = artifacts or {}
+    if artifacts is not None and not set(supplied) <= set(expected):
+        _refuse('invalid evidence index row')
+    if complete and artifacts is not None and set(supplied) != set(expected):
+        _refuse('indexed evidence tuple incomplete or stale')
+    members = {}
+    for name, digest in expected.items():
+        if name not in supplied:
+            if complete and artifacts is not None:
+                _refuse('indexed evidence tuple incomplete or stale')
+            members[name] = digest
+            continue
+        raw = supplied[name]
+        _validate_tuple_member(name, raw, records[name])
+        if _digest(raw) != digest:
+            _refuse('indexed evidence tuple incomplete or stale')
+        members[name] = digest
+    return {
+        'pr': pr,
+        'rows': selected,
+        'database': {
+            'name': 'evidence/index.sqlite3',
+            'sha256': canonical_digest(selected),
+        },
+        'members': members,
+        'records': records,
+    }
+
+
+def canonical_index_digest(rows):
+    from .index import canonical_digest, canonical_rows
+    rows = canonical_rows(rows)
+    for pr in sorted({row['pr'] for row in rows}):
+        describe_index_group(rows, pr)
+    return canonical_digest(rows)
+
+
+def tuple_digests(rows):
+    from .index import canonical_rows
+    rows = canonical_rows(rows)
+    result = {}
+    for pr in sorted({row['pr'] for row in rows}):
+        result.update(describe_index_group(rows, pr)['members'])
+    return result
+
+
+def tuple_records(rows):
+    from .index import canonical_rows
+    rows = canonical_rows(rows)
+    result = {}
+    for pr in sorted({row['pr'] for row in rows}):
+        result.update(describe_index_group(rows, pr)['records'])
+    return result
+
+
+def validate_tuple_member(name, raw, row):
+    describe_index_group([row], row['pr'], {name: raw}, complete=False)
+
+
+def _validate_tuple_member(name, raw, row):
+    parts = Path(name).parts
+    if len(parts) != 5 or parts[0] != 'evidence':
+        _refuse('invalid evidence index row')
+    pr = int(parts[1])
+    head, run, leaf = parts[2:]
+    _tokens(pr, head, run)
+    if leaf == 'transcript.md':
+        if not raw.strip() or len(raw) > TRANSCRIPT_LIMIT:
+            _refuse('invalid evidence index row')
+        return
+    if leaf != 'identity.json':
+        _refuse('invalid evidence index row')
+    try:
+        identity = _json(raw)
+        jsonschema.Draft202012Validator(IDENTITY_SCHEMA).validate(identity)
+    except (ValueError, jsonschema.ValidationError) as error:
+        raise ValueError('invalid evidence index row') from error
+    expected = {
+        'version': 1,
+        'pr': pr,
+        'head': head,
+        'run': run,
+        'transcript_sha256': row['transcript_sha256'],
+    }
+    if identity != expected:
+        _refuse('invalid evidence index row')
+
+
+def snapshot_transfer(state, claim_locked=False):
+    fd, name = tempfile.mkstemp(prefix='.index-snapshot-', dir=state)
+    os.close(fd)
+    try:
+        raw, rows = snapshot_index(state, Path(name), claim_locked=claim_locked)
+        records = tuple_records(rows)
+        digests = {}
+        root = Path(state)
+        for pr in sorted({row['pr'] for row in rows}):
+            expected = describe_index_group(rows, pr)['members']
+            artifacts = {}
+            try:
+                for member in expected:
+                    path = root / member
+                    _safe_tree(root, path)
+                    artifacts[member] = _read(path, TRANSCRIPT_LIMIT)
+            except OSError as error:
+                raise ValueError('indexed evidence tuple incomplete or stale') from error
+            group = describe_index_group(rows, pr, artifacts)
+            digests.update(group['members'])
+        return raw, rows, canonical_index_digest(rows), digests, records
+    finally:
+        os.unlink(name)
+
+
+def _validated_rows(connection):
+    try:
+        schema = connection.execute('PRAGMA table_info(evidence)').fetchall()
+        expected = [
+            ('pr', 'INTEGER', 1, 0),
+            ('head', 'TEXT', 1, 0),
+            ('run', 'TEXT', 1, 0),
+            ('transcript_sha256', 'TEXT', 1, 0),
+            ('identity_sha256', 'TEXT', 1, 0),
+        ]
+        if [(row[1], row[2], row[3], row[5]) for row in schema] != expected:
+            _refuse('invalid evidence index row')
+        if connection.execute('PRAGMA user_version').fetchone() != (0,):
+            _refuse('invalid evidence index row')
+        unique = connection.execute('PRAGMA index_list(evidence)').fetchall()
+        keys = [
+            connection.execute(
+                'PRAGMA index_info("%s")' % row[1].replace('"', '""')
+            ).fetchall()
+            for row in unique if row[2]
+        ]
+        if not any([column[2] for column in index] == ['pr', 'head', 'run'] for index in keys):
+            _refuse('invalid evidence index row')
+        rows = connection.execute(
+            'SELECT pr, head, run, transcript_sha256, identity_sha256 FROM evidence'
+        ).fetchall()
+    except Exception as error:
+        raise ValueError('invalid evidence index row') from error
+    records = [dict(zip(('pr', 'head', 'run', 'transcript_sha256', 'identity_sha256'), row))
+               for row in rows]
+    try:
+        for record in records:
+            jsonschema.Draft202012Validator(ROW_SCHEMA).validate(record)
+    except jsonschema.ValidationError as error:
+        raise ValueError('invalid evidence index row') from error
+    from .index import canonical_rows
+    return canonical_rows(records)
+
+
+def transferred_rows(raw, directory):
+    import sqlite3
+    fd, name = tempfile.mkstemp(prefix='.transfer-index-', dir=directory)
+    os.close(fd)
+    try:
+        Path(name).write_bytes(raw)
+        connection = sqlite3.connect(name)
+        try:
+            if connection.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+                _refuse('invalid evidence index snapshot')
+            return _validated_rows(connection)
+        finally:
+            connection.close()
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError('invalid evidence index snapshot') from error
+    finally:
+        os.unlink(name)
+
+
+def member_digest(name, raw, directory):
+    if name != 'evidence/index.sqlite3':
+        return _digest(raw)
+    rows = transferred_rows(raw, directory)
+    for pr in sorted({row['pr'] for row in rows}):
+        describe_index_group(rows, pr)
+    return canonical_index_digest(rows)
+
+
+def prepare_index_transfer(row, directory):
+    raw = base64.b64decode(row['data'], validate=True)
+    rows = transferred_rows(raw, directory)
+    if canonical_index_digest(rows) != row['sha256']:
+        raise ValueError('state content hash differs: evidence/index.sqlite3')
+    groups = [
+        describe_index_group(rows, pr)
+        for pr in sorted({item['pr'] for item in rows})
+    ]
+    digests = {name: digest for group in groups for name, digest in group['members'].items()}
+    records = {name: record for group in groups for name, record in group['records'].items()}
+    return raw, digests, records
+
+
+def snapshot_index(state, destination, *, claim_locked=False):
+    import sqlite3
+    state = Path(state)
+    source = state / 'evidence' / 'index.sqlite3'
+    journal = source.with_name(source.name + '-journal')
+    if source.is_symlink():
+        _refuse('invalid evidence index snapshot')
+    if claim_locked and (journal.exists() or journal.is_symlink()):
+        _refuse('immutable primary evidence snapshot has hot journal')
+    source_db = None
+    target_db = None
+    try:
+        source_db = sqlite3.connect(f'file:{source}?mode=ro', uri=True)
+        target_db = sqlite3.connect(destination)
+        source_db.backup(target_db)
+        if target_db.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+            _refuse('invalid evidence index snapshot')
+        rows = _validated_rows(target_db)
+        return destination.read_bytes(), rows
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError('invalid evidence index snapshot') from error
+    finally:
+        if target_db is not None:
+            target_db.close()
+        if source_db is not None:
+            source_db.close()
 
 
 def _stage(path, raw):

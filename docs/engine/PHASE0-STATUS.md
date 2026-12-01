@@ -117,7 +117,8 @@ Order adjusted from the verification report: items gated on the P0-07 re-audit (
 
 - P0-01: unit-file map and current tracker/A2-16 evidence.
 - P0-10: exact second-incident frozen admission/body bytes.
-- P0-12c3 (follow-on of the DONE row P0-12, not a BLOCKED row): #503 held under decision 49; owner must lift hold and authorize plan.
+- P0-12c3 (follow-on of the DONE row P0-12, not a BLOCKED row): #503 held under
+  decision 49; owner must lift hold and authorize plan.
 - P0-31: owner central SSH identity/host mapping and callsite decision.
 - P0-33: owner mapping and queue/spec scope resolution.
 - P0-56: original four acceptance texts.

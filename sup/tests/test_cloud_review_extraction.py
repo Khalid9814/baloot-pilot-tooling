@@ -138,7 +138,7 @@ class Extraction(unittest.TestCase):
         revisions=json.loads((DOMAIN/'behavior-revisions.json').read_text())
         claims=next(row for row in revisions if row['path']=='sup/cloud_review/claims.sh')
         issue07=(ROOT/claims['historical_path']).read_bytes()
-        issue07_revision=issue07.replace(b'claim.sh" claim ',b'claim.sh" claim-repair-v1 ')
+        issue07_revision=(ROOT/claims['prior_current_path']).read_bytes()
         self.assertEqual(hashlib.sha256(issue07_revision).hexdigest(),claims['prior_current_sha256'])
         self.assertEqual(hashlib.sha256((DOMAIN/'claims.sh').read_bytes()).hexdigest(),claims['current_sha256'])
         self.assertNotEqual(issue07_revision,(DOMAIN/'claims.sh').read_bytes())

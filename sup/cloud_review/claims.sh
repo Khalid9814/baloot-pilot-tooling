@@ -12,9 +12,18 @@ review_release() {
     holder_host=$(printf '%s' "$REVIEW_CLAIM_IDENTITY" | jq -er '.holder.host')
     holder_pid=$(printf '%s' "$REVIEW_CLAIM_IDENTITY" | jq -er '.holder.pid')
     holder_generation=$(printf '%s' "$REVIEW_CLAIM_IDENTITY" | jq -er '.holder.claim_generation')
-    printf '%s' "$REVIEW_CLAIM_TOKEN" | BALOOT_STATE="$S" timeout 35 bash \
+    if printf '%s' "$REVIEW_CLAIM_TOKEN" | BALOOT_STATE="$S" timeout 35 bash \
       "$A/sup/claim.sh" release "$REVIEW_CLAIM" "$holder_host" "$holder_pid" \
       "$holder_generation" lease
+    then
+      :
+    elif BALOOT_STATE="$S" timeout 35 bash "$A/sup/claim.sh" release "$REVIEW_CLAIM" \
+      "$holder_host" "$holder_pid" "$holder_generation"
+    then
+      :
+    else
+      return 1
+    fi
   fi
   REVIEW_CLAIM=
   REVIEW_CLAIM_GENERATION=

@@ -495,22 +495,12 @@ class ClaimLeaseConsumers(unittest.TestCase):
         from sup.tests.test_p0_18_claim_lease_adoption import legacy_consumers
         self.assertEqual(legacy_consumers(ROOT), set())
 
-    def test_cloud_review_expired_lease_retains_verdict_and_retries(self):
+    def test_cloud_review_expired_lease_releases_exact_claim_generation(self):
         fixture = self.adopted_fixture()
         verdict = fixture.root / 'verdict.txt'
         verdict.write_text('review verdict retained\n')
         failure = fixture.root / 'publication-error.txt'
         output = fixture.root / 'published.txt'
-        rewrite = '\n'.join((
-            'import json',
-            'import sys',
-            'import time',
-            'from pathlib import Path',
-            'path = Path(sys.argv[1])',
-            'row = json.loads(path.read_text())',
-            'row["expires_at_ns"] = time.time_ns() + 60000000000',
-            'path.write_text(json.dumps(row, sort_keys=True, separators=(",", ":")))',
-        ))
         expire = '\n'.join((
             'import json',
             'import sys',
@@ -527,21 +517,27 @@ class ClaimLeaseConsumers(unittest.TestCase):
         ))
         body = '\n'.join((
             'review_claim 7 || exit 21',
+            'claimed_generation=$REVIEW_CLAIM_GENERATION',
             f'{shlex.join([sys.executable, "-c", expire, str(fixture.state / ".claim-lease-7.json")])}',
+            '[ "$claimed_generation" = "$(cat "$S/claimlock-7/generation")" ] || exit 22',
             f'cloud_publish {shlex.join([sys.executable, "-c", child, str(output)])} 2> {shlex.quote(str(failure))}',
-            f'{shlex.join([sys.executable, "-c", rewrite, str(fixture.state / ".claim-lease-7.json")])}',
             'review_release',
+            '[ ! -e "$S/claimlock-7" ] || exit 23',
             'review_claim 7 || exit 22',
-            f'cloud_publish {shlex.join([sys.executable, "-c", child, str(output)])}',
-            'result=$?',
+            'foreign_generation=$(cat "$S/claimlock-7/generation")',
+            (
+                "REVIEW_CLAIM_IDENTITY=$(printf '%s' \"$REVIEW_CLAIM_IDENTITY\" "
+                "| jq -c --arg generation ffffffffffffffffffffffffffffffff "
+                "'.holder.claim_generation=$generation')"
+            ),
             'review_release',
-            'exit "$result"',
+            '[ "$foreign_generation" = "$(cat "$S/claimlock-7/generation")" ] || exit 24',
         ))
         result = self.cloud_shell(fixture, body)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(failure.read_text().strip(), 'lease expired')
         self.assertEqual(verdict.read_text(), 'review verdict retained\n')
-        self.assertEqual(output.read_text(), 'published')
+        self.assertFalse(output.exists())
 
 if __name__ == '__main__':
     unittest.main()

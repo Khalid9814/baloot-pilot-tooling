@@ -15,7 +15,7 @@ item without an implementation status.
 | P0-01 | BLOCKED | BLOCKED | `docs/engine/repair12-unit-files.json` is absent. Tracker #1 and the source map are needed for A2-15, A3-21, A2-20 and the A2-16 disposition. |
 | P0-02 | DONE | DONE | #146 (`0a6e691`). `sup/checks/baloot_wiring_revision.py:106` validates the historical source revision. `sup/tests/test_baloot_review_batch_sources.py:82` and `:98` cover valid and invalid history. |
 | P0-03 | DONE | DONE | #404. `sup/checks/baloot_wiring_revision.py:229` verifies generic declarations. `sup/tests/test_baloot_declared_revisions.py:54`, `:59`, and `:115` cover unknown members, mismatched pins and missing history. |
-| P0-04 | PARTIAL | BLOCKED | `sup/plan_completion.py:556` is the live path. The local owner record the supervisor decision record records the missing #1728 source and the hold. |
+| P0-04 | PARTIAL | BLOCKED | `sup/plan_completion.py:556` is the live path. The supervisor decision record notes the missing #1728 source and the hold. |
 | P0-05 | PARTIAL | BLOCKED | `sup/plan_completion.py:556` and `sup/tests/test_plan_completion_input_bounds.py:38` exercise the current path. Exact historical evidence and positive end-to-end replay remain blocked by P0-04. |
 | P0-06 | DONE | DONE | #387/#395. `sup/prep/publication.sh:123` rechecks the staged and remote head. `sup/tests/test_initial_push_target.py:121`, `:141`, and `:242` cover push order, stale heads and repair staging. |
 | P0-07 | NEEDS RE-AUDIT | PARTIAL | #83 (`48e4668`) delegates credit at `sup/env-credit.sh:14` and stores separate receipts at `sup/repair_lifecycle/regate.py:23` and `:57`. `sup/tests/test_audit8_b8_credit.py:57` preserves the original pair at credit time, then replaces the transcript for re-gate. `sup/prep/primary-evidence.sh:59` publishes the fresh pass to the original path. Retain the original pair through fresh re-gate and test that production path. |
@@ -194,8 +194,10 @@ the evidence changed or the shared plan gained a status.
   merged, and #152 superseded #94. The original 70-PR estimate includes two
   unassigned slots closed under owner decision 29.
 - The published Phase 0 audit predates #625 and #626. P0-23 is complete in
-  source. P0-13 still needs 13b. #629, #630, #632 and #633 are open. #634
-  fixes decision-inventory fixtures for #629 and adds no production slice.
+  source. P0-13 still needs 13b. #629, #630, #632 and #633 were open at the
+  audit snapshot. #630, #632, #633 and #634 have since merged; #634 fixed
+  decision-inventory fixtures for #629 and added no production slice. #629 is
+  still open.
 - P0-07's credit receipt is already separate. The prep re-gate still publishes
   to the original evidence path. P0-56's five recovered documentation topics
   match #157. P0-62's accepted scope was narrowed to plan selection in #462.

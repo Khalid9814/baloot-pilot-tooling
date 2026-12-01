@@ -292,13 +292,15 @@ def restore_acquire(state,pr,holder,token,previous):
     path=_lease_path(state,pr)
     with claim_mutex(state):
         row=_load_lease(state,pr)
-        if row is None: _refuse('wrong holder')
+        if row is None:
+            _refuse('wrong holder')
         _identity_match(state,pr,row,holder,token)
         if previous is None:
             path.unlink(missing_ok=True)
             sync_dir(state)
             return
-        if not isinstance(previous,bytes): _refuse('lease rollback invalid')
+        if not isinstance(previous, bytes):
+            _refuse('lease rollback invalid')
         path.parent.mkdir(parents=True,exist_ok=True)
         fd,tmp=tempfile.mkstemp(prefix='.'+path.name,dir=path.parent)
         try:

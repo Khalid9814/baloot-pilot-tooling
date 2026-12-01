@@ -121,6 +121,15 @@
     "entry": "sup/owner_telegram.py",
     "class_name": "Bridge",
     "module": "sup/owner_telegram_parts/continuation.py",
+    "name": "release_generation",
+    "original_sha256": "6686faea368b7705f4c33f31d4a4c5f646bc636e0c9364e3aa34ab942a0d500b",
+    "adapted_sha256": "3bccde77e09e13c861ab92544adb97080937d24124172fa0669382573003ac14",
+    "reason": "Issue #622: missing code generation imports/providers become durable pre-mutation deferrals."
+  },
+  {
+    "entry": "sup/owner_telegram.py",
+    "class_name": "Bridge",
+    "module": "sup/owner_telegram_parts/continuation.py",
     "name": "consume_continue",
     "original_sha256": "3a890457ed469d745fca7e5b9c9c90aa299c83734a8c3c21d0600df128eee8eb",
     "adapted_sha256": "ad50e12db44debd24583dd61c86e05c9030ef1063d00ddc5d994d3fbd6c3c319",

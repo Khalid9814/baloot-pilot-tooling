@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from . import creation_records as records
 from . import creation_transport as transport
 from .creation_ready import fresh, ready, receipt
-from .records import digest
+from .records import digest, read as read_record
 from .rounds import count
 from .creation_recovery import current
 
@@ -63,11 +63,33 @@ def acquired(state, req, pr):
         claimed = json.loads(result.stdout)
     except (ValueError, TypeError):
         claimed = None
-    if result.returncode or not isinstance(claimed, dict):
+    holder = claimed.get('holder') if isinstance(claimed, dict) else None
+    generation = holder.get('claim_generation') if isinstance(holder, dict) else None
+    token = claimed.get('token') if isinstance(claimed, dict) else None
+    lease_path = Path(state) / f'.claim-lease-{pr}.json'
+    try:
+        lease_raw = read_record(lease_path, 4 * 1024 * 1024)
+        lease_row = json.loads(lease_raw) if lease_raw is not None else None
+    except (OSError, ValueError, TypeError):
+        lease_row = None
+    revision = lease_row.get('revision') if isinstance(lease_row, dict) else None
+    if (result.returncode or
+            not isinstance(holder, dict) or set(holder) != {
+                'host', 'pid', 'boot_id', 'start_time', 'claim_generation'
+            } or holder.get('host') != req['host'] or type(holder.get('pid')) is not int or
+            not isinstance(holder.get('boot_id'), str) or not holder['boot_id'] or
+            type(holder.get('start_time')) not in (int, float) or
+            not isinstance(generation, str) or re.fullmatch('[0-9a-f]{32}', generation) is None or
+            type(revision) is not int or revision < 1 or
+            not isinstance(token, str) or re.fullmatch('[0-9a-f]{32}', token) is None or
+            lease_row.get('holder') != holder):
         raise ValueError('actual fresh PR claim unavailable; creation receipt retained')
-    holder = claimed['holder']
-    base = dict(host=holder['host'], pid=holder['pid'], generation=holder['claim_generation'])
-    return dict(claim=base, holder=holder, token=claimed['token'])
+    base = dict(host=holder['host'], pid=holder['pid'], generation=generation)
+    from .records import lease_identity
+    identity = lease_identity(state, pr, base)['identity']
+    holder = dict(host=base['host'], pid=base['pid'], boot_id=identity['boot'],
+                  start_time=identity['created'], claim_generation=generation)
+    return dict(claim=base, holder=holder, revision=revision, token=token)
 
 
 def released(state, pr, claim):

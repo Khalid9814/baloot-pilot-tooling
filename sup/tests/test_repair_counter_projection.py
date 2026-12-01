@@ -60,6 +60,10 @@ class CounterProjection(unittest.TestCase):
         self.central_root = self.root / 'central-root'
         self.central = self.central_root / 'baloot-state'
         self.central.mkdir(parents=True)
+        from sup import decision_inventory
+        (self.central / 'decision-inventory.json').write_text(
+            json.dumps(decision_inventory.snapshot(self.central))
+        )
         self.worker = self.root / 'worker'
         self.worker.mkdir()
 

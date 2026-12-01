@@ -216,10 +216,12 @@ class ClaimMutexRecovery(unittest.TestCase):
                 claim.mkdir(exist_ok=True)
                 (claim / 'holder').write_text(f'khalidWorks {pid}\n')
                 (claim / 'generation').write_text(generation + '\n')
-                (claim / 'purpose').write_text('adopt-accounting\n' if kind == 'adopt' else 'credit-rounds\n')
+                purpose = 'adopt-accounting\n' if kind == 'adopt' else 'credit-rounds\n'
+                (claim / 'purpose').write_text(purpose)
                 import psutil
-                identity = dict(pid=pid, boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
-                                created=psutil.Process(pid).create_time())
+                boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+                created = psutil.Process(pid).create_time()
+                identity = dict(pid=pid, boot=boot, created=created)
                 (claim / 'identity.json').write_text(json.dumps(identity))
                 claimed = subprocess.CompletedProcess([], 0, generation, '')
                 with patch('subprocess.run', return_value=claimed):

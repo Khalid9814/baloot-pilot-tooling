@@ -1,5 +1,6 @@
 cloud_publish() {
-  if [ -z "$REVIEW_CLAIM" ] || [ -z "$REVIEW_CLAIM_TOKEN" ]; then
+  if [ -z "$REVIEW_CLAIM" ] || [ -z "$REVIEW_CLAIM_TOKEN" ]
+  then
     printf '%s\n' 'claim lease token required' >&2
     return 1
   fi

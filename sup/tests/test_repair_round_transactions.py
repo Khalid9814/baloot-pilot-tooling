@@ -188,11 +188,22 @@ class Transactions(RoundFixture, unittest.TestCase):
                     pr=7,reason='reviewed synthetic environment fix',sources={'receipt':'a'*64},attempts=[],checkpoint='')
         proof=self.state/'reviewed-proof.json';proof.write_text(json.dumps(record))
         (self.state/'.claimlock.mutex').touch()
-        before={p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file() and not p.is_symlink() and not p.name.startswith('.claim-lease')}
+        before = {
+            path.name: path.read_bytes()
+            for path in self.state.iterdir()
+            if path.is_file() and not path.is_symlink()
+            and not path.name.startswith('.claim-lease')
+        }
         claim_result=subprocess.CompletedProcess([],0,self.lease['generation']+'\n','')
         with patch.dict(os.environ,{'BALOOT_HOST':'khalidWorks'}),patch('repair_lifecycle.maintenance.subprocess.run',return_value=claim_result):
             with self.assertRaisesRegex(ValueError,'consumption pending'):
                 perform(self.state,7,'credit',proof,hashlib.sha256(proof.read_bytes()).hexdigest())
-        self.assertEqual({p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file() and not p.is_symlink() and not p.name.startswith('.claim-lease')},before)
+        after = {
+            path.name: path.read_bytes()
+            for path in self.state.iterdir()
+            if path.is_file() and not path.is_symlink()
+            and not path.name.startswith('.claim-lease')
+        }
+        self.assertEqual(after, before)
         self.assertTrue((self.state/'.owner-consume-7.json').is_symlink())
         self.assertNotIn('maintenance_proofs',load(self.state,7))

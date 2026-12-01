@@ -49,8 +49,9 @@ def perform(state, pr, kind, proof_path, expected):
     identity = lease_identity(state, pr, lease)['identity']
     holder = dict(host='khalidWorks', pid=os.getpid(), boot_id=identity['boot'],
                   start_time=identity['created'], claim_generation=generation)
-    snapshot = acquire(state, pr, holder)
+    snapshot = None
     try:
+        snapshot = acquire(state, pr, holder)
         from pr_lifecycle import claim_mutex, load, save
         with claim_mutex(state):
             validate_locked(state, pr, holder, snapshot['token'])
@@ -88,6 +89,9 @@ def perform(state, pr, kind, proof_path, expected):
             return dict(count=rounds.count(row), proof_sha256=expected,
                         reconciliation='fresh bound gate evidence required; existing incident/evidence preserved')
     finally:
-        release(state, pr, holder, snapshot['token'])
-        subprocess.run(['bash', str(sup / 'claim.sh'), 'release', str(pr), 'khalidWorks', str(os.getpid()), generation],
-                       timeout=40, env=env, check=True)
+        try:
+            if snapshot is not None:
+                release(state, pr, holder, snapshot['token'])
+        finally:
+            subprocess.run(['bash', str(sup / 'claim.sh'), 'release', str(pr), 'khalidWorks',
+                            str(os.getpid()), generation], timeout=40, env=env, check=True)

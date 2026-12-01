@@ -39,9 +39,10 @@ class ContinuationMethods:
         return dict(grant=identity, epoch=row['epoch'], escalation_sha256=self._owner_api.hashlib.sha256(escalation.read_bytes()).hexdigest())
 
     def release_generation(self):
-        from code_generation import source_generation
-        try: return source_generation(self._owner_api.SUP.parent.parent)['generation']
-        except (OSError, ValueError, KeyError, self._owner_api.subprocess.SubprocessError):
+        try:
+            from code_generation import source_generation
+            return source_generation(self._owner_api.SUP.parent.parent)['generation']
+        except (ImportError, OSError, ValueError, KeyError, self._owner_api.subprocess.SubprocessError):
             raise self._owner_api.ReleaseDeferred('tooling code generation unavailable; release deferred') from None
 
     def attempt_generation(self, q):

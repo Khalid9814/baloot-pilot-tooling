@@ -58,6 +58,61 @@ class ScopeReleaseRetry(unittest.TestCase):
         self.assertTrue((f.state/'ESCALATE-1726.handled-telegram-10').exists())
         self.assertEqual(pr_lifecycle.release_record(f.state, 1726)['phase'], 'completed')
 
+    def test_dependency_unavailable_then_restored(self):
+        import code_generation
+
+        for failure_site in ('provider-import-unavailable', 'provider-call-unavailable'):
+            with self.subTest(failure_site=failure_site):
+                f = fixture.Telegram()
+                f.setUp()
+                generation = patch.object(
+                    telegram.Bridge, 'release_generation', telegram.ContinuationMethods.release_generation)
+                generation.start()
+                try:
+                    request = f.scope_request()
+                    ledger_lines = len((f.root/'ledger').read_text().splitlines())
+                    original = f.state/'ESCALATE-1726'
+                    digest = hashlib.sha256(original.read_bytes()).hexdigest()
+
+                    if failure_site == 'provider-import-unavailable':
+                        unavailable = patch.dict(sys.modules, {'code_generation': None})
+                    else:
+                        unavailable = patch.object(
+                            code_generation, 'source_generation', side_effect=ModuleNotFoundError)
+
+                    with unavailable:
+                        f.deliver(f.update(request))
+
+                    first = f.stored_question(request)
+                    binding = first['release_binding']
+                    self.assertEqual(first['application'], 'release-deferred')
+                    self.assertTrue(first['completion_pending'])
+                    self.assertEqual(len((f.root/'ledger').read_text().splitlines()), ledger_lines + 1)
+                    self.assertEqual(binding['operation'], 'scope')
+                    self.assertEqual(binding['escalation_sha256'], digest)
+                    self.assertIsNone(pr_lifecycle.release_record(f.state, 1726))
+                    self.assertTrue(original.exists())
+
+                    f.bridge = f.make()
+                    with patch.object(f.bridge, 'unhold') as unhold:
+                        with patch.object(
+                                code_generation, 'source_generation',
+                                return_value={'generation': 'b' * 64}):
+                            f.bridge.poll_once()
+
+                    final = f.stored_question(request)
+                    self.assertEqual(final['application'], 'applied', final)
+                    unhold.assert_called_once()
+                    self.assertEqual(final['release_binding'], binding)
+                    self.assertFalse(final['completion_pending'])
+                    self.assertEqual(len((f.root/'ledger').read_text().splitlines()), ledger_lines + 1)
+                    self.assertFalse(original.exists())
+                    self.assertTrue((f.state/'ESCALATE-1726.handled-telegram-10').exists())
+                    self.assertEqual(pr_lifecycle.release_record(f.state, 1726)['phase'], 'completed')
+                finally:
+                    generation.stop()
+                    f.doCleanups()
+
     def test_scope_refusal_stays_terminal(self):
         f = self.f
         request = f.scope_request()

@@ -1,0 +1,92 @@
+"""Canonical owner answer forms preserve the channel's existing contract."""
+from pathlib import Path
+import sys
+import unittest
+
+SUP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SUP))
+from owner_channel import callback_answers, question_message_matches, text_answer
+
+
+AUTHORITY = {'a': 'اعتمد', 'r': 'لا'}
+
+
+class OwnerAnswerRegistry(unittest.TestCase):
+    def test_packet_choice_maps_exactly(self):
+        self.assertEqual(callback_answers('Choose packet for task-7: A (Codex) or B (Claude)?'),
+                         {'A': 'A', 'B': 'B'})
+
+    def test_github_authority_form_maps_only_closed_answers(self):
+        question = 'توافق على تعديل .github في #7 head=aaaaaaaaaaaa diff=bbbbbbbbbbbb؟'
+        self.assertEqual(callback_answers(question), AUTHORITY)
+        self.assertTrue(question_message_matches(question, question))
+        self.assertFalse(question_message_matches(question, question + '\n\nرُدّ على هذه الرسالة بنص جوابك'))
+        for malformed in (
+            'توافق على تعديل .github في #7 head=aaaaaaaaaaa diff=bbbbbbbbbbbb؟',
+            'توافق على تعديل .github في #07 head=aaaaaaaaaaaa diff=bbbbbbbbbbbb؟',
+            'توافق على تعديل .github في #7 head=aaaaaaaaaaaa diff=bbbbbbbbbbbb?',
+            question + ' extra',
+        ):
+            with self.subTest(malformed=malformed):
+                self.assertEqual(callback_answers(malformed), {})
+
+    def test_squash_form_requires_exact_head_length(self):
+        for length, expected in ((39, {}), (40, AUTHORITY), (41, {})):
+            question = 'Squash published history for owner/repo #7 head=' + 'a' * length + '?'
+            with self.subTest(length=length):
+                self.assertEqual(callback_answers(question), expected)
+        self.assertEqual(callback_answers(
+            'Squash published history for owner/repo #07 head=' + 'a' * 40 + '?'), {})
+        self.assertEqual(callback_answers(
+            'Squash published history for owner/repo #7 head=' + 'a' * 40 + '!'), {})
+
+    def test_each_closed_question_family_keeps_its_mapping(self):
+        questions = (
+            'Approve change?',
+            'Authorize change?',
+            'Add to EXPECTED_FILES for change?',
+            'Continue repairs for change?',
+            'Merge #7?',
+            'تدمج #7؟',
+            'GITHUB-APPROVAL approve?',
+            'GITHUB-APPROVAL authorize action?',
+        )
+        for question in questions:
+            with self.subTest(question=question):
+                self.assertEqual(callback_answers(question), AUTHORITY)
+
+    def test_newline_semantics_match_current_main(self):
+        self.assertEqual(callback_answers('Question line one\nline two؟ (نعم / لا)'), AUTHORITY)
+        self.assertEqual(callback_answers('Approve x\ny?'), {})
+
+    def test_callback_answers_returns_fresh_dict(self):
+        question = 'Approve change?'
+        first = callback_answers(question)
+        first['a'] = 'changed'
+        self.assertEqual(callback_answers(question), AUTHORITY)
+
+    def test_informational_and_malformed_questions_stay_untyped(self):
+        for question in ('Could you review this?', 'ordinary informational question', '',
+                         'Approve ?', 'Approve change? extra'):
+            with self.subTest(question=question):
+                self.assertEqual(callback_answers(question), {})
+        self.assertTrue(question_message_matches('Could you review this?',
+                                                 'Could you review this?\n\nرُدّ على هذه الرسالة بنص جوابك'))
+
+    def test_typed_authority_refusal_keeps_exact_reason(self):
+        questions = (
+            'توافق على تعديل .github في #7 head=aaaaaaaaaaaa diff=bbbbbbbbbbbb؟',
+            'Squash published history for owner/repo #7 head=' + 'a' * 40 + '?',
+        )
+        for question in questions:
+            with self.subTest(question=question):
+                with self.assertRaisesRegex(ValueError, '^typed authority/choice answer refused$'):
+                    text_answer('approval', question, 'اعتمد')
+
+    def test_typed_informational_acknowledgement_keeps_exact_reason(self):
+        with self.assertRaisesRegex(ValueError, '^typed conversational answer refused$'):
+            text_answer('question', 'Could you review this?', 'ok')
+
+
+if __name__ == '__main__':
+    unittest.main()

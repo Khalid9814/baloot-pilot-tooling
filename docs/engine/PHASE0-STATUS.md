@@ -1,7 +1,7 @@
 # Phase 0 status
 
 - Audit date: 2026-12-01
-- Base: `origin/main` `df8d311`
+- Base: `origin/main` `df8d311` (status is as of this commit)
 - Source: independent audit and independent verification report
 - Governance edits: none
 
@@ -47,7 +47,7 @@ the 68 active-unit denominator.
 | P0-18 | PARTIAL | 18b cloud-review and repair-lifecycle consumer migration remains. |
 | P0-19 | DONE | Pre-repair12 refs #151/#152; see audit. |
 | P0-20 | PARTIAL | 20b2 live ledger wiring and completion refusal remain. |
-| P0-21 | NOT STARTED | Three required caps are not declared in every review consumer. |
+| P0-21 | NOT STARTED | No merged slice found; the exact acceptance text still has to be recovered (see audit). |
 | P0-22 | DONE | Pre-repair12 refs #86/#41; see audit. |
 | P0-23 | PARTIAL | Dependency-unavailable/restored regression through source_generation is missing. |
 | P0-24 | PARTIAL | Historical LR119 answer contract and restart/remedy replay are missing. |
@@ -100,6 +100,8 @@ the 68 active-unit denominator.
 
 ## Next fileable items
 
+Order adjusted from the verification report: items gated on the P0-07 re-audit (P0-08, P0-27) are moved last.
+
 1. **P0-23** — Add dependency-unavailable/restored regression through the real
    poll/recovery path.
 2. **P0-04** — Import exact #1728 CI/Owner-chain evidence; unlocks P0-05.
@@ -115,7 +117,7 @@ the 68 active-unit denominator.
 
 - P0-01: unit-file map and current tracker/A2-16 evidence.
 - P0-10: exact second-incident frozen admission/body bytes.
-- P0-12c3: #503 held under decision 49; owner must lift hold and authorize plan.
+- P0-12c3 (follow-on of the DONE row P0-12, not a BLOCKED row): #503 held under decision 49; owner must lift hold and authorize plan.
 - P0-31: owner central SSH identity/host mapping and callsite decision.
 - P0-33: owner mapping and queue/spec scope resolution.
 - P0-56: original four acceptance texts.

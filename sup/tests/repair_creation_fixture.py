@@ -44,6 +44,8 @@ else:raise SystemExit('unexpected fixture provider operation')
 
 def install(root, state, *, request=None, repo=None, run=None):
     root=Path(root);directory=root/'creation-bin';directory.mkdir(exist_ok=True)
+    from sup import decision_inventory
+    decision_inventory.publish_current(state)
     config=dict(state=str(state),head='a'*40,repo=str(repo) if repo else None,run=str(run) if run else None)
     if request is not None:config['expected']={k:request[k] for k in ('repo','branch','base','title','body','labels')}
     (root/'provider-config.json').write_text(json.dumps(config))

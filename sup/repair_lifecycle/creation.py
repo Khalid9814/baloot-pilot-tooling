@@ -1,4 +1,5 @@
 """Fresh creation owns POST provenance; missing responses never authorize zero."""
+import json
 import os
 from pathlib import Path
 import re
@@ -53,21 +54,31 @@ def recover(state, path, row):
 
 def acquired(state, req, pr):
     sup = Path(__file__).resolve().parents[1]
-    argv = ['bash', str(sup / 'claim.sh'), 'claim-repair-v1', str(pr), req['host'], str(req['pid'])]
-    if req['host'] == 'sknana': argv += [req['boot'], str(req['created'])]
+    argv = ['bash', str(sup / 'claim.sh'), 'claim-repair-leased-v1', str(pr), req['host'], str(req['pid'])]
+    if req['host'] == 'sknana':
+        argv += [req['boot'], str(req['created'])]
     result = subprocess.run(argv, env=dict(os.environ, BALOOT_STATE=str(state)),
                             capture_output=True, text=True, timeout=40)
-    if result.returncode or not re.fullmatch('[0-9a-f]{32}', result.stdout.strip()):
+    try:
+        claimed = json.loads(result.stdout)
+    except (ValueError, TypeError):
+        claimed = None
+    if result.returncode or not isinstance(claimed, dict):
         raise ValueError('actual fresh PR claim unavailable; creation receipt retained')
-    return dict(host=req['host'], pid=req['pid'], generation=result.stdout.strip())
+    holder = claimed['holder']
+    base = dict(host=holder['host'], pid=holder['pid'], generation=holder['claim_generation'])
+    return dict(claim=base, holder=holder, token=claimed['token'])
 
 
 def released(state, pr, claim):
     sup = Path(__file__).resolve().parents[1]
-    result = subprocess.run(['bash', str(sup / 'claim.sh'), 'release', str(pr), claim['host'],
-                             str(claim['pid']), claim['generation']],
-                            env=dict(os.environ, BALOOT_STATE=str(state)), capture_output=True,
-                            text=True, timeout=40)
+    from claim_snapshot import release
+    release(state, pr, claim['holder'], claim['token'])
+    base = claim['claim']
+    result = subprocess.run(['bash', str(sup / 'claim.sh'), 'release', str(pr), base['host'],
+                             str(base['pid']), base['generation']],
+                            env=dict(os.environ, BALOOT_STATE=str(state)),
+                            capture_output=True, text=True, timeout=40)
     if result.returncode: raise ValueError('fresh PR claim release unresolved; retain custody')
 
 
@@ -135,17 +146,23 @@ def create(state, value, *, existing_pr=None):
             require_fresh_observation()
             same(path, row)
             current(state,row,req,pr)
+            from claim_snapshot import validate_locked
+            validate_locked(state, pr, claim['holder'], claim['token'])
             row=dict(row,provider_receipt=final_observation)
             row['creation_receipt']=receipt(row)
             require_fresh_observation()
             records.save(path,row)
             require_fresh_observation()
-            records.initialize(state, pr, row, claim)
+            validate_locked(state, pr, claim['holder'], claim['token'])
+            records.initialize(state, pr, row, claim['claim'])
             from pr_lifecycle import save
             require_fresh_observation()
+            validate_locked(state, pr, claim['holder'], claim['token'])
             save(state / f'fixcount-{pr}', '0\n', text=True, durable=True)
             require_fresh_observation()
-            row = dict(row, phase='completed'); records.save(path, row)
+            validate_locked(state, pr, claim['holder'], claim['token'])
+            row = dict(row, phase='completed')
+            records.save(path, row)
         return answer(row)
     finally:
         released(state, pr, claim)

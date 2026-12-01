@@ -44,9 +44,16 @@ def perform(state, pr, kind, proof_path, expected):
     if claimed.returncode: raise ValueError('maintenance claim unavailable; existing custody retained')
     generation = claimed.stdout.strip()
     lease = dict(host='khalidWorks', pid=os.getpid(), generation=generation)
+    from .records import lease_identity
+    from claim_snapshot import acquire, release, validate_locked
+    identity = lease_identity(state, pr, lease)['identity']
+    holder = dict(host='khalidWorks', pid=os.getpid(), boot_id=identity['boot'],
+                  start_time=identity['created'], claim_generation=generation)
+    snapshot = acquire(state, pr, holder)
     try:
         from pr_lifecycle import claim_mutex, load, save
         with claim_mutex(state):
+            validate_locked(state, pr, holder, snapshot['token'])
             if (state / f'.owner-consume-{pr}.json').exists() or (state / f'.owner-consume-{pr}.json').is_symlink():
                 raise ValueError('owner continuation consumption pending')
             row = load(state, pr)
@@ -74,10 +81,13 @@ def perform(state, pr, kind, proof_path, expected):
             records = row.setdefault('maintenance_proofs', {})
             if expected in records and records[expected] != raw.hex(): raise ValueError('maintenance proof collision')
             records[expected] = raw.hex()
+            validate_locked(state, pr, holder, snapshot['token'])
             save(state / f'pr-lifecycle-{pr}.json', row, durable=True)
+            validate_locked(state, pr, holder, snapshot['token'])
             save(state / f'fixcount-{pr}', str(rounds.count(row)) + '\n', text=True, durable=True)
             return dict(count=rounds.count(row), proof_sha256=expected,
                         reconciliation='fresh bound gate evidence required; existing incident/evidence preserved')
     finally:
+        release(state, pr, holder, snapshot['token'])
         subprocess.run(['bash', str(sup / 'claim.sh'), 'release', str(pr), 'khalidWorks', str(os.getpid()), generation],
                        timeout=40, env=env, check=True)

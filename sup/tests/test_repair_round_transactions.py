@@ -169,18 +169,30 @@ class Transactions(RoundFixture, unittest.TestCase):
     def test_dangling_owner_consumption_intent_blocks_reviewed_maintenance_before_any_write(self):
         import hashlib,os,subprocess
         from repair_lifecycle.maintenance import perform
-        self.claim(pid=os.getpid());self.adopt()
+        self.adopt()
+        self.claim(pid=os.getpid())
+        import decision_inventory
+        decision_inventory.publish_current(self.state)
+        from pathlib import Path
+        import os
+        import psutil
+        identity = dict(pid=os.getpid(), boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+                        created=psutil.Process(os.getpid()).create_time())
+        (self.state/'claimlock-7/identity.json').write_text(json.dumps(identity))
+        lease_identity_row = lease_identity(self.state, 7, self.lease)
+        protocol = dict(protocol=REPAIR_PROTOCOL, lease=lease_identity_row)
+        (self.state/'claimlock-7/repair-protocol.json').write_text(json.dumps(protocol))
         (self.state/'claimlock-7/purpose').write_text('credit-rounds\n')
         (self.state/'.owner-consume-7.json').symlink_to(self.state/'missing-intent')
         record=dict(schema='repair-maintenance/v1',operation='credit',repo='Khalid9814/baloot-platform',
                     pr=7,reason='reviewed synthetic environment fix',sources={'receipt':'a'*64},attempts=[],checkpoint='')
         proof=self.state/'reviewed-proof.json';proof.write_text(json.dumps(record))
         (self.state/'.claimlock.mutex').touch()
-        before={p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file() and not p.is_symlink()}
+        before={p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file() and not p.is_symlink() and not p.name.startswith('.claim-lease')}
         claim_result=subprocess.CompletedProcess([],0,self.lease['generation']+'\n','')
         with patch.dict(os.environ,{'BALOOT_HOST':'khalidWorks'}),patch('repair_lifecycle.maintenance.subprocess.run',return_value=claim_result):
             with self.assertRaisesRegex(ValueError,'consumption pending'):
                 perform(self.state,7,'credit',proof,hashlib.sha256(proof.read_bytes()).hexdigest())
-        self.assertEqual({p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file() and not p.is_symlink()},before)
+        self.assertEqual({p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file() and not p.is_symlink() and not p.name.startswith('.claim-lease')},before)
         self.assertTrue((self.state/'.owner-consume-7.json').is_symlink())
         self.assertNotIn('maintenance_proofs',load(self.state,7))

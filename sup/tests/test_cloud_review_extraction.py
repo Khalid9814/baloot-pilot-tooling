@@ -17,14 +17,15 @@ MODULES = ('candidates', 'claims', 'publication', 'followups', 'collect-results'
 
 
 def historical_member(path):
-    revision=json.loads((DOMAIN/'behavior-revisions.json').read_bytes())
-    if path==revision['path']:
-        old=(ROOT/revision['historical_path']).read_bytes()
-        if hashlib.sha256(old).hexdigest()!=revision['historical_sha256']:
-            raise ValueError('historical cloud claim bytes differ')
-        if hashlib.sha256((ROOT/path).read_bytes()).hexdigest()!=revision['current_sha256']:
-            raise ValueError('current cloud claim behavior bytes differ')
-        return old
+    revisions=json.loads((DOMAIN/'behavior-revisions.json').read_bytes())
+    for revision in revisions:
+        if path == revision['path']:
+            old=(ROOT/revision['historical_path']).read_bytes()
+            if hashlib.sha256(old).hexdigest()!=revision['historical_sha256']:
+                raise ValueError('historical cloud behavior bytes differ')
+            if hashlib.sha256((ROOT/path).read_bytes()).hexdigest()!=revision['current_sha256']:
+                raise ValueError('current cloud behavior bytes differ')
+            return old
     return (ROOT/path).read_bytes()
 
 
@@ -134,10 +135,13 @@ class Extraction(unittest.TestCase):
             self.assertIn(b'publish_followups ()', outputs[0])
 
     def test_current_claim_protocol_revision_preserves_original_extraction(self):
-        original=historical_member('sup/cloud_review/claims.sh')
-        current=(DOMAIN/'claims.sh').read_bytes()
-        self.assertEqual(original.replace(b'claim.sh" claim ',b'claim.sh" claim-repair-v1 '),current)
-        self.assertNotEqual(original,current)
+        revisions=json.loads((DOMAIN/'behavior-revisions.json').read_text())
+        claims=next(row for row in revisions if row['path']=='sup/cloud_review/claims.sh')
+        issue07=(ROOT/claims['historical_path']).read_bytes()
+        issue07_revision=issue07.replace(b'claim.sh" claim ',b'claim.sh" claim-repair-v1 ')
+        self.assertEqual(hashlib.sha256(issue07_revision).hexdigest(),claims['prior_current_sha256'])
+        self.assertEqual(hashlib.sha256((DOMAIN/'claims.sh').read_bytes()).hexdigest(),claims['current_sha256'])
+        self.assertNotEqual(issue07_revision,(DOMAIN/'claims.sh').read_bytes())
 
     def test_existing_test_ids_and_assertions_preserved(self):
         expected = json.loads((DOMAIN/'follow-tests.json').read_text())

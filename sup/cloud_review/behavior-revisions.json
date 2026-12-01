@@ -1,7 +1,17 @@
-{
-  "path": "sup/cloud_review/claims.sh",
-  "historical_path": "sup/cloud_review/history/issue07-claims.sh.before",
-  "historical_sha256": "4ad61a378a36c35a25d1436a83890492e792ae4ac59f9caf6d4aa72e97b745f9",
-  "current_sha256": "439bd6cf79fa2b7f8ae9374ecc772ac597c21ca6b8631b69d82e425053d19170",
-  "reason": "Issue7 metadata review claim negotiates central repair accounting version without reserving a writer attempt; original extraction bytes retained."
-}
+[
+  {
+    "path": "sup/cloud_review/claims.sh",
+    "historical_path": "sup/cloud_review/history/issue07-claims.sh.before",
+    "historical_sha256": "4ad61a378a36c35a25d1436a83890492e792ae4ac59f9caf6d4aa72e97b745f9",
+    "reason": "Issue 18b adopts the central leased claim and token-bound release; issue07 history and original extraction retained.",
+    "prior_current_sha256": "439bd6cf79fa2b7f8ae9374ecc772ac597c21ca6b8631b69d82e425053d19170",
+    "current_sha256": "cbe8c1455324c854ceeaed79eb413f4a454a2a0189e1220b4e9b1dc9e25ea573"
+  },
+  {
+    "path": "sup/cloud_review/publication.sh",
+    "historical_path": "sup/cloud_review/history/issue18b-publication.sh.before",
+    "historical_sha256": "18e077c1fc6735f2dfe7624c55b7f6ee962dbd444de0ff993f48d10c6a8f694b",
+    "current_sha256": "89eaebceadee29360ae8984dd6456bb893b0b13dd19ea9f10738e03e0bb6eed4",
+    "reason": "Issue 18b adds active claim token transport to cloud publication; original extracted bytes retained."
+  }
+]

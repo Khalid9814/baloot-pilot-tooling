@@ -46,10 +46,10 @@ item without an implementation status.
 | P0-32 | PARTIAL | PARTIAL | #440 routes the leased read through `sup/prep/claims.sh:279`, while remote claim at `sup/prep/claims.sh:89` still relies on the legacy SSH command. `sup/tests/test_central_host_identity.py:42` covers host tagging. The remote claim identity contract and test remain. |
 | P0-33 | BLOCKED | BLOCKED | `sup/prep/claims.sh:19` sends remote lifecycle operations via the existing SSH command. #119/#143 address host tagging. Lifecycle transport scope and the owner-approved mapping remain unresolved. |
 | P0-34 | DONE | DONE | #419/#431. `sup/claim_snapshot.py:462` applies the snapshot against the observed baseline. `sup/tests/test_claim_snapshot_recovery.py:120` covers interrupted install and recovery. |
-| P0-35 | PARTIAL | BLOCKED | #500 reconciles mirror outcomes. `sup/prep/mirror-escalation.sh:20`–`:29` still issues separate writes and checksum verification. `sup/tests/test_p0_12c_escalation_reconciliation.py:336` covers digest mismatch. The atomic publication contract, central dispatcher route and race/refusal tests remain. |
+| P0-35 | PARTIAL | PARTIAL | #500 reconciles mirror outcomes. `sup/prep/mirror-escalation.sh:20`–`:29` still issues separate writes and checksum verification. `sup/tests/test_p0_12c_escalation_reconciliation.py:336` covers digest mismatch. The atomic publication contract, central dispatcher route and race/refusal tests remain. The owner approved option A (one published generation, atomic manifest pointer, dedicated central command); the spec is in progress. |
 | P0-36 | DONE | DONE | #385/#546. `sup/decision-sync.sh:11`–`:18` separates central and worker roots. `sup/tests/test_decision_sync_roots.py:101` is the two-root test and `sup/tests/test_decision_sync_central_flag_set.py:13` covers central publication. |
 | P0-37 | DONE | DONE | #75 (`f5e8259`, changes `ac80414` and `bf845e6`). `sup/code_generation.py:240` selects pinned tool roots. `sup/tests/test_worker_tools_root.py:56`, `:87`, and `:119` cover isolation, working-directory change and refusal. |
-| P0-38 | PARTIAL | BLOCKED | #75/#80. The rewrite lives in `sup/code_generation.py:60`–`:71`. `sup/tests/test_generation_content_identity.py:41` covers the transformed generation. R3 needs a migration that keeps existing installed generations usable and updates the worker wiring. |
+| P0-38 | PARTIAL | PARTIAL | #75/#80. The rewrite lives in `sup/code_generation.py:60`–`:71`. `sup/tests/test_generation_content_identity.py:41` covers the transformed generation. R3 needs a migration that keeps existing installed generations usable and updates the worker wiring. The owner approved option D (optional raw launcher, no layout marker, `_layout` retained); the first PR is contract and tests only and the spec is in progress. |
 | P0-39 | DONE | DONE | #518 extracted `sup/state_generation_parts/policy.py:8` and retained wrappers at `sup/state_generation.py:33`. `sup/tests/test_state_generation_parts_compat.py:24` and `:581` cover policy parity and the extraction receipt. |
 | P0-40 | PARTIAL | DONE | `sup/state_generation.py:139` exposes the PR revision and `:224` handles installation. `sup/tests/test_state_generation_install_recovery.py:72` covers local recovery. Open #633 is the integrated two-host acceptance slice. Update 2026-12-01: #633 merged through the merge queue (supervisor-supplied). |
 | P0-41 | DONE | DONE | #407. `sup/primary_evidence_parts/__init__.py:10` and `:19` provide the registry and validator. `sup/tests/test_primary_evidence_producer_registry.py:26` and `:49` cover all kinds and malformed receipts. |
@@ -221,10 +221,7 @@ the evidence changed or the shared plan gained a status.
 
 ## Pending owner decisions
 
-- **P0-35.** Choose the paired evidence publication API, CAS refusal contract
-  and authorized central entry point.
-- **P0-38.** Choose how existing installed generations migrate before source
-  rewriting is retired.
+- **P0-35 and P0-38.** Decided (option A and option D). No open owner decision remains; the specs are in progress.
 - **PR #484.** Confirm closure after the replacement P0-45r work meets the
   condition in owner decision 42. The supplied snapshot still lists the draft.
 - **PR-G grants.** The owner disposition and grant issuance receipts remain

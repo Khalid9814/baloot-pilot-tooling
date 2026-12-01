@@ -474,6 +474,17 @@ class SizeRevisionGrant(unittest.TestCase):
         self.assertNotEqual(self.add_candidate_head_grant(None), self.base)
         assert_message(self, 'generated cmdlink differs from trusted standalone exception', self.inspect)
 
+    def test_absent_trusted_revisions_with_matching_grant_refuses_changed_output(self):
+        trusted_revisions = self.repository / 'sup/checks/size-revisions.json'
+        trusted_revisions.unlink()
+        self._git('add', '-A')
+        self.base = self._commit()
+        assert_message(
+            self,
+            'generated cmdlink differs from trusted standalone exception',
+            self.inspect,
+        )
+
     def test_nonempty_trusted_chain_contract(self):
         trusted, appended = self.install_nonempty_trusted_chain()
         self.assertEqual(appended['from_sha256'], trusted['to_sha256'])

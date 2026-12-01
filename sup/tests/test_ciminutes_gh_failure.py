@@ -15,17 +15,21 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "sup" / "ciminutes.py"
 
 
+def load_script(argv):
+    with patch.dict(sys.modules):
+        for name in list(sys.modules):
+            if name == "sup" or name.startswith("sup."):
+                del sys.modules[name]
+        with patch.object(sys, "path", [str(ROOT), *sys.path]):
+            importlib.import_module("sup")
+            importlib.import_module("sup.engine.pilot_profile")
+            with patch.object(sys, "argv", argv):
+                return runpy.run_path(str(SCRIPT))
+
+
 class GhResponseTest(unittest.TestCase):
     def load_gh(self):
-        with patch.dict(sys.modules):
-            for name in list(sys.modules):
-                if name == "sup" or name.startswith("sup."):
-                    del sys.modules[name]
-            with patch.object(sys, "path", [str(ROOT), *sys.path]):
-                importlib.import_module("sup")
-                importlib.import_module("sup.engine.pilot_profile")
-                with patch.object(sys, "argv", [str(SCRIPT), "2999-01-01T00:00:00Z"]):
-                    namespace = runpy.run_path(str(SCRIPT))
+        namespace = load_script([str(SCRIPT), "2999-01-01T00:00:00Z"])
         return namespace["gh"]
 
     def test_gh_passes_strict_utf8_to_subprocess(self):
@@ -51,6 +55,18 @@ class GhResponseTest(unittest.TestCase):
             with self.assertRaises(RuntimeError) as raised:
                 gh("runs")
         self.assertEqual(str(raised.exception), "gh API request failed")
+
+    def test_returncode_two_with_list_response_refuses(self):
+        gh = self.load_gh()
+        result = subprocess.CompletedProcess([], 2, '[{"workflow_runs": []}]', "")
+        with patch("subprocess.run", return_value=result) as run:
+            with self.assertRaises(RuntimeError) as raised:
+                gh("runs")
+        self.assertEqual(str(raised.exception), "gh API request failed")
+        self.assertEqual(
+            run.call_args.args[0],
+            ["gh", "api", "--paginate", "--slurp", "runs"],
+        )
 
     def test_empty_success_body_refuses(self):
         self.assert_invalid("")
@@ -155,7 +171,7 @@ class GhCallerTest(unittest.TestCase):
         output = io.StringIO()
         try:
             with patch("subprocess.run", side_effect=run), contextlib.redirect_stdout(output):
-                runpy.run_path(str(SCRIPT))
+                load_script([str(SCRIPT), start.strftime("%Y-%m-%dT%H:%M:%SZ")])
         finally:
             sys.argv = saved
         self.assertEqual(hours, 2)
@@ -178,7 +194,7 @@ class GhCallerTest(unittest.TestCase):
         try:
             with patch("subprocess.run", side_effect=run), contextlib.redirect_stdout(output):
                 with self.assertRaises(RuntimeError) as raised:
-                    runpy.run_path(str(SCRIPT))
+                    load_script([str(SCRIPT), start.strftime("%Y-%m-%dT%H:%M:%SZ")])
         finally:
             sys.argv = saved
         self.assertEqual(str(raised.exception), "gh API request failed")

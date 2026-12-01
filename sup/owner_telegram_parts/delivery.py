@@ -131,7 +131,7 @@ class DeliveryMethods:
         self.archive(uid, raw)
         receipt = self._owner_api.record(
             self.ledger, self.chain, self.plan, q['key'], q['question'], pending['answer'],
-            marker, origin=self.origin)
+            marker, origin=self.origin, state=self.state)
         q.update(status='answered', receipt=receipt, notification_pending=True)
         if pending.get('kind') == 'text': q['text_ack_pending'] = True
         q.setdefault('completion_pending', True)

@@ -33,9 +33,9 @@ def _append_origin(pending):
     return origin
 
 
-def _origin_allowed(origin, ledger, chain, plan):
+def _origin_allowed(origin, ledger, chain, plan, state=None):
     from owner_worker.rollout import check_append
-    return check_append(origin, os.environ.get('OWNER_APPROVAL_STATE'), ledger, chain, plan)
+    return check_append(origin, state, ledger, chain, plan)
 
 
 def _snapshot(path, limit, *, missing=_REQUIRED, with_size=False):
@@ -143,7 +143,7 @@ def safe_fields(key, question, answer, multiline=False):
         raise ValueError('question must name PR, head and diff')
 
 
-def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None, origin=None):
+def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None, origin=None, state=None):
     """Recover only our journaled append; never absorb unrelated unchained lines."""
     if origin not in (None, 'central', 'worker'):
         raise ValueError('invalid owner origin')
@@ -171,10 +171,10 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
                 if journal_origin not in (None, 'central', 'worker'):
                     raise ValueError('invalid owner origin in pending journal')
                 if (journal_origin is not None and pending.get('receipt_required') and
-                        not _origin_allowed(journal_origin, ledger, chain, plan)):
+                        not _origin_allowed(journal_origin, ledger, chain, plan, state)):
                     raise ValueError('owner rollout receipt invalid')
                 if journal_origin == 'worker' and not _origin_allowed(
-                        journal_origin, ledger, chain, plan):
+                        journal_origin, ledger, chain, plan, state):
                     raise ValueError('worker origin requires a validated rollout receipt')
                 _finish(ledger, chain, plan, pending)
                 journal.unlink(); syncdir(journal.parent)
@@ -183,7 +183,7 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
             policy = _policy(plan, chain_text)
             expected = CHAIN.inventory(old, policy)
             head = CHAIN.verify(chain_text, expected)
-            authorized_origin = origin is not None and _origin_allowed(origin, ledger, chain, plan)
+            authorized_origin = origin is not None and _origin_allowed(origin, ledger, chain, plan, state)
             if origin == 'worker' and not authorized_origin:
                 raise ValueError('worker origin requires a validated rollout receipt')
             if marker.startswith('WORKER question_id='):

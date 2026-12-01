@@ -578,7 +578,7 @@
     "module": "sup/owner_telegram_parts/delivery.py",
     "name": "finish",
     "original_sha256": "7da62b75837ddf55ebdc8903dab8f0142153b2864992b6f5e37c46bf583f732b",
-    "adapted_sha256": "284c20a5afd4f329dc865c7cad3e7fa849f8b354c322316c96bd3f4e7fb73cb0",
-    "reason": "P0-45r PR3a: refuse worker finish before acknowledging or archiving Telegram updates, and refuse completion only when this exact delivery entry is already answered or worker-recording."
+    "adapted_sha256": "da8451eeb8e3d5a42f2bafac197403a3030f39befe57ce39e3548e3437bb8703",
+    "reason": "P0-45r PR3a: refuse worker finish before acknowledging or archiving Telegram updates, and refuse completion only when this exact delivery entry is already answered or worker-recording. P0-45r PR4a-2: pass the bridge state root to owner_record.record."
   }
 ]

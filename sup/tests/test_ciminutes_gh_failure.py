@@ -1,5 +1,6 @@
 """Refuse failed and malformed GitHub API pages without leaking output."""
 import contextlib
+import importlib
 import io
 import json
 import runpy
@@ -16,12 +17,15 @@ SCRIPT = ROOT / "sup" / "ciminutes.py"
 
 class GhResponseTest(unittest.TestCase):
     def load_gh(self):
-        saved = sys.argv
-        sys.argv = [str(SCRIPT), "2999-01-01T00:00:00Z"]
-        try:
-            namespace = runpy.run_path(str(SCRIPT))
-        finally:
-            sys.argv = saved
+        with patch.dict(sys.modules):
+            for name in list(sys.modules):
+                if name == "sup" or name.startswith("sup."):
+                    del sys.modules[name]
+            with patch.object(sys, "path", [str(ROOT), *sys.path]):
+                importlib.import_module("sup")
+                importlib.import_module("sup.engine.pilot_profile")
+                with patch.object(sys, "argv", [str(SCRIPT), "2999-01-01T00:00:00Z"]):
+                    namespace = runpy.run_path(str(SCRIPT))
         return namespace["gh"]
 
     def test_gh_passes_strict_utf8_to_subprocess(self):

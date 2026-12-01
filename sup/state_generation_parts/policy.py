@@ -1,6 +1,12 @@
 def two_way(_module_context, /, name):
     return bool(
-        _module_context['re'].match('(evidence|last-block|fixcount)-', name)
+        name == 'evidence/index.sqlite3'
+        or _module_context['re'].fullmatch(
+            'evidence/[1-9][0-9]*/[0-9a-f]{40}/'
+            '[A-Za-z0-9][A-Za-z0-9._:-]{0,127}/(?:transcript[.]md|identity[.]json)',
+            name,
+        )
+        or _module_context['re'].match('(evidence|last-block|fixcount)-', name)
         or _module_context['re'].fullmatch('repair-notes-[0-9]+\\.md', name)
     )
 

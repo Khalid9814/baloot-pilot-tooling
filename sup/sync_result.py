@@ -7,7 +7,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import base64,errno,fcntl,hashlib,json,math,os,re,stat,sys,time,uuid
+import base64,errno,fcntl,hashlib,json,math,os,re,stat,sys,tempfile,time,uuid
 from pathlib import Path
 from pr_lifecycle import save
 
@@ -394,7 +394,17 @@ def record_peer(state,path):
 def authority_files(record,pr):
     from state_generation import authoritative,terminal_authority
     scoped=terminal_authority(record,pr)
-    return {n:r for n,r in dict(record['files'],**record.get('authority',{})).items() if authoritative(n,pr) or n in scoped}
+    files={n:r for n,r in dict(record['files'],**record.get('authority',{})).items()
+           if authoritative(n,pr) or n in scoped}
+    database=files.get('evidence/index.sqlite3')
+    if database and 'data' in database:
+        from primary_evidence_parts.evidence import project_index
+        raw=base64.b64decode(database['data'],validate=True)
+        projected,digest=project_index(raw,pr,tempfile.gettempdir())
+        files['evidence/index.sqlite3']=dict(
+            database,data=base64.b64encode(projected).decode(),sha256=digest,
+        )
+    return files
 
 def authority_code(captured_payload=None):
     import state_generation

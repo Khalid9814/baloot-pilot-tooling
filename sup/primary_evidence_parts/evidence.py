@@ -290,6 +290,33 @@ def member_digest(name, raw, directory):
     return canonical_index_digest(transferred_rows(raw, directory))
 
 
+def project_index(raw, pr, directory):
+    import sqlite3
+    rows=transferred_rows(raw,directory)
+    selected=[row for row in rows if row['pr']==int(pr)]
+    fd,name=tempfile.mkstemp(prefix='.project-index-',dir=directory)
+    os.close(fd)
+    try:
+        connection=sqlite3.connect(name)
+        try:
+            connection.execute(
+                'CREATE TABLE evidence (pr INTEGER NOT NULL, head TEXT NOT NULL, run TEXT NOT NULL, '
+                'transcript_sha256 TEXT NOT NULL, identity_sha256 TEXT NOT NULL, UNIQUE(pr, head, run))'
+            )
+            connection.executemany(
+                'INSERT INTO evidence VALUES (?, ?, ?, ?, ?)',
+                [tuple(row[key] for key in ('pr','head','run','transcript_sha256','identity_sha256'))
+                 for row in selected],
+            )
+            connection.commit()
+            projected=Path(name).read_bytes()
+        finally:
+            connection.close()
+        return projected,canonical_index_digest(selected)
+    finally:
+        os.unlink(name)
+
+
 def prepare_index_transfer(row, directory):
     raw = base64.b64decode(row['data'], validate=True)
     rows = transferred_rows(raw, directory)

@@ -1,7 +1,7 @@
 {
   "parent_commit": "86dbcc9e86c7df822681112b5a7a3cd8c6263c40",
   "parent_sha256": "3a8a17a1e8c4b0106aba7abddee3d13468ced7df98afb905c48665000f0d503d",
-  "entry_sha256": "a2f1451ecb5ce247b4cde1441ed58e7caa1c6297de2db700fc9a7ce3df487b42",
+  "entry_sha256": "f61f24a7ba97f951e3a51b6a00c5f087fff7315550f9e2076e002e4b2689f896",
   "functions": [
     {
       "name": "two_way",
@@ -9,7 +9,9 @@
       "original_sha256": "ceafd03c8072febea0edd32b81e1e4316ce8b5b8f4b4a13a87a848b1ed465b29",
       "header": "def two_way(name):\n",
       "body_sha256": "47f39e95fc231c663de31a904f43b1d2296d2ed6ab5c4acc7ffc9111e5b1df28",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "35d077d8e52482ff07ca4c4d34dc058409cd547ec0e91d848901281224ec9486",
+      "behavior_reason": "Reconcile indexed evidence database rows and immutable tuple artifacts in both directions."
     },
     {
       "name": "central_epoch",

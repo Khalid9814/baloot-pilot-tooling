@@ -154,7 +154,14 @@ def terminal_authority(record, pr=None):
     return _state_policy.terminal_authority(globals(), record, pr)
 
 def pr_revision(record, pr):
-    return _state_policy.pr_revision(globals(), record, pr)
+    files=dict(record['files'],**record.get('authority',{}))
+    database=files.get('evidence/index.sqlite3')
+    if database:
+        from primary_evidence_parts.evidence import project_index
+        raw=base64.b64decode(database['data'],validate=True)
+        _,digest=project_index(raw,pr,tempfile.gettempdir())
+        files['evidence/index.sqlite3']=dict(database,sha256=digest)
+    return _state_policy.pr_revision(globals(),dict(record,files=files,authority={}),pr)
 
 def escalation_revision(state,pr):
     # Escalations are central, host-local authority, never synchronized from a
@@ -278,6 +285,8 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
         if database_row is not None:
             from primary_evidence_parts.evidence import prepare_index_transfer
             database_payload,indexed_tuples,indexed_rows=prepare_index_transfer(database_row,state)
+            if not set(indexed_tuples) <= incoming['files'].keys():
+                raise ValueError('indexed evidence tuple incomplete or stale')
         for name,row in incoming['files'].items():
             indexed_tuple = name in indexed_tuples
             is_evidence_member = name.startswith('evidence/')
@@ -549,6 +558,10 @@ def exchange(local,remote,previous=None,heads=None):
     for name,row in remote['files'].items():
         if name in handled:continue
         ours=local['files'].get(name);prior=previous.get(name)
+        if name=='evidence/index.sqlite3' and ours and ours['sha256']!=row['sha256']:
+            pull[name]=row
+            push[name]=ours
+            continue
         if ours and ours['sha256']!=row['sha256']:
             if ours['sha256']==prior:pull[name]=row
             elif not two_way(name):pull[name]=row

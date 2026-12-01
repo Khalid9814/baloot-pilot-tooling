@@ -200,6 +200,94 @@ class PrimaryEvidenceTransfer(unittest.TestCase):
             local_row['sha256'],
         )
 
+    def test_exchange_installs_worker_only_indexed_evidence_with_artifacts(self):
+        self.assertTrue(sg.two_way('evidence/index.sqlite3'))
+        self.assertTrue(
+            sg.two_way('evidence/9/' + 'b' * 40 + '/worker-run/transcript.md')
+        )
+        local = self.root / 'worker'
+        remote = self.root / 'central'
+        local.mkdir()
+        remote.mkdir()
+        (local / 'evidence').mkdir()
+        (remote / 'evidence').mkdir()
+        evidence.publish(remote, 8, 'a' * 40, 'central-run', b'central')
+        evidence.publish(local, 9, 'b' * 40, 'worker-run', b'worker')
+        local_snapshot = sg.snapshot(local)
+        remote_snapshot = sg.snapshot(remote)
+
+        exchange = sg.exchange(local_snapshot, remote_snapshot)
+        tuple_name = 'evidence/9/' + 'b' * 40 + '/worker-run/transcript.md'
+        self.assertNotIn(tuple_name, exchange['pull']['deleted'])
+        self.assertIn(tuple_name, exchange['push']['files'])
+        self.assertIn('evidence/index.sqlite3', exchange['pull']['files'])
+        self.assertIn('evidence/index.sqlite3', exchange['push']['files'])
+        installed = sg.install(local, exchange['pull'], local_snapshot)
+
+        self.assertIn(tuple_name, installed['files'])
+        with sqlite3.connect(local / 'evidence' / 'index.sqlite3') as connection:
+            self.assertEqual(
+                connection.execute('SELECT pr FROM evidence ORDER BY pr').fetchall(),
+                [(8,), (9,)],
+            )
+
+    def test_exact_export_projects_index_to_requested_pr(self):
+        state = self.root / 'central'
+        state.mkdir()
+        (state / 'evidence').mkdir()
+        evidence.publish(state, 8, 'a' * 40, 'run-eight', b'eight')
+        evidence.publish(state, 9, 'b' * 40, 'run-nine', b'nine')
+        record = sg.snapshot(state)
+        requested = sg.pr_revision(record, 8)
+        with patch('code_generation.source_generation', return_value={'generation': 'g'}):
+            with patch.object(sync_result, 'authority_code', return_value='code'):
+                exported = sync_result.export_exact(state, 8, requested, 'g')
+
+        raw = base64.b64decode(
+            exported['files']['evidence/index.sqlite3']['data'],
+            validate=True,
+        )
+        rows = evidence.transferred_rows(raw, state)
+        self.assertEqual([row['pr'] for row in rows], [8])
+        self.assertTrue(all(
+            name == 'evidence/index.sqlite3' or name.startswith('evidence/8/')
+            for name in exported['files']
+        ))
+        local = self.root / 'worker'
+        local.mkdir()
+        with patch.object(sync_result, 'check_exact_code'):
+            installed = sync_result.install_exact(local, exported, 8, requested, 'g')
+        self.assertIn('evidence/index.sqlite3', installed['files'])
+        self.assertEqual(
+            [row['pr'] for row in evidence.transferred_rows(
+                base64.b64decode(
+                    installed['files']['evidence/index.sqlite3']['data'],
+                    validate=True,
+                ),
+                local,
+            )],
+            [8],
+        )
+
+    def test_install_refuses_incomplete_index_before_commit(self):
+        remote = self.root / 'remote'
+        incoming = self._published_state(remote, 'run-a', b'remote')
+        for name in list(incoming['files']):
+            if name.startswith('evidence/8/'):
+                del incoming['files'][name]
+        local = self.root / 'local'
+        local.mkdir()
+        baseline = sg.snapshot(local)
+
+        with self.assertRaises(ValueError) as error:
+            sg.install(local, incoming, baseline)
+
+        self.assertEqual(
+            str(error.exception),
+            'indexed evidence tuple incomplete or stale',
+        )
+        self.assertFalse((local / 'evidence' / 'index.sqlite3').exists())
+
     def test_snapshot_uses_sqlite_backup_during_writer(self):
         writer = sqlite3.connect(self.db)
         writer.execute('BEGIN IMMEDIATE')

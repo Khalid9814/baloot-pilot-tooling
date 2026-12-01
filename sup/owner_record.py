@@ -28,9 +28,14 @@ _REQUIRED = object()
 
 def _append_origin(pending):
     origin = pending.get('origin')
-    if origin == 'central':
+    if origin == 'central' and not pending.get('receipt_required'):
         return None
     return origin
+
+
+def _origin_allowed(origin, ledger, chain, plan):
+    from owner_worker.rollout import check_append
+    return check_append(origin, os.environ.get('OWNER_APPROVAL_STATE'), ledger, chain, plan)
 
 
 def _snapshot(path, limit, *, missing=_REQUIRED, with_size=False):
@@ -142,8 +147,6 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
     """Recover only our journaled append; never absorb unrelated unchained lines."""
     if origin not in (None, 'central', 'worker'):
         raise ValueError('invalid owner origin')
-    if origin == 'worker':
-        raise ValueError('worker origin requires a validated rollout receipt')
     safe_fields(key, question, answer, multiline=not marker)
     ledger, chain, plan = map(Path, (ledger, chain, plan))
     journal = ledger.with_name(ledger.name+'.owner-record.pending.json')
@@ -167,7 +170,11 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
                 journal_origin = pending.get('origin')
                 if journal_origin not in (None, 'central', 'worker'):
                     raise ValueError('invalid owner origin in pending journal')
-                if journal_origin == 'worker':
+                if (journal_origin is not None and pending.get('receipt_required') and
+                        not _origin_allowed(journal_origin, ledger, chain, plan)):
+                    raise ValueError('owner rollout receipt invalid')
+                if journal_origin == 'worker' and not _origin_allowed(
+                        journal_origin, ledger, chain, plan):
                     raise ValueError('worker origin requires a validated rollout receipt')
                 _finish(ledger, chain, plan, pending)
                 journal.unlink(); syncdir(journal.parent)
@@ -176,6 +183,9 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
             policy = _policy(plan, chain_text)
             expected = CHAIN.inventory(old, policy)
             head = CHAIN.verify(chain_text, expected)
+            authorized_origin = origin is not None and _origin_allowed(origin, ledger, chain, plan)
+            if origin == 'worker' and not authorized_origin:
+                raise ValueError('worker origin requires a validated rollout receipt')
             if marker.startswith('WORKER question_id='):
                 matching = [(row, json.loads(row[4])) for row in CHAIN.decode(chain_text)
                             if f' {marker} Question:' in json.loads(row[4])]
@@ -207,6 +217,8 @@ def record(ledger, chain, plan, key, question, answer, marker='', timestamp=None
                            addition=addition, line=line, stamp=stamp, head=head, block=block)
             if origin is not None:
                 pending['origin'] = origin
+            if authorized_origin:
+                pending['receipt_required'] = True
             raw_pending = json.dumps(pending, ensure_ascii=False).encode()
             if len(raw_pending) > MAX_PENDING_BYTES:
                 raise ValueError('owner record too large to journal recoverably')

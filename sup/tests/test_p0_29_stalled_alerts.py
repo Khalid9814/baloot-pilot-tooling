@@ -79,6 +79,43 @@ class StalledOperationAlerts(unittest.TestCase):
                 'phase': 'notification', 'reason_code': 'notification-pending',
             })
 
+    def test_stale_worker_recording_row_alerts_with_exact_text(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            context = make_context(Path(temporary))
+            save_owner(context, {
+                'q': row('worker-recording', phase='recording', reason='operation-recovery',
+                         status='worker-recording', age=20),
+            })
+            publish(context, True)
+            expected = 'owner operation stalled; phase=recording; reason=operation-recovery; age_minutes=20'
+            key = alert_key('worker-recording', 'recording', 'operation-recovery')
+            opened = (Path(context['S']) / 'ALERTS.open').read_text()
+            self.assertEqual(opened.strip(), f'WARN {key}: {expected}')
+
+    def test_stale_operation_rearmed_row_alerts_with_exact_text(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            context = make_context(Path(temporary))
+            save_owner(context, {
+                'q': row('rearmed', phase='completion', reason='operation-rearmed',
+                         status='answered', age=20),
+            })
+            publish(context, True)
+            expected = 'owner operation stalled; phase=completion; reason=operation-rearmed; age_minutes=20'
+            key = alert_key('rearmed', 'completion', 'operation-rearmed')
+            opened = (Path(context['S']) / 'ALERTS.open').read_text()
+            self.assertEqual(opened.strip(), f'WARN {key}: {expected}')
+
+    def test_non_utc_transition_timestamp_is_unavailable_with_exact_text(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            context = make_context(Path(temporary))
+            save_owner(context, {'q': row(last_transition_at='2026-12-01T11:30:00+03:00')})
+            publish(context, True)
+            expected = 'owner operation state unavailable; stall observation incomplete'
+            opened = (Path(context['S']) / 'ALERTS.open').read_text()
+            self.assertEqual(
+                opened.strip(), f'WARN owner-operations-unavailable: {expected}',
+            )
+
     def test_alerts_never_publish_question_or_secret_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:
             context = make_context(Path(temporary))

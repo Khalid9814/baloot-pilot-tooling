@@ -1,6 +1,12 @@
 def two_way(_module_context, /, name):
     return bool(
-        _module_context['re'].match('(evidence|last-block|fixcount)-', name)
+        name == 'evidence/index.sqlite3'
+        or _module_context['re'].fullmatch(
+            'evidence/[1-9][0-9]*/[0-9a-f]{40}/'
+            '[A-Za-z0-9][A-Za-z0-9._:-]{0,127}/(?:transcript[.]md|identity[.]json)',
+            name,
+        )
+        or _module_context['re'].match('(evidence|last-block|fixcount)-', name)
         or _module_context['re'].fullmatch('repair-notes-[0-9]+\\.md', name)
     )
 
@@ -34,6 +40,8 @@ def central_replica(_module_context, /, name):
 
 def selected(_module_context, /, name):
     p = _module_context['Path'](name)
+    if p.as_posix().startswith('evidence/index.sqlite3-'):
+        return False
     return (
         bool(p.parts)
         and not p.is_absolute()
@@ -151,6 +159,15 @@ def revision(_module_context, /, files):
 
 def authoritative(_module_context, /, name, pr):
     return (
+        name == 'evidence/index.sqlite3'
+        or bool(
+            _module_context['re'].fullmatch(
+                'evidence/' + _module_context['re'].escape(str(pr))
+                + '/[0-9a-f]{40}/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}/(?:transcript[.]md|identity[.]json)',
+                name,
+            )
+        )
+        or
         bool(
             _module_context['re'].fullmatch(
                 'counter-projections/'
@@ -232,3 +249,34 @@ def pr_revision(_module_context, /, record, pr):
             or (name in terminal and name.startswith('task-terminal/'))
         }
     )
+
+
+class IndexTransfer:
+    @staticmethod
+    def tuple_names(context, record):
+        row = record.get('files', {}).get('evidence/index.sqlite3')
+        if row is None:
+            return set()
+        from primary_evidence_parts.evidence import prepare_index_transfer
+        return set(prepare_index_transfer(row, context['tempfile'].gettempdir())[1])
+
+    @staticmethod
+    def complete_manifest(context, manifest, source, peer):
+        row = manifest.get('evidence/index.sqlite3')
+        if (row is None or
+                peer.get('files', {}).get('evidence/index.sqlite3', {}).get('sha256') == row['sha256']):
+            return
+        from primary_evidence_parts.evidence import prepare_index_transfer
+        _, tuples, _ = prepare_index_transfer(row, context['tempfile'].gettempdir())
+        for name, digest in tuples.items():
+            if source['files'].get(name, {}).get('sha256') != digest:
+                raise ValueError('indexed evidence tuple incomplete or stale')
+            manifest[name] = source['files'][name]
+
+    @staticmethod
+    def reconcile_install(context, current, incoming, deferred):
+        helpers = context['_state_policy'].IndexTransfer
+        names = helpers.tuple_names(context, current) | helpers.tuple_names(context, incoming)
+        group = names | {'evidence/index.sqlite3'}
+        deferred.update(group if group.intersection(deferred) else ())
+        return names

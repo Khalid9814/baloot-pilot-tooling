@@ -1,7 +1,7 @@
 {
   "parent_commit": "86dbcc9e86c7df822681112b5a7a3cd8c6263c40",
   "parent_sha256": "3a8a17a1e8c4b0106aba7abddee3d13468ced7df98afb905c48665000f0d503d",
-  "entry_sha256": "2a18cc53a9afec2e2803fa03830a6a87c02504164e1b41cd0b7a3af70218d629",
+  "entry_sha256": "7e401087135f0c1fea5d40cf681af10a476ce8f9895e29140543c0a1e0949dee",
   "functions": [
     {
       "name": "two_way",
@@ -9,7 +9,9 @@
       "original_sha256": "ceafd03c8072febea0edd32b81e1e4316ce8b5b8f4b4a13a87a848b1ed465b29",
       "header": "def two_way(name):\n",
       "body_sha256": "47f39e95fc231c663de31a904f43b1d2296d2ed6ab5c4acc7ffc9111e5b1df28",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "35d077d8e52482ff07ca4c4d34dc058409cd547ec0e91d848901281224ec9486",
+      "behavior_reason": "Reconcile indexed evidence database rows and immutable tuple artifacts in both directions."
     },
     {
       "name": "central_epoch",
@@ -33,7 +35,9 @@
       "original_sha256": "34a6ae2c85d073b2866b4ee81e28b0a45059364a0f53f919bcf33a7241cc0577",
       "header": "def selected(name):\n",
       "body_sha256": "a4d46149ccc0769795b5e482edb69c159f327f6b6413c222a361dd939877bfc2",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='name')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "ab0cdff273271cfa575768e66b35b54b7e59b21551b0f00b19f45826660aa040",
+      "behavior_reason": "Add primary evidence database and PR-scoped tuple authority for state transfer."
     },
     {
       "name": "sha",
@@ -81,7 +85,9 @@
       "original_sha256": "186f321071a76ccae5a6e259fcd901e095619db3f0300c2de4aef3f0492c41ab",
       "header": "def authoritative(name,pr):\n",
       "body_sha256": "ecb2fbc40fc2bd1bacb961bfd047b28b7cc9e3cc4b75023996f259de5a9a0558",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='name'), arg(arg='pr')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='name'), arg(arg='pr')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "9464fd4144bb448754ad0df5becaa89355d6b81ce180e714f73418db34422040",
+      "behavior_reason": "Add primary evidence database and PR-scoped tuple authority for state transfer."
     },
     {
       "name": "terminal_authority",

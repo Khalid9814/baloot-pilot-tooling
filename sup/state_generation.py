@@ -98,17 +98,28 @@ def revision(files):
 def authoritative(name, pr):
     return _state_policy.authoritative(globals(), name, pr)
 
-def snapshot(state,host=None):
+def snapshot(state,host=None,*,claim_locked=False):
     state=state_root(state)
     journal=checked_member(state,state/'.state-install.json','state install journal')
     if journal.exists() or journal.is_symlink():
         raise ValueError('state installation pending recovery')
     files={}
+    tuple_hashes={}
+    db_path=state/'evidence'/'index.sqlite3'
+    evidence_rows=[]
+    if db_path.exists():
+        from primary_evidence_parts.evidence import snapshot_transfer,validate_tuple_member
+        raw,evidence_rows,digest,tuple_hashes,tuple_rows=snapshot_transfer(state,claim_locked)
+        files['evidence/index.sqlite3']=dict(data=base64.b64encode(raw).decode(),sha256=digest)
     for parent,dirs,names in os.walk(state,followlinks=False):
         dirs[:]=[n for n in dirs if selected((Path(parent)/n).relative_to(state)) and not (Path(parent)/n).is_symlink()]
         for filename in names:
             path=Path(parent)/filename;name=path.relative_to(state).as_posix()
-            if not selected(name):continue
+            if (not selected(name) or name == 'evidence/index.sqlite3'
+                    or name.startswith('evidence/index.sqlite3-')):
+                continue
+            if name.startswith('evidence/') and name not in tuple_hashes:
+                continue
             try:
                 before=path.lstat()
                 if not stat.S_ISREG(before.st_mode):continue
@@ -116,6 +127,12 @@ def snapshot(state,host=None):
             except FileNotFoundError as exc:raise ValueError('source state disappeared during snapshot: '+name) from exc
             if (before.st_ino,before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns):raise ValueError('source state changed during snapshot: '+name)
             files[name]=dict(data=base64.b64encode(raw).decode(),sha256=sha(raw))
+            if name in tuple_hashes and files[name]['sha256']!=tuple_hashes[name]:
+                raise ValueError('indexed evidence tuple incomplete or stale')
+            if name in tuple_hashes:
+                validate_tuple_member(name,raw,tuple_rows[name])
+    if not set(tuple_hashes) <= files.keys():
+        raise ValueError('indexed evidence tuple incomplete or stale')
     # Some source decisions deliberately do not travel in
     # the general state exchange. Include them in revision metadata, without
     # changing the transfer inventory or importing another host's escalation.
@@ -137,7 +154,14 @@ def terminal_authority(record, pr=None):
     return _state_policy.terminal_authority(globals(), record, pr)
 
 def pr_revision(record, pr):
-    return _state_policy.pr_revision(globals(), record, pr)
+    files=dict(record['files'],**record.get('authority',{}))
+    database=files.get('evidence/index.sqlite3')
+    if database:
+        from primary_evidence_parts.evidence import project_index
+        raw=base64.b64decode(database['data'],validate=True)
+        _,digest=project_index(raw,pr,tempfile.gettempdir())
+        files['evidence/index.sqlite3']=dict(database,sha256=digest)
+    return _state_policy.pr_revision(globals(),dict(record,files=files,authority={}),pr)
 
 def escalation_revision(state,pr):
     # Escalations are central, host-local authority, never synchronized from a
@@ -196,7 +220,14 @@ def preserve_versions(state,folder,versions,allowed,packed=False):
         for version,files in versions.items():
             if version not in ('local','remote') or any(n not in allowed for n in files):raise ValueError('invalid conflict inventory')
             for name,row in files.items():
-                if sha(base64.b64decode(row['data'],validate=True))!=row['sha256']:raise ValueError('conflict backup hash differs: '+name)
+                raw=base64.b64decode(row['data'],validate=True)
+                if name=='evidence/index.sqlite3':
+                    from primary_evidence_parts.evidence import member_digest
+                    digest=member_digest(name,raw,state)
+                else:
+                    digest=sha(raw)
+                if digest != row['sha256']:
+                    raise ValueError('conflict backup hash differs: ' + name)
         value=dict(version=1,versions=versions)
         path=checked_member(state,state/'.state-conflicts'/folder/(sha(json.dumps(value,sort_keys=True).encode())+'.json'),'conflict backup')
         from pr_lifecycle import save
@@ -213,7 +244,13 @@ def preserve_versions(state,folder,versions,allowed,packed=False):
         backup=state/'.state-conflicts'/folder/revision(files)/version
         for name,row in files.items():
             raw=base64.b64decode(row['data'],validate=True)
-            if sha(raw)!=row['sha256']:raise ValueError('conflict backup hash differs: '+name)
+            if name=='evidence/index.sqlite3':
+                from primary_evidence_parts.evidence import member_digest
+                digest=member_digest(name,raw,state)
+            else:
+                digest=sha(raw)
+            if digest != row['sha256']:
+                raise ValueError('conflict backup hash differs: ' + name)
             path=checked_member(state,backup/name,'conflict backup')
             path.parent.mkdir(parents=True,exist_ok=True)
             if path.exists() and path.read_bytes()!=raw:raise ValueError('conflict backup differs')
@@ -241,10 +278,33 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
     # Revision can be recomputed by a caller staging a new snapshot; bytes and
     # individual hashes are always verified, independent of metadata clocks.
     try:
+        database_payload=None
+        database_row=incoming['files'].get('evidence/index.sqlite3')
+        indexed_tuples={}
+        indexed_rows={}
+        if database_row is not None:
+            from primary_evidence_parts.evidence import prepare_index_transfer
+            database_payload,indexed_tuples,indexed_rows=prepare_index_transfer(database_row,state)
+            if not set(indexed_tuples) <= incoming['files'].keys():
+                raise ValueError('indexed evidence tuple incomplete or stale')
         for name,row in incoming['files'].items():
-            if not allowed(name):raise ValueError('unsafe state member: '+name)
+            indexed_tuple = name in indexed_tuples
+            is_evidence_member = name.startswith('evidence/')
+            is_database = name == 'evidence/index.sqlite3'
+            if not allowed(name) or (is_evidence_member and not is_database and not indexed_tuple):
+                raise ValueError('unsafe state member: '+name)
             raw=base64.b64decode(row['data'],validate=True)
-            if sha(raw)!=row['sha256']:raise ValueError('state content hash differs: '+name)
+            if name=='evidence/index.sqlite3':
+                checked_member(state,state/name,'state destination')
+                staged.append((name,None,state/name))
+                continue
+            if sha(raw) != row['sha256']:
+                raise ValueError('state content hash differs: ' + name)
+            if indexed_tuple and row['sha256'] != indexed_tuples[name]:
+                raise ValueError('state content hash differs: ' + name)
+            if indexed_tuple:
+                from primary_evidence_parts.evidence import validate_tuple_member
+                validate_tuple_member(name,raw,indexed_rows[name])
             path=state/name
             checked_member(state,path,'state destination')
             # Revalidate these too under the mutex, but do not fsync/replace
@@ -264,7 +324,10 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             fcntl.flock(lock,fcntl.LOCK_EX)
             from pr_lifecycle import recover_install_set
             recover_install_set(state)
-            current=snapshot(state,baseline.get('host'));deferred=set();resolved=set();conflict_expected={}
+            current = snapshot(state, baseline.get('host'), claim_locked=True)
+            deferred = set()
+            resolved = set()
+            conflict_expected = {}
             from repair_projection import preflight,installed,quarantinable,authority as counter_authority
             preflight(state,incoming,current,worker_output=worker_output)
             previous=transfer_receipt(state)
@@ -339,6 +402,9 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
                 row=current['files'].get(name)
                 if two_way(name) and row and row['sha256']!=previous.get('received_hashes',{}).get(name):
                     preserve_versions(state,'deleted-'+sha(name.encode()),dict(local={name:row},remote={}),[name])
+            retained_tuples = _state_policy.IndexTransfer.reconcile_install(
+                globals(), current, incoming, deferred,
+            )
             # Retain every losing central replica before any replacement/unlink.
             # Backup/alert failures and destination races still fail closed.
             replicas=[(name,incoming['files'][name]) for name,_,_ in staged if name not in deferred and (central_replica(name) or counter_authority(incoming,name))]
@@ -356,21 +422,31 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
                 label=', '.join(names) if len(names)<=16 else str(len(names))+' central replica records'
                 print('STATE-AUTHORITY resolved: '+label+'; '+alert['reason']+'; '+alert['backup'],file=sys.stderr)
             install_members={}
+            if database_payload is not None and 'evidence/index.sqlite3' not in deferred:
+                from primary_evidence_parts.evidence import merged_index_payload
+                local_db=state/'evidence'/'index.sqlite3'
+                install_members['evidence/index.sqlite3']=merged_index_payload(
+                    local_db,database_payload,state)
             for name,tmp,path in staged:
                 if name not in deferred and tmp is not None:install_members[name]=tmp.read_bytes()
             for name in incoming.get('deleted',[]):
-                if name not in deferred:install_members[name]=None
+                if name not in deferred and name not in retained_tuples:
+                    install_members[name]=None
             if install_members:
                 from pr_lifecycle import install_set
                 install_set(state,install_members)
             installed(state,incoming,deferred)
-            changed=any(tmp is not None and name not in deferred for name,tmp,_ in staged) or any(name not in deferred for name in incoming.get('deleted',[]))
-            result=snapshot(state) if changed else current
+            changed = database_payload is not None and 'evidence/index.sqlite3' not in deferred
+            changed = changed or any(
+                tmp is not None and name not in deferred for name, tmp, _ in staged
+            )
+            changed = changed or any(name not in deferred for name in incoming.get('deleted', []))
+            result=snapshot(state,claim_locked=True) if changed else current
             observed=dict(result['files'],**result.get('authority',{}))
             # For an unresolved conflict this is the observed central version,
             # not a chosen winner. Its names remain deferred on BOTH receivers.
             expected=dict(conflict_expected,**{n:r['sha256'] for n,r in incoming['files'].items()})
-            expected.update({n:None for n in incoming.get('deleted',[])})
+            expected.update({n:None for n in incoming.get('deleted',[]) if n not in retained_tuples})
             # Equality is a peer observation, rechecked against our baseline and
             # current bytes. A stale observation cannot resolve an alert.
             for name,digest in incoming.get('equal_hashes',{}).items():
@@ -389,7 +465,11 @@ def install(state,incoming,baseline,exact_pr=None,*,worker_output=None):
             received.update({n:expected[n] for n in acknowledged})
             receipt=dict(version=1,attempt=uuid.uuid4().hex,revision=revision(incoming['files']),installed_revision=result['revision'],
                          received_hashes=received,deferred=sorted(pending),
-                         pending_deletions=sorted((set(previous.get('pending_deletions',[]))|set(incoming.get('deleted',[])))-acknowledged),
+                         pending_deletions=sorted(
+                             (set(previous.get('pending_deletions', []))
+                              | set(incoming.get('deleted', [])))
+                             - acknowledged - retained_tuples
+                         ),
                          expected_hashes=expected,installed_hashes=dict({n:r['sha256'] for n,r in observed.items()},
                              **{n:observed.get(n,{}).get('sha256') for n in expected}))
             if exact_pr is not None and previous.get('peer'):
@@ -411,14 +491,14 @@ def main():
             fcntl.flock(lock,fcntl.LOCK_EX)
             from pr_lifecycle import recover_install_set
             recover_install_set(state)
-            print(json.dumps(snapshot(state,rest[0] if rest else None)))
+            print(json.dumps(snapshot(state,rest[0] if rest else None,claim_locked=True)))
     elif op=='baseline':
         state=state_root(state)
         with (state/'.claimlock.mutex').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             from pr_lifecycle import recover_install_set
             recover_install_set(state)
-            Path(rest[0]).write_text(json.dumps(snapshot(state,rest[1] if len(rest)>1 else None)))
+            Path(rest[0]).write_text(json.dumps(snapshot(state,rest[1] if len(rest)>1 else None,claim_locked=True)))
     elif op=='install':print(json.dumps(install(state,json.load(sys.stdin),json.loads(Path(rest[0]).read_text()))))
     elif op=='exchange':
         state=state_root(state)
@@ -434,7 +514,7 @@ def main():
             # replica; never bootstrap it as a new worker-only publication.
             retained=set(history.get('pending_deletions',[]))|set(history.get('deferred',[]))
             previous=dict(previous,**{n:previous.get(n) for n in retained})
-            local=snapshot(state,rest[0] if rest else None)
+            local=snapshot(state,rest[0] if rest else None,claim_locked=True)
         print(json.dumps(exchange(local,remote,previous,current_heads(local,remote))))
     elif op=='receive':
         value=json.load(sys.stdin);print(json.dumps(install(state,value['incoming'],value['baseline'],worker_output=True)))
@@ -450,7 +530,12 @@ def exchange(local,remote,previous=None,heads=None):
     # the first pull after migrating from tar (no received_hashes exists yet).
     # Only worker evidence/counters need two-way conflict detection.
     previous=previous or {};pull={};push={};deleted=[];conflicts={};records={};handled=set()
-    equal={n:r['sha256'] for n,r in local['files'].items() if r==remote['files'].get(n)}
+    equal = {
+        name: row['sha256'] for name, row in local['files'].items()
+        if row == remote['files'].get(name) or (
+            name == 'evidence/index.sqlite3'
+            and row['sha256'] == remote['files'].get(name, {}).get('sha256'))
+    }
     equal.update({n:None for n in previous if selected(n) and n not in local['files'] and n not in remote['files']})
     for pr in {evidence_pr(n) for n in local['files']|remote['files']}-{None}:
         names=evidence_names(pr)
@@ -481,6 +566,10 @@ def exchange(local,remote,previous=None,heads=None):
     for name,row in remote['files'].items():
         if name in handled:continue
         ours=local['files'].get(name);prior=previous.get(name)
+        if name=='evidence/index.sqlite3' and ours and ours['sha256']!=row['sha256']:
+            pull[name]=row
+            push[name]=ours
+            continue
         if ours and ours['sha256']!=row['sha256']:
             if ours['sha256']==prior:pull[name]=row
             elif not two_way(name):pull[name]=row
@@ -492,6 +581,8 @@ def exchange(local,remote,previous=None,heads=None):
         if name not in remote['files'] and (not two_way(name) or name in previous):
             deleted.append(name);continue
         if name not in remote['files'] and two_way(name):push[name]=row
+    _state_policy.IndexTransfer.complete_manifest(globals(), pull, remote, local)
+    _state_policy.IndexTransfer.complete_manifest(globals(), push, local, remote)
     return dict(pull=dict(version=1,files=pull,deleted=deleted,revision=revision(pull),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal,counter_projections=projections),push=dict(version=1,files=push,revision=revision(push),evidence_conflicts=conflicts,record_conflicts=records,equal_hashes=equal))
 
 if __name__=='__main__':main()

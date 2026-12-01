@@ -7,7 +7,7 @@ if __name__ == '__main__':
         _ap3_sys.path.insert(0, str(_AP3Path(__file__).resolve().parent))
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
-import base64,errno,fcntl,hashlib,json,math,os,re,stat,sys,time,uuid
+import base64,errno,fcntl,hashlib,json,math,os,re,stat,sys,tempfile,time,uuid
 from pathlib import Path
 from pr_lifecycle import save
 
@@ -394,7 +394,17 @@ def record_peer(state,path):
 def authority_files(record,pr):
     from state_generation import authoritative,terminal_authority
     scoped=terminal_authority(record,pr)
-    return {n:r for n,r in dict(record['files'],**record.get('authority',{})).items() if authoritative(n,pr) or n in scoped}
+    files={n:r for n,r in dict(record['files'],**record.get('authority',{})).items()
+           if authoritative(n,pr) or n in scoped}
+    database=files.get('evidence/index.sqlite3')
+    if database and 'data' in database:
+        from primary_evidence_parts.evidence import project_index
+        raw=base64.b64decode(database['data'],validate=True)
+        projected,digest=project_index(raw,pr,tempfile.gettempdir())
+        files['evidence/index.sqlite3']=dict(
+            database,data=base64.b64encode(projected).decode(),sha256=digest,
+        )
+    return files
 
 def authority_code(captured_payload=None):
     import state_generation
@@ -442,15 +452,24 @@ def export_exact(state,pr,requested_revision,generation,*,captured_payload=None)
     if current!=generation:raise ValueError('central code generation mismatch: requested='+generation+' central='+current)
     with (Path(state)/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        record=snapshot(state);actual=pr_revision(record,pr)
+        record = snapshot(state, claim_locked=True)
+        actual = pr_revision(record, pr)
         if actual!=requested_revision:raise ValueError('central PR revision mismatch: requested='+requested_revision+' central='+actual)
         files=authority_files(record,pr)
         for name,row in files.items():
             if 'data' not in row:
+                if name == 'evidence/index.sqlite3':
+                    captured=record['files'][name]
+                    if captured['sha256'] != row['sha256']:
+                        raise ValueError('central authority changed: ' + name)
+                    row['data']=captured['data']
+                    continue
                 path=Path(state)/name
                 if path.is_symlink():raise ValueError('symlink authority: '+name)
                 raw=path.read_bytes()
-                if hashlib.sha256(raw).hexdigest()!=row['sha256']:raise ValueError('central authority changed: '+name)
+                digest = hashlib.sha256(raw).hexdigest()
+                if digest != row['sha256']:
+                    raise ValueError('central authority changed: ' + name)
                 row['data']=base64.b64encode(raw).decode()
         return dict(version=1,files=files,revision=revision(files),pr=str(pr),requested_revision=requested_revision,
                     code_generation=generation,authority_code=authority_code(captured_payload))
@@ -478,7 +497,8 @@ def publish(state,*args,**kwargs):
 def _publish_locked(state,status,generation,reason='',pr=None,requested_revision=None,requested_generation=None,manifest_path=None):
     from state_generation import snapshot,pr_revision
     if status!='ok':reason=reason.strip() or 'sync failed without a phase diagnostic'
-    try:record=snapshot(state)
+    try:
+        record = snapshot(state, claim_locked=True)
     except (OSError,ValueError,TypeError,KeyError) as exc:
         if status=='ok':raise
         # A failed state read must not prevent recording the original failure.

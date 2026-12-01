@@ -212,6 +212,10 @@ class ApplicationMethods:
             fields = dict(pr=int(args[2]), exit_code=result.returncode, stderr=result.stderr)
             if len(args) >= 8:
                 fields.update(grant=args[4], epoch=args[5], handled=args[6])
+            operation_id = getattr(self.operation, 'audit_operation_id', None)
+            if operation_id is not None:
+                phase = {0: 'unhold', 3: 'deferred'}.get(result.returncode, 'refused')
+                fields.update(operation_id=operation_id, phase=phase)
             self.audit('unhold-result', **fields)
         if result.returncode:
             if unhold:
@@ -334,6 +338,11 @@ class ApplicationMethods:
             if generation not in generations: generations.append(generation)
             q['release_generation'] = generation
             expected['release_generation'] = generation
+            identity = dict(binding, operation=operation, handled=handled.name,
+                            pr=pr, repo=self._owner_api.REPO,
+                            update_id=q['pending']['update_id'])
+            operation_id = self._owner_api.hashlib.sha256(
+                self._owner_api.json.dumps(identity, sort_keys=True).encode()).hexdigest()
             # Pending custody comes first: even a crash before the outbox save
             # leaves proof that this operation has not attempted a label edit.
             journal = dict(expected, phase='prepared')
@@ -342,11 +351,14 @@ class ApplicationMethods:
                      release_attempts=q.get('release_attempts', 0)+1)
             self.save(data)
             self.audit('release-attempt', line=q['receipt']['line'], update_id=q['pending']['update_id'],
-                       generation=generation, attempt=q['release_attempts'])
+                       generation=generation, attempt=q['release_attempts'],
+                       operation_id=operation_id, phase='attempt')
         # The original escalation remains open. Only unhold's final locks can
         # cross the mutation boundary and mark the operation verified.
         previous_generation = getattr(self.operation, 'release_generation', None)
+        previous_operation_id = getattr(self.operation, 'audit_operation_id', None)
         self.operation.release_generation = q['release_generation']
+        self.operation.audit_operation_id = operation_id
         try:
             self.unhold(pr, dict(binding, handled=handled.name))
         except self._owner_api.ReleaseDeferred:
@@ -368,6 +380,11 @@ class ApplicationMethods:
                 except AttributeError: pass
             else:
                 self.operation.release_generation = previous_generation
+            if previous_operation_id is None:
+                try: del self.operation.audit_operation_id
+                except AttributeError: pass
+            else:
+                self.operation.audit_operation_id = previous_operation_id
         with self._owner_api.locked(self.state/'.claimlock.mutex'):
             journal = release_record(self.state, pr)
             if not journal or any(journal.get(k) != v for k, v in expected.items()):
@@ -377,4 +394,5 @@ class ApplicationMethods:
                 journal['phase'] = 'verified'; save_release(self.state, pr, journal)
                 finish_release_locked(self.state, pr, journal)
         q['application'] = 'applied'; self.save(data)
-        self.audit(operation+'-applied', pr=pr, line=q['receipt']['line'])
+        self.audit(operation+'-applied', pr=pr, line=q['receipt']['line'],
+                   operation_id=operation_id, phase='completion')

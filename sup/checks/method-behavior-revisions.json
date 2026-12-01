@@ -208,8 +208,8 @@
     "module": "sup/owner_telegram_parts/application.py",
     "name": "release",
     "original_sha256": "f44db3fca74a0abe2ea1649c3734fb48b1789c7c6377d3beb9b3d7b9380e5fcf",
-    "adapted_sha256": "fd2a2453b8e3dd053f408de296e11f534bb9219c5ca72d1bdbe4bd92f7704155",
-    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+    "adapted_sha256": "f216bf5cdd86d9c3151d632967550e3f03227cbf516fc4f8d9e2a935c08f9658",
+    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation. B15-13: correlate release audit rows with a stable operation identity and explicit phase."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -418,8 +418,8 @@
     "module": "sup/owner_telegram_parts/application.py",
     "name": "command",
     "original_sha256": "ed16554943fd003ff43b725918b32617bde31f327b042bc633923a9f838c9a29",
-    "adapted_sha256": "e9852d09303a1d04a1dc52396b51359cfab43c398d575addab51b180126dc1f8",
-    "reason": "Issue #172: bound unhold-result audit rows retain grant, epoch, and handled identity from argv."
+    "adapted_sha256": "d9b7ea65f777113ccc52e29876f2c72eb3938a13294c6438b6b82ea100a567ca",
+    "reason": "Issue #172: bound unhold-result audit rows retain grant, epoch, and handled identity from argv. B15-13: correlate release audit rows with a stable operation identity and explicit phase."
   },
   {
     "entry": "sup/owner_telegram.py",

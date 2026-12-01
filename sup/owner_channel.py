@@ -49,20 +49,29 @@ def _row_origin(row):
     return row[5]
 
 
+_AUTHORITY_ANSWERS = {'a': 'اعتمد', 'r': 'لا'}
+_CALLBACK_ANSWER_REGISTRY = (
+    (re.compile(r'Choose packet for [A-Za-z0-9][A-Za-z0-9._-]*: A \(Codex\) or B \(Claude\)\?'),
+     {'A': 'A', 'B': 'B'}),
+    (re.compile(r'توافق على تعديل \.github في #[1-9][0-9]* head=[0-9a-f]{12} diff=[0-9a-f]{12}؟'),
+     _AUTHORITY_ANSWERS),
+    (re.compile(r'Squash published history for [A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]* '
+                r'#[1-9][0-9]* head=[0-9a-f]{40}\?'), _AUTHORITY_ANSWERS),
+    (re.compile(r'Approve .+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'Authorize .+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'Add to EXPECTED_FILES for .+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'Continue repairs for .+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'Merge #.+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'تدمج #.+[?؟]'), _AUTHORITY_ANSWERS),
+    (re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]* (?:approve|authorize action)\?'), _AUTHORITY_ANSWERS),
+    (re.compile(r'.*؟ \(نعم / لا\)', re.DOTALL), _AUTHORITY_ANSWERS),
+)
+
+
 def callback_answers(question):
-    if re.fullmatch(r'Choose packet for [A-Za-z0-9][A-Za-z0-9._-]*: A \(Codex\) or B \(Claude\)\?', question):
-        return {'A': 'A', 'B': 'B'}
-    # Authority prompts are button questions only when their complete canonical
-    # identity is present. Their consumers still independently verify authority.
-    if re.fullmatch(r'توافق على تعديل \.github في #[1-9][0-9]* head=[0-9a-f]{12} diff=[0-9a-f]{12}؟', question):
-        return {'a': 'اعتمد', 'r': 'لا'}
-    if re.fullmatch(r'Squash published history for [A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]* #[1-9][0-9]* head=[0-9a-f]{40}\?', question):
-        return {'a': 'اعتمد', 'r': 'لا'}
-    # Closed answer forms come from the question, never its routing key.
-    if (re.fullmatch(r'(?:Approve |Authorize |Add to EXPECTED_FILES for |Continue repairs for |Merge #|تدمج #).+[?؟]', question) or
-        re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]* (?:approve|authorize action)\?', question) or
-        question.endswith('؟ (نعم / لا)')):
-        return {'a': 'اعتمد', 'r': 'لا'}
+    for pattern, answers in _CALLBACK_ANSWER_REGISTRY:
+        if pattern.fullmatch(question):
+            return dict(answers)
     return {}
 
 

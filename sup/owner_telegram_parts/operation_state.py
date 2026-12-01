@@ -3,6 +3,29 @@ from datetime import datetime
 
 MANAGED = {'sending', 'sent', 'uncertain', 'recording', 'worker-recording', 'answered'}
 PHASES = {'delivery', 'recording', 'completion', 'notification', 'complete'}
+OPERATION_SECTIONS = {'questions', 'continue_backfills', 'scope_backfills'}
+
+
+def failure_fields(bridge, key):
+    """Return safe operation identity fields for a failed worker audit."""
+    if (not isinstance(key, tuple) or len(key) != 2 or not isinstance(key[0], str)
+            or key[0] not in OPERATION_SECTIONS):
+        return {}
+    phase = 'unknown'
+    try:
+        state = bridge.load()
+        rows = state.get(key[0]) if isinstance(state, dict) else None
+        row = rows.get(key[1]) if isinstance(rows, dict) else None
+        candidate = row.get('phase') if isinstance(row, dict) else None
+        if isinstance(candidate, str) and candidate in PHASES:
+            phase = candidate
+    except (OSError, ValueError):
+        pass
+    return {
+        'operation_section': key[0],
+        'operation_key': key[1],
+        'operation_phase': phase,
+    }
 
 
 def derive_operation(row, prior, timestamp, now_epoch, flags):

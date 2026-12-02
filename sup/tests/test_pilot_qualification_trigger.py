@@ -31,6 +31,97 @@ PUBLISH_IF = (
     "&& github.ref == 'refs/heads/main' }}"
 )
 
+TRUSTED_BASE_EXPR = (
+    "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}"
+)
+QUAL_ENV = {'PYTHONDONTWRITEBYTECODE': '1', 'TRUSTED_PR_BASE': TRUSTED_BASE_EXPR, 'CANDIDATE_SHA': HEAD_EXPR}
+USES = [
+    'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803',
+    'actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1',
+    'actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f',
+    'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510',
+]
+CHECKOUT_WITH = {'ref': HEAD_EXPR, 'fetch-depth': 0, 'persist-credentials': False}
+IDENTITY_LINES = [
+    'set -euo pipefail',
+    'mkdir -p "$RUNNER_TEMP/pilot-logs"',
+    '[[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]',
+    '[[ "$TRUSTED_PR_BASE" =~ ^[0-9a-f]{40}$ ]]',
+    'actual_sha=$(git rev-parse --verify HEAD^{commit})',
+    'test "$actual_sha" = "$CANDIDATE_SHA"',
+    'git cat-file -e "$TRUSTED_PR_BASE^{commit}"',
+]
+IDENTITY_JQ = [
+    'jq -n \\',
+    '--arg candidate_sha "$CANDIDATE_SHA" \\',
+    '--arg checkout_sha "$actual_sha" \\',
+    '--arg trusted_base "$TRUSTED_PR_BASE" \\',
+    '--arg event "$GITHUB_EVENT_NAME" \\',
+    '--arg event_sha "$GITHUB_SHA" \\',
+    '--arg run_id "$GITHUB_RUN_ID" \\',
+    '--arg run_attempt "$GITHUB_RUN_ATTEMPT" \\',
+    "'{candidate_sha: $candidate_sha, checkout_sha: $checkout_sha,",
+    'trusted_base: $trusted_base, event: $event, event_sha: $event_sha,',
+    "run_id: $run_id, run_attempt: $run_attempt}' \\",
+    '> "$RUNNER_TEMP/pilot-logs/qualification-identity.json"',
+    'cat "$RUNNER_TEMP/pilot-logs/qualification-identity.json"',
+]
+SETUP_ENV = {'AGENT_TOOLSDIRECTORY': '/usr/local/lib/pilot-python'}
+UPLOAD_WITH = {
+    'name': 'pilot-qualification-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}',
+    'path': '${{ runner.temp }}/pilot-logs',
+    'if-no-files-found': 'error',
+    'retention-days': 14,
+}
+E2E_IF = "${{ matrix.shard == 1 && !cancelled() && steps.provision.outcome == 'success' }}"
+PROVISION_LINES = [
+    'set -euo pipefail',
+    'export PATH=/usr/bin:/bin:/usr/sbin:/sbin',
+    'mkdir -p "$RUNNER_TEMP/pilot-logs"',
+    '[[ "$TRUSTED_PR_BASE" =~ ^[0-9a-f]{40}$ ]]',
+    'git cat-file -e "$TRUSTED_PR_BASE^{commit}"',
+    'export PILOT_SIZE_GIT_ROOT="$GITHUB_WORKSPACE"',
+    'bash sup/ci/provision.sh --install "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pilot-qualification" \\',
+    '2>&1 | tee "$RUNNER_TEMP/pilot-logs/provision.log"',
+]
+SELFTEST_LINES = [
+    'set -euo pipefail',
+    'source "$RUNNER_TEMP/pilot-qualification/env.sh"',
+    'export PILOT_SIZE_GIT_ROOT="$GITHUB_WORKSPACE"',
+    'export PILOT_TEST_LOG_DIR="$RUNNER_TEMP/pilot-logs/selftest"',
+    'timeout --signal=TERM --kill-after=15s 45m bash "$PILOT_TREE/sup/selftest.sh" '
+    '2>&1 | tee "$RUNNER_TEMP/pilot-logs/selftest.log"',
+]
+E2E_LINES = [
+    'set -euo pipefail',
+    'source "$RUNNER_TEMP/pilot-qualification/env.sh"',
+    'export PILOT_SIZE_GIT_ROOT="$GITHUB_WORKSPACE"',
+    'export PILOT_TEST_LOG_DIR="$RUNNER_TEMP/pilot-logs/e2e"',
+    'bash "$PILOT_TREE/sup/tests/e2e/run.sh" "$PILOT_TREE" \\',
+    '2>&1 | tee "$RUNNER_TEMP/pilot-logs/e2e.log"',
+]
+AGG_LINES = ['set -euo pipefail', 'test "$QUALIFICATION_RESULT" = success']
+TOKEN_WITH = {
+    'client-id': '${{ vars.PILOT_GATE_CLIENT_ID }}',
+    'private-key': '${{ secrets.PILOT_GATE_PRIVATE_KEY }}',
+    'permission-statuses': 'write',
+}
+PUB_ENV = {
+    'GH_TOKEN': '${{ steps.gate-token.outputs.token }}',
+    'RESULT': '${{ needs.qualification.result }}',
+    'CANDIDATE_SHA': '${{ github.event.pull_request.head.sha }}',
+}
+PUB_LINES = [
+    'set -euo pipefail',
+    '[[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]',
+    'state=failure; description="hosted qualification $RESULT"',
+    'if [ "$RESULT" = success ]; then state=success; '
+    "description='hosted full qualification passed (selftest + E2E)'; fi",
+    'gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$CANDIDATE_SHA" -f state="$state" -f context=pilot-gate \\',
+    '-f description="$description" \\',
+    '-f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null',
+]
+
 
 def flat(value):
     return ' '.join(str(value).split())
@@ -83,9 +174,167 @@ def violations(text):
         found.append('publish-environment')
     if flat(pub['if']) != PUBLISH_IF:
         found.append('publish-condition')
+    found.extend(step_violations(qual, agg, pub))
     if 'pull_request:' in text.replace('pull_request_target:', ''):
         found.append('untrusted-pull-request-event')
     return found
+
+
+def script_lines(step):
+    return [line.strip() for line in step.get('run', '').splitlines() if line.strip()]
+
+
+def named(job):
+    return {step.get('name'): step for step in job['steps']}
+
+
+def step_violations(qual, agg, pub):
+    """Exact-value checks for every env, with, permission, runner and script line of the three jobs."""
+    found = []
+    qsteps = named(qual)
+    checkout = qsteps.get('Check out candidate and policy history', {})
+    identity = qsteps.get('Verify and record qualification identity', {})
+    provision = qsteps.get('Provision pinned runtime and isolated candidate', {})
+    selftest = qsteps.get('Run complete selftest', {})
+    setup = qsteps.get('Install qualified Python series', {})
+    upload = qsteps.get('Retain qualification evidence', {})
+    e2e = qsteps.get('Run connected E2E scenario', {})
+    require = named(agg).get('Require all qualification shards', {})
+    token = named(pub).get('Create pilot-gate status token', {})
+    publish = named(pub).get('Publish pilot-gate result', {})
+    checks = [
+        ('shard-env', qual.get('env') == QUAL_ENV),
+        ('shard-runner', qual.get('runs-on') == 'ubuntu-22.04' and qual.get('timeout-minutes') == 55),
+        ('shard-matrix', qual.get('strategy') == {'fail-fast': False, 'matrix': {'shard': [1, 2, 3, 4]}}),
+        ('shard-permissions', 'permissions' not in qual and 'permissions' not in pub),
+        ('checkout-pin', checkout.get('uses') == USES[0]),
+        ('checkout-with', checkout.get('with') == CHECKOUT_WITH),
+        ('identity-script', script_lines(identity) == IDENTITY_LINES + IDENTITY_JQ),
+        ('provision-script', script_lines(provision) == PROVISION_LINES),
+        ('selftest-script', script_lines(selftest) == SELFTEST_LINES),
+        ('e2e-script', script_lines(e2e) == E2E_LINES),
+        ('provision-env', provision.get('env') == {'PILOT_CI_PYTHON': '${{ steps.python.outputs.python-path }}'}),
+        ('setup-python-config', setup.get('with') == {'python-version': '3.12.16'} and setup.get('env') == SETUP_ENV),
+        ('upload-config', upload.get('with') == UPLOAD_WITH and upload.get('if') == '${{ always() }}'),
+        ('selftest-env', selftest.get('env') == {'PILOT_TEST_SHARD': '${{ matrix.shard }}/4'}),
+        ('e2e-condition', e2e.get('if') == E2E_IF),
+        ('action-pins', [s['uses'] for s in qual['steps'] + pub['steps'] if 'uses' in s] == USES),
+        ('aggregator-env', require.get('env') == {'QUALIFICATION_RESULT': '${{ needs.qualification.result }}'}),
+        ('aggregator-script', script_lines(require) == AGG_LINES),
+        ('aggregator-runner', agg.get('runs-on') == 'ubuntu-22.04' and agg.get('timeout-minutes') == 5),
+        ('publish-runner', pub.get('runs-on') == 'ubuntu-22.04' and pub.get('timeout-minutes') == 5),
+        ('token-with', token.get('with') == TOKEN_WITH),
+        ('publish-env', publish.get('env') == PUB_ENV),
+        ('publish-script', script_lines(publish) == PUB_LINES),
+        ('no-expression-in-run', not any('${{' in s.get('run', '') for j in (qual, agg, pub) for s in j['steps'])),
+    ]
+    found.extend(name for name, ok in checks if not ok)
+    return found
+
+
+PUBLISH_SHA = "CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}"
+# (name, old text, new text, expected violation, expected occurrences of old text)
+STEP_MUTATIONS = [
+    ('publish_env_candidate_sha', PUBLISH_SHA, "CANDIDATE_SHA: ${{ github.sha }}", 'publish-env', 1),
+    ('publish_status_target_sha', 'statuses/$CANDIDATE_SHA', 'statuses/$GITHUB_SHA', 'publish-script', 1),
+    ('publish_env_head_sha_event', PUBLISH_SHA, "CANDIDATE_SHA: ${{ github.event.before }}", 'publish-env', 1),
+    ('publish_env_gh_token', 'GH_TOKEN: ${{ steps.gate-token.outputs.token }}', 'GH_TOKEN: ${{ github.token }}',
+     'publish-env', 1),
+    ('publish_env_result', '          RESULT: ${{ needs.qualification.result }}',
+        '          RESULT: success', 'publish-env', 1),
+    ('publish_sha_regex_removed', '          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]\n          state=',
+        '          state=',
+     'publish-script', 1),
+    ('publish_default_state_success', 'state=failure;', 'state=success;', 'publish-script', 1),
+    ('publish_result_compare_inverted', 'if [ "$RESULT" = success ]', 'if [ "$RESULT" != success ]',
+     'publish-script', 1),
+    ('publish_context_changed', 'context=pilot-gate', 'context=other-gate', 'publish-script', 1),
+    ('publish_pipefail_removed', '          set -euo pipefail\n          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]\n'
+     '          state=', '          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]\n          state=', 'publish-script', 1),
+    ('publish_timeout', 'timeout-minutes: 5\n    steps:\n      - name: Create pilot-gate',
+     'timeout-minutes: 360\n    steps:\n      - name: Create pilot-gate', 'publish-runner', 1),
+    ('publish_job_permissions_added', "    environment: pilot-gate\n",
+     "    environment: pilot-gate\n    permissions:\n      contents: write\n", 'shard-permissions', 1),
+    ('shard_job_permissions_added',
+        "    timeout-minutes: 55\n", "    timeout-minutes: 55\n    permissions: write-all\n",
+     'shard-permissions', 1),
+    ('token_permission_key_changed', 'permission-statuses: write', 'permission-contents: write', 'token-with', 1),
+    ('token_permission_level_changed', 'permission-statuses: write', 'permission-statuses: read', 'token-with', 1),
+    ('token_extra_permission', 'permission-statuses: write',
+        'permission-statuses: write\n          permission-contents: write',
+     'token-with', 1),
+    ('token_client_id_changed', 'client-id: ${{ vars.PILOT_GATE_CLIENT_ID }}', 'client-id: ${{ vars.OTHER }}',
+     'token-with', 1),
+    ('token_private_key_changed', 'private-key: ${{ secrets.PILOT_GATE_PRIVATE_KEY }}',
+     'private-key: ${{ secrets.OTHER }}', 'token-with', 1),
+    ('shard_trusted_base_event_before', 'github.event.pull_request.base.sha || github.event.merge_group.base_sha || '
+     'github.event.before', 'github.event.before', 'shard-env', 1),
+    ('shard_trusted_base_head', 'TRUSTED_PR_BASE: >-\n        ${{ github.event.pull_request.base.sha',
+     'TRUSTED_PR_BASE: >-\n        ${{ github.event.pull_request.head.sha', 'shard-env', 1),
+    ('shard_env_extra_variable',
+        "      PYTHONDONTWRITEBYTECODE: '1'\n", "      PYTHONDONTWRITEBYTECODE: '1'\n      X: y\n",
+     'shard-env', 1),
+    ('shard_runner_changed', 'runs-on: ubuntu-22.04 # Pin', 'runs-on: self-hosted # Pin', 'shard-runner', 1),
+    ('shard_timeout_changed', 'timeout-minutes: 55', 'timeout-minutes: 360', 'shard-runner', 1),
+    ('shard_matrix_shrunk', 'shard: [1, 2, 3, 4]', 'shard: [1, 2, 3]', 'shard-matrix', 1),
+    ('shard_fail_fast_enabled', 'fail-fast: false', 'fail-fast: true', 'shard-matrix', 1),
+    ('shard_env_shard_count', "PILOT_TEST_SHARD: ${{ matrix.shard }}/4", "PILOT_TEST_SHARD: ${{ matrix.shard }}/1",
+     'selftest-env', 1),
+    ('e2e_condition_dropped_cancelled', ' && !cancelled()', '', 'e2e-condition', 1),
+    ('checkout_fetch_depth_one', 'fetch-depth: 0', 'fetch-depth: 1', 'checkout-with', 1),
+    ('checkout_fetch_depth_removed', '          fetch-depth: 0\n', '', 'checkout-with', 1),
+    ('checkout_ref_removed', '          ref: ' + HEAD_EXPR + '\n', '', 'checkout-with', 1),
+    ('checkout_unpinned', 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803', 'actions/checkout@v6',
+     'checkout-pin', 1),
+    ('setup_python_unpinned', 'actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1',
+        'actions/setup-python@v6',
+     'action-pins', 1),
+    ('upload_artifact_unpinned', 'actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f',
+     'actions/upload-artifact@v6', 'action-pins', 1),
+    ('token_action_unpinned', 'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510',
+     'actions/create-github-app-token@v3', 'action-pins', 1),
+    ('aggregator_test_replaced_by_true', 'test "$QUALIFICATION_RESULT" = success', 'true', 'aggregator-script', 1),
+    ('aggregator_compare_inverted', 'test "$QUALIFICATION_RESULT" = success', 'test "$QUALIFICATION_RESULT" != success',
+     'aggregator-script', 1),
+    ('aggregator_env_result', 'QUALIFICATION_RESULT: ${{ needs.qualification.result }}',
+        'QUALIFICATION_RESULT: success',
+     'aggregator-env', 1),
+    ('aggregator_runner_changed', 'runs-on: ubuntu-22.04\n    timeout-minutes: 5\n    permissions: {}',
+     'runs-on: self-hosted\n    timeout-minutes: 5\n    permissions: {}', 'aggregator-runner', 1),
+    ('aggregator_needs_changed', 'needs: qualification\n    if: >-\n      ${{ always() && (',
+     'needs: publish-gate\n    if: >-\n      ${{ always() && (', 'aggregator-isolation', 1),
+    ('identity_check_removed', '          test "$actual_sha" = "$CANDIDATE_SHA"\n', '', 'identity-script', 1),
+    ('identity_check_inverted', 'test "$actual_sha" = "$CANDIDATE_SHA"', 'test "$actual_sha" != "$CANDIDATE_SHA"',
+     'identity-script', 1),
+    ('identity_candidate_regex_removed', '          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]\n          [[ "$TRUSTED',
+     '          [[ "$TRUSTED', 'identity-script', 1),
+    ('identity_base_regex_removed', '          [[ "$TRUSTED_PR_BASE" =~ ^[0-9a-f]{40}$ ]]\n          actual_sha',
+     '          actual_sha', 'identity-script', 1),
+    ('identity_base_object_check_removed', '          git cat-file -e "$TRUSTED_PR_BASE^{commit}"\n          jq',
+     '          jq', 'identity-script', 1),
+    ('identity_pipefail_removed', '          set -euo pipefail\n          mkdir -p', '          mkdir -p',
+     'identity-script', 1),
+    ('provision_base_regex_removed', '          [[ "$TRUSTED_PR_BASE" =~ ^[0-9a-f]{40}$ ]]\n          git cat-file -e '
+     '"$TRUSTED_PR_BASE^{commit}"\n          export PILOT_SIZE', '          export PILOT_SIZE', 'provision-script', 1),
+    ('expression_injected_in_run', 'test "$QUALIFICATION_RESULT" = success',
+     'test "${{ needs.qualification.result }}" = success', 'no-expression-in-run', 1),
+    ('provision_python_env_changed', 'PILOT_CI_PYTHON: ${{ steps.python.outputs.python-path }}',
+     'PILOT_CI_PYTHON: python3', 'provision-env', 1),
+    ('provision_path_reset_removed', '          export PATH=/usr/bin:/bin:/usr/sbin:/sbin\n', '',
+     'provision-script', 1),
+    ('selftest_source_removed', '          source "$RUNNER_TEMP/pilot-qualification/env.sh"\n'
+     '          export PILOT_SIZE_GIT_ROOT="$GITHUB_WORKSPACE"\n'
+     '          export PILOT_TEST_LOG_DIR="$RUNNER_TEMP/pilot-logs/selftest"\n',
+     '          export PILOT_TEST_LOG_DIR="$RUNNER_TEMP/pilot-logs/selftest"\n', 'selftest-script', 1),
+    ('e2e_script_dropped_tree', '"$PILOT_TREE/sup/tests/e2e/run.sh" "$PILOT_TREE"',
+     '"sup/tests/e2e/run.sh" "$PILOT_TREE"', 'e2e-script', 1),
+    ('setup_python_version_changed', "python-version: '3.12.16'", "python-version: '3.12'", 'setup-python-config', 1),
+    ('setup_python_toolsdir_changed', 'AGENT_TOOLSDIRECTORY: /usr/local/lib/pilot-python',
+     'AGENT_TOOLSDIRECTORY: /tmp/x', 'setup-python-config', 1),
+    ('upload_retention_changed', 'retention-days: 14', 'retention-days: 90', 'upload-config', 1),
+    ('upload_missing_files_ignored', 'if-no-files-found: error', 'if-no-files-found: ignore', 'upload-config', 1),
+    ('upload_not_always', "        if: ${{ always() }}\n", '', 'upload-config', 1),
+]
 
 
 class TriggerContract(unittest.TestCase):
@@ -211,6 +460,17 @@ class TriggerContract(unittest.TestCase):
 
     def test_mutation_aggregator_gets_token(self):
         self.kill("    permissions: {}\n", "    permissions:\n      contents: read\n", 'aggregator-isolation')
+
+
+def make_step_mutation_test(old, new, expected, count):
+    def test(self):
+        self.kill(old, new, expected, count)
+
+    return test
+
+
+for _name, _old, _new, _expected, _count in STEP_MUTATIONS:
+    setattr(TriggerContract, 'test_step_mutation_' + _name, make_step_mutation_test(_old, _new, _expected, _count))
 
 
 if __name__ == '__main__':

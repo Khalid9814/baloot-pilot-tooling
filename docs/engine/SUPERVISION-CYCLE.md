@@ -27,8 +27,8 @@ In this order:
 
 There are two qualification tiers:
 - Hosted `pilot-qualification` starts on opened, reopened, ready_for_review and synchronize of an eligible
-  PR into `main` (owner decision 2026-12-02); the label only re-runs it by hand. It runs on `pull_request_target` from `main`, with one hosted
-  qualification at a time.
+  PR into `main` (owner decision 2026-12-02); the label only re-runs it by hand. It runs on
+  `pull_request_target` from `main`, with one hosted qualification at a time.
 - The local tier is `sup/ci/local_qual.sh <PR>`, run on the supervisor host
   from a clean checkout of current `main`. It accepts a PR only when every path
   in the diff from current `main` to the PR head is under `sup/tests/` (except

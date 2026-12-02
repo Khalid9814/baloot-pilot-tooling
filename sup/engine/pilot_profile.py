@@ -24,7 +24,8 @@ _REPO = re.compile(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
 _OWNER_CHANNEL = re.compile(r'[A-Za-z0-9_-]{1,64}')
 _BOT_TOKEN = re.compile(r'[0-9]+:[A-Za-z0-9_-]{20,}')
 OPTIONAL = ('PILOT_OWNER_CHANNEL', 'PILOT_REQUIRE_REQUIRED_LIBRARIES',
-            'PILOT_REQUIRE_NAMED_TESTS')
+            'PILOT_REQUIRE_NAMED_TESTS', 'PILOT_MERGE_BY',
+            'PILOT_REQUIRED_REVIEWS')
 _ALLOWED = set(REQUIRED + OPTIONAL)
 
 

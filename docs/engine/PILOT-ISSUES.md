@@ -29,5 +29,15 @@ A spec needs a `## Required libraries` section, a `## LIBRARY_ADMISSION`
 section, a `## Named test` table, and a `## File budgets` table with columns
 `file`, `current lines`, and `added lines`. The optional `## Sealed files`
 section lists pinned allowed paths and names the applicable update recipe in
-prose. Refusals print as `spec check: MESSAGE`; see
-`sup/engine/spec_preflight.py` for the complete message contract.
+prose. Refusals print as `spec check: MESSAGE`. The checker counts production
+budgets only for `.py` and `.sh` files outside `sup/tests/`; test budgets use
+the test total. Library admission rows are checked structurally against the
+issue's Required libraries section, with receipts derived from that section.
+The checker temporarily sets its required-libraries flag through a
+process-wide environment patch and imports the patch helper dynamically.
+Sealed-record discovery currently recognizes `*extraction.json`, the two
+closure records, `sup/checks/*.json`, and the runtime-entry inventory and
+other-text-debt frozen records. It does not yet recognize
+`sup/prep/behavior-revisions.json` or `sup/baloot/current-wiring.json`.
+Inline code paths in the Sealed files section count as declarations, including
+when they appear in prose.

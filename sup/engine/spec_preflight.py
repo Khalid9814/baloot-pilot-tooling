@@ -244,7 +244,11 @@ def main(argv=None):
         return 2
     root = args[1] if len(args) > 1 else '.'
     ref = args[2] if len(args) > 2 else 'HEAD'
-    messages = check(args[0], root, ref)
+    try:
+        messages = check(args[0], root, ref)
+    except Exception as error:
+        print(f'spec check: internal error: {type(error).__name__}')
+        return 1
     if not messages:
         print('spec check: ok')
         return 0

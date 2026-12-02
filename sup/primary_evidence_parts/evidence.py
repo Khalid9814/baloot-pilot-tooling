@@ -1,7 +1,8 @@
 """Immutable, indexed primary evidence publication and resolution."""
-# LIBRARY_ADMISSION: index serialization and consistent snapshot | sqlite3 stdlib Python 3.12 |
-#     sqlite3.connect, Connection.backup, Connection.execute, fetchall, fetchone, in_transaction, close |
-#     PRAGMA integrity_check | Python 3.12 Library Reference sqlite3, checked 2026-11-28 |
+# LIBRARY_ADMISSION: SQLite evidence index persistence | sqlite3 stdlib Python 3.12 |
+#     sqlite3.connect, Connection.execute, in_transaction, close |
+#     PRAGMA journal_mode, CREATE TABLE, BEGIN IMMEDIATE, COMMIT, ROLLBACK |
+#     Python 3.12 Library Reference sqlite3, checked 2026-11-28 |
 #     sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: shared lock | in-repo pr_lifecycle |
 #   claim_mutex(state), held-lock boundary | sup/pr_lifecycle.py origin/main 5b051c5 |
@@ -188,8 +189,6 @@ def describe_index_group(rows, pr, artifacts=None, *, complete=True):
     supplied = artifacts or {}
     if artifacts is not None and not set(supplied) <= set(expected):
         _refuse('invalid evidence index row')
-    if complete and artifacts is not None and set(supplied) != set(expected):
-        _refuse('indexed evidence tuple incomplete or stale')
     members = {}
     for name, digest in expected.items():
         if name not in supplied:
@@ -220,24 +219,6 @@ def canonical_index_digest(rows):
     for pr in sorted({row['pr'] for row in rows}):
         describe_index_group(rows, pr)
     return canonical_digest(rows)
-
-
-def tuple_digests(rows):
-    from .index import canonical_rows
-    rows = canonical_rows(rows)
-    result = {}
-    for pr in sorted({row['pr'] for row in rows}):
-        result.update(describe_index_group(rows, pr)['members'])
-    return result
-
-
-def tuple_records(rows):
-    from .index import canonical_rows
-    rows = canonical_rows(rows)
-    result = {}
-    for pr in sorted({row['pr'] for row in rows}):
-        result.update(describe_index_group(rows, pr)['records'])
-    return result
 
 
 def validate_tuple_member(name, raw, row):
@@ -271,31 +252,6 @@ def _validate_tuple_member(name, raw, row):
     }
     if identity != expected:
         _refuse('invalid evidence index row')
-
-
-def snapshot_transfer(state, claim_locked=False):
-    fd, name = tempfile.mkstemp(prefix='.index-snapshot-', dir=state)
-    os.close(fd)
-    try:
-        raw, rows = snapshot_index(state, Path(name), claim_locked=claim_locked)
-        records = tuple_records(rows)
-        digests = {}
-        root = Path(state)
-        for pr in sorted({row['pr'] for row in rows}):
-            expected = describe_index_group(rows, pr)['members']
-            artifacts = {}
-            try:
-                for member in expected:
-                    path = root / member
-                    _safe_tree(root, path)
-                    artifacts[member] = _read(path, TRANSCRIPT_LIMIT)
-            except OSError as error:
-                raise ValueError('indexed evidence tuple incomplete or stale') from error
-            group = describe_index_group(rows, pr, artifacts)
-            digests.update(group['members'])
-        return raw, rows, canonical_index_digest(rows), digests, records
-    finally:
-        os.unlink(name)
 
 
 def _validated_rows(connection):
@@ -365,50 +321,6 @@ def member_digest(name, raw, directory):
     for pr in sorted({row['pr'] for row in rows}):
         describe_index_group(rows, pr)
     return canonical_index_digest(rows)
-
-
-def prepare_index_transfer(row, directory):
-    raw = base64.b64decode(row['data'], validate=True)
-    rows = transferred_rows(raw, directory)
-    if canonical_index_digest(rows) != row['sha256']:
-        raise ValueError('state content hash differs: evidence/index.sqlite3')
-    groups = [
-        describe_index_group(rows, pr)
-        for pr in sorted({item['pr'] for item in rows})
-    ]
-    digests = {name: digest for group in groups for name, digest in group['members'].items()}
-    records = {name: record for group in groups for name, record in group['records'].items()}
-    return raw, digests, records
-
-
-def snapshot_index(state, destination, *, claim_locked=False):
-    import sqlite3
-    state = Path(state)
-    source = state / 'evidence' / 'index.sqlite3'
-    journal = source.with_name(source.name + '-journal')
-    if source.is_symlink():
-        _refuse('invalid evidence index snapshot')
-    if claim_locked and (journal.exists() or journal.is_symlink()):
-        _refuse('immutable primary evidence snapshot has hot journal')
-    source_db = None
-    target_db = None
-    try:
-        source_db = sqlite3.connect(f'file:{source}?mode=ro', uri=True)
-        target_db = sqlite3.connect(destination)
-        source_db.backup(target_db)
-        if target_db.execute('PRAGMA integrity_check').fetchone() != ('ok',):
-            _refuse('invalid evidence index snapshot')
-        rows = _validated_rows(target_db)
-        return destination.read_bytes(), rows
-    except ValueError:
-        raise
-    except Exception as error:
-        raise ValueError('invalid evidence index snapshot') from error
-    finally:
-        if target_db is not None:
-            target_db.close()
-        if source_db is not None:
-            source_db.close()
 
 
 def _stage(path, raw):

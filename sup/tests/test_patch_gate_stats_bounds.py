@@ -1,11 +1,9 @@
 import ast
-import codecs
 import errno
 import importlib.util
 import json
 import os
 from pathlib import Path
-import stat
 import sys
 import tempfile
 import time
@@ -31,12 +29,8 @@ def _emitted():
                    and isinstance(node.target, ast.Name) and node.target.id == "s")
     namespace = {
         "_json": json,
-        "codecs": codecs,
-        "errno": errno,
         "os": os,
         "Path": Path,
-        "stat": stat,
-        "tempfile": tempfile,
         "time": time,
         "CACHE_DIR": SUP,
     }
@@ -363,6 +357,18 @@ class PatchGateStatsBounds(unittest.TestCase):
                     module._save_durations({"saved": 1})
                 self.assertEqual(list(module.CACHE_DIR.glob(".durations-*")), [])
                 self.assertFalse(module._DUR.exists())
+
+    def test_both_save_ignores_cleanup_oserror_after_replace_failure(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                with mock.patch.object(module.os, "replace", side_effect=OSError("replace failed")):
+                    with mock.patch.object(module.os, "unlink", side_effect=OSError("cleanup failed")) as unlink:
+                        self.assertEqual(module._save_durations({"saved": 1}), None)
+                unlink.assert_called_once()
+                temp_path = Path(unlink.call_args.args[0])
+                if temp_path.exists():
+                    temp_path.unlink()
 
 
 if __name__ == "__main__":

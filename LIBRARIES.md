@@ -58,6 +58,11 @@ in a `text` fence. Store the bare five-field rows there, with no
 `LIBRARY_ADMISSION:` prefix. Keep normalized rows within 300 characters.
 Use `\|` for a literal pipe inside a field.
 
+The writer receipt in the issue is authoritative when that section is
+present; planner receipts are used only when the issue has no such section.
+For repo providers, use `basename#symbol, checked YYYY-MM-DD`. Receipts are
+limited to 80 characters.
+
 For a change that only wires existing helpers, use these two paragraphs
 under `## Required libraries`, naming the actual helpers:
 

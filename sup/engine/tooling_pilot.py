@@ -394,12 +394,14 @@ def normalize(value, allowed, issue_body=None):
     if not isinstance(value, dict):
         raise ValueError('plan must be a JSON object')
     if (os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
-            and 'library_admission_receipts' in value):
+            and ('library_admission_receipts' in value
+                 or (issue_body is not None and 'library_admission' not in value
+                     and _admission._load_library_gate().writer_receipts(issue_body) is not None))):
         if issue_body is None:
             raise ValueError('plan library admission receipts need the issue body')
         gate = _admission._load_library_gate()
         admission = validate_admission(
-            gate.derive_plan_rows(issue_body, value['library_admission_receipts']))
+            gate.derive_plan_rows(issue_body, value.get('library_admission_receipts')))
     elif 'library_admission' in value:
         admission = validate_admission(value['library_admission'])
     else:

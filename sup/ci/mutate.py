@@ -274,7 +274,7 @@ class Result(unittest.TextTestResult):
         super().addSkip(test, reason)
 
     def addExpectedFailure(self, test, err):
-        failed.append(test.id())
+        errored.append(test.id())
         super().addExpectedFailure(test, err)
 
     def addUnexpectedSuccess(self, test):
@@ -417,6 +417,8 @@ def decide(code, result, intended):
     if code is None:
         return 'killed-by-timeout'
     if result is None:
+        return 'no-result'
+    if code == 0 and (result['load_errors'] or result['failed']):
         return 'no-result'
     if result['load_errors'] > 0:
         return 'load-error'

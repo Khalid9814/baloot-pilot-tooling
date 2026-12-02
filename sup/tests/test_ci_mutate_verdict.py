@@ -109,7 +109,7 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout.decode()),
                          (1, 'id | result\n-- | ------\nCHANGE | test-error\n'))
 
-    def test_expected_failure_is_killed_and_unexpected_success_is_test_error(self):
+    def test_expected_failure_is_test_error(self):
         expected_failure = ('import unittest\nfrom sup.ci import subject\n'
                             'class Probe(unittest.TestCase):\n @unittest.expectedFailure\n'
                             ' def test_value(self):\n'
@@ -117,7 +117,7 @@ class VerdictTests(unittest.TestCase):
                             '   self.fail("expected failure")\n')
         result = self.invoke_test(expected_failure)
         self.assertEqual((result.returncode, result.stdout.decode()),
-                         (0, 'id | result\n-- | ------\nCHANGE | killed\n'))
+                         (1, 'id | result\n-- | ------\nCHANGE | test-error\n'))
 
     def test_crash_without_result_is_no_result(self):
         source = ('import os, unittest\nfrom sup.ci import subject\n'
@@ -137,16 +137,25 @@ class VerdictTests(unittest.TestCase):
     def test_decide_table(self):
         from sup.ci.mutate import decide
         good = dict(load_errors=0, failed=[], errored=[])
-        cases = ((None, None, 'x', 'killed-by-timeout'), (1, None, 'x', 'no-result'),
-                 (1, dict(load_errors=1, failed=[], errored=[]), 'x', 'load-error'),
-                 (1, dict(load_errors=0, failed=['x'], errored=[]), 'x', 'killed'),
-                 (1, dict(load_errors=0, failed=['other'], errored=[]), 'x', 'unrelated-failure'),
-                 (1, dict(load_errors=0, failed=['other'], errored=['x']), 'x', 'test-error'),
-                 (1, dict(load_errors=0, failed=[], errored=['x']), 'x', 'test-error'),
-                 (1, dict(load_errors=0, failed=[], errored=['other']), 'x', 'unrelated-failure'),
-                 (1, dict(load_errors=0, failed=['x'], errored=['x']), 'x', 'killed'),
-                 (1, dict(load_errors=0, failed=['x'], errored=[]), None, 'killed'),
-                 (1, good, 'x', 'unrelated-failure'), (0, good, 'x', 'SURVIVED'))
+        cases = (
+            (None, None, 'x', 'killed-by-timeout'),
+            (1, None, 'x', 'no-result'),
+            (1, dict(load_errors=1, failed=[], errored=[]), 'x', 'load-error'),
+            (0, dict(load_errors=1, failed=[], errored=[]), 'x', 'no-result'),
+            (1, dict(load_errors=0, failed=['x'], errored=[]), 'x', 'killed'),
+            (1, dict(load_errors=0, failed=['other'], errored=[]), 'x', 'unrelated-failure'),
+            (0, dict(load_errors=0, failed=['x'], errored=[]), 'x', 'no-result'),
+            (0, dict(load_errors=0, failed=['other'], errored=[]), 'x', 'no-result'),
+            (1, dict(load_errors=0, failed=['other'], errored=['x']), 'x', 'test-error'),
+            (1, dict(load_errors=0, failed=[], errored=['x']), 'x', 'test-error'),
+            (0, dict(load_errors=0, failed=[], errored=['x']), 'x', 'test-error'),
+            (1, dict(load_errors=0, failed=[], errored=['other']), 'x', 'unrelated-failure'),
+            (0, dict(load_errors=0, failed=[], errored=['other']), 'x', 'unrelated-failure'),
+            (1, dict(load_errors=0, failed=['x'], errored=['x']), 'x', 'killed'),
+            (1, dict(load_errors=0, failed=['x'], errored=[]), None, 'killed'),
+            (1, good, 'x', 'unrelated-failure'),
+            (0, good, 'x', 'SURVIVED'),
+        )
         for code, result, intended, expected in cases:
             with self.subTest(expected=expected):
                 self.assertEqual(decide(code, result, intended), expected)
@@ -155,16 +164,30 @@ class VerdictTests(unittest.TestCase):
         from sup.ci import mutate
         record = dict(id='X', path='sup/ci/subject.py', old='before', new='after')
         for test in (1, 'bad', 'sup.tests.test_missing.Probe.test_value',
-                     'sup.tests.test_probe.bad-class.test_value', None):
+                     'sup.tests.test_probe.bad-class.test_value',
+                     'sup.tests.test_probe.Probe.test_value.trailing',
+                     'sup.tests.test_probe.Probe.', None):
             with self.subTest(test=test):
                 candidate = dict(record, test=test)
-                with self.assertRaises(mutate.Refusal):
+                with self.assertRaises(mutate.Refusal) as caught:
                     mutate.validate({'mutations': [candidate], 'tests': ['sup.tests.test_probe']}, self.root)
+                self.assertEqual(caught.exception.message,
+                                 'mutate: invalid input: invalid mutation record')
+        for extra in ({'test': 'sup.tests.test_probe.Probe.test_value', 'extra': 1},
+                      {'test': 'sup.tests.test_probe.Probe.test_value', 'other': 2}):
+            with self.subTest(extra=extra):
+                candidate = dict(record, **extra)
+                with self.assertRaises(mutate.Refusal) as caught:
+                    mutate.validate({'mutations': [candidate], 'tests': ['sup.tests.test_probe']}, self.root)
+                self.assertEqual(caught.exception.message,
+                                 'mutate: invalid input: invalid mutation record')
         for field in ('id', 'path'):
             candidate = dict(record)
             del candidate[field]
-            with self.subTest(field=field), self.assertRaises(mutate.Refusal):
+            with self.subTest(field=field), self.assertRaises(mutate.Refusal) as caught:
                 mutate.validate({'mutations': [candidate], 'tests': ['sup.tests.test_probe']}, self.root)
+            self.assertEqual(caught.exception.message,
+                             'mutate: invalid input: invalid mutation record')
 
 
 class ReadResultTests(unittest.TestCase):
@@ -222,8 +245,12 @@ class ReadResultTests(unittest.TestCase):
                     b'{"load_errors":true,"failed":[],"errored":[]}',
                     b'{"load_errors":-1,"failed":[],"errored":[]}',
                     b'{"load_errors":0,"failed":null,"errored":[]}',
+                    b'{"load_errors":0,"failed":"x","errored":[]}',
+                    b'{"load_errors":0,"failed":[],"errored":"x"}',
+                    b'{"load_errors":0,"failed":[],"errored":[1]}',
+                    b'{"load_errors":0,"failed":[]}',
                     b'{"load_errors":0,"failed":[1],"errored":[]}'):
-            with self.subTest(raw=raw[:40]):
+            with self.subTest(raw=raw):
                 self.path.write_bytes(raw)
                 self.assertIsNone(read_result(self.path))
 

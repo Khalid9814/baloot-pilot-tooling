@@ -162,6 +162,8 @@ class ToolingFirstPass(unittest.TestCase):
             "pull facts 1 has invalid shape",
             lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
         )
+        self.add_pull(1, head="A" * 40)
+        self.assertEqual(self.run_report()["pr_outcomes"]["merged_first_pass"], 1)
 
     def test_window_boundaries(self):
         self.add_row("1", SINCE)
@@ -169,6 +171,107 @@ class ToolingFirstPass(unittest.TestCase):
         self.add_row("3", UNTIL)
         result = self.run_report()
         self.assertEqual((result["attempted"], result["issues"]), (2, 2))
+
+    def test_window_boundaries_preserve_seconds(self):
+        since = "20261201T000001Z"
+        until = "20261202T000001Z"
+        self.add_row("1", since)
+        self.add_row("2", "20261202T000000Z")
+        self.add_row("1", "20261201T000000Z")
+        self.add_row("4", until)
+        result = self.run_report(since, until)
+        self.assertEqual((result["attempted"], result["issues"]), (2, 2))
+        self.assertEqual(result["window"], {"since": since, "until": until})
+
+    def test_pull_head_and_commit_sha_refusals(self):
+        self.add_row("1", "20261201T000100Z", outcome="success",
+                     pr_url="https://host/o/r/pull/1")
+        missing = object()
+        for field, values in (("head", (missing, None, 5, [], "")),
+                              ("sha", (missing, None, 5, [], ""))):
+            for invalid in values:
+                with self.subTest(field=field, invalid=invalid):
+                    facts = {
+                        "state": "closed",
+                        "merged": True,
+                        "head": SHA_A,
+                        "commits": [{"sha": SHA_A, "author": "tooling-pilot"}],
+                    }
+                    target = facts if field == "head" else facts["commits"][0]
+                    key = field if field == "head" else "sha"
+                    if invalid is missing:
+                        target.pop(key)
+                    else:
+                        target[key] = invalid
+                    self.pull_data["1"] = facts
+                    self.write_pulls()
+                    self.assert_refusal(
+                        "pull facts 1 has invalid shape",
+                        lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
+                    )
+
+    def test_pull_file_limits(self):
+        self.add_row("1", "20261201T000100Z")
+        self.pulls.write_bytes(b"{}" + b" " * (4096 - 2))
+        result = first_pass.report(self.results, self.pulls, SINCE, UNTIL)
+        self.assertEqual(result["attempted"], 1)
+        self.pulls.write_bytes(b"{}" + b" " * (4097 - 2))
+        self.assertEqual(
+            first_pass.report(self.results, self.pulls, SINCE, UNTIL)["attempted"],
+            1,
+        )
+
+        self.pulls.write_bytes(b"{}" + b" " * (4194304 - 2))
+        result = first_pass.report(self.results, self.pulls, SINCE, UNTIL)
+        self.assertEqual(result["attempted"], 1)
+        self.pulls.write_bytes(b"{}" + b" " * (4194305 - 2))
+        self.assert_refusal(
+            "pull facts unreadable or over 4194304 bytes",
+            lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
+        )
+
+    def test_missing_cli_argument_refuses(self):
+        self.write_pulls()
+        result = self.run_cli(omit=("--until",))
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(
+            result.stderr,
+            "usage: first_pass.py [-h] --results-dir RESULTS_DIR --pulls PULLS --since\n"
+            "                     SINCE --until UNTIL\nfirst_pass.py: error: the following arguments "
+            "are required: --until\n",
+        )
+
+    def test_cli_output_is_byte_exact(self):
+        self.add_row("1", "20261201T000100Z")
+        self.write_pulls()
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout,
+            '{\n'
+            '  "attempted": 1,\n'
+            '  "failed_before_pr": {\n'
+            '    "unspecified": 1\n'
+            '  },\n'
+            '  "first_pass": 0,\n'
+            '  "first_pass_pct": 0.0,\n'
+            '  "ignored_files": 0,\n'
+            '  "issues": 1,\n'
+            '  "merged": 0,\n'
+            '  "merged_without_fix_pct": null,\n'
+            '  "pr_outcomes": {\n'
+            '    "closed": 0,\n'
+            '    "merged_first_pass": 0,\n'
+            '    "merged_later_commits": 0,\n'
+            '    "no_pull_facts": 0,\n'
+            '    "open": 0\n'
+            '  },\n'
+            '  "window": {\n'
+            '    "since": "20261201T000000Z",\n'
+            '    "until": "20261202T000000Z"\n'
+            '  }\n'
+            '}\n',
+        )
 
     def test_empty_window(self):
         result = self.run_report("20261203T000000Z", "20261204T000000Z")
@@ -227,8 +330,15 @@ class ToolingFirstPass(unittest.TestCase):
     def test_result_read_and_decode_refusals(self):
         expected = "task result 1-20261201T000100Z.json unreadable or over 4096 bytes"
         path = self.add_row("1", "20261201T000100Z")
-        path.write_bytes(b"x" * 4097)
+        prefix = b'{"outcome":"failure","reason":"'
+        suffix = b'"}'
+        path.write_bytes(prefix + b"x" * (4096 - len(prefix) - len(suffix)) + suffix)
         self.write_pulls()
+        self.assertEqual(
+            first_pass.report(self.results, self.pulls, SINCE, UNTIL)["attempted"],
+            1,
+        )
+        path.write_bytes(prefix + b"x" * (4097 - len(prefix) - len(suffix)) + suffix)
         self.assert_refusal(expected, lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL))
 
         path.unlink()
@@ -424,10 +534,13 @@ class ToolingFirstPass(unittest.TestCase):
             lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
         )
 
-    def run_cli(self, extra=None):
+    def run_cli(self, extra=None, omit=()):
         args = [sys.executable, "-B", str(SUP / "engine" / "first_pass.py"),
                 "--results-dir", str(self.results), "--pulls", str(self.pulls),
                 "--since", SINCE, "--until", UNTIL]
+        for option in omit:
+            index = args.index(option)
+            del args[index:index + 2]
         if extra:
             args.extend(extra)
         env = dict(os.environ)
@@ -443,6 +556,13 @@ class ToolingFirstPass(unittest.TestCase):
             result.stderr,
             "first-pass report refused: window since must be before until\n",
         )
+        import_path = ["external-first", "standard-library"]
+        args = ["--results-dir", "unused", "--pulls", "unused", "--since", SINCE,
+                "--until", UNTIL]
+        with patch.object(first_pass, "report", return_value={}), patch("builtins.print"):
+            with patch.object(first_pass.sys, "path", import_path):
+                first_pass.main(args)
+        self.assertEqual(import_path[0], str(SUP))
 
     def test_bounded_reads(self):
         from scope_production.storage import read_regular

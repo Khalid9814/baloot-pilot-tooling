@@ -197,6 +197,83 @@ class PatchGateStatsBounds(unittest.TestCase):
                 with mock.patch.object(module.os, "open", side_effect=PermissionError()):
                     self.assertEqual(module._read_durations_state(), ({}, "unsafe"))
 
+    def test_both_non_eloop_open_error_has_exact_refusal_and_cause(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                error = PermissionError("permission denied")
+                with mock.patch.object(module.os, "open", side_effect=error):
+                    with self.assertRaises(module._DurationPathRefused) as raised:
+                        module._read_durations_bytes()
+                self.assertEqual(str(raised.exception), "durations.json could not be read safely")
+                self.assertIs(raised.exception.__cause__, error)
+
+    def test_both_read_oserror_has_exact_refusal_and_cause(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                module._DUR.write_text("{}")
+                error = OSError("read failed")
+                with mock.patch.object(module.os, "read", side_effect=error):
+                    with self.assertRaises(module._DurationPathRefused) as raised:
+                        module._read_durations_bytes()
+                self.assertEqual(str(raised.exception), "durations.json could not be read safely")
+                self.assertIs(raised.exception.__cause__, error)
+
+    def test_both_regular_file_refusal_message_for_directory_and_fifo(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                module._DUR.mkdir()
+                self._assert_refusal_message(
+                    module,
+                    "durations.json is not a regular file",
+                    module._read_durations_bytes,
+                )
+                module._DUR.rmdir()
+                os.mkfifo(module._DUR)
+                self._assert_refusal_message(
+                    module,
+                    "durations.json is not a regular file",
+                    module._read_durations_bytes,
+                )
+
+    def test_both_valid_duration_file_has_ok_state(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                module._DUR.write_text('{"a":1}')
+                self.assertEqual(module._read_durations_state(), ({"a": 1}, "ok"))
+
+    def test_both_open_flags_include_all_required_flags(self):
+        required = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                module._DUR.write_text("{}")
+                with mock.patch.object(module.os, "open", wraps=module.os.open) as opener:
+                    module._read_durations_bytes()
+                self.assertEqual(opener.call_args.args[1] & required, required)
+
+    def test_both_reader_closes_opened_descriptor_once(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                module._DUR.write_text("{}")
+                opened = []
+                original_open = module.os.open
+
+                def record_open(path, flags):
+                    descriptor = original_open(path, flags)
+                    opened.append(descriptor)
+                    return descriptor
+
+                with mock.patch.object(module.os, "open", side_effect=record_open):
+                    with mock.patch.object(module.os, "close", wraps=module.os.close) as closer:
+                        module._read_durations_bytes()
+                self.assertEqual(closer.call_count, 1)
+                self.assertEqual(closer.call_args.args[0], opened[0])
+
     def test_both_read_oserror_refused(self):
         for label, factory in self.readers:
             with self.subTest(label=label):
@@ -259,6 +336,40 @@ class PatchGateStatsBounds(unittest.TestCase):
                 module._save_durations({str(i): "x" * 100 for i in range(500)})
                 self.assertLessEqual(module._DUR.stat().st_size, 65536)
                 self.assertEqual(module._DUR.stat().st_mode & 0o777, 0o600)
+
+    def test_both_save_handles_failures_before_temp_file_exists(self):
+        for label, factory in self.readers:
+            for failure in ("mkdir", "mkstemp"):
+                with self.subTest(label=label, failure=failure):
+                    module = self._module(factory)
+                    module.CACHE_DIR = module.CACHE_DIR / "nested" / "cache"
+                    module._DUR = module.CACHE_DIR / "durations.json"
+                    if failure == "mkdir":
+                        with mock.patch.object(Path, "mkdir", side_effect=OSError("failed")):
+                            self.assertEqual(module._save_durations({"saved": 1}), None)
+                    else:
+                        with mock.patch.object(module.tempfile, "mkstemp", side_effect=OSError("failed")):
+                            self.assertEqual(module._save_durations({"saved": 1}), None)
+
+    def test_both_save_creates_nested_cache_and_reuses_existing_cache(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                module.CACHE_DIR = Path(self.temp.name) / label / "nested" / "cache"
+                module._DUR = module.CACHE_DIR / "durations.json"
+                self.assertEqual(module._save_durations({"first": 1}), None)
+                self.assertEqual(module._DUR.read_bytes(), b'{"first": 1}')
+                self.assertEqual(module._save_durations({"second": 2}), None)
+                self.assertEqual(module._DUR.read_bytes(), b'{"second": 2}')
+
+    def test_both_save_mkstemp_receives_exact_prefix_and_cache_dir(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                with mock.patch.object(module.tempfile, "mkstemp", wraps=module.tempfile.mkstemp) as mkstemp:
+                    module._save_durations({"saved": 1})
+                self.assertEqual(mkstemp.call_args.kwargs["prefix"], ".durations-")
+                self.assertEqual(mkstemp.call_args.kwargs["dir"], module.CACHE_DIR)
 
     def test_both_save_exact_cap_minus_one_and_exact_cap(self):
         for label, factory in self.readers:

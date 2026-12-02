@@ -255,7 +255,8 @@ class PlanfixTests(unittest.TestCase):
     def test_rows_only_plan_keeps_existing_path_unchanged(self):
         rows = [admission_row(0, 'shlex')]
         value = base_plan(library_admission=rows)
-        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1',
+                                          'PILOT_REPAIR_PLAN': '1'}):
             normalized = PILOT.normalize(value, ALLOWED, ISSUE)
         self.assertEqual(normalized['library_admission'], rows)
 

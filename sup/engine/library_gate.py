@@ -182,15 +182,19 @@ def validate_issue(path):
 def bind_plan(issue_path, plan_path):
     if os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') != '1':
         return 0
-    section = _required_section(Path(issue_path).read_text(encoding='utf-8'))
+    issue_body = Path(issue_path).read_text(encoding='utf-8')
+    section = _required_section(issue_body)
+    writer = writer_receipts(issue_body)
     plan = json.loads(Path(plan_path).read_text(encoding='utf-8'))
     rows = plan.get('library_admission') if isinstance(plan, dict) else None
     if section['none']:
-        if rows != ['none | no generic logic is added']:
+        if (rows != ['none | no generic logic is added']
+                or (writer is not None and writer)):
             raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
         return 0
     if not isinstance(rows, list):
         raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
+    repair = os.environ.get('PILOT_REPAIR_PLAN') == '1'
     used = set()
     for raw in rows:
         clean = _admission().normalize_admission_row(raw)
@@ -216,6 +220,9 @@ def bind_plan(issue_path, plan_path):
                 matched = row
                 break
         if not matched or not fields[3]:
+            raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
+        key = (fields[0], provider, fields[2], fields[4])
+        if writer is not None and not repair and writer.get(key) != fields[3]:
             raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
         used.add(tuple(matched))
     if len(used) != len(section['rows']) or len(rows) != len(used):
@@ -274,6 +281,8 @@ def writer_receipts(issue_body):
     else:
         raise ValueError(malformed)
     result = {}
+    none_row = False
+    seen_row = False
     for line in lines:
         if not line.strip():
             continue
@@ -281,6 +290,17 @@ def writer_receipts(issue_body):
             raise ValueError('DEPENDENCY_REQUEST: malformed library admission receipt')
         fields = admission.split_admission_fields(
             admission.normalize_admission_row(line))
+        if fields == ['none', 'no generic logic is added']:
+            if seen_row:
+                raise ValueError(malformed)
+            none_row = True
+            seen_row = True
+            continue
+        if fields and fields[0] == 'none':
+            raise ValueError(malformed)
+        if none_row:
+            raise ValueError(malformed)
+        seen_row = True
         if len(fields) != 5 or not all(fields):
             raise ValueError(malformed)
         if fields[0] in ('exception', 'none'):

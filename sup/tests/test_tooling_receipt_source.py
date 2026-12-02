@@ -38,6 +38,14 @@ def issue(row=NEED, writer=WRITER, fence=True):
     return table + section
 
 
+def helper_issue(writer='none | no generic logic is added'):
+    body = ('## Required libraries\n\n'
+            'None: the change only wires existing in-repo helpers\n\n'
+            'Existing helpers: repo:sup/engine/tooling_pilot.py#allowed_paths\n'
+            '\n## LIBRARY_ADMISSION\n\n```text\n' + writer + '\n```\n')
+    return body
+
+
 def plan(**overrides):
     result = {'files': ['sup/engine/tooling_pilot.py'], 'approach': 'reuse helpers',
               'reuse': 'existing gate', 'tests': ['focused test']}
@@ -47,8 +55,9 @@ def plan(**overrides):
 
 class ReceiptSourceTests(unittest.TestCase):
     def raises(self, message, body, receipts=None):
-        with self.assertRaisesRegex(ValueError, '^' + message.replace(':', r'\:') + '$'):
+        with self.assertRaises(ValueError) as caught:
             GATE.derive_plan_rows(body, receipts)
+        self.assertEqual(str(caught.exception), message)
 
     def test_writer_receipt_wins_over_planner(self):
         row = GATE.derive_plan_rows(issue(), [])[0]
@@ -118,9 +127,59 @@ class ReceiptSourceTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.raises('DEPENDENCY_REQUEST: malformed writer library admission', body, [RECEIPT])
 
-    def test_exception_and_none_rows_ignored(self):
-        body = issue(writer=WRITER + '\nexception | x | y | z | w\nnone | x | y | z | w')
+    def test_exception_rows_are_ignored(self):
+        body = issue(writer=WRITER + '\nexception | x | y | z | w')
         self.assertIn(RECEIPT, GATE.derive_plan_rows(body, [RECEIPT])[0])
+
+    def test_two_field_none_row_is_accepted_for_helper_only_issue(self):
+        self.assertEqual(
+            GATE.derive_plan_rows(helper_issue(), []),
+            ['none | no generic logic is added'])
+
+    def test_two_field_none_row_cannot_mix_with_other_writer_rows(self):
+        none_row = 'none | no generic logic is added'
+        for writer in (none_row + '\n' + WRITER, WRITER + '\n' + none_row,
+                       none_row + '\nexception | x | y | z | w',
+                       'exception | x | y | z | w\n' + none_row):
+            with self.subTest(writer=writer):
+                self.raises(
+                    'DEPENDENCY_REQUEST: malformed writer library admission',
+                    helper_issue(writer), [])
+
+    def test_frozen_plan_gate_refuses_ordinary_writer_row_for_none_issue(self):
+        issue_body = helper_issue(WRITER)
+        with tempfile.TemporaryDirectory() as directory:
+            issue_path = Path(directory) / 'issue.md'
+            plan_path = Path(directory) / 'plan.json'
+            issue_path.write_text(issue_body, encoding='utf-8')
+            plan_path.write_text(json.dumps({
+                'library_admission': ['none | no generic logic is added']}), encoding='utf-8')
+            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+                with self.assertRaises(ValueError) as caught:
+                    GATE.bind_plan(issue_path, plan_path)
+        self.assertEqual(
+            str(caught.exception),
+            'DEPENDENCY_REQUEST: library admission does not match Required libraries')
+
+    def test_frozen_plan_gate_accepts_exact_none_row(self):
+        with tempfile.TemporaryDirectory() as directory:
+            issue_path = Path(directory) / 'issue.md'
+            plan_path = Path(directory) / 'plan.json'
+            issue_path.write_text(helper_issue(), encoding='utf-8')
+            plan_path.write_text(json.dumps({
+                'library_admission': ['none | no generic logic is added']}), encoding='utf-8')
+            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+                result = GATE.bind_plan(issue_path, plan_path)
+        self.assertEqual(result, 0)
+
+    def test_malformed_none_variants_are_refused(self):
+        for row in ('none', 'none | other', 'none | no generic logic is added | extra',
+                    'none | x | y | z | w',
+                    'none | no generic logic is added\nnone | no generic logic is added'):
+            with self.subTest(row=row):
+                self.raises(
+                    'DEPENDENCY_REQUEST: malformed writer library admission',
+                    helper_issue(row), [])
 
     def test_normalize_uses_writer_section_without_planner_receipts(self):
         with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
@@ -135,6 +194,48 @@ class ReceiptSourceTests(unittest.TestCase):
             result = PILOT.normalize(plan(library_admission=[row]), ['sup/engine/tooling_pilot.py'], issue())
         self.assertEqual(result['library_admission'], [row])
 
+    def test_fresh_plan_rows_cannot_replace_writer_receipts(self):
+        substituted = ['parse configuration | json | json.loads | Planner source, checked 2026-12-01 | '
+                       + NEED[3]]
+        for receipts in (None, ['Planner source, checked 2026-12-01']):
+            with self.subTest(receipts=receipts):
+                value = plan(library_admission=substituted)
+                if receipts is not None:
+                    value['library_admission_receipts'] = receipts
+                with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+                    result = PILOT.normalize(
+                        value, ['sup/engine/tooling_pilot.py'], issue())
+                self.assertEqual(result['library_admission'], [
+                    'parse configuration | json | json.loads | ' + RECEIPT + ' | ' + NEED[3]])
+
+    def test_fresh_plan_receipts_without_writer_section_are_used(self):
+        body = issue().split('\n## LIBRARY_ADMISSION')[0]
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+            result = PILOT.normalize(
+                plan(library_admission_receipts=[RECEIPT]),
+                ['sup/engine/tooling_pilot.py'], body)
+        self.assertEqual(result['library_admission'], [
+            'parse configuration | json | json.loads | ' + RECEIPT + ' | ' + NEED[3]])
+
+    def test_fresh_plan_without_receipts_or_writer_section_is_refused(self):
+        body = issue().split('\n## LIBRARY_ADMISSION')[0]
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+            with self.assertRaises(ValueError) as caught:
+                PILOT.normalize(
+                    plan(library_admission=[WRITER]), ['sup/engine/tooling_pilot.py'], body)
+        self.assertEqual(
+            str(caught.exception),
+            'DEPENDENCY_REQUEST: library admission receipt count mismatch')
+
+    def test_fresh_admission_rows_without_issue_body_are_refused(self):
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+            with self.assertRaises(ValueError) as caught:
+                PILOT.normalize(
+                    plan(library_admission=[WRITER]), ['sup/engine/tooling_pilot.py'])
+        self.assertEqual(
+            str(caught.exception),
+            'plan library admission receipts need the issue body')
+
     def test_bind_plan_still_accepts_planner_receipts(self):
         with tempfile.TemporaryDirectory() as directory:
             issue_path = Path(directory) / 'issue.md'
@@ -144,6 +245,13 @@ class ReceiptSourceTests(unittest.TestCase):
                 'parse configuration | json | json.loads | Other source, checked 2026-12-01 | '
                 + NEED[3]]}), encoding='utf-8')
             with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+                with self.assertRaises(ValueError) as caught:
+                    GATE.bind_plan(issue_path, plan_path)
+            self.assertEqual(
+                str(caught.exception),
+                'DEPENDENCY_REQUEST: library admission does not match Required libraries')
+            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1',
+                                              'PILOT_REPAIR_PLAN': '1'}):
                 self.assertEqual(GATE.bind_plan(issue_path, plan_path), 0)
 
     def test_cli_plan_takes_writer_receipts(self):

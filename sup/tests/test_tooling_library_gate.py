@@ -357,9 +357,7 @@ class LibraryGateTests(unittest.TestCase):
             'approach': 'check the new import',
             'reuse': 'AST parsing',
             'tests': ['import gate'],
-            'library_admission': [
-                'AST | ast | ast.parse | Python 3.12 docs | sup/engine/library_gate.py',
-            ],
+            'library_admission_receipts': ['Python 3.12 docs, checked 2026-12-02'],
         })
         slot, result = self.run_new_issue(body, TEST_PLAN=plan, TEST_ACTION='unsafe_import')
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -474,20 +472,20 @@ class LibraryGateTests(unittest.TestCase):
         from sup.tests.test_tooling_library_admission import pilot
 
         table_row = ['API', 'ast (stdlib)', r'ast.parse\|ast.walk', 'sup/x.py']
-        raw_row = r'API | ast | ast.parse\|ast.walk | receipt | sup/x.py'
         raw_plan = {
             'files': ['sup/x.py'],
             'approach': 'reuse existing parser',
             'reuse': 'ast',
             'tests': ['planner validation'],
-            'library_admission': [raw_row],
+            'library_admission_receipts': ['Python 3.12 docs, checked 2026-12-02'],
         }
         with tempfile.TemporaryDirectory() as temp:
             issue_path = Path(temp) / 'issue.md'
             plan_path = Path(temp) / 'plan.json'
-            issue_path.write_text(issue([table_row]), encoding='utf-8')
+            issue_body = issue([table_row])
+            issue_path.write_text(issue_body, encoding='utf-8')
             with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
-                normalized = pilot.normalize(raw_plan, ['sup/x.py'])
+                normalized = pilot.normalize(raw_plan, ['sup/x.py'], issue_body)
                 plan_path.write_text(json.dumps(normalized), encoding='utf-8')
                 GATE.bind_plan(issue_path, plan_path)
 

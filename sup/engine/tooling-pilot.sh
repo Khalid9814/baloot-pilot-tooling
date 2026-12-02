@@ -332,7 +332,7 @@ CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || task_fail "cannot inspect g
 [ -z "$(hgit status --porcelain --ignored)" ] || task_fail "plan wrote files"
 PLAN_CHECK=$RUN/plan-check.txt
 python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/issue.md" "$RUN/plan.md" "$RUN/plan.json" 2>"$PLAN_CHECK" || {
-  PLAN_REASON=$(head -c 500 "$PLAN_CHECK" | tr '\n' ' ')
+  PLAN_REASON=$(head -c 500 "$PLAN_CHECK" | tr '\n' ' ' | sed 's/^DEPENDENCY_REQUEST:/plan library gate: /')
   task_fail "plan refused: $PLAN_REASON" 2
 }
 admission required-plan "$RUN/issue.md" "$RUN/plan.json" 2> "$RUN/required-plan.txt" \

@@ -393,10 +393,9 @@ def validate_needs_fix_scope(paths, issue_body):
 def normalize(value, allowed, issue_body=None):
     if not isinstance(value, dict):
         raise ValueError('plan must be a JSON object')
-    if (os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
-            and ('library_admission_receipts' in value
-                 or (issue_body is not None and 'library_admission' not in value
-                     and _admission._load_library_gate().writer_receipts(issue_body) is not None))):
+    required_libraries = os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
+    repair_plan = os.environ.get('PILOT_REPAIR_PLAN') == '1'
+    if required_libraries and not repair_plan:
         if issue_body is None:
             raise ValueError('plan library admission receipts need the issue body')
         gate = _admission._load_library_gate()

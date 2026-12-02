@@ -71,6 +71,11 @@ under `## Required libraries`, naming the actual helpers:
     Existing helpers: repo:sup/engine/tooling_pilot.py#allowed_paths
 
 The corresponding plan entry and PR row is `none | no generic logic is added`.
+In an issue's `## LIBRARY_ADMISSION` section, that exact two-field row is the
+only form for a no-generic-logic task. It must appear alone; ordinary writer
+rows use the five-field format below. Fresh planner responses provide receipts
+only, and the gate derives admission rows from this writer section. Verbatim
+admission rows are accepted only for a confirmed repair plan.
 For other work with no qualifying provider or helper wiring, ask the
 supervisor how to file the task under the current gate. Keep the issue
 description truthful.

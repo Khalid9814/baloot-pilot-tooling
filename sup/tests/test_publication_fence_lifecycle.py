@@ -1,6 +1,7 @@
 """Regressions for lifecycle ordering and remote publication admission."""
 
 import os
+import json
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,8 @@ class PublicationFenceLifecycle(unittest.TestCase):
         self.state.mkdir()
         (self.root / "sup").symlink_to(ROOT / "sup", target_is_directory=True)
         self.env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", BALOOT_STATE=str(self.state))
+        self.snapshot = None
+        self.holder = None
 
     def wait_for(self, path):
         deadline = time.monotonic() + 5
@@ -85,7 +88,7 @@ class PublicationFenceLifecycle(unittest.TestCase):
             "for arg do\n"
             "    last=$arg\n"
             "done\n"
-            "exec sh -c \"$last\"\n"
+            "exec env -u CLAIM_TOKEN sh -c \"$last\"\n"
         )
         ssh.chmod(0o755)
         gh = bindir / "gh"
@@ -104,9 +107,27 @@ class PublicationFenceLifecycle(unittest.TestCase):
     def run_remote(self, budget, env, marker):
         claim = self.state / "claimlock-7312"
         claim.mkdir()
+        generation = "a" * 32
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        sys.path.insert(0, str(ROOT / "sup"))
+        import psutil
+        import claim_snapshot
+        import decision_inventory
+
         (claim / "holder").write_text(f"khalidWorks {os.getpid()}\n")
-        (claim / "generation").write_text("fixture\n")
+        (claim / "generation").write_text(generation + "\n")
         (claim / "purpose").write_text("repair\n")
+        created = psutil.Process(os.getpid()).create_time()
+        (claim / "identity.json").write_text(json.dumps(
+            dict(pid=os.getpid(), boot=boot, created=created)
+        ))
+        decision_inventory.publish_current(self.state)
+        self.holder = dict(
+            host="khalidWorks", pid=os.getpid(), boot_id=boot,
+            start_time=created, claim_generation=generation,
+        )
+        self.snapshot = claim_snapshot.acquire(self.state, 7312, self.holder)
+        env = dict(env, CLAIM_TOKEN=self.snapshot["token"])
         return subprocess.run(
             [
                 sys.executable,
@@ -123,7 +144,8 @@ class PublicationFenceLifecycle(unittest.TestCase):
                 "--pid",
                 str(os.getpid()),
                 "--generation",
-                "fixture",
+                generation,
+                "--lease-token",
                 "--expected-head",
                 "abc",
                 "--ssh",
@@ -144,6 +166,9 @@ class PublicationFenceLifecycle(unittest.TestCase):
         result = self.run_remote(180, self.install_remote_shims(20), marker)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(marker.exists())
+        import claim_snapshot
+
+        claim_snapshot.release(self.state, 7312, self.holder, self.snapshot["token"])
         (self.state / "claimlock-7312").rename(self.state / "claimlock-7312-finished")
         marker.unlink()
         (self.root / "lookup-count").unlink()

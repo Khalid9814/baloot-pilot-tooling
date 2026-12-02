@@ -481,6 +481,35 @@ class PatchGateStatsBounds(unittest.TestCase):
                 if temp_path.exists():
                     temp_path.unlink()
 
+    def test_both_save_swallows_non_serializable_values_without_temp_files(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label, failure="non_serializable"):
+                module = self._module(factory)
+                self.assertIsNone(module._save_durations({"x": object()}))
+                self.assertEqual(list(module.CACHE_DIR.glob(".durations-*")), [])
+            with self.subTest(label=label, failure="value_error"):
+                module = self._module(factory)
+                with mock.patch.object(module._json, "dumps", side_effect=ValueError("bad value")):
+                    self.assertIsNone(module._save_durations({"x": 1}))
+                self.assertEqual(list(module.CACHE_DIR.glob(".durations-*")), [])
+
+    def test_both_state_reader_propagates_close_oserror(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                module._DUR.write_text("{}")
+                error = OSError("close failed")
+                original_close = module.os.close
+
+                def close_then_raise(fd):
+                    original_close(fd)
+                    raise error
+
+                with mock.patch.object(module.os, "close", side_effect=close_then_raise):
+                    with self.assertRaises(OSError) as raised:
+                        module._read_durations_state()
+                self.assertIs(raised.exception, error)
+
 
 if __name__ == "__main__":
     unittest.main()

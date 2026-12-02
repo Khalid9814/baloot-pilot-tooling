@@ -26,7 +26,7 @@ class Credit(unittest.TestCase):
             after = {p.name: p.read_bytes() for p in state.iterdir()
                      if p.is_file() and p.name != '.claimlock.mutex'}
             if stop:
-                self.assertIn('credit cannot release a stopped repair checkpoint', result.stderr)
+                self.assertEqual(result.stderr.strip(), 'credit cannot release a stopped repair checkpoint')
             if claim:
                 self.assertIn('maintenance claim unavailable', result.stderr)
                 self.assertEqual((state/'claimlock-7/generation').read_text().strip(), lease['generation'])

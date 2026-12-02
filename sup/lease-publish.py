@@ -359,10 +359,12 @@ def main():
         a.command = a.command[1:]
     deadline = time.monotonic() + a.budget_seconds
     try:
-        a.lease_token_value = os.environ.get("CLAIM_TOKEN", "") if a.lease_token else ""
-        if a.lease_token and not a.lease_token_value:
+        if not a.lease_token:
+            raise ValueError("claim lease token required")
+        a.lease_token_value = os.environ.get("CLAIM_TOKEN", "")
+        if not a.lease_token_value:
             a.lease_token_value = sys.stdin.readline().rstrip("\n")
-        if a.lease_token and not a.lease_token_value:
+        if not a.lease_token_value:
             raise ValueError("claim lease token required")
         return remote(a, deadline) if a.ssh else locked(a, deadline)
     except (

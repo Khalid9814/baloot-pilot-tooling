@@ -23,11 +23,17 @@ class Cloud(unittest.TestCase):
             (self.root / d).mkdir(parents=True, exist_ok=True)
         from shutil import copyfile, copytree
         (self.root/'sup').mkdir(exist_ok=True)
-        for helper in ('pr_lifecycle.py','owner_continuation.py','continuation_record.py','resource-lifetime.sh','resource_lifetime.py','lease-publish.py','claim_identity.py','primary_evidence.py','publication_fence.py'):
+        helpers = ('pr_lifecycle.py', 'owner_continuation.py', 'continuation_record.py',
+                   'resource-lifetime.sh', 'resource_lifetime.py', 'lease-publish.py',
+                   'claim_identity.py', 'primary_evidence.py', 'publication_fence.py',
+                   'claim_snapshot.py')
+        for helper in helpers:
             copyfile(ROOT/'sup'/helper,self.root/'sup'/helper)
         copytree(SOURCE.parent/'sup/cloud_review', self.root/'sup/cloud_review')
         self.c = self.root / 'autoreview/cloud'
         self.s = self.root / 'baloot-state'
+        from sup import decision_inventory
+        (self.s/'decision-inventory.json').write_text(json.dumps(decision_inventory.snapshot(self.s)))
         (self.c / 'pool').write_text('session\n')
         # G120: dispatch includes current permanent system policy.
         (self.c / 'system.md').write_text('CURRENT SYSTEM POLICY\n')

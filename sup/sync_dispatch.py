@@ -37,6 +37,21 @@ import sys
 
 MAX_RUNTIME_LOG_BYTES = 8 * 1024 * 1024
 MAX_RUNTIME_JSON_BYTES = 1 * 1024 * 1024
+MAX_HOST_DEPS_BYTES = 64 * 1024
+
+
+def _read_host_deps(stream):
+    raw = stream.read(MAX_HOST_DEPS_BYTES + 1)
+    if len(raw) > MAX_HOST_DEPS_BYTES:
+        raise ValueError('host dependency input exceeds byte limit')
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError as error:
+        raise ValueError('invalid host dependency encoding') from error
+    from health_parts.dependencies import parse_deps
+    if not parse_deps({'re': re}, text):
+        raise ValueError('empty host dependency input')
+    return raw
 
 EXACT_SAVE_PY = '''import argparse
 import fcntl
@@ -398,8 +413,12 @@ def dispatch(command):
     state=str(root/'baloot-autopilot3/baloot-state')
     expected=f'cat > {state}/host-deps-sknana.txt.tmp && mv {state}/host-deps-sknana.txt.tmp {state}/host-deps-sknana.txt'
     if command==expected:
-        directory=Path(os.environ.get('BALOOT_STATE',state));temporary=directory/'host-deps-sknana.txt.tmp'
-        temporary.write_bytes(sys.stdin.buffer.read());os.replace(temporary,directory/'host-deps-sknana.txt');return 0
+        directory = Path(os.environ.get('BALOOT_STATE', state))
+        temporary = directory / 'host-deps-sknana.txt.tmp'
+        raw = _read_host_deps(sys.stdin.buffer)
+        temporary.write_bytes(raw)
+        os.replace(temporary, directory / 'host-deps-sknana.txt')
+        return 0
     raise ValueError('unreviewed sync operation: '+repr(words[:2]))
 
 

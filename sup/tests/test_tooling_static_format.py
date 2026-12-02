@@ -62,6 +62,14 @@ class StaticFormatTests(unittest.TestCase):
         with patch.object(static_format.subprocess, "run", return_value=completed):
             return static_format.check(self.repo, "b", "h")
 
+    def check_with_guard_bytes(self, output):
+        def run_child(command, **options):
+            decoded = output.decode(options["encoding"], options["errors"])
+            return subprocess.CompletedProcess(command, 1, decoded, "")
+
+        with patch.object(static_format.subprocess, "run", side_effect=run_child):
+            return static_format.check(self.repo, "b", "h")
+
     def test_clean_tree_passes(self):
         tree = self.candidate("value = 2\n")
         self.assertEqual((0, ""), static_format.check(self.repo, self.base, tree))
@@ -108,6 +116,16 @@ class StaticFormatTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertEqual(expected, reason)
 
+    def test_invalid_utf8_finding_bytes_are_replaced(self):
+        code, reason = self.check_with_guard_bytes(b"sample.py:1: invalid \xff byte\n")
+        expected = RULES + ". Fix: sample.py:1: invalid \ufffd byte"
+        self.assertEqual((1, expected), (code, reason))
+
+    def test_non_ascii_finding_text_is_preserved(self):
+        code, reason = self.check_with_guard_bytes("sample.py:1: قيمة\n".encode("utf-8"))
+        expected = RULES + ". Fix: sample.py:1: قيمة"
+        self.assertEqual((1, expected), (code, reason))
+
     def test_blank_finding_lines_are_ignored(self):
         output = "a.py:1: x\n\nb.py:2: y\n"
         code, reason = self.check_with_guard_output(output)
@@ -140,8 +158,17 @@ class StaticFormatTests(unittest.TestCase):
                 static_format.check(self.repo, "b", "h")
         args, kwargs = run.call_args
         self.assertEqual([sys.executable, "-B", "-E", "-s"], args[0][:4])
+        self.assertEqual(True, kwargs["capture_output"])
+        self.assertEqual(True, kwargs["text"])
+        self.assertEqual("utf-8", kwargs["encoding"])
+        self.assertEqual("replace", kwargs["errors"])
         self.assertEqual({"PATH": os.environ.get("PATH", os.defpath), "GIT_NO_REPLACE_OBJECTS": "1"}, kwargs["env"])
         self.assertEqual(60, kwargs["timeout"])
+        self.assertEqual(False, kwargs["check"])
+        self.assertEqual(
+            ["--git-root", str(self.repo), "--base", "b", "--head", "h"],
+            args[0][-6:],
+        )
 
     def test_child_path_uses_defpath_when_path_is_missing(self):
         completed = subprocess.CompletedProcess([], 0, "", "")
@@ -177,7 +204,10 @@ class StaticFormatTests(unittest.TestCase):
         result = self.run_cli(self.repo, self.base, tree)
         self.assertEqual(1, result.returncode)
         self.assertEqual("", result.stdout)
-        self.assertTrue(result.stderr.startswith(RULES + ". Fix: "))
+        self.assertEqual(
+            RULES + ". Fix: sample.py:1: value = 1; other = 2\n",
+            result.stderr,
+        )
 
 
 if __name__ == "__main__":

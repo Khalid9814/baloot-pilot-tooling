@@ -191,3 +191,8 @@ Installer plus profile; no engine code change expected.
 After owner approval, each phase item becomes an issue on `baloot-pilot-tooling`
 (one PR each, under 800 changed lines, self-contained text for the sandboxed
 pilot), grouped under a tracker issue "Shared pilot engine".
+
+## History
+Draft PR #154 ("shared pilot plan v2, supervisor + Luna reconciled", opened 2026-11-17) was closed on
+2026-12-02 by owner decision: this file is the approved plan and replaces it. #154 stays readable on
+GitHub as the reference for the reconciliation discussion that led to this text.

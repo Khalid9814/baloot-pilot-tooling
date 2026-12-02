@@ -28,8 +28,11 @@ def _decode(raw, refusal):
 
 def _stamp(value):
     if not STAMP.fullmatch(value):
-        raise ValueError("stamp must be YYYYMMDDTHHMMSSZ")
-    return datetime.fromisoformat(value[:8] + "T" + value[9:15] + "+00:00")
+        raise Refusal("stamp must be YYYYMMDDTHHMMSSZ")
+    try:
+        return datetime.fromisoformat(value[:8] + "T" + value[9:15] + "+00:00")
+    except ValueError as error:
+        raise Refusal("stamp must be a valid UTC date and time") from error
 
 
 def _result_name(name):

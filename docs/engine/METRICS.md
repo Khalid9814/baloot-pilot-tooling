@@ -15,13 +15,30 @@ A success row is classified using the PR facts supplied by the operator:
 - A merged PR is `merged_first_pass` only when it has one commit, that commit
   SHA equals the merged head SHA, and its author is `tooling-pilot`.
 - Other merged PRs are `merged_later_commits`.
-- Missing or unparseable PR facts are `no_pull_facts`.
+- A missing PR URL, an unrecognized PR URL, or a URL with no matching facts
+  entry is `no_pull_facts`. A present facts entry with an invalid shape refuses
+  the report.
 
 `first_pass` is `merged_first_pass`; `first_pass_pct` divides it by all
 attempts. `merged_without_fix_pct` divides it by merged PRs and preserves the
 historical ratio for comparison. Empty denominators produce `null`.
 
 The Aqar baseline is 53%; the goal is 80% first-pass success.
+
+## Input validation and refusals
+
+The report accepts only UTC stamps with valid calendar dates and times. It
+refuses malformed stamped result files, including files whose stamps are
+outside the requested window; every recognized result file is read and
+validated before window filtering. Result files must be regular readable files
+of at most 4096 bytes and contain a UTF-8 JSON object with a valid outcome and
+string-valued optional fields. The pulls file must be a regular readable file
+of at most 4194304 bytes and contain a JSON object. Referenced pull facts must
+match the required state, merge flag, head SHA, and commits shape.
+
+Input refusals print `first-pass report refused: <reason>` to stderr and exit
+with status 2. Files without a recognized result filename are ignored and
+counted in `ignored_files`.
 
 ## Build facts and run
 

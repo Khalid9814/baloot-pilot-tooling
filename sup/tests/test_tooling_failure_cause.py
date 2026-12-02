@@ -42,6 +42,54 @@ class FailureTail(unittest.TestCase):
         self.assertNotIn('ghp_', result)
         self.assertIn('[redacted]', result)
 
+    def test_token_shaped_remainder_is_redacted_exactly(self):
+        remainder = 'AbCdEf0123456789_-GhIjKlMnOpQrStUvWxYz'
+        self.assertEqual(self.tail.excerpt(remainder), '[redacted]')
+
+    def test_open_pem_block_is_redacted_exactly(self):
+        partial_pem = (
+            '-----BEGIN RSA PRIVATE KEY-----\n'
+            + 'A' * 64 + '\n'
+            + 'B' * 64
+        )
+        self.assertEqual(self.tail.excerpt(partial_pem), '[redacted]')
+
+    def test_truncated_secret_records_are_dropped_at_every_token_offset(self):
+        secrets = (
+            b'ghp_' + b'a' * 36,
+            b'github_pat_' + b'a' * 60,
+            b'sk-' + b'a' * 40,
+            b'AKIA' + b'A' * 16,
+            b'eyJ' + b'a' * 8 + b'.' + b'b' * 8 + b'.' + b'c' * 16,
+            b'xoxb-' + b'a' * 20,
+        )
+        for secret in secrets:
+            for offset in range(1, len(secret)):
+                with self.subTest(secret=secret[:12], offset=offset):
+                    result = self.tail.excerpt(self.read_boundary_record(secret, offset))
+                    self.assertEqual(result, 'SAFE')
+
+    def test_truncated_pem_records_are_dropped_at_every_key_offset(self):
+        secret = (
+            b'-----BEGIN RSA PRIVATE KEY-----\n'
+            + b'A' * 64 + b'\n'
+            + b'B' * 64 + b'\n'
+            + b'-----END RSA PRIVATE KEY-----'
+        )
+        for offset in range(1, len(secret)):
+            with self.subTest(offset=offset):
+                result = self.tail.excerpt(self.read_boundary_record(secret, offset))
+                self.assertEqual(result, 'SAFE')
+
+    def read_boundary_record(self, secret, offset):
+        suffix = b'\nSAFE'
+        prefix_length = self.tail.READ_LIMIT - offset - len(suffix)
+        self.assertGreater(prefix_length, 0)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'log'
+            path.write_bytes(b'x' * prefix_length + secret + suffix)
+            return self.tail.read_tail(path, drop_partial=True)
+
     def test_controls_mentions_and_backticks_are_neutralized(self):
         result = self.tail.excerpt('a\nb `code` @owner\x00z\u200b')
         self.assertNotIn('`', result)
@@ -73,6 +121,20 @@ class FailureTail(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b'CAUSE-END', result.stdout)
+
+    def test_cli_drops_truncated_stdin_record(self):
+        prefix = b'CAUSE\n'
+        secret = b'ghp_' + b'a' * 36
+        partial = secret[:-1]
+        filler_length = self.tail.READ_LIMIT - len(prefix) - len(partial)
+        data = prefix + b'x' * filler_length + partial
+        result = subprocess.run(
+            [sys.executable, '-I', '-B', str(FAILURE_TAIL), '-'],
+            input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env={**os.environ, 'PYTHONPATH': ''}, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, b'CAUSE\n')
 
 
 class AdmissionFailure(unittest.TestCase):

@@ -19,10 +19,47 @@ def _secret_formats():
     return module.SECRET_FORMATS
 
 
+def _redact_token_remainders(text):
+    def redact(match):
+        value = match.group(0)
+        diversity = max((value.count(char) for char in set(value)), default=0)
+        return '[redacted]' if len(set(value)) > 3 and diversity < len(value) // 2 else value
+
+    return re.sub(r'(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])', redact, text)
+
+
+def _redact_open_pem(text):
+    return re.sub(
+        r'-----BEGIN ((?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY)-----\r?\n'
+        r'(?:[A-Za-z0-9+/=]{16,128}\r?\n)*[A-Za-z0-9+/=]{0,128}\s*$',
+        '[redacted]',
+        text,
+    )
+
+
+def _drop_partial_line(data, leading):
+    marker = b'\n'
+    boundary = data.find(marker) if leading else data.rfind(marker)
+    if boundary < 0:
+        return b''
+    if leading:
+        return data[boundary + 1:]
+    return data[:boundary + 1]
+
+
 def excerpt(data, limit=LIMIT):
     text = data.decode('utf-8', 'replace') if isinstance(data, bytes) else str(data)
     for pattern in _secret_formats().values():
         text = re.sub(pattern, '[redacted]', text)
+    text = _redact_open_pem(text)
+    text = re.sub(
+        r'(?m)(?:^[A-Za-z0-9+/=]{16,128}\r?\n)+^-----END '
+        r'((?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY)-----',
+        '',
+        text,
+    )
+    text = re.sub(r'-----END (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY)-----', '', text)
+    text = _redact_token_remainders(text)
     text = ''.join(char if char.isprintable() or char == '\u200b' else ' ' for char in text)
     text = ' '.join(text.split()).replace('`', "'")
     text = re.sub(r'(?<!\w)@(\w)', lambda match: '@\u200b' + match.group(1), text)
@@ -35,7 +72,7 @@ def excerpt(data, limit=LIMIT):
     return text
 
 
-def read_tail(path):
+def read_tail(path, drop_partial=False):
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC
     try:
         descriptor = os.open(path, flags)
@@ -45,7 +82,10 @@ def read_tail(path):
             source.seek(0, os.SEEK_END)
             size = source.tell()
             source.seek(max(0, size - READ_LIMIT))
-            return source.read(READ_LIMIT)
+            data = source.read(READ_LIMIT)
+            if drop_partial and size > READ_LIMIT:
+                return _drop_partial_line(data, leading=True)
+            return data
     except OSError:
         return b''
 
@@ -58,8 +98,10 @@ def report_cause(data):
 def main(args):
     if args == ['-']:
         data = sys.stdin.buffer.read(READ_LIMIT)
+        if len(data) == READ_LIMIT:
+            data = _drop_partial_line(data, leading=False)
     else:
-        data = b'\n'.join(read_tail(path) for path in args)
+        data = b'\n'.join(read_tail(path, drop_partial=True) for path in args)
     print(excerpt(data))
     return 0
 

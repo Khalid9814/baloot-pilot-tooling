@@ -104,26 +104,11 @@ def snapshot(state,host=None):
     if journal.exists() or journal.is_symlink():
         raise ValueError('state installation pending recovery')
     files={}
-    tuple_hashes={}
-    tuple_rows={}
-    database_path=state/'evidence'/'index.sqlite3'
-    indexed_database=database_path.exists() or database_path.is_symlink()
-    if indexed_database:
-        from primary_evidence_parts.evidence import snapshot_transfer
-        database_raw, _, database_digest, tuple_hashes, tuple_rows = snapshot_transfer(state)
-        files['evidence/index.sqlite3'] = dict(
-            data=base64.b64encode(database_raw).decode(),
-            sha256=database_digest,
-        )
     for parent,dirs,names in os.walk(state,followlinks=False):
         dirs[:]=[n for n in dirs if selected((Path(parent)/n).relative_to(state)) and not (Path(parent)/n).is_symlink()]
         for filename in names:
             path=Path(parent)/filename;name=path.relative_to(state).as_posix()
             if not selected(name):continue
-            if name == 'evidence/index.sqlite3' or name.startswith('evidence/index.sqlite3-'):
-                continue
-            if indexed_database and name.startswith('evidence/') and name not in tuple_hashes:
-                continue
             try:
                 before=path.lstat()
                 if not stat.S_ISREG(before.st_mode):continue
@@ -131,13 +116,6 @@ def snapshot(state,host=None):
             except FileNotFoundError as exc:raise ValueError('source state disappeared during snapshot: '+name) from exc
             if (before.st_ino,before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns):raise ValueError('source state changed during snapshot: '+name)
             files[name]=dict(data=base64.b64encode(raw).decode(),sha256=sha(raw))
-            if name in tuple_hashes:
-                from primary_evidence_parts.evidence import validate_tuple_member
-                if files[name]['sha256'] != tuple_hashes[name]:
-                    raise ValueError('indexed evidence tuple incomplete or stale')
-                validate_tuple_member(name, raw, tuple_rows[name])
-    if not set(tuple_hashes) <= files.keys():
-        raise ValueError('indexed evidence tuple incomplete or stale')
     # Some source decisions deliberately do not travel in
     # the general state exchange. Include them in revision metadata, without
     # changing the transfer inventory or importing another host's escalation.

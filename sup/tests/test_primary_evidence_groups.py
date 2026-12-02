@@ -90,7 +90,7 @@ class PrimaryEvidenceGroupTests(unittest.TestCase):
                 evidence.member_digest('evidence/index.sqlite3', second, root),
             )
 
-    def test_state_snapshot_uses_group_digest_and_referenced_members(self):
+    def test_state_snapshot_preserves_raw_hash_and_selected_members(self):
         with tempfile.TemporaryDirectory() as temporary:
             state = Path(temporary)
             evidence.publish(state, 8, HEAD, 'gate', b'published transcript\n')
@@ -98,23 +98,65 @@ class PrimaryEvidenceGroupTests(unittest.TestCase):
             orphan.parent.mkdir(parents=True, exist_ok=True)
             orphan.write_text('orphan')
             record = state_generation.snapshot(state)
-            _, rows = evidence.snapshot_index(state, state / 'snapshot.sqlite3')
-            self.assertEqual(
-                record['files']['evidence/index.sqlite3']['sha256'],
-                evidence.canonical_index_digest(rows),
-            )
+            database = state / 'evidence' / 'index.sqlite3'
+            self.assertEqual(record['files']['evidence/index.sqlite3']['sha256'],
+                             hashlib.sha256(database.read_bytes()).hexdigest())
             self.assertIn('evidence/8/%s/gate/transcript.md' % HEAD, record['files'])
-            self.assertNotIn('evidence/8/unindexed.txt', record['files'])
+            self.assertIn('evidence/8/unindexed.txt', record['files'])
 
-    def test_state_snapshot_refuses_a_missing_group_member_exactly(self):
+    def test_state_snapshot_keeps_main_behavior_for_missing_group_member(self):
         with tempfile.TemporaryDirectory() as temporary:
             state = Path(temporary)
             evidence.publish(state, 8, HEAD, 'gate', b'published transcript\n')
             transcript = state / 'evidence' / '8' / HEAD / 'gate' / 'transcript.md'
             transcript.unlink()
-            with self.assertRaises(ValueError) as error:
-                state_generation.snapshot(state)
-            self.assertEqual(str(error.exception), 'indexed evidence tuple incomplete or stale')
+            record = state_generation.snapshot(state)
+            self.assertIn('evidence/index.sqlite3', record['files'])
+            self.assertNotIn('evidence/8/%s/gate/transcript.md' % HEAD, record['files'])
+
+    def test_snapshot_keeps_selected_sidecar_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary)
+            evidence.publish(state, 8, HEAD, 'gate', b'published transcript\n')
+            sidecar = state / 'evidence' / 'index.sqlite3-wal'
+            sidecar.write_bytes(b'sidecar bytes')
+            record = state_generation.snapshot(state)
+            self.assertEqual(record['files']['evidence/index.sqlite3-wal']['sha256'],
+                             hashlib.sha256(sidecar.read_bytes()).hexdigest())
+
+    def test_snapshot_keeps_selected_filter_for_indexed_run_suffixes(self):
+        for run in ('gate.log', 'gate.tmp', 'gate.lock', 'gate.mutex', 'wake-receipts'):
+            with self.subTest(run=run), tempfile.TemporaryDirectory() as temporary:
+                state = Path(temporary)
+                evidence.publish(state, 8, HEAD, run, b'published transcript\n')
+                record = state_generation.snapshot(state)
+                self.assertIn('evidence/index.sqlite3', record['files'])
+                self.assertNotIn('evidence/8/%s/%s/transcript.md' % (HEAD, run),
+                                 record['files'])
+
+    def test_snapshot_round_trip_installs_raw_index_hash_into_empty_and_populated_state(self):
+        for populated in (False, True):
+            with self.subTest(populated=populated), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                source = root / 'source'
+                destination = root / 'destination'
+                source.mkdir()
+                destination.mkdir()
+                evidence.publish(source, 8, HEAD, 'gate', b'published transcript\n')
+                if populated:
+                    (source / 'unrelated.txt').write_text('keep me')
+                    (destination / 'unrelated.txt').write_text('keep me')
+                baseline = state_generation.snapshot(destination)
+                remote = state_generation.snapshot(source)
+                incoming = state_generation.exchange(baseline, remote)['pull']
+                state_generation.install(destination, incoming, baseline)
+                installed = state_generation.snapshot(destination)
+                self.assertEqual(installed['files']['evidence/index.sqlite3'],
+                                 remote['files']['evidence/index.sqlite3'])
+                self.assertEqual(installed['files']['evidence/8/%s/gate/transcript.md' % HEAD],
+                                 remote['files']['evidence/8/%s/gate/transcript.md' % HEAD])
+                if populated:
+                    self.assertEqual((destination / 'unrelated.txt').read_text(), 'keep me')
 
     def artifacts_for(self, pr):
         prefix = 'evidence/%s/' % pr

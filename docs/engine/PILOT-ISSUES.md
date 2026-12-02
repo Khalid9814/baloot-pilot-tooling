@@ -17,3 +17,17 @@ in parentheses, for example `` - `docs/x.md` (new) ``. Any other heading or bold
 label naming "allowed files", or a bullet in another shape, fails the run as not
 parseable; changes to paths that are not listed fail it too. Mentioning allowed
 files in plain prose is fine.
+
+Before adding an issue to the queue, run this from a checkout of the baseline
+ref:
+
+```sh
+python3 -I -B sup/engine/spec_preflight.py SPEC ROOT REF
+```
+
+A spec needs a `## Required libraries` section, a `## LIBRARY_ADMISSION`
+section, a `## Named test` table, and a `## File budgets` table with columns
+`file`, `current lines`, and `added lines`. The optional `## Sealed files`
+section lists pinned allowed paths and names the applicable update recipe in
+prose. Refusals print as `spec check: MESSAGE`; see
+`sup/engine/spec_preflight.py` for the complete message contract.

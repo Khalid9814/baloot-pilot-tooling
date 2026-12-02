@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Check issue specs before they are added to the pilot queue."""
+import importlib.util
+import json
+import os
+import sys
+from pathlib import Path
+from contextlib import contextmanager
+from markdown_it import MarkdownIt
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@contextmanager
+def _module_path(path):
+    sys.path.insert(0, str(path))
+    try:
+        yield
+    finally:
+        sys.path.pop(0)
+
+
+_HERE = Path(__file__).resolve().parent
+tooling_pilot = _load('spec_preflight_tooling_pilot', _HERE / 'tooling_pilot.py')
+library_gate = _load('spec_preflight_library_gate', _HERE / 'library_gate.py')
+tooling_admission = _load('spec_preflight_tooling_admission', _HERE / 'tooling_admission.py')
+tooling_testgate = _load('spec_preflight_tooling_testgate', _HERE / 'tooling_testgate.py')
+with _module_path(_HERE.parent / 'checks'):
+    size_guard = _load('spec_preflight_size_guard', _HERE.parent / 'checks' / 'size_guard.py')
+
+
+def _tokens(text):
+    return MarkdownIt('commonmark').enable('table').parse(text)
+
+
+def _section_rows(tokens, heading):
+    matches = tooling_admission._admission_headings(tokens, heading)
+    if len(matches) != 1:
+        raise ValueError(heading.lower().replace(' ', '-') + ' section missing or duplicated')
+    index = matches[0] + 3
+    while index < len(tokens) and tokens[index].type == 'blank_line':
+        index += 1
+    end = next((i for i in range(index, len(tokens))
+                if tokens[i].type == 'heading_open' and tokens[i].tag == 'h2'), len(tokens))
+    return tokens[index:end]
+
+
+def _table_data(tokens, heading):
+    section = _section_rows(tokens, heading)
+    if sum(token.type == 'table_open' for token in section) != 1:
+        raise ValueError(heading.lower().replace(' ', '-') + ' table missing')
+    table = next((i for i, token in enumerate(section) if token.type == 'table_open'), None)
+    if table is None:
+        raise ValueError(heading.lower().replace(' ', '-') + ' table missing')
+    rows, _, _ = tooling_testgate._table_rows(section, table + 1)
+    return rows
+
+
+def _allowed(text):
+    try:
+        return tooling_pilot.allowed_paths(text), []
+    except ValueError as error:
+        return None, [str(error)]
+
+
+def _libraries(text):
+    tokens = _tokens(text)
+    headings = tooling_admission._admission_headings(tokens, 'LIBRARY_ADMISSION')
+    if len(headings) != 1:
+        raise ValueError('LIBRARY_ADMISSION section missing or duplicated')
+    source_lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    start_line = tokens[headings[0]].map[1]
+    end_line = next((token.map[0] for token in tokens[headings[0] + 3:]
+                     if token.type == 'heading_open' and token.tag == 'h2'
+                     and token.map), len(source_lines))
+    rows_text = '\n'.join(source_lines[start_line:end_line])
+    receipts = []
+    for line in rows_text.splitlines():
+        if not line.strip():
+            continue
+        fields = tooling_admission.split_admission_fields(line)
+        if fields and fields[0].strip().casefold() not in {'none', 'exception'}:
+            if len(fields) != 5:
+                raise ValueError('DEPENDENCY_REQUEST: malformed Required libraries')
+            receipts.append(fields[3])
+    with __import__('unittest.mock', fromlist=['patch']).patch.dict(
+            os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+        derived = library_gate.derive_plan_rows(text, receipts)
+    normalized = [tooling_admission.normalize_admission_row(line)
+                  for line in rows_text.splitlines() if line.strip()]
+    if derived != normalized:
+        raise ValueError('library admission rows differ from Required libraries')
+
+
+def _named_tests(root, ref, path, text):
+    parsed = tooling_testgate.parse_requirements(text)
+    if parsed['status'] == 'no_named_test_table':
+        raise ValueError('named test table missing')
+    tooling_testgate.configure_git(library_gate._git, library_gate._tree_paths)
+    report = tooling_testgate.check(root, ref, ref, path)
+    if report.get('refusal_reason'):
+        raise ValueError(report['refusal_reason'])
+    missing = [item['name'] for item in report['missing'] if item['existing']]
+    if missing:
+        raise ValueError('existing named test not found: ' + ', '.join(missing))
+
+
+def _budgets(tokens, allowed, root, ref):
+    rows = _table_data(tokens, 'File budgets')
+    if not rows or [cell.casefold() for cell in rows[0]] != ['file', 'current lines', 'added lines']:
+        raise ValueError('file budgets table missing')
+    budgets = {}
+    for row in rows[1:]:
+        if (len(row) != 3 or not row[0].strip()
+                or not row[1].isdigit() or not row[2].isdigit()):
+            raise ValueError('file budgets row malformed: ' + ' | '.join(row))
+        name = row[0].strip().strip('`')
+        if not name or name in budgets:
+            raise ValueError('file budgets row malformed: ' + ' | '.join(row))
+        budgets[name] = (int(row[1]), int(row[2]))
+    for name in sorted(set(budgets) - set(allowed)):
+        raise ValueError('budget file not in allowed files: ' + name)
+    for name in sorted(set(allowed) - set(budgets)):
+        raise ValueError('allowed file missing from budget: ' + name)
+    paths = library_gate._tree_paths(root, ref)
+    production = tests = total = 0
+    for name in allowed:
+        current, added = budgets[name]
+        actual = size_guard.count(library_gate._git(root, 'show', f'{ref}:{name}')) if name in paths else 0
+        if current != actual:
+            raise ValueError(f'budget current lines differ: {name} declared {current} actual {actual}')
+        if current + added > 600:
+            raise ValueError(f'budget exceeds 600 lines: {name} {current + added}')
+        if name.startswith('sup/tests/'):
+            tests += added
+        elif name.endswith(('.py', '.sh')):
+            production += added
+        total += added
+    if production > 400:
+        raise ValueError(f'budget production added lines exceed 400: {production}')
+    if tests > 800:
+        raise ValueError(f'budget test added lines exceed 800: {tests}')
+    if total >= 1500:
+        raise ValueError(f'budget total added lines reach 1500: {total}')
+
+
+def _sealed(tokens, allowed, root, ref):
+    files = library_gate._tree_paths(root, ref)
+    records = {name for name in files if name.endswith('extraction.json')
+               or name in {'sup/prep/closure.json', 'sup/baloot/closure.json'}
+               or name.startswith('sup/checks/') and name.endswith('.json')}
+    frozen = {'sup/tests/runtime-entry-inventory.json', 'sup/checks/other-text-debt.json'}
+    records.update(name for name in frozen if name in files)
+    owners = {name: [] for name in allowed}
+    for record in sorted(records):
+        raw = library_gate._git(root, 'show', f'{ref}:{record}').decode('utf-8')
+        for name in allowed:
+            if json.dumps(name) in raw:
+                owners[name].append(record)
+    for name in allowed:
+        if name in frozen or 'sup/checks/other-text-debt.json' in owners[name]:
+            raise ValueError('frozen file in allowed files: ' + name)
+    headings = tooling_admission._admission_headings(tokens, 'Sealed files')
+    if not headings:
+        declared = []
+    elif len(headings) > 1:
+        raise ValueError('sealed-files section not parseable')
+    else:
+        declared, errors = _allowed(_section_text(tokens, 'Sealed files'))
+        if errors:
+            raise ValueError(errors[0].replace('allowed-files', 'sealed-files'))
+    for name in allowed:
+        if owners[name] and name not in declared:
+            raise ValueError('sealed file not declared: ' + name)
+    for name in declared:
+        if name not in set(allowed):
+            raise ValueError('declared sealed file not allowed: ' + name)
+        if not owners[name]:
+            raise ValueError('declared sealed file is not pinned: ' + name)
+
+
+def _section_text(tokens, heading):
+    matches = tooling_admission._admission_headings(tokens, heading)
+    if not matches:
+        raise ValueError('sealed-files section missing')
+    start = matches[0] + 3
+    end = next((i for i in range(start, len(tokens))
+                if tokens[i].type == 'heading_open' and tokens[i].tag == 'h2'), len(tokens))
+    selected = tokens[start:end]
+    lines = []
+    for token in selected:
+        if token.type == 'inline' and token.children:
+            code = next((child.content for child in token.children
+                         if child.type == 'code_inline'), None)
+            if code is not None:
+                lines.append('- `' + code + '`')
+    return '## Allowed files\n' + '\n'.join(lines)
+
+
+def check(path, root, ref='HEAD'):
+    spec = Path(path)
+    messages = []
+    if not spec.is_file():
+        return ['spec file is not a regular file']
+    try:
+        raw = spec.read_bytes()
+    except OSError:
+        return ['spec file is not a regular file']
+    if len(raw) > 65536:
+        return ['spec file exceeds 65536 bytes']
+    try:
+        text = raw.decode('utf-8', errors='strict')
+    except UnicodeDecodeError:
+        return ['spec file is not UTF-8']
+    try:
+        paths = library_gate._tree_paths(root, ref)
+    except ValueError as error:
+        return [tooling_pilot.neutralize(error)]
+    allowed, errors = _allowed(text)
+    messages.extend(errors)
+    if errors:
+        return [tooling_pilot.neutralize(item) for item in messages]
+    stages = [lambda: _libraries(text), lambda: _named_tests(root, ref, path, text),
+              lambda: _budgets(_tokens(text), allowed, root, ref),
+              lambda: _sealed(_tokens(text), allowed, root, ref)]
+    for stage in stages:
+        try:
+            stage()
+        except ValueError as error:
+            messages.append(str(error))
+            break
+    return [tooling_pilot.neutralize(item) for item in messages]
+
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if not args or len(args) > 3:
+        print('spec check: usage: spec_preflight.py SPEC [ROOT [REF]]')
+        return 2
+    root = args[1] if len(args) > 1 else '.'
+    ref = args[2] if len(args) > 2 else 'HEAD'
+    messages = check(args[0], root, ref)
+    if not messages:
+        print('spec check: ok')
+        return 0
+    for message in messages:
+        print('spec check: ' + message)
+    return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

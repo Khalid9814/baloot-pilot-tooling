@@ -35,14 +35,23 @@ class OperationFailureAudit(unittest.TestCase):
         }
         self.f.bridge.save(data)
 
-    def audit_row(self):
+    def audit_row(self, key=None):
         path = self.f.state / 'owner-telegram.audit.jsonl'
         rows = [json.loads(line) for line in path.read_text().splitlines()]
-        return next(row for row in rows if row.get('reason') == 'operation-recovery')
+        row = next(row for row in rows if row.get('reason') == 'operation-recovery'
+                   and (key is None or row.get('operation_key') == key))
+        row.pop('ts')
+        return row
+
+    def seed_failed_future(self, section):
+        key = 'row-' + section
+        future = Future()
+        future.set_exception(OSError('worker failed'))
+        self.f.bridge.futures[(section, key)] = future
+        return key
 
     def assert_operation_row(self, section, key, phase):
         row = self.audit_row()
-        row.pop('ts')
         self.assertEqual(row, {
             'event': 'refused',
             'reason': 'operation-recovery',
@@ -59,6 +68,19 @@ class OperationFailureAudit(unittest.TestCase):
             self.f.bridge.dispatch_operations(wait=False)
         self.assert_operation_row('questions', 'q1', 'completion')
 
+    def test_dispatch_reap_audits_each_operation_section(self):
+        for section in ('questions', 'continue_backfills', 'scope_backfills'):
+            with self.subTest(section=section):
+                key = self.seed_failed_future(section)
+                self.f.bridge.dispatch_operations(wait=False)
+                self.assertEqual(self.audit_row(key), {
+                    'event': 'refused',
+                    'reason': 'operation-recovery',
+                    'operation_section': section,
+                    'operation_key': key,
+                    'operation_phase': 'unknown',
+                })
+
     def test_poll_once_reap_row_names_section_key_phase(self):
         self.seed_question()
         self.f.transport.updates = []
@@ -67,6 +89,52 @@ class OperationFailureAudit(unittest.TestCase):
             wait([future])
             self.f.bridge.poll_once(wait=False)
         self.assert_operation_row('questions', 'q1', 'completion')
+
+    def test_poll_once_reap_audits_each_operation_section(self):
+        self.f.transport.updates = []
+        for section in ('questions', 'continue_backfills', 'scope_backfills'):
+            with self.subTest(section=section):
+                key = self.seed_failed_future(section)
+                self.f.bridge.poll_once(wait=False)
+                self.assertEqual(self.audit_row(key), {
+                    'event': 'refused',
+                    'reason': 'operation-recovery',
+                    'operation_section': section,
+                    'operation_key': key,
+                    'operation_phase': 'unknown',
+                })
+
+    def test_unhashable_phase_is_safe_through_both_reap_paths(self):
+        cases = (('dispatch', []), ('dispatch', {}), ('poll', []), ('poll', {}))
+        for reap_path, phase in cases:
+            with self.subTest(reap_path=reap_path, phase=phase):
+                key = f'{reap_path}-{type(phase).__name__}'
+                data = self.f.bridge.load()
+                data['questions'][key] = {
+                    'phase': phase,
+                    'question': 'S1 approve?',
+                    'status': 'sent',
+                    'completion_pending': False,
+                }
+                self.f.bridge.store.write_text(json.dumps(data))
+                self.seed_failed_future_for_key('questions', key)
+                if reap_path == 'poll':
+                    self.f.transport.updates = []
+                    self.f.bridge.poll_once(wait=False)
+                else:
+                    self.f.bridge.dispatch_operations(wait=False)
+                self.assertEqual(self.audit_row(key), {
+                    'event': 'refused',
+                    'reason': 'operation-recovery',
+                    'operation_section': 'questions',
+                    'operation_key': key,
+                    'operation_phase': 'unknown',
+                })
+
+    def seed_failed_future_for_key(self, section, key):
+        future = Future()
+        future.set_exception(OSError('worker failed'))
+        self.f.bridge.futures[(section, key)] = future
 
     def test_unknown_phase_for_invalid_missing_or_unreadable_row(self):
         for case in ('invalid', 'missing', 'unreadable'):
@@ -107,7 +175,6 @@ class OperationFailureAudit(unittest.TestCase):
         self.f.transport.updates = []
         self.f.bridge.poll_once(wait=False)
         row = self.audit_row()
-        row.pop('ts')
         self.assertEqual(row, {
             'event': 'refused',
             'reason': 'operation-recovery',

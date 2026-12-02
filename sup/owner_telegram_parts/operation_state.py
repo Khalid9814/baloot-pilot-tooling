@@ -8,8 +8,9 @@ OPERATION_SECTIONS = {'questions', 'continue_backfills', 'scope_backfills'}
 
 def failure_fields(bridge, key):
     """Return safe operation identity fields for a failed worker audit."""
-    if (not isinstance(key, tuple) or len(key) != 2 or not isinstance(key[0], str)
-            or key[0] not in OPERATION_SECTIONS):
+    if not isinstance(key, tuple) or len(key) != 2:
+        return {}
+    if not isinstance(key[0], str) or key[0] not in OPERATION_SECTIONS:
         return {}
     phase = 'unknown'
     try:

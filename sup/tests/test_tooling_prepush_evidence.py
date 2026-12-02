@@ -38,6 +38,8 @@ class PrepushEvidence(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             self.assertRefused('prepush table absent', module.read_text,
                                Path(folder) / 'absent', 'table')
+            self.assertRefused('prepush kind malformed', module.read_text,
+                               Path(folder) / 'absent', 'other')
 
     def test_read_symlink_refused(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -108,6 +110,62 @@ class PrepushEvidence(unittest.TestCase):
             'MUT_A': ['test_one', 'test_two', 'test_three'],
             'MUT_B': ['test_one', 'test_two', 'test_three']})
 
+    def test_table_parser_skips_unrelated_tokens_without_skipping_table(self):
+        self.assertEqual(module.parse_table('Preamble text.\n\n' + TABLE), {
+            'MUT_A': ['test_one', 'test_two', 'test_three'],
+            'MUT_B': ['test_one', 'test_two', 'test_three']})
+
+    def test_table_header_and_cell_normalization_preserves_meaning(self):
+        text = ('| mutation | Named killing test |\n|---|---|\n'
+                '| MUT_A / MUT_B: remove check | `Case.test_one`, test_two |')
+        self.assertEqual(module.parse_table(text), {
+            'MUT_A': ['test_one', 'test_two'],
+            'MUT_B': ['test_one', 'test_two']})
+        self.assertEqual(module.parse_table(text, preserve_qualifiers=True), {
+            'MUT_A': ['Case.test_one', 'test_two'],
+            'MUT_B': ['Case.test_one', 'test_two']})
+
+    def test_table_ambiguous_columns_refused_even_after_valid_table(self):
+        ambiguous = ('| Mutation | Named killing test | Killing test |\n|---|---|---|\n'
+                     '| MUT_B | test_two | test_two |')
+        recognized_only = (
+            '| X | Named killing test |\n|---|---|\n| x | test_two |',
+            '| Mutation | Description |\n|---|---|\n| MUT_B | test_two |',
+            '| Mutation | ID | Description |\n|---|---|---|\n| MUT_B | MUT_B | test_two |')
+        self.assertRefused('prepush table missing', module.parse_table, TABLE + '\n' + ambiguous)
+        for invalid in recognized_only:
+            with self.subTest(invalid=invalid):
+                self.assertRefused('prepush table missing', module.parse_table,
+                                   TABLE + '\n' + invalid)
+
+    def test_qualified_table_test_binds_class_and_digest(self):
+        table = ('| Mutation | Named killing test |\n|---|---|\n'
+                 '| MUT_A | ExpectedCase.test_one |')
+        input_obj = {'mutations': [
+            {'id': 'MUT_A', 'test': 'sup.tests.test_sample.ExpectedCase.test_one'}],
+            'tests': ['sup.tests.test_sample']}
+        receipt = module.build(BASE, TREE, table, json.dumps(input_obj),
+                               'id | result\n-- | ------\nMUT_A | killed\n')
+        changed_class = table.replace('ExpectedCase', 'OtherCase')
+        changed_input = json.dumps({
+            'mutations': [{'id': 'MUT_A',
+                           'test': 'sup.tests.test_sample.OtherCase.test_one'}],
+            'tests': ['sup.tests.test_sample']})
+        changed_receipt = module.build(BASE, TREE, changed_class, changed_input,
+                                       'id | result\n-- | ------\nMUT_A | killed\n')
+        self.assertNotEqual(receipt['table'], changed_receipt['table'])
+        unrelated_input = json.dumps({
+            'mutations': [{'id': 'MUT_A',
+                           'test': 'sup.tests.test_sample.UnrelatedCase.test_one'}],
+            'tests': ['sup.tests.test_sample']})
+        self.assertRefused('prepush test not named in table: MUT_A', module.build,
+                           BASE, TREE, table, unrelated_input,
+                           'id | result\n-- | ------\nMUT_A | killed\n')
+        self.assertRefused('prepush test not named in table: MUT_A', module.bind,
+                           {'MUT_A': ['ExpectedCase.test_one']},
+                           {'MUT_A': 'sup.tests.test_sample.test_one'},
+                           {'MUT_A': 'killed'})
+
     def test_table_missing_refused(self):
         self.assertRefused('prepush table missing', module.parse_table, 'plain text')
         self.assertRefused('prepush table missing', module.parse_table,
@@ -141,6 +199,7 @@ class PrepushEvidence(unittest.TestCase):
         self.assertRefused('prepush table malformed id', module.parse_table, duplicated)
 
     def test_input_rows_refused(self):
+        self.assertRefused('prepush input malformed', module.parse_input, '{')
         samples = [
             {'mutations': [], 'tests': ['sup.tests.test_sample']},
             {'mutations': INPUT_OBJ['mutations'], 'tests': 'x'},
@@ -192,6 +251,11 @@ class PrepushEvidence(unittest.TestCase):
                      'id | result\n-- | ------\nMUT_A | killed\nMUT_A | killed',
                      'id | result\n-- | ------\nMUT_A'):
             self.assertRefused('prepush result malformed', module.parse_result, text)
+
+    def test_result_split_preserves_delimiters_in_verdict(self):
+        self.assertEqual(module.parse_result(
+            'id | result\n-- | ------\nMUT_A | killed | detail\n'),
+            {'MUT_A': 'killed | detail'})
 
     def test_bind_ids_differ(self):
         for tests in ({'MUT_B': 'X.test_one'}, {'MUT_A': 'X.test_one', 'MUT_B': 'X.test_one'}):
@@ -294,6 +358,8 @@ class PrepushEvidence(unittest.TestCase):
 
     def test_verify_receipt_shape_refused(self):
         receipt = module.build(BASE, TREE, TABLE, INPUT, RESULT)
+        self.assertRefused('prepush receipt malformed', module.verify, '{',
+                           BASE, TREE, TABLE, INPUT)
         altered = dict(receipt)
         altered['extra'] = True
         self.assertRefused('prepush receipt malformed', module.verify,
@@ -338,6 +404,10 @@ class PrepushEvidence(unittest.TestCase):
                 env={key: value for key, value in os.environ.items() if key != 'PYTHONPATH'}, timeout=20)
             self.assertEqual((refused.returncode, refused.stdout, refused.stderr),
                              (2, '', 'prepush mutations not killed: MUT_A=SURVIVED\n'))
+
+    def test_module_helper_search_path_is_prepended(self):
+        self.assertEqual(module._ROOT, ROOT)
+        self.assertEqual(sys.path[0], str(module._ROOT / 'sup'))
 
     def test_cli_flags_required(self):
         command = [sys.executable, '-I', '-B', str(MODULE_PATH)]

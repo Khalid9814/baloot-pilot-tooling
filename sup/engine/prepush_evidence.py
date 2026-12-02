@@ -61,7 +61,7 @@ def load_json(text, kind):
     return value
 
 
-def parse_table(text):
+def parse_table(text, preserve_qualifiers=False):
     tokens = _gate._markdown_with_raw_cell_counts().parse(text)
     found = {}
     cursor = 0
@@ -78,17 +78,23 @@ def parse_table(text):
         test_cols = [index for index, cell in enumerate(header)
                      if cell in ('named killing test', 'killing test')]
         meta = tokens[start].meta.get('raw_cell_counts', [])
-        if len(id_cols) == 1 and len(test_cols) == 1:
+        if id_cols or test_cols:
+            if len(id_cols) != 1 or len(test_cols) != 1:
+                raise ValueError('prepush table missing')
             if len(rows) < 2 or len(meta) != len(rows) or any(count != len(header) for count in meta):
                 raise ValueError('prepush table malformed rows')
             for row in rows[1:]:
                 id_text = row[id_cols[0]].split(':', 1)[0]
                 ids = [item.strip() for item in id_text.split('/')]
-                names = [item.strip().replace('`', '').rsplit('.', 1)[-1]
+                names = [item.strip().replace('`', '')
                          for item in row[test_cols[0]].split(',')]
+                if not preserve_qualifiers:
+                    names = [item.rsplit('.', 1)[-1] for item in names]
                 if not ids or any(not re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}', item) for item in ids):
                     raise ValueError('prepush table malformed id')
-                if not names or any(not re.fullmatch(r'test[A-Za-z0-9_]*', item) for item in names):
+                if not names or any(not re.fullmatch(
+                        r'(?:[A-Za-z_][A-Za-z0-9_]*\.)*test[A-Za-z0-9_]*', item)
+                        for item in names):
                     raise ValueError('prepush table malformed test')
                 for item in ids:
                     if item in found:
@@ -140,7 +146,10 @@ def bind(expected, tests, verdicts):
     if set(expected) != set(tests):
         raise ValueError('prepush table and input ids differ')
     for ident, test in tests.items():
-        if test.rsplit('.', 1)[-1] not in expected[ident]:
+        method = test.rsplit('.', 1)[-1]
+        matches = [name for name in expected[ident]
+                   if ('.' in name and test.endswith('.' + name)) or name == method]
+        if not matches:
             raise ValueError('prepush test not named in table: ' + ident)
     if set(tests) != set(verdicts):
         raise ValueError('prepush result ids differ')
@@ -155,13 +164,17 @@ def build(base, tree, table_text, input_text, result_text):
         raise ValueError('prepush base malformed')
     if not re.fullmatch(r'[0-9a-f]{40}', tree):
         raise ValueError('prepush tree malformed')
-    table = parse_table(table_text)
+    table = parse_table(table_text, preserve_qualifiers=True)
     tests, test_files = parse_input(input_text)
     verdicts = parse_result(result_text)
     bind(table, tests, verdicts)
+    table_digest_value = table
+    if any('.' not in name for names in table.values() for name in names):
+        table_digest_value = parse_table(table_text)
     mutations = [{'id': ident, 'test': tests[ident], 'verdict': verdicts[ident]}
                  for ident in sorted(tests)]
-    return {'schema': 1, 'base': base, 'tree': tree, 'table': _policy.digest(table),
+    return {'schema': 1, 'base': base, 'tree': tree,
+            'table': _policy.digest(table_digest_value),
             'input': hashlib.sha256(input_text.encode('utf-8')).hexdigest(),
             'tests': sorted(set(test_files)), 'mutations': mutations}
 

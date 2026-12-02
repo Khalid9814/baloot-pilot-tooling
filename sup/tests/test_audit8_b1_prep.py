@@ -38,6 +38,10 @@ class PrepFixture(unittest.TestCase):
             json.dumps(decision_inventory.snapshot(self.root / 'state'))
         )
         (self.root / 'state/counter-projections').mkdir()
+        from sup import decision_inventory
+        (self.root / 'state/decision-inventory.json').write_text(
+            json.dumps(decision_inventory.snapshot(self.root / 'state'))
+        )
         (self.root / '.autopilot').mkdir()
         self.git('init', '-q')
         self.git('config', 'user.email', 'test@example.invalid')

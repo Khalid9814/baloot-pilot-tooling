@@ -27,9 +27,10 @@ class Protocol(unittest.TestCase):
     def publication(self,lease,name):
         command=[sys.executable,str(self.root/'sup/lease-publish.py'),'--state',str(self.state),
                  '--pr','7','--host',lease['host'],'--pid',str(lease['pid']),
-                 '--generation',lease['generation'],'--',sys.executable,'-c',
+                 '--generation',lease['generation'],'--lease-token','--',sys.executable,'-c',
                  'from pathlib import Path;import sys;Path(sys.argv[1]).write_text("actual effect")',str(self.root/name)]
-        return subprocess.run(command,env=self.env,capture_output=True,text=True,timeout=40)
+        env = dict(self.env, CLAIM_TOKEN=lease['token'])
+        return subprocess.run(command, env=env, capture_output=True, text=True, timeout=40)
 
     def test_actual_legacy_claim_is_refused_before_adopted_pr_custody(self):
         before=(self.state/'pr-lifecycle-7.json').read_bytes()

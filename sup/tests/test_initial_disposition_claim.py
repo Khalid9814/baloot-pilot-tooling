@@ -181,8 +181,6 @@ command bash "$D/sup/claim.sh" release 7 khalidWorks $$ "$CLAIM_GENERATION"
         c=self.case;result=f.publish(c);self.assertEqual(result.returncode,0,result.stderr)
         credit.install(c.root);worker=c.root/'worker-state';worker.mkdir()
         source=Path(__file__).resolve().parents[2]/'sup'
-        (c.root/'sup'/'claim_snapshot.py').symlink_to(source/'claim_snapshot.py')
-        (c.root/'sup'/'decision_inventory.py').symlink_to(source/'decision_inventory.py')
         shutil.copytree(source/'claim_outcomes',c.root/'sup'/'claim_outcomes')
         ssh=c.root/'fixture-ssh';ssh.write_text('#!/bin/sh\nexport BALOOT_STATE="$KW_S"\nexec bash -c "$1"\n');ssh.chmod(0o755)
         c.env.update(KW_S=str(c.state),KW_SSH=str(ssh),DISPOSITION_FAULT='size')

@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,15 @@ INPUT_OBJ = {'mutations': [
      'test': 'sup.tests.test_sample.Case.test_two'}], 'tests': ['sup.tests.test_sample']}
 INPUT = json.dumps(INPUT_OBJ)
 RESULT = 'id | result\n-- | ------\nMUT_A | killed\nMUT_B | killed\n'
+
+
+def run_cli(folder, *args):
+    home = Path(folder) / 'home'
+    home.mkdir(exist_ok=True)
+    env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'PYTHONHASHSEED': '0',
+           'LC_ALL': 'C.UTF-8'}
+    command = [sys.executable, '-I', '-B', str(MODULE_PATH), *args]
+    return subprocess.run(command, capture_output=True, text=True, env=env, timeout=20)
 
 
 class PrepushEvidence(unittest.TestCase):
@@ -165,6 +175,18 @@ class PrepushEvidence(unittest.TestCase):
                            {'MUT_A': ['ExpectedCase.test_one']},
                            {'MUT_A': 'sup.tests.test_sample.test_one'},
                            {'MUT_A': 'killed'})
+
+    def test_fully_qualified_table_test_binds_exact_input(self):
+        name = 'sup.tests.test_sample.ExpectedCase.test_one'
+        table = ('| Mutation | Named killing test |\n|---|---|\n'
+                 '| MUT_A | ' + name + ' |')
+        input_text = json.dumps({
+            'mutations': [{'id': 'MUT_A', 'test': name}],
+            'tests': ['sup.tests.test_sample']})
+        result = 'id | result\n-- | ------\nMUT_A | killed\n'
+        receipt = module.build(BASE, TREE, table, input_text, result)
+        self.assertEqual(receipt['mutations'], [
+            {'id': 'MUT_A', 'test': name, 'verdict': 'killed'}])
 
     def test_table_missing_refused(self):
         self.assertRefused('prepush table missing', module.parse_table, 'plain text')
@@ -326,6 +348,21 @@ class PrepushEvidence(unittest.TestCase):
             {'id': 'MUT_A', 'test': 'sup.tests.test_sample.Case.test_one', 'verdict': 'killed'},
             {'id': 'MUT_B', 'test': 'sup.tests.test_sample.Case.test_two', 'verdict': 'killed'}])
 
+    def test_build_refuses_receipt_larger_than_verify_limit(self):
+        mutations = []
+        table_rows = ['| Mutation | Named killing test |', '|---|---|']
+        result_rows = ['id | result', '-- | ------']
+        for index in range(1000):
+            ident = 'M' + str(index).zfill(4)
+            test_name = 'sup.tests.test_sample.Case.test_one'
+            mutations.append({'id': ident, 'test': test_name})
+            table_rows.append('| ' + ident + ' | test_one |')
+            result_rows.append(ident + ' | killed')
+        input_text = json.dumps({
+            'mutations': mutations, 'tests': ['sup.tests.test_sample']})
+        self.assertRefused('prepush receipt too large', module.build, BASE, TREE,
+                           '\n'.join(table_rows), input_text, '\n'.join(result_rows))
+
     def test_verify_accepts_fresh_receipt(self):
         receipt = module.build(BASE, TREE, TABLE, INPUT, RESULT)
         self.assertTrue(module.verify(json.dumps(receipt), BASE, TREE, TABLE, INPUT))
@@ -384,43 +421,55 @@ class PrepushEvidence(unittest.TestCase):
             for name, value in (('table', TABLE), ('input', INPUT), ('result', RESULT)):
                 paths[name] = Path(folder) / name
                 paths[name].write_text(value)
-            common = [sys.executable, '-I', '-B', str(MODULE_PATH)]
-            built = subprocess.run(common + ['build', '--base', BASE, '--tree', TREE,
-                '--table', str(paths['table']), '--input', str(paths['input']),
-                '--result', str(paths['result'])], capture_output=True, text=True,
-                env={key: value for key, value in os.environ.items() if key != 'PYTHONPATH'}, timeout=20)
+            built = run_cli(folder, 'build', '--base', BASE, '--tree', TREE,
+                            '--table', str(paths['table']), '--input', str(paths['input']),
+                            '--result', str(paths['result']))
             self.assertEqual((built.returncode, built.stderr), (0, ''))
             receipt = Path(folder) / 'receipt'
             receipt.write_text(built.stdout)
-            verified = subprocess.run(common + ['verify', '--base', BASE, '--tree', TREE,
-                '--table', str(paths['table']), '--input', str(paths['input']),
-                '--receipt', str(receipt)], capture_output=True, text=True,
-                env={key: value for key, value in os.environ.items() if key != 'PYTHONPATH'}, timeout=20)
+            verified = run_cli(folder, 'verify', '--base', BASE, '--tree', TREE,
+                               '--table', str(paths['table']), '--input', str(paths['input']),
+                               '--receipt', str(receipt))
             self.assertEqual((verified.returncode, verified.stdout.strip()), (0, 'ok'))
             paths['result'].write_text('id | result\n-- | ------\nMUT_A | SURVIVED\nMUT_B | killed\n')
-            refused = subprocess.run(common + ['build', '--base', BASE, '--tree', TREE,
-                '--table', str(paths['table']), '--input', str(paths['input']),
-                '--result', str(paths['result'])], capture_output=True, text=True,
-                env={key: value for key, value in os.environ.items() if key != 'PYTHONPATH'}, timeout=20)
+            refused = run_cli(folder, 'build', '--base', BASE, '--tree', TREE,
+                              '--table', str(paths['table']), '--input', str(paths['input']),
+                              '--result', str(paths['result']))
             self.assertEqual((refused.returncode, refused.stdout, refused.stderr),
                              (2, '', 'prepush mutations not killed: MUT_A=SURVIVED\n'))
 
     def test_module_helper_search_path_is_prepended(self):
-        self.assertEqual(module._ROOT, ROOT)
-        self.assertEqual(sys.path[0], str(module._ROOT / 'sup'))
+        with tempfile.TemporaryDirectory() as folder:
+            supplied_root = Path(folder) / 'supplied-root'
+            engine = supplied_root / 'sup' / 'engine'
+            engine.mkdir(parents=True)
+            shutil.copyfile(MODULE_PATH, engine / 'prepush_evidence.py')
+            shutil.copyfile(ROOT / 'sup' / 'engine' / 'tooling_testgate.py',
+                            engine / 'tooling_testgate.py')
+            shutil.copyfile(ROOT / 'sup' / 'isolation_policy.py',
+                            supplied_root / 'sup' / 'isolation_policy.py')
+            isolated_path = engine / 'prepush_evidence.py'
+            isolated_spec = importlib.util.spec_from_file_location(
+                'prepush_evidence_supplied_root', isolated_path)
+            isolated_module = importlib.util.module_from_spec(isolated_spec)
+            isolated_spec.loader.exec_module(isolated_module)
+            self.addCleanup(lambda: sys.path.remove(str(supplied_root / 'sup'))
+                            if str(supplied_root / 'sup') in sys.path else None)
+            self.assertEqual(isolated_module._ROOT, supplied_root)
+            self.assertEqual(sys.path[0], str(supplied_root / 'sup'))
 
     def test_cli_flags_required(self):
-        command = [sys.executable, '-I', '-B', str(MODULE_PATH)]
         for verb, expected in (('build', 'error: prepush build needs --result'),
                                ('verify', 'error: prepush verify needs --receipt')):
-            result = subprocess.run(command + [verb, '--base', BASE, '--tree', TREE,
-                '--table', 'x', '--input', 'y'], capture_output=True, text=True, timeout=20)
+            with tempfile.TemporaryDirectory() as folder:
+                result = run_cli(folder, verb, '--base', BASE, '--tree', TREE,
+                                 '--table', 'x', '--input', 'y')
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stderr.splitlines()[-1], expected)
 
     def test_cli_requires_subcommand_and_input_flags(self):
-        command = [sys.executable, '-I', '-B', str(MODULE_PATH)]
-        result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+        with tempfile.TemporaryDirectory() as folder:
+            result = run_cli(folder)
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stderr.splitlines()[-1],
                          'error: the following arguments are required: command')
@@ -430,8 +479,8 @@ class PrepushEvidence(unittest.TestCase):
             for missing in flags:
                 args = [part for flag, value in values.items() if flag != missing
                         for part in (flag, value)]
-                result = subprocess.run(command + [verb] + args, capture_output=True,
-                                        text=True, timeout=20)
+                with tempfile.TemporaryDirectory() as folder:
+                    result = run_cli(folder, verb, *args)
                 self.assertEqual(result.returncode, 2)
                 self.assertEqual(result.stderr.splitlines()[-1],
                                  'prepush_evidence.py ' + verb + ': error: the following arguments '
@@ -443,18 +492,17 @@ class PrepushEvidence(unittest.TestCase):
             for name, value in (('table', TABLE), ('input', INPUT)):
                 paths[name] = Path(folder) / name
                 paths[name].write_text(value)
-            command = [sys.executable, '-I', '-B', str(MODULE_PATH)]
             oversized = Path(folder) / 'oversized'
             oversized.write_bytes(b'x' * (module.LIMITS['result'] + 1))
-            build = subprocess.run(command + ['build', '--base', BASE, '--tree', TREE,
-                '--table', str(paths['table']), '--input', str(paths['input']),
-                '--result', str(oversized)], capture_output=True, text=True, timeout=20)
+            build = run_cli(folder, 'build', '--base', BASE, '--tree', TREE,
+                            '--table', str(paths['table']), '--input', str(paths['input']),
+                            '--result', str(oversized))
             self.assertEqual((build.returncode, build.stdout, build.stderr),
                              (2, '', 'prepush result too large\n'))
             oversized.write_bytes(b'x' * (module.LIMITS['receipt'] + 1))
-            verify = subprocess.run(command + ['verify', '--base', BASE, '--tree', TREE,
-                '--table', str(paths['table']), '--input', str(paths['input']),
-                '--receipt', str(oversized)], capture_output=True, text=True, timeout=20)
+            verify = run_cli(folder, 'verify', '--base', BASE, '--tree', TREE,
+                             '--table', str(paths['table']), '--input', str(paths['input']),
+                             '--receipt', str(oversized))
             self.assertEqual((verify.returncode, verify.stdout, verify.stderr),
                              (2, '', 'prepush receipt too large\n'))
 

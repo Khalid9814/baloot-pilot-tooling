@@ -148,7 +148,7 @@ def bind(expected, tests, verdicts):
     for ident, test in tests.items():
         method = test.rsplit('.', 1)[-1]
         matches = [name for name in expected[ident]
-                   if ('.' in name and test.endswith('.' + name)) or name == method]
+                   if test == name or ('.' in name and test.endswith('.' + name)) or name == method]
         if not matches:
             raise ValueError('prepush test not named in table: ' + ident)
     if set(tests) != set(verdicts):
@@ -173,10 +173,14 @@ def build(base, tree, table_text, input_text, result_text):
         table_digest_value = parse_table(table_text)
     mutations = [{'id': ident, 'test': tests[ident], 'verdict': verdicts[ident]}
                  for ident in sorted(tests)]
-    return {'schema': 1, 'base': base, 'tree': tree,
-            'table': _policy.digest(table_digest_value),
-            'input': hashlib.sha256(input_text.encode('utf-8')).hexdigest(),
-            'tests': sorted(set(test_files)), 'mutations': mutations}
+    receipt = {'schema': 1, 'base': base, 'tree': tree,
+               'table': _policy.digest(table_digest_value),
+               'input': hashlib.sha256(input_text.encode('utf-8')).hexdigest(),
+               'tests': sorted(set(test_files)), 'mutations': mutations}
+    encoded = json.dumps(receipt, separators=(',', ':')).encode('utf-8')
+    if len(encoded) > LIMITS['receipt']:
+        raise ValueError('prepush receipt too large')
+    return receipt
 
 
 def verify(receipt_text, base, tree, table_text, input_text):

@@ -20,6 +20,11 @@ s = open(p).read(); shutil.copy(p, p + f".bak-86.{int(time.time())}")
 s += '''
 
 # ---- Lesson 86 (owner: keep the exact-tree cache and develop it with measurement) ------------------------------------------
+import codecs
+import errno
+import stat
+import tempfile
+
 STATS_FILE = Path(os.environ.get("BALOOT_GATE_STATS", "/home/khalid/work/baloot-autopilot3/baloot-state/gate-speed-stats.tsv"))
 
 

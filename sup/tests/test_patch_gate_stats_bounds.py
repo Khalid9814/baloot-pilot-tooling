@@ -1,11 +1,10 @@
 import ast
+import errno
 import importlib.util
-import json
 import os
 from pathlib import Path
 import sys
 import tempfile
-import types
 import unittest
 from unittest import mock
 
@@ -25,12 +24,10 @@ def _emitted():
     tree = ast.parse(source)
     payload = next(node.value for node in tree.body if isinstance(node, ast.AugAssign)
                    and isinstance(node.target, ast.Name) and node.target.id == "s")
-    module = types.ModuleType("emitted_patch")
+    module = _companion()
     namespace = module.__dict__
-    namespace.update({"Path": Path, "os": os, "time": __import__("time"), "_json": json,
-                      "CACHE_DIR": Path(tempfile.mkdtemp()), "codecs": __import__("codecs"),
-                      "errno": __import__("errno"), "stat": __import__("stat"),
-                      "tempfile": tempfile})
+    for name in ("codecs", "errno", "stat", "tempfile"):
+        namespace.pop(name)
     emitted_source = eval(compile(ast.Expression(payload), "emitted-patch", "eval"), namespace)
     exec(compile(emitted_source, "emitted-patch", "exec"), namespace)
     module.STATS_FILE = module.CACHE_DIR / "stats.tsv"
@@ -57,16 +54,17 @@ class PatchGateStatsBounds(unittest.TestCase):
             module._DUR.rmdir()
         if module.STATS_FILE.exists():
             module.STATS_FILE.unlink()
-        if factory is _emitted:
-            module.__dict__["CACHE_DIR"] = module.CACHE_DIR
-            module.__dict__["_DUR"] = module._DUR
-            module.__dict__["STATS_FILE"] = module.STATS_FILE
         return module
 
     def _exact_object(self):
         prefix = b'{"a":"'
         suffix = b'"}'
         return prefix + b"x" * (65536 - len(prefix) - len(suffix)) + suffix
+
+    def _assert_refusal_message(self, module, expected, operation):
+        with self.assertRaises(module._DurationPathRefused) as raised:
+            operation()
+        self.assertEqual(str(raised.exception), expected)
 
     def test_companion_exact_cap_accepted(self):
         module = self._module(_companion)
@@ -77,6 +75,19 @@ class PatchGateStatsBounds(unittest.TestCase):
         module = self._module(_emitted)
         module._DUR.write_bytes(self._exact_object())
         self.assertEqual(len(module._load_durations()["a"]), 65536 - len(b'{"a":"') - len(b'"}'))
+
+    def test_emitted_regular_duration_file_records_stats(self):
+        module = self._module(_emitted)
+        module._DUR.write_text("{}")
+        module.record_stats("abcdef012345", [], 0)
+        self.assertEqual(module._DUR.read_bytes(), b"{}")
+        self.assertEqual(len(module.STATS_FILE.read_text().splitlines()), 1)
+
+    def test_emitted_missing_duration_file_saves_and_records_stats(self):
+        module = self._module(_emitted)
+        module.record_stats("abcdef012345", [], 0)
+        self.assertEqual(module._DUR.read_bytes(), b"{}")
+        self.assertEqual(len(module.STATS_FILE.read_text().splitlines()), 1)
 
     def test_both_cap_plus_one_returns_empty_before_decode(self):
         for label, factory in self.readers:
@@ -150,8 +161,11 @@ class PatchGateStatsBounds(unittest.TestCase):
                 target.write_text("{}")
                 module._DUR.symlink_to(target)
                 self.assertEqual(module._load_durations(), {})
-                with self.assertRaisesRegex(module._DurationPathRefused, "^durations.json symlink refused$"):
-                    module._read_durations_bytes()
+                self._assert_refusal_message(
+                    module,
+                    "durations.json symlink refused",
+                    module._read_durations_bytes,
+                )
 
     def test_both_directory_fifo_refused(self):
         for label, factory in self.readers:
@@ -167,9 +181,12 @@ class PatchGateStatsBounds(unittest.TestCase):
         for label, factory in self.readers:
             with self.subTest(label=label):
                 module = self._module(factory)
-                with mock.patch.object(module.os, "open", side_effect=OSError(module.errno.ELOOP, "loop")):
-                    with self.assertRaisesRegex(module._DurationPathRefused, "^durations.json symlink refused$"):
-                        module._read_durations_bytes()
+                with mock.patch.object(module.os, "open", side_effect=OSError(errno.ELOOP, "loop")):
+                    self._assert_refusal_message(
+                        module,
+                        "durations.json symlink refused",
+                        module._read_durations_bytes,
+                    )
                 with mock.patch.object(module.os, "open", side_effect=PermissionError()):
                     self.assertEqual(module._read_durations_state(), ({}, "unsafe"))
 

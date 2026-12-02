@@ -154,6 +154,40 @@ def _approval_row(match, rows):
     return row
 
 
+def _approval_fields(value, rows, match, verify_hashes=True):
+    row = _approval_row(match, rows)
+    if CHAIN.row_origin(row) == 'worker':
+        fail()
+    block = json.loads(row[4])
+    if owner_channel.MARKER.search(block) is None:
+        fail()
+    owner_stamp = CHAIN.OWNER.match(block)
+    if owner_stamp is None or owner_stamp[1] != match[1]:
+        fail()
+    question_match = re.search(r' Question: «(.*)» Answer verbatim: «(.*)»$', block)
+    if not question_match:
+        fail()
+    question = question_match[1]
+    expected = QUESTION.format(first=value['generations']['khalidWorks'],
+                               second=value['generations']['sknana'],
+                               digest=value['readers_sha256'])
+    if question != expected or question_match[2] != 'اعتمد':
+        fail()
+    if verify_hashes and (
+            hashlib.sha256(block.encode()).hexdigest() != value['owner_approval']['block_sha256'] or
+            hashlib.sha256(question.encode()).hexdigest() != value['owner_approval']['question_sha256']):
+        fail()
+    return row, block
+
+
+def _receipt_boundaries(value, rows, approval, local_generation=None):
+    count = value['row_count']
+    if count != int(approval[0]) or count > len(rows) or rows[count - 1][3] != value['chain_head']:
+        fail()
+    if local_generation is not None and value['generations']['sknana'] != local_generation:
+        fail()
+
+
 def _inputs(ledger, chain, plan):
     ledger_text = owner_record._snapshot(ledger, owner_record.MAX_LEDGER_BYTES)
     chain_text = owner_record._snapshot(chain, owner_record.MAX_CHAIN_BYTES)
@@ -168,24 +202,7 @@ def _approval(value, ledger, chain, plan, state, read_file=None):
     ref = value['owner_approval']['reference']
     match = _approval_reference(ref)
     _, _, rows, _ = _inputs(ledger, chain, plan)
-    row = _approval_row(match, rows)
-    if CHAIN.row_origin(row) == 'worker' or owner_channel.MARKER.search(json.loads(row[4])) is None:
-        fail()
-    block = json.loads(row[4])
-    owner_stamp = CHAIN.OWNER.match(block)
-    if owner_stamp is None or owner_stamp[1] != match[1]:
-        fail()
-    question_match = re.search(r' Question: «(.*)» Answer verbatim: «(.*)»$', block)
-    if not question_match:
-        fail()
-    question = question_match[1]
-    expected = QUESTION.format(first=value['generations']['khalidWorks'],
-                               second=value['generations']['sknana'],
-                               digest=value['readers_sha256'])
-    if (question != expected or question_match[2] != 'اعتمد' or
-            hashlib.sha256(block.encode()).hexdigest() != value['owner_approval']['block_sha256'] or
-            hashlib.sha256(question.encode()).hexdigest() != value['owner_approval']['question_sha256']):
-        fail()
+    row, block = _approval_fields(value, rows, match)
     owner_channel.require(block, rows, state, read_file=read_file, selected_span=row[1])
     return rows, row
 
@@ -198,11 +215,7 @@ def validate_receipt(raw, ledger, chain, plan, state, read_file=None, local_gene
                 value['readers_sha256'] != hashlib.sha256(canonical(readers)).hexdigest()):
             fail()
         rows, approval = _approval(value, ledger, chain, plan, state, read_file)
-        count = value['row_count']
-        if count != int(approval[0]) or count > len(rows) or rows[count - 1][3] != value['chain_head']:
-            fail()
-        if local_generation is not None and value['generations']['sknana'] != local_generation:
-            fail()
+        _receipt_boundaries(value, rows, approval, local_generation)
         return value
     except (OSError, ValueError, TypeError, KeyError, IndexError, json.JSONDecodeError,
             RecursionError) as error:
@@ -233,17 +246,10 @@ def issue(khalidworks_generation, sknana_generation, approval_reference, ledger,
     digest = hashlib.sha256(canonical(readers)).hexdigest()
     match = _approval_reference(approval_reference)
     _, _, rows, _ = _inputs(ledger, chain, plan)
-    row = _approval_row(match, rows)
-    block = json.loads(row[4])
-    if CHAIN.row_origin(row) == 'worker' or owner_channel.MARKER.search(block) is None:
-        fail()
-    owner_stamp = CHAIN.OWNER.match(block)
-    if owner_stamp is None or owner_stamp[1] != match[1]:
-        fail()
+    row, block = _approval_fields({'generations': {'khalidWorks': first, 'sknana': second},
+                                   'readers_sha256': digest}, rows, match,
+                                  verify_hashes=False)
     question = QUESTION.format(first=first, second=second, digest=digest)
-    parsed = re.search(r' Question: «(.*)» Answer verbatim: «(.*)»$', block)
-    if not parsed or parsed.groups() != (question, 'اعتمد'):
-        fail()
     owner_channel.require(block, rows, state, read_file=read_file, selected_span=row[1])
     receipt = {
         'schema': 1,

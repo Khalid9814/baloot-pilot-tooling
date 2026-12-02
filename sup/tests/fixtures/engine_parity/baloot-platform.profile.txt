@@ -1,0 +1,8 @@
+PILOT_HOME=/home/khalid/work/baloot-autopilot3
+PILOT_LOG_FILE=/home/khalid/work/baloot-autopilot3/baloot-log.txt
+PILOT_OWNER_CHANNEL=
+PILOT_PRODUCT_DIR=/home/khalid/work/baloot-platform
+PILOT_PRODUCT_REPO=Khalid9814/baloot-platform
+PILOT_PROFILE_NAME=baloot-platform
+PILOT_STATE_DIR=/home/khalid/work/baloot-autopilot3/baloot-state
+PILOT_REQUIRE_NAMED_TESTS=0

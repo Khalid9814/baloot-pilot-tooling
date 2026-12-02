@@ -1,0 +1,11 @@
+PILOT_HOME=/home/khalid/work/baloot-autopilot3
+PILOT_LOG_FILE=/home/khalid/work/baloot-autopilot3/baloot-log.txt
+PILOT_MAX_DIFF_LINES=1499
+PILOT_OWNER_CHANNEL=
+PILOT_PRODUCT_DIR=/home/khalid/work/baloot-platform
+PILOT_PRODUCT_REPO=Khalid9814/baloot-platform
+PILOT_PROFILE=baloot-platform
+PILOT_PROFILE_DIR=/home/khalid/work/tooling-pilot/runs/issue-674-20261202T054612Z/repo/profiles
+PILOT_PROFILE_NAME=baloot-platform
+PILOT_REQUIRE_NAMED_TESTS=0
+PILOT_STATE_DIR=/home/khalid/work/baloot-autopilot3/baloot-state

@@ -1,0 +1,29 @@
+{
+  "calls": [
+    "gh pr list -R KhalidWorks/Autopilot-tooling --state open --limit 1000 --json number,labels,headRefOid",
+    "gh label create pilot:ready -R KhalidWorks/Autopilot-tooling --color 0e8a16",
+    "gh label create pilot:needs-fix -R KhalidWorks/Autopilot-tooling --color 5319e7",
+    "gh label create pilot:working -R KhalidWorks/Autopilot-tooling --color fbca04",
+    "gh label create pilot:prepared -R KhalidWorks/Autopilot-tooling --color 1d76db",
+    "gh label create pilot:failed -R KhalidWorks/Autopilot-tooling --color d93f0b",
+    "gh issue list -R KhalidWorks/Autopilot-tooling --state open --label pilot:ready --limit 50 --json number,labels --jq [.[] | select([.labels[].name] as $l | ($l | index(\"pilot:ready\")) and ([\"pilot:working\",\"pilot:prepared\",\"pilot:failed\"] | all(. as $x | $l | index($x) | not))) | .number] | sort | .[0] // empty",
+    "gh issue view 7 -R KhalidWorks/Autopilot-tooling --json state,labels --jq (.state == \"OPEN\") and ([.labels[].name] as $l | ($l | index(\"pilot:ready\")) and ([\"pilot:working\",\"pilot:prepared\",\"pilot:failed\"] | all(. as $x | $l | index($x) | not)))",
+    "gh issue edit 7 -R KhalidWorks/Autopilot-tooling --remove-label pilot:ready --add-label pilot:working",
+    "gh issue view 7 -R KhalidWorks/Autopilot-tooling --json title,body --jq \"# \" + .title + \"\\n\\n\" + (.body // \"\")",
+    "gh pr list -R KhalidWorks/Autopilot-tooling --state all --limit 1000 --json number,headRefName,closingIssuesReferences",
+    "git clone clone -q --depth 200 https://github.com/KhalidWorks/Autopilot-tooling WORK/tooling-pilot/runs/issue-7-STAMP/repo",
+    "gh issue edit 7 -R KhalidWorks/Autopilot-tooling --remove-label pilot:working --add-label pilot:failed",
+    "gh issue comment 7 -R KhalidWorks/Autopilot-tooling --body Pilot could not prepare this issue: issue library gate: Traceback (most recent call last):   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 574, in <module>     raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 227, in admission_action     result = m. Run directory on Suknana: `WORK/tooling-pilot/runs/issue-7-STAMP`. Remove `pilot:failed` and add `pilot:ready` to retry."
+  ],
+  "log": [
+    "TIME [tooling-pilot] claimed issue #7",
+    "TIME [tooling-pilot] issue #7 failed: issue library gate: Traceback (most recent call last):   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 574, in <module>     raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 227, in admission_action     result = m"
+  ],
+  "files": [
+    "tooling-pilot/runs/issue-7-STAMP/issue.md",
+    "tooling-pilot/state/issues/7.md",
+    "tooling-pilot/state/slot.lock",
+    "tooling-pilot/state/task-results/7-STAMP.json"
+  ],
+  "required": "ValueError: DEPENDENCY_REQUEST: malformed Required libraries"
+}

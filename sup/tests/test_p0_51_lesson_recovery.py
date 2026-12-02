@@ -308,6 +308,29 @@ class P051(unittest.TestCase):
             self.run_pack()
         self.assertTrue(target.is_symlink())
 
+    def test_valid_pending_writer_journal_is_critical_and_read_only(self):
+        self.pack_fixture()
+        source = self.rules / 'standing-lessons.md'
+        pending = self.rules / '.standing-lessons.pending'
+        record = self.append_record(self.rules)
+        pending.write_text(json.dumps(record, sort_keys=True))
+
+        def snapshot():
+            return (
+                pending.read_bytes(),
+                pending.stat().st_ino,
+                source.read_bytes(),
+                tuple((self.rules / name).read_bytes() for name in li.FILES),
+                tuple(sorted((path.name, path.read_bytes()) for path in self.queue.iterdir())),
+            )
+
+        before = snapshot()
+        alerts = health_invariants.lessons_alerts(source)
+
+        self.assertEqual(alerts['lessons-journal-recovery'], (
+            'CRIT', 'valid lesson publication pending recovery; intent retained'))
+        self.assertEqual(snapshot(), before)
+
     def test_pending_journal_without_lock_is_critical(self):
         self.pack_fixture()
         pending = self.rules / '.standing-lessons.pending'

@@ -119,7 +119,12 @@ class TriggerContract(unittest.TestCase):
         self.assertIn(expected, violations(self.mutate(old, new, count)))
 
     def test_mutation_fork_exclusion_removed(self):
-        self.kill(" &&\n      github.event.pull_request.head.repo.full_name == github.repository)", ")", 'qualification-condition', 2)
+        self.kill(
+            " &&\n      github.event.pull_request.head.repo.full_name == github.repository)",
+            ")",
+            'qualification-condition',
+            2,
+        )
 
     def test_mutation_fork_comparison_inverted(self):
         self.kill('head.repo.full_name == github.repository', 'head.repo.full_name != github.repository',

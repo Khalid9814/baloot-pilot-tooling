@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -91,6 +92,11 @@ class StaticFormatTests(unittest.TestCase):
 
     def test_unexpected_guard_exit_code_is_cannot_inspect(self):
         completed = subprocess.CompletedProcess([], 3, "", "bad")
+        with patch.object(static_format.subprocess, "run", return_value=completed):
+            self.assertEqual((2, CANNOT_INSPECT), static_format.check(self.repo, "b", "h"))
+
+    def test_signal_guard_exit_code_is_cannot_inspect(self):
+        completed = subprocess.CompletedProcess([], -9, "", "")
         with patch.object(static_format.subprocess, "run", return_value=completed):
             self.assertEqual((2, CANNOT_INSPECT), static_format.check(self.repo, "b", "h"))
 
@@ -208,6 +214,27 @@ class StaticFormatTests(unittest.TestCase):
             RULES + ". Fix: sample.py:1: value = 1; other = 2\n",
             result.stderr,
         )
+
+    def test_clean_cli_writes_nothing(self):
+        tree = self.candidate("value = 2\n")
+        result = self.run_cli(self.repo, self.base, tree)
+        self.assertEqual(0, result.returncode)
+        self.assertEqual("", result.stdout)
+        self.assertEqual("", result.stderr)
+
+    def test_helper_spec_without_spec_cannot_be_loaded(self):
+        self.assert_helper_spec_failure(None)
+
+    def test_helper_spec_without_loader_cannot_be_loaded(self):
+        self.assert_helper_spec_failure(SimpleNamespace(loader=None))
+
+    def assert_helper_spec_failure(self, helper_spec):
+        module_spec = importlib.util.spec_from_file_location("reloaded_static_format", MODULE)
+        module = importlib.util.module_from_spec(module_spec)
+        with patch.object(importlib.util, "spec_from_file_location", return_value=helper_spec):
+            with self.assertRaises(ImportError) as raised:
+                module_spec.loader.exec_module(module)
+        self.assertEqual("cannot load trusted tooling helper", str(raised.exception))
 
 
 if __name__ == "__main__":

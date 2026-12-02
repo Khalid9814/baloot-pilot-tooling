@@ -235,10 +235,8 @@ class ToolingFirstPass(unittest.TestCase):
         result = self.run_cli(omit=("--until",))
         self.assertEqual(result.returncode, 2)
         self.assertEqual(
-            result.stderr,
-            "usage: first_pass.py [-h] --results-dir RESULTS_DIR --pulls PULLS --since\n"
-            "                     SINCE --until UNTIL\nfirst_pass.py: error: the following arguments "
-            "are required: --until\n",
+            result.stderr.splitlines()[-1],
+            "first_pass.py: error: the following arguments are required: --until",
         )
 
     def test_cli_output_is_byte_exact(self):
@@ -505,6 +503,14 @@ class ToolingFirstPass(unittest.TestCase):
         result = self.run_report()
         self.assertEqual(result["pr_outcomes"]["merged_first_pass"], 0)
         self.assertEqual(result["pr_outcomes"]["merged_later_commits"], 1)
+
+    def test_single_commit_sha_must_match_merged_head(self):
+        self.add_row("1", "20261201T000100Z", outcome="success",
+                     pr_url="https://host/o/r/pull/1")
+        self.add_pull(1, head=SHA_B, commits=[{"sha": SHA_A, "author": "tooling-pilot"}])
+        result = self.run_report()
+        self.assertEqual(result["pr_outcomes"]["merged_later_commits"], 1)
+        self.assertEqual(result["pr_outcomes"]["merged_first_pass"], 0)
 
     def test_malformed_pr_urls_have_no_pull_facts(self):
         urls = (

@@ -25,6 +25,8 @@ def install(root):
     directory = Path(root) / 'sup'
     from sup.tests.c2_fixture_runtime import install as install_runtime
     install_runtime(directory)
+    for name in ('claim_snapshot.py', 'decision_inventory.py'):
+        shutil.copyfile(SUP / name, directory / name)
     for name in ('claim.sh', 'env-credit.sh', 'owner_record.py', 'plan_owner.py',
                  'plan_branches.py', 'owner-ledger-chain.py', 'owner_channel.py',
                  'resource-lifetime.sh', 'resource_lifetime.py', 'lease-publish.py',
@@ -58,6 +60,8 @@ def proof(root, operation, **fields):
 
 def adopt(root, baseline):
     root = Path(root); state = root / 'baloot-state'
+    import decision_inventory
+    decision_inventory.publish_current(state)
     path, sha = proof(root, 'adopt', baseline=baseline,
                       inventory=legacy_inventory(state, 7), unknown=False)
     result = subprocess.run(['python3', str(root / 'sup/pr_lifecycle.py'), '--maintenance',
@@ -71,16 +75,24 @@ def adopt(root, baseline):
 def claim(root):
     root = Path(root); state = root / 'baloot-state'
     inventory(state)
-    result = subprocess.run(['bash', str(root / 'sup/claim.sh'), 'claim-repair-v1', '7',
+    result = subprocess.run(['bash', str(root / 'sup/claim.sh'), 'claim-repair-leased-v1', '7',
                              'khalidWorks', str(os.getpid())], env=environment(state),
                             capture_output=True, text=True, timeout=40)
     if result.returncode:
         raise AssertionError('actual fixture worker claim failed: ' + result.stderr)
-    return dict(host='khalidWorks', pid=os.getpid(), generation=result.stdout.strip())
+    value = json.loads(result.stdout)
+    return dict(host='khalidWorks', pid=os.getpid(),
+                generation=value['holder']['claim_generation'], token=value['token'])
 
 
 def release(root, lease):
     root = Path(root); state = root / 'baloot-state'
+    from claim_snapshot import release as release_snapshot
+    from repair_lifecycle.records import lease_identity
+    identity = lease_identity(state, 7, lease)['identity']
+    holder = dict(host=lease['host'], pid=lease['pid'], boot_id=identity['boot'],
+                  start_time=identity['created'], claim_generation=lease['generation'])
+    release_snapshot(state, 7, holder, lease['token'])
     subprocess.run(['bash', str(root / 'sup/claim.sh'), 'release', '7', lease['host'],
                     str(lease['pid']), lease['generation']], env=environment(state),
                    capture_output=True, text=True, timeout=40, check=True)

@@ -208,7 +208,22 @@ class ClaimMutexRecovery(unittest.TestCase):
             raw = json.dumps(row).encode(); proof.write_bytes(raw)
             with self.subTest(kind=kind):
                 self.conflict()
-                claimed = subprocess.CompletedProcess([], 0, 'a' * 32, '')
+                import decision_inventory
+                decision_inventory.publish_current(self.state)
+                pid = os.getpid()
+                generation = 'a' * 32
+                claim = self.state / 'claimlock-17'
+                claim.mkdir(exist_ok=True)
+                (claim / 'holder').write_text(f'khalidWorks {pid}\n')
+                (claim / 'generation').write_text(generation + '\n')
+                purpose = 'adopt-accounting\n' if kind == 'adopt' else 'credit-rounds\n'
+                (claim / 'purpose').write_text(purpose)
+                import psutil
+                boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+                created = psutil.Process(pid).create_time()
+                identity = dict(pid=pid, boot=boot, created=created)
+                (claim / 'identity.json').write_text(json.dumps(identity))
+                claimed = subprocess.CompletedProcess([], 0, generation, '')
                 with patch('subprocess.run', return_value=claimed):
                     with self.assertRaises(life.InstallRecoveryRefused):
                         maintenance.perform(self.state, 17, kind, proof, hashlib.sha256(raw).hexdigest())

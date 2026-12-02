@@ -169,6 +169,145 @@ class PrimaryEvidenceGroupTests(unittest.TestCase):
                     evidence.validate_tuple_member(name, raw, row)
                 self.assertEqual(str(error.exception), 'invalid evidence index row')
 
+    def test_tuple_validation_refuses_duplicate_identity_keys_exactly(self):
+        row = self.rows[0]
+        name = next(name for name in self.artifacts if name.endswith('identity.json'))
+        raw = self.artifacts[name].replace(b'"version":1', b'"version":1,"version":1')
+        row = dict(row)
+        row['identity_sha256'] = hashlib.sha256(raw).hexdigest()
+        with self.assertRaises(ValueError) as error:
+            evidence.validate_tuple_member(name, raw, row)
+        self.assertEqual(str(error.exception), 'invalid evidence index row')
+
+    def test_tuple_validation_refuses_non_finite_identity_numbers_exactly(self):
+        row = self.rows[0]
+        name = next(name for name in self.artifacts if name.endswith('identity.json'))
+        raw = self.artifacts[name].replace(b'"pr":8', b'"pr":NaN')
+        row = dict(row)
+        row['identity_sha256'] = hashlib.sha256(raw).hexdigest()
+        with self.assertRaises(ValueError) as error:
+            evidence.validate_tuple_member(name, raw, row)
+        self.assertEqual(str(error.exception), 'invalid evidence index row')
+
+    def test_tuple_validation_refuses_mismatched_identity_run_exactly(self):
+        self.assert_identity_field_refused('run', 'review')
+
+    def test_tuple_validation_refuses_mismatched_identity_pr_exactly(self):
+        self.assert_identity_field_refused('pr', 9)
+
+    def test_tuple_validation_refuses_mismatched_identity_transcript_digest_exactly(self):
+        self.assert_identity_field_refused('transcript_sha256', 'b' * 64)
+
+    def test_tuple_validation_accepts_valid_transcript_and_identity(self):
+        row = self.rows[0]
+        names = [name for name in self.artifacts if name.startswith('evidence/8/')]
+        for name in names[:2]:
+            with self.subTest(name=name):
+                self.assertIsNone(
+                    evidence.validate_tuple_member(name, self.artifacts[name], row)
+                )
+
+    def test_tuple_validation_accepts_transcript_at_exact_limit(self):
+        row = self.rows[0]
+        name = next(name for name in self.artifacts if name.endswith('transcript.md'))
+        with patch.object(evidence, 'TRANSCRIPT_LIMIT', 4):
+            self.assertIsNone(evidence._validate_tuple_member(name, b'abcd', row))
+
+    def test_database_member_digest_refuses_nullable_pr_exactly(self):
+        self.assert_schema_refused(
+            'CREATE TABLE evidence (pr INTEGER, head TEXT NOT NULL, run TEXT NOT NULL, '
+            'transcript_sha256 TEXT NOT NULL, identity_sha256 TEXT NOT NULL, UNIQUE(pr, head, run))'
+        )
+
+    def test_database_member_digest_refuses_wrong_primary_key_exactly(self):
+        self.assert_schema_refused(
+            'CREATE TABLE evidence (pr INTEGER NOT NULL, head TEXT NOT NULL, run TEXT NOT NULL, '
+            'transcript_sha256 TEXT NOT NULL, identity_sha256 TEXT NOT NULL, '
+            'PRIMARY KEY(pr, head, run))'
+        )
+
+    def test_database_member_digest_refuses_extra_unique_key_column_exactly(self):
+        self.assert_schema_refused(
+            'CREATE TABLE evidence (pr INTEGER NOT NULL, head TEXT NOT NULL, run TEXT NOT NULL, '
+            'transcript_sha256 TEXT NOT NULL, identity_sha256 TEXT NOT NULL, '
+            'UNIQUE(pr, head, run, identity_sha256))'
+        )
+
+    def test_database_member_digest_refuses_wrong_column_order_exactly(self):
+        self.assert_schema_refused(
+            'CREATE TABLE evidence (pr INTEGER NOT NULL, run TEXT NOT NULL, head TEXT NOT NULL, '
+            'transcript_sha256 TEXT NOT NULL, identity_sha256 TEXT NOT NULL, UNIQUE(pr, head, run))'
+        )
+
+    def test_database_member_digest_preserves_row_field_order(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / 'row.sqlite3'
+            with sqlite3.connect(database) as connection:
+                self.create_index_table(connection)
+                connection.execute(
+                    'INSERT INTO evidence VALUES (?, ?, ?, ?, ?)',
+                    tuple(self.rows[0][key] for key in (
+                        'pr', 'head', 'run', 'transcript_sha256', 'identity_sha256'
+                    )),
+                )
+            self.assertEqual(
+                evidence.member_digest('evidence/index.sqlite3', database.read_bytes(), root),
+                evidence.canonical_index_digest([self.rows[0]]),
+            )
+
+    def test_database_member_digest_accepts_quoted_unique_index_name(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / 'quoted-index.sqlite3'
+            with sqlite3.connect(database) as connection:
+                connection.execute(
+                    'CREATE TABLE evidence (pr INTEGER NOT NULL, head TEXT NOT NULL, '
+                    'run TEXT NOT NULL, transcript_sha256 TEXT NOT NULL, '
+                    'identity_sha256 TEXT NOT NULL)'
+                )
+                connection.execute('CREATE UNIQUE INDEX "a""b" ON evidence(pr, head, run)')
+            raw = database.read_bytes()
+            self.assertEqual(
+                evidence.member_digest('evidence/index.sqlite3', raw, root),
+                evidence.canonical_index_digest([]),
+            )
+
+    def test_validated_rows_wraps_database_errors_exactly(self):
+        class BrokenConnection:
+            def execute(self, _query):
+                raise sqlite3.DatabaseError('query failed')
+
+        with self.assertRaises(ValueError) as error:
+            evidence._validated_rows(BrokenConnection())
+        self.assertEqual(str(error.exception), 'invalid evidence index row')
+
+    def test_group_digest_only_description_preserves_member_digests_and_records(self):
+        group = evidence.describe_index_group(self.rows, 8)
+        identity_name = next(name for name in group['members'] if name.endswith('identity.json'))
+        transcript_name = next(name for name in group['records'] if name.endswith('transcript.md'))
+        row = next(record for record in self.rows if record['run'] == 'gate')
+        self.assertEqual(group['members'][identity_name], row['identity_sha256'])
+        self.assertEqual(group['records'][transcript_name], row)
+
+    def test_transferred_rows_refuses_missing_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / 'missing'
+            with self.assertRaises(FileNotFoundError):
+                evidence.transferred_rows(b'x', missing)
+
+    def test_tuple_validation_refuses_unrecognized_leaf_suffixes_exactly(self):
+        row = self.rows[0]
+        for name, raw in (
+            ('evidence/8/%s/gate/other.md' % HEAD, b'transcript'),
+            ('evidence/8/%s/gate/other.json' % HEAD, self.artifacts[
+                next(path for path in self.artifacts if path.endswith('identity.json'))
+            ]),
+        ):
+            with self.subTest(name=name), self.assertRaises(ValueError) as error:
+                evidence._validate_tuple_member(name, raw, row)
+            self.assertEqual(str(error.exception), 'invalid evidence index row')
+
     def test_shared_group_digest_is_stable_across_row_order(self):
         first = evidence.describe_index_group(self.rows, 8, self.artifacts_for(8))
         second = evidence.describe_index_group(list(reversed(self.rows)), 8, self.artifacts_for(8))
@@ -350,6 +489,26 @@ class PrimaryEvidenceGroupTests(unittest.TestCase):
     def artifacts_for(self, pr):
         prefix = 'evidence/%s/' % pr
         return {name: raw for name, raw in self.artifacts.items() if name.startswith(prefix)}
+
+    def assert_identity_field_refused(self, field, value):
+        row = self.rows[0]
+        name = next(name for name in self.artifacts if name.endswith('identity.json'))
+        identity = json.loads(self.artifacts[name])
+        identity[field] = value
+        raw = (json.dumps(identity, sort_keys=True, separators=(',', ':')) + '\n').encode()
+        with self.assertRaises(ValueError) as error:
+            evidence.validate_tuple_member(name, raw, row)
+        self.assertEqual(str(error.exception), 'invalid evidence index row')
+
+    def assert_schema_refused(self, schema_sql):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / 'bad-schema.sqlite3'
+            with sqlite3.connect(database) as connection:
+                connection.execute(schema_sql)
+            with self.assertRaises(ValueError) as error:
+                evidence.member_digest('evidence/index.sqlite3', database.read_bytes(), root)
+            self.assertEqual(str(error.exception), 'invalid evidence index row')
 
     def database_bytes(self, path, rows):
         with sqlite3.connect(path) as connection:

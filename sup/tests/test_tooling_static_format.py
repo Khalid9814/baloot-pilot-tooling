@@ -1,10 +1,12 @@
 """Contract tests for the isolated static format gate."""
 
 import importlib.util
+import io
 import os
 import subprocess
 import sys
 import tempfile
+from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 import unittest
 from pathlib import Path
@@ -115,6 +117,21 @@ class StaticFormatTests(unittest.TestCase):
         self.assertEqual(10, reason.count("file.py:"))
         self.assertTrue(reason.endswith("and 2 more"))
 
+    def test_findings_at_limit_have_no_remainder_text(self):
+        rows = "".join(f"file.py:{number}: bad\n" for number in range(1, 11))
+        code, reason = self.check_with_guard_output(rows)
+        expected = RULES + ". Fix: " + " | ".join(
+            f"file.py:{number}: bad" for number in range(1, 11)
+        )
+        self.assertEqual((1, expected), (code, reason))
+
+    def test_one_finding_over_limit_is_counted_exactly(self):
+        rows = "".join(f"file.py:{number}: bad\n" for number in range(1, 12))
+        code, reason = self.check_with_guard_output(rows)
+        shown = " | ".join(f"file.py:{number}: bad" for number in range(1, 11))
+        expected = RULES + ". Fix: " + shown + " | and 1 more"
+        self.assertEqual((1, expected), (code, reason))
+
     def test_small_findings_have_exact_reason_and_separator(self):
         output = "a.py:1: x\nb.py:2: y\nc.py:3: z\n"
         code, reason = self.check_with_guard_output(output)
@@ -204,6 +221,16 @@ class StaticFormatTests(unittest.TestCase):
                 self.assertEqual(2, result.returncode)
                 self.assertEqual("", result.stdout)
                 self.assertEqual(USAGE, result.stderr)
+
+    def test_main_uses_passed_argv_and_writes_reason_to_stderr(self):
+        reason = "format findings"
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with patch.object(static_format, "check", return_value=(1, reason)) as check:
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = static_format.main(["repo", "base", "head"])
+        check.assert_called_once_with("repo", "base", "head")
+        self.assertEqual((1, "", reason + "\n"), (code, stdout.getvalue(), stderr.getvalue()))
 
     def test_cli_writes_reason_to_stderr_only(self):
         tree = self.candidate("value = 1; other = 2\n")

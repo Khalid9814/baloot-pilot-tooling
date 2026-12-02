@@ -66,6 +66,18 @@ class ProjectHooksTests(unittest.TestCase):
         self.write('a-b')
         self.assertEqual(hooks.load_project_hooks('a-b', root=self.root), {})
 
+    def test_project_name_grammar_accepts_digits_in_tail(self):
+        for name in ('a1', 'a-1b'):
+            with self.subTest(name=name):
+                self.write(name)
+                self.assertEqual(hooks.load_project_hooks(name, root=self.root), {})
+
+    def test_project_name_grammar_refuses_leading_underscore(self):
+        for name in ('_a', '_template'):
+            with self.subTest(name=name):
+                self.refusal('hooks: invalid project name', hooks.load_project_hooks, name,
+                             root=self.root)
+
     def test_absent_project_and_file(self):
         self.refusal('hooks: file not found', hooks.load_project_hooks, 'missing', root=self.root)
         (self.root / 'projects' / 'a').mkdir(parents=True)
@@ -298,6 +310,33 @@ class ProjectHooksTests(unittest.TestCase):
     def test_schema_hook_id_pattern_accepts_digit_leading_id(self):
         record = {'schema': 1, 'project': 'a', 'hooks': {'gate': '9x'}}
         self.assertEqual(list(hooks.Draft202012Validator(hooks.SCHEMA).iter_errors(record)), [])
+
+    def test_schema_hook_id_pattern_accepts_inner_hyphen(self):
+        self.write(record={'schema': 1, 'project': 'a', 'hooks': {'gate': 'a-b'}})
+        self.assertEqual(hooks.load_project_hooks('a', root=self.root), {'gate': 'a-b'})
+
+    def test_schema_hook_id_pattern_accepts_digits_in_tail(self):
+        self.write(record={'schema': 1, 'project': 'a', 'hooks': {'gate': 'a1'}})
+        self.assertEqual(hooks.load_project_hooks('a', root=self.root), {'gate': 'a1'})
+
+    def test_schema_hook_id_pattern_refuses_invalid_tail_characters(self):
+        for hook_id in ('aB', 'a_b'):
+            with self.subTest(hook_id=hook_id):
+                self.write(record={'schema': 1, 'project': 'a', 'hooks': {'gate': hook_id}})
+                self.refusal('hooks: module.json does not match the contract',
+                             hooks.load_project_hooks, 'a', root=self.root)
+
+    def test_schema_hook_id_pattern_refuses_leading_underscore(self):
+        self.write(record={'schema': 1, 'project': 'a', 'hooks': {'gate': '_x'}})
+        self.refusal('hooks: module.json does not match the contract',
+                     hooks.load_project_hooks, 'a', root=self.root)
+
+    def test_schema_hook_keys_refuse_leading_junk_and_unknown_keys(self):
+        for key in ('xgate', 'xcommands', 'xsource', 'xreview', 'x', ''):
+            with self.subTest(key=key):
+                self.write(record={'schema': 1, 'project': 'a', 'hooks': {key: 'valid'}})
+                self.refusal('hooks: module.json does not match the contract',
+                             hooks.load_project_hooks, 'a', root=self.root)
 
     def test_schema_hook_id_pattern_refuses_invalid_ids(self):
         for hook_id in ('', '-a', 'A', 'a' * 65):

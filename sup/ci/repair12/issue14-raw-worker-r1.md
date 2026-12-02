@@ -52,6 +52,23 @@ not a Supervisor Task, Owner grant, current-source freshness check, runtime
 capability or authorization. Any R2/R3 consumer must separately establish actual
 code-owned input/channel, source freshness and runtime custody before use.
 
+## R3 control and launch contract
+
+At landing, authenticated sync sends the selected head, independently selected
+qualification base, both generation IDs, and original receipt SHA-256 as control
+metadata separate from the raw artifact. The installer verifies the artifact,
+derives its raw path from the receipt digest under a fixed physical store, and
+publishes a protected record bound to the exact v2 selector before flipping
+the pointer. The launcher reads that selection once and pins absolute entry
+and helper paths to the verified raw generation. A worker-writable selector
+is NEVER source authority.
+
+Legacy-only installs use the manifest-v2 path. Stale or invalid raw selections
+refuse, and failed raw verification never silently falls back to v2.
+Executable symlink compatibility remains v2-only; raw symlink execution needs
+its own qualification contract. Syncing/installing a new generation on the
+live pilot is a later operation requiring owner approval and is outside this PR.
+
 ## Raw layout, store and compatibility
 
 Raw source bytes are copied without text substitutions. Source modes and derived
@@ -76,10 +93,11 @@ would require a separately reviewed qualification contract. Sealed companion
 source and its current restrictions remain intact.
 
 The existing `.ap3-generations`/`.ap3-current.json` v2 routes remain unchanged,
-including their text transformations and retained manifests. R1 has no implicit
-legacy fallback and does not reinterpret a v2 artifact as raw. Subsequent raw
-runner or default cutover work must preserve those old verifier semantics and
-original proof history while explicitly recording new bootstrap behavior.
+including their text transformations and retained manifests. Legacy-only
+installations use manifest-v2; a raw artifact is never reinterpreted as v2.
+Subsequent raw runner or default cutover work must preserve those old verifier
+semantics and original proof history while explicitly recording new bootstrap
+behavior.
 
 ## Files, consumers and dependencies
 

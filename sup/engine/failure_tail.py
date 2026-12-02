@@ -28,13 +28,31 @@ def _redact_token_remainders(text):
     return re.sub(r'(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])', redact, text)
 
 
-def _redact_open_pem(text):
-    return re.sub(
+def _redact_pem_blocks(text):
+    pattern = (
         r'-----BEGIN ((?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY)-----\r?\n'
-        r'(?:[A-Za-z0-9+/=]{16,128}\r?\n)*[A-Za-z0-9+/=]{0,128}\s*$',
-        '[redacted]',
-        text,
+        r'.*?(?:^-----END \1-----|\Z)'
     )
+    return re.sub(pattern, '[redacted]', text, flags=re.MULTILINE | re.DOTALL)
+
+
+def _redact_leading_pem_remainder(data):
+    pattern = (
+        rb'\A(?P<body>(?:[A-Za-z0-9+/=]{1,128}(?:\r?\n|\Z)|\r?\n)+)?'
+        rb'(?P<end>-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----)?'
+    )
+    match = re.match(pattern, data)
+    if match is None or (match.group('body') is None and match.group('end') is None):
+        return data
+    body = match.group('body') or b''
+    has_long_line = any(len(line) >= 16 for line in body.splitlines())
+    has_padding = any(line.endswith(b'=') for line in body.splitlines())
+    if match.group('end') is None and not has_long_line:
+        if match.end() != len(data) or not has_padding:
+            return data
+    if match.group('end') is None:
+        return b''
+    return data[match.end():]
 
 
 def _drop_partial_line(data, leading):
@@ -51,14 +69,7 @@ def excerpt(data, limit=LIMIT):
     text = data.decode('utf-8', 'replace') if isinstance(data, bytes) else str(data)
     for pattern in _secret_formats().values():
         text = re.sub(pattern, '[redacted]', text)
-    text = _redact_open_pem(text)
-    text = re.sub(
-        r'(?m)(?:^[A-Za-z0-9+/=]{16,128}\r?\n)+^-----END '
-        r'((?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY)-----',
-        '',
-        text,
-    )
-    text = re.sub(r'-----END (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY)-----', '', text)
+    text = _redact_pem_blocks(text)
     text = _redact_token_remainders(text)
     text = ''.join(char if char.isprintable() or char == '\u200b' else ' ' for char in text)
     text = ' '.join(text.split()).replace('`', "'")
@@ -84,7 +95,8 @@ def read_tail(path, drop_partial=False):
             source.seek(max(0, size - READ_LIMIT))
             data = source.read(READ_LIMIT)
             if drop_partial and size > READ_LIMIT:
-                return _drop_partial_line(data, leading=True)
+                data = _drop_partial_line(data, leading=True)
+                return _redact_leading_pem_remainder(data)
             return data
     except OSError:
         return b''

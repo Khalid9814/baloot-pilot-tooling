@@ -1,5 +1,4 @@
 import json
-import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -10,6 +9,17 @@ SUP = ROOT / "sup"
 sys.path.insert(0, str(SUP))
 
 from engine.module_roles import RoleError, classify, frozen_paths, load_roles
+
+
+def _repository_paths():
+    paths = []
+    for path in ROOT.rglob("*"):
+        relative = path.relative_to(ROOT)
+        if ".git" in relative.parts:
+            continue
+        if path.is_file() or path.is_symlink():
+            paths.append(relative.as_posix())
+    return sorted(paths)
 
 
 class ModuleInventoryTests(unittest.TestCase):
@@ -23,19 +33,13 @@ class ModuleInventoryTests(unittest.TestCase):
         )
         cls.rules = cls.roles["rules"]
 
-    def test_every_tracked_path_is_classified(self):
-        tracked = subprocess.run(
-            ["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True
-        ).stdout.decode("utf-8").split("\0")
-        untracked = subprocess.run(
-            ["git", "ls-files", "--others", "--exclude-standard", "-z"],
-            cwd=ROOT,
-            check=True,
-            capture_output=True,
-        ).stdout.decode("utf-8").split("\0")
-        for path in sorted(set(tracked + untracked) - {""}):
+    def test_every_repository_path_is_classified(self):
+        for path in _repository_paths():
             with self.subTest(path=path):
-                self.assertIn(classify(path, self.rules, self.frozen), ("engine", "project", "vendor", "frozen"))
+                self.assertIn(
+                    classify(path, self.rules, self.frozen),
+                    ("engine", "project", "vendor", "frozen"),
+                )
 
     def test_inventory_and_debt_paths_are_frozen(self):
         inventory = self.frozen
@@ -60,10 +64,7 @@ class ModuleInventoryTests(unittest.TestCase):
                 self.assertEqual(classify(path, self.rules, self.frozen), expected)
 
     def test_no_stale_rule(self):
-        tracked = subprocess.run(
-            ["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True
-        ).stdout.decode("utf-8").split("\0")
-        paths = set(tracked)
+        paths = set(_repository_paths())
         for rule in self.rules:
             matches = (
                 any(path.startswith(rule) for path in paths)

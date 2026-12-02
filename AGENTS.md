@@ -73,8 +73,9 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
 
 ## 3. Tests and evidence
 
-- Hosted qualification: label an open, ready PR `pilot-qualification`
-  (`.github/workflows/pilot-qualification.yml`). Changed heads need new
+- Hosted qualification runs automatically on every push to an open, non-draft, same-repository PR into main
+  (owner decision 2026-12-02; `.github/workflows/pilot-qualification.yml`). The label
+  `pilot-qualification` is no longer required and only re-runs it by hand. Changed heads need new
   exact-head qualification and review (`ROADMAP.md`).
 - Unit tests: `sup/tests/test_*.py`; the connected E2E entry is
   `sup/tests/e2e/run.sh`.

@@ -16,7 +16,15 @@ def read_regular(path, limit):
         for part in path.parts[1:-1]:
             directory=os.open(part,flags,dir_fd=directory);stack.callback(os.close,directory)
         fd=os.open(path.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
-        with os.fdopen(fd,'rb') as stream:
+        try:
+            stream=os.fdopen(fd,'rb')
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+        with stream:
             before=os.fstat(stream.fileno())
             if not stat.S_ISREG(before.st_mode) or before.st_size>limit:
                 raise ValueError('scope content-addressed input is not regular or exceeds byte budget')

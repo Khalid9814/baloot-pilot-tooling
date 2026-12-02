@@ -108,17 +108,15 @@ def report_from_prep(path, selection=None, chooser_rc=None, state=None):
             if state is None:state=Path(path).parent
             relative=saved['result_path']
             if not isinstance(relative,str):return {}
-            relative_path=Path(relative);target=Path(state)/relative_path
+            relative_path=Path(relative)
             artifact_root=Path(state)/'plan-next-action-results'
             if (relative_path.is_absolute() or '..' in relative_path.parts or
-                    relative_path.parts[:1]!=('plan-next-action-results',) or artifact_root.is_symlink() or
-                    target.is_symlink() or not target.is_file()):
+                    relative_path.parts[:1]!=('plan-next-action-results',) or artifact_root.is_symlink()):
                 return {}
-            raw=target.read_bytes()
-            if (len(raw)!=saved.get('result_bytes') or
-                    hashlib.sha256(raw).hexdigest()!=saved.get('result_sha256')):
+            from plan_remedy_parts.retained_result import read_retained_result
+            result=read_retained_result(state, relative, saved)
+            if result is None:
                 return {}
-            result=json.loads(raw)
         if (chooser_rc == 0 and result.get('result') == 'ADMIT' and
                 result.get('slice', {}).get('slice_id') == selection):
             return result

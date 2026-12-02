@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from sup.tests import test_owner_telegram as fixture
 from sup.tests import test_p0_45r_worker_ingress as worker_fixture
-from sup.owner_telegram_parts.operation_state import derive_operation, effective_phase
+from sup.owner_telegram_parts.operation_state import derive_operation, effective_phase, failure_fields
 from sup.owner_worker import ingress
 import owner_record
 
@@ -24,6 +24,80 @@ class OperationState(unittest.TestCase):
     def flags(self, **values):
         return tuple(values.get(name, False) for name in
                      ('pending', 'notification', 'result_notification', 'text_ack', 'recovery'))
+
+    def test_failure_fields_rejects_unhashable_list_phases(self):
+        for phase in ([], ['completion']):
+            with self.subTest(phase=phase):
+                with patch.object(self.bridge, 'load', return_value={
+                        'questions': {'q1': {'phase': phase}}}):
+                    self.assertEqual(failure_fields(self.bridge, ('questions', 'q1')),
+                                     {'operation_section': 'questions',
+                                      'operation_key': 'q1',
+                                      'operation_phase': 'unknown'})
+
+    def test_failure_fields_rejects_unhashable_dict_phases(self):
+        for phase in ({}, {'phase': 'completion'}):
+            with self.subTest(phase=phase):
+                with patch.object(self.bridge, 'load', return_value={
+                        'questions': {'q1': {'phase': phase}}}):
+                    self.assertEqual(failure_fields(self.bridge, ('questions', 'q1')),
+                                     {'operation_section': 'questions',
+                                      'operation_key': 'q1',
+                                      'operation_phase': 'unknown'})
+
+    def test_failure_fields_rejects_malformed_keys(self):
+        for key in ('questions', (), ('questions',), ['questions', 'q1'], ([], 'q1'),
+                    ('not-an-operation', 'q1')):
+            with self.subTest(key=key):
+                self.assertEqual(failure_fields(self.bridge, key), {})
+
+    def test_failure_fields_handles_malformed_state_layers(self):
+        cases = (
+            [],
+            {'questions': []},
+            {'questions': {'q1': []}},
+        )
+        for state in cases:
+            with self.subTest(state=state):
+                with patch.object(self.bridge, 'load', return_value=state):
+                    self.assertEqual(failure_fields(self.bridge, ('questions', 'q1')),
+                                     {'operation_section': 'questions',
+                                      'operation_key': 'q1',
+                                      'operation_phase': 'unknown'})
+
+    def test_failure_fields_swallows_loader_oserror_and_valueerror(self):
+        expected = {
+            'operation_section': 'questions',
+            'operation_key': 'q1',
+            'operation_phase': 'unknown',
+        }
+        for error in (OSError('state unavailable'), ValueError('invalid state')):
+            with self.subTest(error=type(error).__name__):
+                with patch.object(self.bridge, 'load', side_effect=error):
+                    self.assertEqual(failure_fields(self.bridge, ('questions', 'q1')),
+                                     expected)
+
+    def test_failure_fields_accepts_each_operation_section(self):
+        sections = ('questions', 'continue_backfills', 'scope_backfills')
+        for section in sections:
+            with self.subTest(section=section):
+                with patch.object(self.bridge, 'load', return_value={
+                        section: {'row': {'phase': 'completion'}}}):
+                    self.assertEqual(failure_fields(self.bridge, (section, 'row')),
+                                     {'operation_section': section,
+                                      'operation_key': 'row',
+                                      'operation_phase': 'completion'})
+
+    def test_failure_fields_accepts_each_nonterminal_known_phase(self):
+        phases = ('delivery', 'recording', 'completion', 'notification')
+        for phase in phases:
+            with self.subTest(phase=phase):
+                with patch.object(self.bridge, 'load', return_value={
+                        'questions': {'q1': {'phase': phase}}}):
+                    self.assertEqual(failure_fields(self.bridge, ('questions', 'q1')),
+                                     {'operation_section': 'questions',
+                                      'operation_key': 'q1',
+                                      'operation_phase': phase})
 
     def test_phase_table_and_precedence(self):
         cases = [

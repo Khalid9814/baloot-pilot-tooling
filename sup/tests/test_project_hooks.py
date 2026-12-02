@@ -2,6 +2,7 @@
 #   unique_object(pairs) through hooks.load_project_hooks object_pairs_hook |
 #   source receipt sup/lesson_index.py at 7f65ee72, checked 2026-12-02 | sup/tests/test_project_hooks.py
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -59,6 +60,24 @@ class ProjectHooksTests(unittest.TestCase):
         self.refusal('hooks: file not found', hooks.load_project_hooks, 'missing', root=self.root)
         (self.root / 'projects' / 'a').mkdir(parents=True)
         self.refusal('hooks: file not found', hooks.load_project_hooks, 'a', root=self.root)
+
+    def test_engine_root_open_failures(self):
+        missing_root = self.root / 'missing-root'
+        self.refusal('hooks: file not found', hooks.load_project_hooks, 'a', root=missing_root)
+
+        regular_root = self.root / 'regular-root'
+        regular_root.write_text('root file', encoding='utf-8')
+        self.refusal('hooks: unsafe path', hooks.load_project_hooks, 'a', root=regular_root)
+
+        original_open = os.open
+
+        def deny_root_open(path, *args, **kwargs):
+            if Path(path) == self.root:
+                raise PermissionError(errno.EACCES, 'permission denied')
+            return original_open(path, *args, **kwargs)
+
+        with patch.object(hooks.os, 'open', side_effect=deny_root_open):
+            self.refusal('hooks: unsafe path', hooks.load_project_hooks, 'a', root=self.root)
 
     def test_default_engine_root_is_used(self):
         self.assertEqual(hooks.ENGINE_ROOT, Path(__file__).resolve().parents[2])
@@ -342,6 +361,22 @@ class ProjectHooksTests(unittest.TestCase):
                 self.assertEqual(
                     hooks.project_hook('a', 'gate', root=self.root), trusted.absolute())
             self.assertEqual(len(os.listdir(proc_fds)), before_selection)
+
+    def test_read_failure_closes_descriptor(self):
+        self.write()
+        closed_descriptors = []
+        original_close = os.close
+
+        def close_spy(descriptor):
+            closed_descriptors.append(descriptor)
+            original_close(descriptor)
+
+        with patch.object(hooks.os, 'read', side_effect=OSError('injected read failure')):
+            with patch.object(hooks.os, 'close', side_effect=close_spy):
+                with self.assertRaises(OSError) as raised:
+                    hooks.load_project_hooks('a', root=self.root)
+        self.assertEqual(str(raised.exception), 'injected read failure')
+        self.assertEqual(len(closed_descriptors), 4)
 
     def test_trusted_module_walk(self):
         self.write(record={'schema': 1, 'project': 'a', 'hooks': {'gate': 'g'}})

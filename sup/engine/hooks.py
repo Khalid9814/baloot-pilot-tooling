@@ -6,6 +6,19 @@ descriptor, so a later caller open observes the filesystem at that later time.
 # LIBRARY_ADMISSION: duplicate JSON object keys | repo:sup/lesson_index.py#unique_object |
 #   unique_object(pairs) via json.loads(object_pairs_hook), translating ValueError to HookError |
 #   source receipt sup/lesson_index.py at 7f65ee72, checked 2026-12-02 | sup/engine/hooks.py
+# LIBRARY_ADMISSION: JSON decoding | json | json.loads, JSONDecodeError |
+#   Python 3.12 json reference, checked 2026-12-02 | sup/engine/hooks.py
+# LIBRARY_ADMISSION: JSON Schema validation | jsonschema@4.10.3 | Draft202012Validator, iter_errors |
+#   jsonschema 4.10.3 validate documentation, checked 2026-12-02 | sup/engine/hooks.py
+# LIBRARY_ADMISSION: project name grammar | re | re.fullmatch |
+#   Python 3.12 re reference, checked 2026-12-02 | sup/engine/hooks.py
+# LIBRARY_ADMISSION: descriptor-safe regular file access | os | os.open, os.fstat, os.read, os.close |
+#   Python 3.12 os reference, checked 2026-12-02 | sup/engine/hooks.py
+# LIBRARY_ADMISSION: filesystem flags and error classification | os, errno, stat |
+#   os.O_RDONLY, os.O_DIRECTORY, os.O_NOFOLLOW, os.O_NONBLOCK, os.O_CLOEXEC, errno.ENOENT, stat.S_ISREG |
+#   Python 3.12 os, errno, and stat references, checked 2026-12-02 | sup/engine/hooks.py
+# LIBRARY_ADMISSION: hook path construction | pathlib | Path, Path.resolve, Path.joinpath, Path.absolute |
+#   Python 3.12 pathlib reference, checked 2026-12-02 | sup/engine/hooks.py
 
 import errno
 import json

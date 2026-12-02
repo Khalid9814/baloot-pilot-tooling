@@ -75,7 +75,7 @@ class ToolingFirstPass(unittest.TestCase):
         self.add_row("4", "20261201T010300Z", outcome="success", pr_url="https://host/o/r/pull/3")
         self.add_pull(3, commits=[{"sha": SHA_A, "author": "human"}])
         self.add_row("5", "20261201T010400Z", outcome="success", pr_url="https://host/o/r/pull/4")
-        self.add_pull(4, head=SHA_B, commits=[{"sha": SHA_A, "author": "tooling-pilot"}])
+        self.add_pull(4, commits=[{"sha": SHA_A, "author": "human"}])
         self.add_row("6", "20261201T010500Z", outcome="success", pr_url="https://host/o/r/5")
         self.add_row("6", "20261201T010600Z", outcome="success", pr_url="https://host/o/r/pull/99")
         self.add_row("7", "20261201T010700Z", outcome="success", pr_url="https://host/o/r/pull/6")
@@ -103,6 +103,65 @@ class ToolingFirstPass(unittest.TestCase):
         cli = self.run_cli()
         self.assertEqual(cli.returncode, 0, cli.stderr)
         self.assertEqual(json.loads(cli.stdout), data)
+
+    def test_merged_without_fix_rounding_uses_one_decimal(self):
+        self.add_row("1", "20261201T010000Z", outcome="success",
+                     pr_url="https://host/o/r/pull/1")
+        self.add_pull(1)
+        self.add_row("2", "20261201T010100Z", outcome="success",
+                     pr_url="https://host/o/r/pull/2")
+        self.add_pull(2, head=SHA_B, commits=[{"sha": SHA_A, "author": "tooling-pilot"},
+                                               {"sha": SHA_B, "author": "tooling-pilot"}])
+        self.add_row("3", "20261201T010200Z", outcome="success",
+                     pr_url="https://host/o/r/pull/3")
+        self.add_pull(3, head=SHA_B, commits=[{"sha": SHA_A, "author": "tooling-pilot"},
+                                               {"sha": SHA_B, "author": "tooling-pilot"}])
+
+        result = self.run_report()
+
+        self.assertEqual(result["first_pass"], 1)
+        self.assertEqual(result["merged"], 3)
+        self.assertEqual(result["first_pass_pct"], 33.3)
+        self.assertEqual(result["merged_without_fix_pct"], 33.3)
+
+    def test_malformed_result_filenames_are_ignored(self):
+        names = (
+            "-20261201T010000Z.json",
+            "1-.json",
+            "1-20261201T010000Z.json.extra",
+            "1-20261201T010000z.json",
+        )
+        for name in names:
+            (self.results / name).write_text("not json", encoding="utf-8")
+
+        result = self.run_report()
+
+        self.assertEqual(result["attempted"], 0)
+        self.assertEqual(result["issues"], 0)
+        self.assertEqual(result["ignored_files"], len(names))
+
+    def test_stamp_and_sha_patterns_require_full_matches(self):
+        for stamp in ("20261201T010000z", "20261201T010000Zextra"):
+            with self.subTest(stamp=stamp):
+                self.assert_refusal(
+                    "stamp must be YYYYMMDDTHHMMSSZ",
+                    lambda: first_pass._stamp(stamp),
+                )
+
+        self.add_row("1", "20261201T000100Z", outcome="success",
+                     pr_url="https://host/o/r/pull/1")
+        self.pull_data["1"] = {
+            "state": "closed",
+            "merged": True,
+            "head": SHA_A + "0",
+            "commits": [{"sha": SHA_A + "0", "author": "tooling-pilot"}],
+        }
+        self.write_pulls()
+
+        self.assert_refusal(
+            "pull facts 1 has invalid shape",
+            lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
+        )
 
     def test_window_boundaries(self):
         self.add_row("1", SINCE)
@@ -340,6 +399,8 @@ class ToolingFirstPass(unittest.TestCase):
     def test_malformed_pr_urls_have_no_pull_facts(self):
         urls = (
             "https://host/o/r/issues/1",
+            "https://host/o/r/pull/1x",
+            "https://host/o/r/pull/+1",
             "https://host//r/pull/1",
             "https://host/o//pull/1",
             "o/r/x/pull/1",

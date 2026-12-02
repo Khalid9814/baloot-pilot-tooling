@@ -16,6 +16,29 @@ class VerdictTests(unittest.TestCase):
     config = MutateTests.config
     invoke = MutateTests.invoke
 
+    def validate_record(self, record, modules=None):
+        from sup.ci import mutate
+        selected = modules or ['sup.tests.test_probe']
+        return mutate.validate({'mutations': [record], 'tests': selected}, self.root)
+
+    def assert_record_refused(self, record, modules=None):
+        from sup.ci import mutate
+        with self.assertRaises(mutate.Refusal) as caught:
+            self.validate_record(record, modules)
+        self.assertEqual(caught.exception.message,
+                         'mutate: invalid input: invalid mutation record')
+
+    def add_module(self, name):
+        path = self.root / (name.replace('.', '/') + '.py')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('VALUE = 1\n', encoding='utf-8')
+        subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
+
+    def record(self, **values):
+        result = dict(id='CHANGE', path='sup/ci/subject.py', old='before', new='after')
+        result.update(values)
+        return result
+
     def invoke_test(self, source, *, named=True, mutation=None, timeout=10):
         test_file = self.root / 'sup/tests/test_probe.py'
         test_file.write_text(source, encoding='utf-8')
@@ -161,33 +184,89 @@ class VerdictTests(unittest.TestCase):
                 self.assertEqual(decide(code, result, intended), expected)
 
     def test_invalid_test_field_refuses(self):
-        from sup.ci import mutate
-        record = dict(id='X', path='sup/ci/subject.py', old='before', new='after')
+        record = self.record(id='X')
         for test in (1, 'bad', 'sup.tests.test_missing.Probe.test_value',
                      'sup.tests.test_probe.bad-class.test_value',
                      'sup.tests.test_probe.Probe.test_value.trailing',
                      'sup.tests.test_probe.Probe.', None):
             with self.subTest(test=test):
-                candidate = dict(record, test=test)
-                with self.assertRaises(mutate.Refusal) as caught:
-                    mutate.validate({'mutations': [candidate], 'tests': ['sup.tests.test_probe']}, self.root)
-                self.assertEqual(caught.exception.message,
-                                 'mutate: invalid input: invalid mutation record')
+                self.assert_record_refused(dict(record, test=test))
         for extra in ({'test': 'sup.tests.test_probe.Probe.test_value', 'extra': 1},
                       {'test': 'sup.tests.test_probe.Probe.test_value', 'other': 2}):
             with self.subTest(extra=extra):
-                candidate = dict(record, **extra)
-                with self.assertRaises(mutate.Refusal) as caught:
-                    mutate.validate({'mutations': [candidate], 'tests': ['sup.tests.test_probe']}, self.root)
-                self.assertEqual(caught.exception.message,
-                                 'mutate: invalid input: invalid mutation record')
+                self.assert_record_refused(dict(record, **extra))
         for field in ('id', 'path'):
             candidate = dict(record)
             del candidate[field]
-            with self.subTest(field=field), self.assertRaises(mutate.Refusal) as caught:
-                mutate.validate({'mutations': [candidate], 'tests': ['sup.tests.test_probe']}, self.root)
-            self.assertEqual(caught.exception.message,
-                             'mutate: invalid input: invalid mutation record')
+            with self.subTest(field=field):
+                self.assert_record_refused(candidate)
+
+    def test_named_test_identifier_groups_accept_valid_components(self):
+        from sup.ci import mutate
+        valid_cases = (
+            ('sup.tests.test_probe._Probe.test_value', 'sup.tests.test_probe'),
+            ('sup.tests.test_probe.Probe2.test_value', 'sup.tests.test_probe'),
+            ('sup.tests.test_probe.Probe.x', 'sup.tests.test_probe'),
+            ('sup.tests.test_probe.Probe.test_x', 'sup.tests.test_probe'),
+            ('sup.tests.test_probe.Probe.test_2', 'sup.tests.test_probe'),
+            ('sup.tests.test_probe.Probe.test_z', 'sup.tests.test_probe'),
+        )
+        for named, module in valid_cases:
+            with self.subTest(named=named):
+                result = self.validate_record(self.record(test=named), [module])
+                self.assertEqual(result[0][0][0], 'CHANGE')
+
+    def test_named_test_identifier_groups_refuse_empty_or_invalid_components(self):
+        invalid_cases = (
+            'sup.tests.test_probe..test_value',
+            'sup.tests.test_probe.1Probe.test_value',
+            'sup.tests.test_probe.Probe.',
+            'sup.tests.test_probe.Probe.1test',
+            'sup.tests.test_probe.Probe.test-value',
+        )
+        for named in invalid_cases:
+            with self.subTest(named=named):
+                self.assert_record_refused(self.record(test=named))
+
+    def test_named_test_module_group_accepts_and_refuses_each_name_class(self):
+        accepted = ('sup.tests.test_probe', 'sup.tests.test_2probe', 'sup.tests.test_a_b')
+        for module in accepted:
+            with self.subTest(module=module):
+                self.add_module(module)
+                named = module + '.Probe.test_value'
+                result = self.validate_record(self.record(test=named), [module])
+                self.assertEqual(result[0][0][0], 'CHANGE')
+        for module in ('sup.tests.test-', 'sup.tests.test_probe-extra',
+                       'sup.tests.test.probe', 'sup.tests.test_'):
+            with self.subTest(module=module):
+                self.assert_record_refused(self.record(test=module + '.Probe.test_value'))
+
+    def test_mutation_id_regex_accepts_classes_and_refuses_outside_them(self):
+        from sup.ci import mutate
+        for identifier in ('A', 'Z9_', 'A' + 'B' * 62 + '9', 'A' + 'B' * 63):
+            with self.subTest(identifier=identifier):
+                result = self.validate_record(self.record(id=identifier))
+                self.assertEqual(result[0][0][0], identifier)
+        for identifier in ('a', '_A', 'A' + 'B' * 64, 'A-b'):
+            with self.subTest(identifier=identifier):
+                self.assert_record_refused(self.record(id=identifier))
+
+    def test_test_module_regex_accepts_characters_and_refuses_invalid_names(self):
+        from sup.ci import mutate
+        self.add_module('sup.tests.test_')
+        for suffix in ('a', 'Z', '2', '_'):
+            module = 'sup.tests.test_' + suffix
+            self.add_module(module)
+            with self.subTest(module=module):
+                result = mutate.validate(self.config(tests=[module]), self.root)
+                self.assertEqual(result[1], [module])
+        for name in ('sup.tests.test_', 'sup.tests.test-a', 'sup.tests.test.a',
+                     'Sup.tests.test_probe', 'sup.tests.Test_probe'):
+            with self.subTest(name=name):
+                with self.assertRaises(mutate.Refusal) as caught:
+                    mutate.validate(self.config(tests=[name]), self.root)
+                self.assertEqual(caught.exception.message,
+                                 'mutate: invalid input: invalid test module')
 
 
 class ReadResultTests(unittest.TestCase):

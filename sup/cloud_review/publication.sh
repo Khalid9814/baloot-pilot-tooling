@@ -1,5 +1,13 @@
 cloud_publish() {
-  python3 "$A/sup/lease-publish.py" --state "$S" --pr "$n" --host khalidWorks --pid $$ --generation "$REVIEW_CLAIM_GENERATION" --expected-head "$h" -- "$@"
+  if [ -z "$REVIEW_CLAIM" ] || [ -z "$REVIEW_CLAIM_TOKEN" ]
+  then
+    printf '%s\n' 'claim lease token required' >&2
+    return 1
+  fi
+  CLAIM_TOKEN="$REVIEW_CLAIM_TOKEN" python3 "$A/sup/lease-publish.py" \
+    --state "$S" --pr "$n" --host khalidWorks --pid $$ \
+    --generation "$REVIEW_CLAIM_GENERATION" --lease-token \
+    --expected-head "$h" -- "$@"
 }
 needs_fix() {
   cloud_publish gh pr edit "$1" -R "$R" --remove-label autopilot:prepared --add-label autopilot:needs-fix >/dev/null 2>&1 || return 1

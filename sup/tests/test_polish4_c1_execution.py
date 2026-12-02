@@ -16,6 +16,27 @@ class Execution(unittest.TestCase):
         for args in [('init','-q'),('config','user.name','Fixture'),('config','user.email','fixture@example.invalid')]:self.git(*args)
         (self.repo/'source').write_text('original');self.git('add','.');self.git('commit','-qm','fixture');self.head=self.git('rev-parse','HEAD')
     def git(self,*args):return subprocess.run(['git',*args],cwd=self.repo,capture_output=True,text=True,check=True).stdout.strip()
+    def snapshot_claim(self, state, host='khalidWorks', pid=None, boot=None, created=None):
+        import claim_snapshot
+        import decision_inventory
+
+        state = Path(state)
+        pid = pid or os.getpid()
+        boot = boot or Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        created = created or __import__('psutil').Process(pid).create_time()
+        generation = 'a' * 32
+        lock = state / 'claimlock-42'
+        lock.mkdir()
+        (lock / 'holder').write_text(f'{host} {pid}\n')
+        (lock / 'generation').write_text(generation + '\n')
+        (lock / 'purpose').write_text('repair\n')
+        identity = dict(pid=pid, boot=boot, created=created)
+        (lock / 'identity.json').write_text(json.dumps(identity))
+        decision_inventory.publish_current(state)
+        holder = dict(host=host, pid=pid, boot_id=boot, start_time=created,
+                      claim_generation=generation)
+        lease = claim_snapshot.acquire(state, 42, holder)
+        return generation, lease['token']
     def test_G013_flutter_outputs_need_trusted_bytes(self):
         from gate_flutter_outputs import publish,validate
         (self.repo/'.git/info/exclude').write_text('.flutter-plugins-dependencies\n')
@@ -140,12 +161,25 @@ writer_admission_after
         self.assertNotEqual(result.returncode,0,result.stderr);self.assertEqual((self.root/'events').read_text().splitlines(),['archived','writer'])
     def test_G010_actual_publication_holds_mutex_and_stale_generation_is_denied(self):
         import time
-        state=self.root/'state';state.mkdir();env=dict(os.environ,BALOOT_STATE=str(state))
-        claim=subprocess.run(['bash',str(ROOT/'sup/claim.sh'),'claim','42','khalidWorks',str(os.getpid())],env=env,capture_output=True,text=True);self.assertEqual(claim.returncode,0,claim.stderr)
-        generation=claim.stdout.strip();started=self.root/'started';release=self.root/'release';published=self.root/'published'
-        script='from pathlib import Path;import time;Path('+repr(str(started))+').touch();\nwhile not Path('+repr(str(release))+').exists():time.sleep(.01)\nPath('+repr(str(published))+').touch()'
-        cmd=[sys.executable,str(ROOT/'sup/lease-publish.py'),'--state',str(state),'--pr','42','--host','khalidWorks','--pid',str(os.getpid()),'--generation',generation,'--',sys.executable,'-c',script]
-        publisher=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        state = self.root / 'state'
+        state.mkdir()
+        generation,token=self.snapshot_claim(state)
+        env=dict(os.environ,BALOOT_STATE=str(state),CLAIM_TOKEN=token)
+        started = self.root / 'started'
+        release = self.root / 'release'
+        published = self.root / 'published'
+        script = '\n'.join((
+            'from pathlib import Path',
+            'import time',
+            f'Path({str(started)!r}).touch()',
+            f'while not Path({str(release)!r}).exists():',
+            '    time.sleep(.01)',
+            f'Path({str(published)!r}).touch()',
+        ))
+        cmd=[sys.executable,str(ROOT/'sup/lease-publish.py'),'--state',str(state),'--pr','42',
+             '--host','khalidWorks','--pid',str(os.getpid()),'--generation',generation,
+             '--lease-token','--',sys.executable,'-c',script]
+        publisher=subprocess.Popen(cmd,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
         try:
             deadline=time.time()+5
             while not started.exists() and publisher.poll() is None and time.time()<deadline:time.sleep(.01)
@@ -154,7 +188,8 @@ writer_admission_after
             time.sleep(.05);self.assertIsNone(stopped.poll(),'stop must serialize after active publication')
             release.touch();publisher.communicate(timeout=10);stopped.communicate(timeout=10)
             self.assertEqual(publisher.returncode,0);self.assertTrue(published.exists())
-            published.unlink();denied=subprocess.run(cmd,capture_output=True,text=True)
+            published.unlink()
+            denied = subprocess.run(cmd, env=env, capture_output=True, text=True)
             self.assertNotEqual(denied.returncode,0);self.assertFalse(published.exists())
         finally:
             if publisher.poll() is None:release.touch();publisher.communicate(timeout=10)
@@ -169,12 +204,22 @@ writer_admission_after
     def test_G010_remote_publication_callback_revalidates_and_releases(self):
         # Remote callbacks resolve code relative to the central state's home.
         (self.root/'sup').symlink_to(ROOT/'sup', target_is_directory=True)
-        state=self.root/'state';state.mkdir();env=dict(os.environ,BALOOT_STATE=str(state));claim=subprocess.run(['bash',str(ROOT/'sup/claim.sh'),'claim','42','sknana','123','fixture-boot','1'],env=env,capture_output=True,text=True)
-        self.assertEqual(claim.returncode,0,claim.stderr)
-        ssh=self.root/'ssh';ssh.write_text('#!/bin/bash\nexec /bin/bash -c "$1"\n');ssh.chmod(0o755)
-        target=self.root/'published'
-        cmd=[sys.executable,str(ROOT/'sup/lease-publish.py'),'--state',str(state),'--pr','42','--host','sknana','--pid','123','--generation',claim.stdout.strip(),'--ssh',str(ssh),'--',sys.executable,'-c','from pathlib import Path;Path('+repr(str(target))+').touch()']
-        result=subprocess.run(cmd,capture_output=True,text=True,timeout=10);self.assertEqual(result.returncode,0,result.stderr);self.assertTrue(target.exists());self.assertFalse((state/'publication-42.json').exists())
+        state = self.root / 'state'
+        state.mkdir()
+        generation, token = self.snapshot_claim(state, 'sknana', 123, 'fixture-boot', 1)
+        ssh = self.root / 'ssh'
+        ssh.write_text('#!/bin/bash\nexec env -u CLAIM_TOKEN /bin/bash -c "$1"\n')
+        ssh.chmod(0o755)
+        target = self.root / 'published'
+        command = '\n'.join(('from pathlib import Path', f'Path({str(target)!r}).touch()'))
+        cmd = [sys.executable, str(ROOT / 'sup/lease-publish.py'), '--state', str(state),
+               '--pr', '42', '--host', 'sknana', '--pid', '123', '--generation', generation,
+               '--lease-token', '--ssh', str(ssh), '--', sys.executable, '-c', command]
+        env = dict(os.environ, BALOOT_STATE=str(state), CLAIM_TOKEN=token)
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(target.exists())
+        self.assertFalse((state / 'publication-42.json').exists())
     def test_G009_later_chained_refusal_retires_resumed_epoch_before_publication(self):
         from pr_lifecycle import transact
         from sup.tests.owner_fixture import write
@@ -185,11 +230,26 @@ writer_admission_after
         with patch.dict(os.environ,dict(authority,BALOOT_OWNER_LEDGER=authority['LEDGER'])):
             row=transact(state,42,'check');self.assertEqual(row['epoch'],1)
             claim=subprocess.run(['bash',str(ROOT/'sup/claim.sh'),'claim','42','khalidWorks',str(os.getpid())],env=dict(os.environ,BALOOT_STATE=str(state)),capture_output=True,text=True);self.assertEqual(claim.returncode,0,claim.stderr)
+            import claim_snapshot, decision_inventory
+            decision_inventory.publish_current(state)
+            from repair_lifecycle.records import lease_identity
+            generation=claim.stdout.strip()
+            lease=dict(host='khalidWorks',pid=os.getpid(),generation=generation)
+            identity=lease_identity(state,42,lease)['identity']
+            holder=dict(host='khalidWorks',pid=os.getpid(),boot_id=identity['boot'],
+                        start_time=identity['created'],claim_generation=generation)
+            snapshot=claim_snapshot.acquire(state,42,holder)
             write(self.root,yes+'\n'+f'- 2026-11-12T10:10:00Z OWNER chat CONTINUE Question: «{question}» Answer verbatim: «لا»')
             with self.assertRaises(ValueError):transact(state,42,'check')
             target=self.root/'published'
-            command=[sys.executable,str(ROOT/'sup/lease-publish.py'),'--state',str(state),'--pr','42','--host','khalidWorks','--pid',str(os.getpid()),'--generation',claim.stdout.strip(),'--',sys.executable,'-c','from pathlib import Path;Path('+repr(str(target))+').touch()']
-            result=subprocess.run(command,capture_output=True,text=True);self.assertNotEqual(result.returncode,0);self.assertFalse(target.exists())
+            command=[sys.executable,str(ROOT/'sup/lease-publish.py'),'--state',str(state),'--pr','42',
+                     '--host','khalidWorks','--pid',str(os.getpid()),'--generation',generation,
+                     '--lease-token','--',sys.executable,'-c',
+                     'from pathlib import Path\nPath('+repr(str(target))+').touch()']
+            result=subprocess.run(command,env=dict(os.environ,CLAIM_TOKEN=snapshot['token']),
+                                  capture_output=True,text=True)
+            self.assertNotEqual(result.returncode,0)
+            self.assertFalse(target.exists())
     def test_G016_unproven_historical_sidecar_does_not_block_independent_valid_gate(self):
         from plan_heavy import gate_rows,gate_pass
         from sup.tests.gate_manifest_fixture import write

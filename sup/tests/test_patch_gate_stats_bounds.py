@@ -1,10 +1,15 @@
 import ast
+import codecs
 import errno
 import importlib.util
+import json
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
+import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -24,12 +29,20 @@ def _emitted():
     tree = ast.parse(source)
     payload = next(node.value for node in tree.body if isinstance(node, ast.AugAssign)
                    and isinstance(node.target, ast.Name) and node.target.id == "s")
-    module = _companion()
-    namespace = module.__dict__
-    for name in ("codecs", "errno", "stat", "tempfile"):
-        namespace.pop(name)
+    namespace = {
+        "_json": json,
+        "codecs": codecs,
+        "errno": errno,
+        "os": os,
+        "Path": Path,
+        "stat": stat,
+        "tempfile": tempfile,
+        "time": time,
+        "CACHE_DIR": SUP,
+    }
     emitted_source = eval(compile(ast.Expression(payload), "emitted-patch", "eval"), namespace)
-    exec(compile(emitted_source, "emitted-patch", "exec"), namespace)
+    module = SimpleNamespace(**namespace)
+    exec(compile(emitted_source, "emitted-patch", "exec"), module.__dict__)
     module.STATS_FILE = module.CACHE_DIR / "stats.tsv"
     return module
 
@@ -252,6 +265,104 @@ class PatchGateStatsBounds(unittest.TestCase):
                 module._save_durations({str(i): "x" * 100 for i in range(500)})
                 self.assertLessEqual(module._DUR.stat().st_size, 65536)
                 self.assertEqual(module._DUR.stat().st_mode & 0o777, 0o600)
+
+    def test_both_save_exact_cap_minus_one_and_exact_cap(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                fixed = len(json.dumps({"a": ""}).encode("utf-8"))
+                for size in (65535, 65536):
+                    value = "x" * (size - fixed)
+                    expected = json.dumps({"a": value}).encode("utf-8")
+                    self.assertEqual(len(expected), size)
+                    module._save_durations({"a": value})
+                    self.assertEqual(module._DUR.read_bytes(), expected)
+
+    def test_both_save_cap_plus_one_drops_oldest_entry_first(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                durations = {
+                    "oldest": "a" * 34000,
+                    "middle": "b" * 34000,
+                    "newest": "c" * 34000,
+                }
+                expected = json.dumps({"newest": durations["newest"]}).encode("utf-8")
+                self.assertGreater(len(json.dumps(durations).encode("utf-8")), 65536)
+                module._save_durations(durations)
+                self.assertEqual(module._DUR.read_bytes(), expected)
+                self.assertEqual(list(json.loads(module._DUR.read_bytes())), ["newest"])
+
+    def test_both_save_exact_cap_plus_one_drops_oldest_entry(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                fixed = len(json.dumps({"oldest": "", "newest": 1}).encode("utf-8"))
+                durations = {
+                    "oldest": "x" * (65537 - fixed),
+                    "newest": 1,
+                }
+                self.assertEqual(len(json.dumps(durations).encode("utf-8")), 65537)
+                module._save_durations(durations)
+                self.assertEqual(module._DUR.read_bytes(), b'{"newest": 1}')
+
+    def test_both_save_removes_oversized_entries(self):
+        class BoundedTruthinessDict(dict):
+            def __init__(self, values):
+                super().__init__(values)
+                self.checks = 0
+
+            def __bool__(self):
+                self.checks += 1
+                return self.checks <= 2
+
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                durations = BoundedTruthinessDict({
+                    "oldest": "a" * 34000,
+                    "middle": "b" * 34000,
+                    "newest": "c" * 34000,
+                })
+                expected = json.dumps({"newest": "c" * 34000}).encode("utf-8")
+                module._save_durations(durations)
+                self.assertEqual(module._DUR.read_bytes(), expected)
+
+    def test_both_save_single_oversized_entry_falls_back_to_empty_object(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                module._save_durations({"only": "x" * 65536})
+                self.assertEqual(module._DUR.read_bytes(), b"{}")
+
+    def test_both_save_fallback_is_empty_object(self):
+        class FalseyDurations(dict):
+            def __bool__(self):
+                return False
+
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                oversized = "x" * 65537
+                with mock.patch.object(module._json, "dumps", return_value=oversized):
+                    module._save_durations(FalseyDurations({"kept": 1}))
+                self.assertEqual(module._DUR.read_bytes(), b"{}")
+
+    def test_both_save_empty_object_content(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                module._save_durations({})
+                self.assertEqual(module._DUR.read_bytes(), b"{}")
+
+    def test_both_save_replace_failure_removes_temporary_file(self):
+        for label, factory in self.readers:
+            with self.subTest(label=label):
+                module = self._module(factory)
+                with mock.patch.object(module.os, "replace", side_effect=OSError("replace failed")):
+                    module._save_durations({"saved": 1})
+                self.assertEqual(list(module.CACHE_DIR.glob(".durations-*")), [])
+                self.assertFalse(module._DUR.exists())
 
 
 if __name__ == "__main__":

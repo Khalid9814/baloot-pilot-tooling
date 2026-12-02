@@ -114,7 +114,8 @@ class PollingMethods:
                     try:
                         future.result()
                     except Exception:
-                        self.audit('refused', reason='operation-recovery')
+                        from owner_telegram_parts.operation_state import failure_fields
+                        self.audit('refused', reason='operation-recovery', **failure_fields(self, key))
             if self.executor is not None and not any(
                     isinstance(key, tuple) and key and key[0] in operation_classes
                     for key in self.futures):
@@ -177,7 +178,8 @@ class PollingMethods:
                     try:
                         future.result()
                     except Exception:
-                        self.audit('refused', reason='operation-recovery')
+                        from owner_telegram_parts.operation_state import failure_fields
+                        self.audit('refused', reason='operation-recovery', **failure_fields(self, key))
             executors = (
                 (('ask-stopped',), getattr(self, 'continuation_executor', None),
                  'continuation_executor'),

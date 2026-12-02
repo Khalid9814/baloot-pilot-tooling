@@ -71,22 +71,53 @@ class VerdictTests(unittest.TestCase):
                   'class Probe(unittest.TestCase):\n def test_value(self):\n'
                   '  if subject.VALUE == "after": raise RuntimeError()\n')
         result = self.invoke_test(source)
-        self.assertIn('CHANGE | test-error', result.stdout.decode())
+        self.assertEqual((result.returncode, result.stdout.decode()),
+                         (1, 'id | result\n-- | ------\nCHANGE | test-error\n'))
 
     def test_named_unexpected_success_is_test_error(self):
         source = ('import unittest\nfrom sup.ci import subject\n'
                   'class Probe(unittest.TestCase):\n @unittest.expectedFailure\n'
                   ' def test_value(self): self.assertEqual(subject.VALUE, "after")\n')
         result = self.invoke_test(source)
-        self.assertIn('CHANGE | test-error', result.stdout.decode())
+        self.assertEqual((result.returncode, result.stdout.decode()),
+                         (1, 'id | result\n-- | ------\nCHANGE | test-error\n'))
 
-    def test_subtest_failure_names_the_test(self):
+    def test_subtest_outcomes_distinguish_error_failure_and_pass(self):
+        cases = (
+            ('if subject.VALUE == "after":\n'
+             '    raise RuntimeError("subtest error")',
+             1, 'test-error'),
+            ('self.assertEqual(subject.VALUE, "before")', 0, 'killed'),
+            ('pass', 1, 'SURVIVED'),
+        )
+        for body, status, verdict in cases:
+            with self.subTest(verdict=verdict):
+                source = ('import unittest\nfrom sup.ci import subject\n'
+                          'class Probe(unittest.TestCase):\n def test_value(self):\n'
+                          '  with self.subTest(value=1):\n'
+                          + ''.join('   ' + line + '\n' for line in body.splitlines()))
+                result = self.invoke_test(source)
+                expected = f'id | result\n-- | ------\nCHANGE | {verdict}\n'
+                self.assertEqual((result.returncode, result.stdout.decode()), (status, expected))
+
+    def test_skip_outcome_is_test_error(self):
         source = ('import unittest\nfrom sup.ci import subject\n'
-                  'class Probe(unittest.TestCase):\n def test_value(self):\n'
-                  '  if subject.VALUE == "after":\n'
-                  '   with self.subTest(value=1): self.fail()\n')
+                  '@unittest.skipIf(subject.VALUE == "after", "mutant skipped")\n'
+                  'class Probe(unittest.TestCase):\n'
+                  ' def test_value(self):\n  pass\n')
         result = self.invoke_test(source)
-        self.assertIn('CHANGE | killed', result.stdout.decode())
+        self.assertEqual((result.returncode, result.stdout.decode()),
+                         (1, 'id | result\n-- | ------\nCHANGE | test-error\n'))
+
+    def test_expected_failure_is_killed_and_unexpected_success_is_test_error(self):
+        expected_failure = ('import unittest\nfrom sup.ci import subject\n'
+                            'class Probe(unittest.TestCase):\n @unittest.expectedFailure\n'
+                            ' def test_value(self):\n'
+                            '  with self.subTest(value=1):\n'
+                            '   self.fail("expected failure")\n')
+        result = self.invoke_test(expected_failure)
+        self.assertEqual((result.returncode, result.stdout.decode()),
+                         (0, 'id | result\n-- | ------\nCHANGE | killed\n'))
 
     def test_crash_without_result_is_no_result(self):
         source = ('import os, unittest\nfrom sup.ci import subject\n'
@@ -109,7 +140,12 @@ class VerdictTests(unittest.TestCase):
         cases = ((None, None, 'x', 'killed-by-timeout'), (1, None, 'x', 'no-result'),
                  (1, dict(load_errors=1, failed=[], errored=[]), 'x', 'load-error'),
                  (1, dict(load_errors=0, failed=['x'], errored=[]), 'x', 'killed'),
+                 (1, dict(load_errors=0, failed=['other'], errored=[]), 'x', 'unrelated-failure'),
+                 (1, dict(load_errors=0, failed=['other'], errored=['x']), 'x', 'test-error'),
                  (1, dict(load_errors=0, failed=[], errored=['x']), 'x', 'test-error'),
+                 (1, dict(load_errors=0, failed=[], errored=['other']), 'x', 'unrelated-failure'),
+                 (1, dict(load_errors=0, failed=['x'], errored=['x']), 'x', 'killed'),
+                 (1, dict(load_errors=0, failed=['x'], errored=[]), None, 'killed'),
                  (1, good, 'x', 'unrelated-failure'), (0, good, 'x', 'SURVIVED'))
         for code, result, intended, expected in cases:
             with self.subTest(expected=expected):

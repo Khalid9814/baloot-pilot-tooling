@@ -259,12 +259,23 @@ class Result(unittest.TextTestResult):
 
     def addSubTest(self, test, subtest, err):
         if err is not None:
-            failed.append(test.id())
+            if issubclass(err[0], test.failureException):
+                failed.append(test.id())
+            else:
+                errored.append(test.id())
         super().addSubTest(test, subtest, err)
 
     def addError(self, test, err):
         errored.append(test.id())
         super().addError(test, err)
+
+    def addSkip(self, test, reason):
+        errored.append(test.id())
+        super().addSkip(test, reason)
+
+    def addExpectedFailure(self, test, err):
+        failed.append(test.id())
+        super().addExpectedFailure(test, err)
 
     def addUnexpectedSuccess(self, test):
         errored.append(test.id())

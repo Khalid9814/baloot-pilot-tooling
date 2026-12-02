@@ -217,6 +217,8 @@ def admitted_libraries():
 
 def admission_action(argv):
     action = argv[2]
+    if action == 'tail':
+        return _load_failure_tail().main(argv[3:])
     if action == 'direct-round':
         return _load_direct_round_gate().action(argv[3:])
     if action in ('required-issue', 'required-plan', 'required-imports'):
@@ -253,10 +255,11 @@ def admission_action(argv):
             ['gh', 'pr', 'view', argv[3], '-R', argv[4], '--json', 'body', '--jq', '.body'],
             check=False,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
             text=True,
         )
         if result.returncode:
+            _load_failure_tail().report_cause(result.stderr.encode())
             raise ValueError('cannot read repair admission')
         source = Path(argv[5])
         source.write_text(result.stdout, encoding='utf-8')
@@ -280,9 +283,10 @@ def admission_action(argv):
             args,
             check=False,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
         )
         if result.returncode:
+            _load_failure_tail().report_cause(result.stderr)
             raise ValueError('library exception label update failed')
         return 0
     elif action == 'publish':
@@ -338,19 +342,21 @@ def admission_action(argv):
             created = subprocess.run(
                 ['gh', 'label', 'create', label, '-R', repository, '--color', '5319e7'],
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 check=False,
             )
             if created.returncode:
+                _load_failure_tail().report_cause(created.stderr)
                 viewed = subprocess.run(
                     ['gh', 'label', 'list', '-R', repository, '--search', label,
                      '--json', 'name', '--jq', '.[].name', '--limit', '1000'],
                     stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
                     text=True,
                     check=False,
                 )
                 if viewed.returncode or label not in viewed.stdout.splitlines():
+                    _load_failure_tail().report_cause(viewed.stderr)
                     raise ValueError('library exception label unavailable')
             print(label)
     elif action == 'repair':
@@ -373,6 +379,14 @@ def _load_library_gate():
         'library_gate_action', Path(__file__).with_name('library_gate.py'))
     module = importlib.util.module_from_spec(spec)
     return spec.loader.exec_module(module) or module
+
+
+def _load_failure_tail():
+    path = Path(__file__).with_name('failure_tail.py')
+    spec = importlib.util.spec_from_file_location('failure_tail_action', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _load_direct_round_gate():
@@ -570,5 +584,13 @@ def planner_schema():
     )
 
 
+def main(argv):
+    try:
+        return admission_action(['tooling_pilot.py', 'admission', *argv])
+    except (OSError, UnicodeError, ValueError, RecursionError) as error:
+        print(_load_failure_tail().excerpt(str(error)), file=sys.stderr)
+        return 1
+
+
 if __name__ == '__main__':
-    raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))
+    raise SystemExit(main(sys.argv[1:]))

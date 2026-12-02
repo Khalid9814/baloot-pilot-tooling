@@ -94,6 +94,7 @@ finish_failed() {
   [ -z "${REPAIR_PR:-}" ] || return 0
   [ -n "$ISSUE" ] || return 0
   stable_reason
+  [ "$PHASE" = gate ] && [ -s "${GATE:-}" ] && FAIL_REASON="$FAIL_REASON: $(admission tail "$GATE")"
   emit_result failure "$RESULT_REASON"
   gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_WORKING" --add-label "$L_FAILED" >/dev/null 2>&1
   gh issue comment "$ISSUE" -R "$REPO" --body "Pilot could not prepare this issue: ${FAIL_REASON:-unexpected stop}. Run directory on Suknana: \`$RUN\`. Remove \`$L_FAILED\` and add \`$L_READY\` to retry." >/dev/null 2>&1
@@ -101,9 +102,7 @@ finish_failed() {
 }
 fail() { FAIL_REASON=$1; [ -z "${REPAIR_PR:-}" ] || log "generic failure handler reached during repair"; finish_failed; ISSUE=""; exit 1; }
 task_fail() {
-  if [ -n "${REPAIR_PR:-}" ]; then
-    repair_refuse "${2:-1}" "$1"
-  fi
+  [ -z "${REPAIR_PR:-}" ] || repair_refuse "${2:-1}" "$1"
   fail "$1"
 }
 trap 'if [ -n "$ISSUE" ] && [ -z "${REPAIR_PR:-}" ]; then FAIL_REASON=${FAIL_REASON:-unexpected stop}; finish_failed; fi' EXIT
@@ -289,7 +288,7 @@ admission() {
   PILOT_REPAIR_PLAN=${REPAIR_PR:+1} python3 -I -B "$ENGINE/sup/engine/tooling_admission.py" "$@"
 }
 admission required-issue "$RUN/issue.md" 2> "$RUN/required-issue.txt" \
-  || task_fail "issue library gate: $(head -c 500 "$RUN/required-issue.txt" | tr '\n' ' ')" 2
+  || task_fail "issue library gate: $(admission tail "$RUN/required-issue.txt")" 2
 # Planning is a bounded, read-only phase. Only a validated artifact reaches
 # the workspace writer or the pull request body.
 PHASE=plan
@@ -328,15 +327,13 @@ done
 ps -o stat= -s "$PLAN_SID" 2>/dev/null | grep -qv '^Z' && task_fail "plan processes survived"
 CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || task_fail "cannot inspect git configuration"
 [ "$CURRENT_GIT_CONFIG_MANIFEST" = "$GIT_CONFIG_MANIFEST" ] || task_fail "plan changed git configuration"
-[ "$plan_rc" -eq 0 ] || task_fail "plan codex exited $plan_rc"
+[ "$plan_rc" -eq 0 ] || task_fail "plan codex exited $plan_rc: $(admission tail "$RUN/plan-codex.log")"
 [ -z "$(hgit status --porcelain --ignored)" ] || task_fail "plan wrote files"
 PLAN_CHECK=$RUN/plan-check.txt
-python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/issue.md" "$RUN/plan.md" "$RUN/plan.json" 2>"$PLAN_CHECK" || {
-  PLAN_REASON=$(head -c 500 "$PLAN_CHECK" | tr '\n' ' ')
-  task_fail "plan refused: $PLAN_REASON" 2
-}
+python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/issue.md" "$RUN/plan.md" "$RUN/plan.json" \
+  2>"$PLAN_CHECK" || task_fail "plan refused: $(admission tail "$PLAN_CHECK")" 2
 admission required-plan "$RUN/issue.md" "$RUN/plan.json" 2> "$RUN/required-plan.txt" \
-  || task_fail "plan library gate: $(head -c 500 "$RUN/required-plan.txt" | tr '\n' ' ')" 2
+  || task_fail "plan library gate: $(admission tail "$RUN/required-plan.txt")" 2
 # Render using the helper's public function without importing candidate code.
 PLAN_TEXT=$(python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/plan.json" <<'PY'
 import importlib.util, json, sys
@@ -413,7 +410,7 @@ if [ -n "$REPAIR_PR" ]; then
   repair_identity_check "$RUN/identity-after.json" || repair_refuse 1 "PR identity changed after writer"
   [ "$(hgit rev-parse HEAD)" = "$REPAIR_SHA" ] && [ "$(hgit symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ] || repair_refuse 1 "writer moved checked branch or head"
 fi
-[ "$rc" -eq 0 ] || task_fail "codex exited $rc"
+[ "$rc" -eq 0 ] || task_fail "codex exited $rc: $(admission tail "$RUN/codex.log")"
 
 CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || task_fail "cannot inspect git configuration"
 [ "$CURRENT_GIT_CONFIG_MANIFEST" = "$GIT_CONFIG_MANIFEST" ] || task_fail "agent changed git configuration"
@@ -463,21 +460,21 @@ for path in paths:
 PY
 policy_rc=$?
 if [ "$policy_rc" -ne 0 ]; then
-  reason=$(cat "$POLICY_OUT")
   [ "$policy_rc" -eq 10 ] && task_fail "touched a protected path"
-  task_fail "$reason"
+  task_fail "$(admission tail "$POLICY_OUT")"
 fi
 MEASUREMENT=$(python3 -I -B "$ENGINE/sup/engine/diff_size.py" \
   "$PWD" "$CAP_BASE" "$CHECKED_TREE" "${PILOT_MAX_DIFF_LINES:-}" 2>&1) \
-  || task_fail "diff size measurement failed: $MEASUREMENT"
+  || task_fail "diff size measurement failed: $(printf '%s' "$MEASUREMENT" | admission tail -)"
 IFS=$'\t' read -r LINES CHANGED_LINES FILE_COUNT PRODUCTION_LINES TEST_LINES CAP_FAILURES LARGEST_FILE \
   <<< "$MEASUREMENT"
 if [ -n "$CAP_FAILURES" ] && [ "$CAP_FAILURES" != - ]; then
   task_fail "diff size caps exceeded (production: $PRODUCTION_LINES/400; tests: $TEST_LINES/800; \
 total: $LINES/<1500; largest touched file: $LARGEST_FILE/600; failed: $CAP_FAILURES)"
 fi
-hgit diff --check "$BASE" "$CHECKED_TREE" > "$RUN/gate-check.txt" 2>&1 || task_fail "whitespace errors (git diff --check)"
-GATE=$RUN/gate.txt; : > "$GATE"
+GATE=$RUN/gate.txt
+: > "$GATE"
+hgit diff --check "$BASE" "$CHECKED_TREE" >> "$GATE" 2>&1 || task_fail "whitespace errors (git diff --check)"
 while IFS= read -r file; do
   hgit cat-file -e "$CHECKED_TREE:$file" 2>/dev/null || continue
   syntax_file=$RUN/syntax-check-${file//\//_}
@@ -489,7 +486,7 @@ while IFS= read -r file; do
   esac
 done < <(tr '\0' '\n' < "$CHANGED_FILE")
 admission required-imports "$PWD" "$BASE" "$CHECKED_TREE" "$CHANGED_FILE" 2> "$RUN/import-gate.txt" \
-  || task_fail "import publication gate: $(head -c 500 "$RUN/import-gate.txt" | tr '\n' ' ')" 2
+  || task_fail "import publication gate: $(admission tail "$RUN/import-gate.txt")" 2
 # Commit exactly the checked tree: no second add, and the commit's tree and
 # parent must match what the policy saw.
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
@@ -534,7 +531,8 @@ python3 -B -E -s "$ENGINE/sup/checks/size_guard.py" \
 find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 
 if [ -n "$REPAIR_PR" ]; then
-  hgit push -q origin "$PUSH_COMMIT:refs/heads/$BRANCH" || repair_refuse 1 "push failed"
+  hgit push -q origin "$PUSH_COMMIT:refs/heads/$BRANCH" 2>"$RUN/push.err" \
+    || repair_refuse 1 "push failed: $(admission tail "$RUN/push.err")"
   python3 -I -B - "$ENGINE/sup/engine/tooling_pilot.py" "$STATE/fixrounds-$REPAIR_PR.jsonl" "$REPAIR_PR" "$ISSUE" "$REPAIR_SHA" "$PUSH_COMMIT" <<'PY'
 import importlib.util, json, os, pathlib, sys
 spec=importlib.util.spec_from_file_location('tp',sys.argv[1]); tp=importlib.util.module_from_spec(spec); spec.loader.exec_module(tp)
@@ -548,7 +546,8 @@ PY
   exit 0
 fi
 PHASE=publish
-hgit push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" || task_fail "push failed"
+hgit push -q -u origin "$PUSH_COMMIT:refs/heads/$BRANCH" 2>"$RUN/push.err" \
+  || task_fail "push failed: $(admission tail "$RUN/push.err")"
 {
   echo "Closes #$ISSUE"
   echo
@@ -591,7 +590,8 @@ PY
   echo "- hosted pilot-qualification: not run (supervisor starts it)"
 } > "$RUN/pr-body.md"
 export REPO BRANCH TITLE ISSUE LIB_LABEL PUSH_COMMIT
-PR_URL=$(admission publish "$RUN/pr-body.md" "$RUN/plan.json") || task_fail "$(cat "$RUN/named-test-feedback.md")"
+PR_URL=$(admission publish "$RUN/pr-body.md" "$RUN/plan.json" 2>"$RUN/publish.err") \
+  || task_fail "$(admission tail "$RUN/named-test-feedback.md" "$RUN/publish.err")"
 gh issue edit "$ISSUE" -R "$REPO" --remove-label "$L_WORKING" --add-label "$L_PREPARED" >/dev/null 2>&1
 gh issue comment "$ISSUE" -R "$REPO" --body "Pilot prepared $PR_URL (draft)." >/dev/null 2>&1
 log "issue #$ISSUE prepared: $PR_URL"

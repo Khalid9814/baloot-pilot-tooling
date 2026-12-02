@@ -214,10 +214,7 @@ def describe_index_group(rows, pr, artifacts=None, *, complete=True):
 
 
 def canonical_index_digest(rows):
-    from .index import canonical_digest, canonical_rows
-    rows = canonical_rows(rows)
-    for pr in sorted({row['pr'] for row in rows}):
-        describe_index_group(rows, pr)
+    from .index import canonical_digest
     return canonical_digest(rows)
 
 
@@ -318,8 +315,6 @@ def member_digest(name, raw, directory):
     if name != 'evidence/index.sqlite3':
         return _digest(raw)
     rows = transferred_rows(raw, directory)
-    for pr in sorted({row['pr'] for row in rows}):
-        describe_index_group(rows, pr)
     return canonical_index_digest(rows)
 
 

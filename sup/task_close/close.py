@@ -228,14 +228,25 @@ def _observe(repo, pr):
         raise ValueError('terminal remote observation uncertain; custody retained') from exc
 
 
+def _require_central_host():
+    host = os.environ.get('BALOOT_HOST') or 'khalidWorks'
+    if host == 'khalidWorks':
+        return
+    if host == 'sknana':
+        raise ValueError('Task close requires khalidWorks; sknana worker refused')
+    raise ValueError('Task close requires khalidWorks; unsupported worker host refused')
+
+
 def reconcile(state, repo, pr, wake=None):
     """Close a Task only after exact provider/Git observation and durable replay checks."""
+    _require_central_host()
     observed = _observe(repo, pr)
     return _reconcile_observed(state, pr, observed, wake)
 
 
 def reconcile_for_merge(state, repo, pr, wake=None):
     """Close the unique Task lease associated with a freshly confirmed merge."""
+    _require_central_host()
     observed = _observe(repo, pr)
     if observed.get('terminal') != 'merged':
         raise ValueError('exact merged terminal observation required')

@@ -49,12 +49,16 @@ class ProjectHooksTests(unittest.TestCase):
         self.assertEqual(Path(hooks.__file__).resolve(), ENGINE / 'hooks.py')
 
     def test_project_name_grammar(self):
-        for name in ('a/b', 'a\n', 'a ', 'a' * 65, '-a', '../x', 'A', 5, None):
+        for name in ('', 'a/b', 'a\n', 'a ', 'a' * 65, '-a', '../x', 'A', 5, None):
             with self.subTest(name=name):
                 self.refusal('hooks: invalid project name', hooks.load_project_hooks, name,
                              root=self.root)
         self.write('a' * 64)
         self.assertEqual(hooks.load_project_hooks('a' * 64, root=self.root), {})
+
+    def test_project_name_grammar_accepts_digit_leading_name(self):
+        self.write('9x')
+        self.assertEqual(hooks.load_project_hooks('9x', root=self.root), {})
 
     def test_absent_project_and_file(self):
         self.refusal('hooks: file not found', hooks.load_project_hooks, 'missing', root=self.root)
@@ -257,6 +261,45 @@ class ProjectHooksTests(unittest.TestCase):
                      hooks.load_project_hooks, 'a' * 64, root=self.root)
         self.write(record={'schema': 1, 'project': 'a', 'hooks': {'gate': 'a' * 64}})
         self.assertEqual(hooks.load_project_hooks('a', root=self.root), {'gate': 'a' * 64})
+
+    def test_schema_project_pattern_accepts_digit_leading_name(self):
+        record = {'schema': 1, 'project': '2048', 'hooks': {}}
+        self.assertEqual(list(hooks.Draft202012Validator(hooks.SCHEMA).iter_errors(record)), [])
+
+    def test_schema_project_pattern_refuses_invalid_names(self):
+        for project in ('', '-a', 'A', 'a' * 65):
+            with self.subTest(project=project):
+                record = {'schema': 1, 'project': project, 'hooks': {}}
+                self.assertEqual(
+                    bool(list(hooks.Draft202012Validator(hooks.SCHEMA).iter_errors(record))),
+                    True,
+                )
+                self.write(record=record)
+                self.refusal('hooks: module.json does not match the contract',
+                             hooks.load_project_hooks, 'a', root=self.root)
+
+    def test_schema_hook_id_pattern_accepts_digit_leading_id(self):
+        record = {'schema': 1, 'project': 'a', 'hooks': {'gate': '9x'}}
+        self.assertEqual(list(hooks.Draft202012Validator(hooks.SCHEMA).iter_errors(record)), [])
+
+    def test_schema_hook_id_pattern_refuses_invalid_ids(self):
+        for hook_id in ('', '-a', 'A', 'a' * 65):
+            with self.subTest(hook_id=hook_id):
+                record = {'schema': 1, 'project': 'a', 'hooks': {'gate': hook_id}}
+                self.assertEqual(
+                    bool(list(hooks.Draft202012Validator(hooks.SCHEMA).iter_errors(record))),
+                    True,
+                )
+                self.write(record=record)
+                self.refusal('hooks: module.json does not match the contract',
+                             hooks.load_project_hooks, 'a', root=self.root)
+
+    def test_hook_error_is_a_value_error(self):
+        self.assertEqual(issubclass(hooks.HookError, ValueError), True)
+        with self.assertRaises(ValueError) as raised:
+            hooks.load_project_hooks('', root=self.root)
+        self.assertEqual(type(raised.exception), hooks.HookError)
+        self.assertEqual(str(raised.exception), 'hooks: invalid project name')
 
     def test_hook_points_are_valid(self):
         for point in hooks.POINTS:

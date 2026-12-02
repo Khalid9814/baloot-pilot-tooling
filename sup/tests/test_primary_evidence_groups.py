@@ -155,6 +155,20 @@ class PrimaryEvidenceGroupTests(unittest.TestCase):
             evidence.validate_tuple_member(name, raw, row)
         self.assertEqual(str(error.exception), 'invalid evidence index row')
 
+    def test_tuple_validation_refuses_non_canonical_identity_types_exactly(self):
+        row = dict(self.rows[0])
+        name = next(name for name in self.artifacts if name.endswith('identity.json'))
+        base = json.loads(self.artifacts[name])
+        for field, value in (('version', True), ('head', 'A' * 40), ('run', '')):
+            with self.subTest(field=field):
+                identity = dict(base)
+                identity[field] = value
+                raw = (json.dumps(identity, sort_keys=True, separators=(',', ':')) + '\n').encode()
+                row['identity_sha256'] = hashlib.sha256(raw).hexdigest()
+                with self.assertRaises(ValueError) as error:
+                    evidence.validate_tuple_member(name, raw, row)
+                self.assertEqual(str(error.exception), 'invalid evidence index row')
+
     def test_shared_group_digest_is_stable_across_row_order(self):
         first = evidence.describe_index_group(self.rows, 8, self.artifacts_for(8))
         second = evidence.describe_index_group(list(reversed(self.rows)), 8, self.artifacts_for(8))

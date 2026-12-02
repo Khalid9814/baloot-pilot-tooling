@@ -223,6 +223,8 @@ the evidence changed or the shared plan gained a status.
 
 ## Pending owner decisions
 
+- **Decision 71 (2026-12-01):** Per-project profile settings select merge authority (`merge_by=owner|pilot`) and the number of clean independent exact-head reviews (`required_reviews=0|1|2`); main defaults to pilot-2. All modes require green hosted qualification including `pilot-gate`, decision-14 size and format caps, no unresolved review threads, and merge-queue submission with `--match-head-commit`, never `--admin`. The pilot cannot change these settings. The new rule takes effect only after ENG-merge lands and the owner separately lands it on the live pilot; until then the supervisor keeps existing merge delegation and the pilot does not merge.
+
 - **P0-35 and P0-38.** Decided (option A and option D). No open owner decision remains; the specs are in progress.
 - **PR #484.** Confirm closure after the replacement P0-45r work meets the
   condition in owner decision 42. The supplied snapshot still lists the draft.

@@ -176,6 +176,9 @@ class FlagFile(unittest.TestCase):
                 os.chdir(old)
         self.assertFalse(merge_policy.flag_enabled(self.state / 'missing'))
 
+    def test_nul_in_state_is_false(self):
+        self.assertFalse(merge_policy.flag_enabled('a\0b'))
+
 
 class EngineHygiene(unittest.TestCase):
     def test_flag_name_only_in_policy_module(self):

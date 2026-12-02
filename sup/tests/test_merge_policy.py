@@ -47,6 +47,28 @@ class FactsShape(unittest.TestCase):
                 self.assertEqual(merge_policy.merge_policy(altered, ('pilot', 2), True),
                                  ('wait', 'merge facts invalid'))
 
+    def test_pr_must_be_positive_integer(self):
+        for value in (0, 1.5):
+            facts = good_facts()
+            facts['pr'] = value
+            with self.subTest(value=value):
+                self.assertEqual(merge_policy.merge_policy(facts, ('pilot', 2), True),
+                                 ('wait', 'merge facts invalid'))
+
+    def test_unresolved_thread_count_cannot_be_negative(self):
+        facts = good_facts()
+        facts['threads_unresolved'] = -1
+        self.assertEqual(merge_policy.merge_policy(facts, ('pilot', 2), True),
+                         ('wait', 'merge facts invalid'))
+
+    def test_changed_file_items_must_be_strings(self):
+        for value in (1, None):
+            facts = good_facts()
+            facts['changed_files'] = [value]
+            with self.subTest(value=value):
+                self.assertEqual(merge_policy.merge_policy(facts, ('pilot', 2), True),
+                                 ('wait', 'merge facts invalid'))
+
     def test_extra_key_is_invalid(self):
         facts = good_facts()
         facts['admin'] = True
@@ -264,6 +286,20 @@ class PolicyDecisions(unittest.TestCase):
         self.assertEqual(self.decide(settings=('owner', 2)), ('owner', 'merge_by is owner'))
         self.assertEqual(self.decide(facts, ('pilot', 1)), ('merge', 'all gates hold'))
         self.assertEqual(self.decide(facts, ('pilot', 2)), ('merge', 'all gates hold'))
+
+    def test_adjacent_policy_guards_keep_first_failure(self):
+        cases = (
+            ({'stop': True, 'state': 'closed'}, ('wait', 'STOP file present')),
+            ({'state': 'closed', 'draft': True},
+             ('wait', 'pull request is not open')),
+            ({'draft': True, 'base_ref': 'release'},
+             ('wait', 'pull request is a draft')),
+        )
+        for changes, expected in cases:
+            facts = good_facts()
+            facts.update(changes)
+            with self.subTest(changes=changes):
+                self.assertEqual(self.decide(facts), expected)
 
     def test_policy_does_not_mutate_facts(self):
         facts = good_facts()

@@ -1,4 +1,8 @@
-"""Fail-closed merge settings, flag and decision policy for the tooling pilot."""
+"""Fail-closed merge settings, flag and decision policy for the tooling pilot.
+
+Protected paths are limited to .github/, profiles/, merge_policy.py and
+pilot_profile.py. Other sup/engine files rely on the required PR reviews.
+"""
 # LIBRARY_ADMISSION: profile settings | repo:sup/engine/pilot_profile.py#load | load(name) |
 #   pilot_profile.py#load, checked 2026-12-01 | sup/engine/merge_policy.py
 # LIBRARY_ADMISSION: sibling spec | importlib.util | spec_from_file_location |
@@ -28,6 +32,7 @@ PROTECTED_PREFIXES = (
     'sup/engine/merge_policy.py',
     'sup/engine/pilot_profile.py',
 )
+# Other sup/engine files are intentionally covered by required reviews.
 BLOCKING_LABELS = ('pilot:needs-fix', 'pilot:failed')
 
 _SHA_SCHEMA = {'type': 'string', 'pattern': '^[0-9a-f]{40}$', 'maxLength': 40}

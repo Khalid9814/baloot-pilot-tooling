@@ -100,11 +100,21 @@ Each item is one PR with a parity test showing Baloot behaviour is unchanged.
 - Profile layer (`profiles/<name>.env`, started in #90) covers: target repo and
   branch, required check names, worker host and slot numbers, unit/timer names,
   state directory, labels, tracking issue numbers, owner-reserved paths and risk
-  classes, model routing, reviewer settings, gate command list, generated-file list
+  classes, model routing, reviewer settings, `merge_by` (`owner` or `pilot`) and
+  `required_reviews` (0, 1 or 2 clean independent exact-head reviews), gate command list, generated-file list
   with regeneration commands, task sources, load limits, Telegram bot name (no
   token). The central-host identity (`BALOOT_HOST` or its equivalent) and the unit
   name prefix are explicit per project, with no default: a missing value is
   refused.
+- ENG-merge (after ENG-ready) reads the owner-set `merge_by` and
+  `required_reviews` profile pair. Main defaults to pilot-2. Every mode requires
+  green hosted qualification including `pilot-gate`, decision-14 size and
+  format caps, zero unresolved review threads, and merge-queue submission with
+  `--match-head-commit`; never `--admin`. Only the owner changes the settings.
+  The slice supersedes role-change decision C (“pilot never merges”) and the
+  `MERGE_APPROVED` rule only after the owner separately lands ENG-merge on the
+  live pilot through `sup/land.sh`; until then existing supervisor merge
+  delegation remains and the pilot does not merge.
 - PRs that touch `sup/prep` or `sup/baloot` regenerate closure.json,
   extraction.json and the wiring diff with the verifier; the 800-line limit does
   not count that generated output.
@@ -181,3 +191,8 @@ Installer plus profile; no engine code change expected.
 After owner approval, each phase item becomes an issue on `baloot-pilot-tooling`
 (one PR each, under 800 changed lines, self-contained text for the sandboxed
 pilot), grouped under a tracker issue "Shared pilot engine".
+
+## History
+Draft PR #154 ("shared pilot plan v2, supervisor + Luna reconciled", opened 2026-11-17) was closed on
+2026-12-02 by owner decision: this file is the approved plan and replaces it. #154 stays readable on
+GitHub as the reference for the reconciliation discussion that led to this text.

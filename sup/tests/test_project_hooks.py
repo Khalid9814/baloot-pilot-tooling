@@ -49,7 +49,9 @@ class ProjectHooksTests(unittest.TestCase):
         self.assertEqual(Path(hooks.__file__).resolve(), ENGINE / 'hooks.py')
 
     def test_project_name_grammar(self):
-        for name in ('', 'a/b', 'a\n', 'a ', 'a' * 65, '-a', '../x', 'A', 5, None):
+        for name in (
+            '', 'a/b', 'a\n', 'a ', 'a' * 65, '-a', '../x', 'A', 'aB', 'a_b', 'a.b', 5, None,
+        ):
             with self.subTest(name=name):
                 self.refusal('hooks: invalid project name', hooks.load_project_hooks, name,
                              root=self.root)
@@ -59,6 +61,10 @@ class ProjectHooksTests(unittest.TestCase):
     def test_project_name_grammar_accepts_digit_leading_name(self):
         self.write('9x')
         self.assertEqual(hooks.load_project_hooks('9x', root=self.root), {})
+
+    def test_project_name_grammar_accepts_inner_hyphen(self):
+        self.write('a-b')
+        self.assertEqual(hooks.load_project_hooks('a-b', root=self.root), {})
 
     def test_absent_project_and_file(self):
         self.refusal('hooks: file not found', hooks.load_project_hooks, 'missing', root=self.root)
@@ -86,9 +92,20 @@ class ProjectHooksTests(unittest.TestCase):
     def test_default_engine_root_is_used(self):
         self.assertEqual(hooks.ENGINE_ROOT, Path(__file__).resolve().parents[2])
         self.assertEqual(hooks.load_project_hooks.__defaults__, (hooks.ENGINE_ROOT,))
+        self.assertEqual(hooks.project_hook.__defaults__, (hooks.ENGINE_ROOT,))
         self.write()
         with patch.object(hooks.load_project_hooks, '__defaults__', (self.root,)):
             self.assertEqual(hooks.load_project_hooks('a'), {})
+
+    def test_project_hook_uses_default_engine_root(self):
+        self.write(record={'schema': 1, 'project': 'a', 'hooks': {'gate': 'trusted'}})
+        trusted = self.root / 'trusted.py'
+        trusted.write_text('pass\n', encoding='utf-8')
+        with patch.dict(hooks.TRUSTED['gate'], {'trusted': ('trusted.py',)}):
+            with patch.object(hooks, 'ENGINE_ROOT', self.root):
+                with patch.object(hooks.project_hook, '__defaults__', (self.root,)):
+                    result = hooks.project_hook('a', 'gate')
+        self.assertEqual(result, trusted.absolute())
 
     def test_symlinked_engine_root_accepted(self):
         actual = self.root / 'engine'

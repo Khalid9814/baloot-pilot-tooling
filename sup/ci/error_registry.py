@@ -43,3 +43,9 @@ def selector_fallback_reason(error):
 
 def stderr_line(error):
     return f'run_unittests: {error}\n'
+
+
+def exit_code(error):
+    if isinstance(error, GateError):
+        return error.failure.exit_code
+    return 2

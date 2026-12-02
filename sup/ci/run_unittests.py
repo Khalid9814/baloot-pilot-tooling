@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT/'sup'))
 from sup.ci.error_registry import (
     GateError,
     GateFailure,
+    exit_code,
     selector_fallback_reason,
     stderr_line,
 )
@@ -119,7 +120,7 @@ def main():
         selection = parse_shard(os.environ.get('PILOT_TEST_SHARD'))
     except ValueError as error:
         print(stderr_line(error), end='', file=sys.stderr)
-        return error.failure.exit_code
+        return exit_code(error)
     discovered = unittest.defaultTestLoader.discover(str(TEST_ROOT), 'test_*.py')
     modules = group_test_modules(discovered)
     scoped = os.environ.get('PILOT_TEST_SCOPE') != 'full' and bool(
@@ -153,7 +154,7 @@ def main():
             modules, os.environ.get('PILOT_TEST_SHARD'), scoped=scoped)
     except ValueError as error:
         print(stderr_line(error), end='', file=sys.stderr)
-        return error.failure.exit_code
+        return exit_code(error)
     label = 'all' if selection is None else f'{selection[0]}/{selection[1]}'
     print(f'PILOT_TEST_SCOPE={"scoped" if scoped else "full"} '
           f'modules={len(selected)} reason={reason} shard={label}: '

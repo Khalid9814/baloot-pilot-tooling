@@ -119,6 +119,27 @@ class ErrorRegistryTests(unittest.TestCase):
             stderr,
             'run_unittests: PILOT_TEST_SHARD cannot exceed the discovered module count\n')
 
+    def test_main_reports_oversized_shard_integer_on_stderr_with_exit_two(self):
+        cases = (
+            ('oversized index', '9' * 5000 + '/1', '5000'),
+            ('oversized count', '1/' + '9' * 5000, '5000'),
+        )
+        for name, value, digits in cases:
+            with self.subTest(name=name):
+                code, _, stderr = self.run_main({'PILOT_TEST_SHARD': value})
+                self.assertEqual(code, 2)
+                self.assertEqual(
+                    stderr,
+                    'run_unittests: Exceeds the limit (4300 digits) for integer string '
+                    f'conversion: value has {digits} digits; '
+                    'use sys.set_int_max_str_digits() to increase the limit\n')
+
+    def test_second_value_error_handler_uses_plain_value_error_fallback(self):
+        with patch.object(self.runner, 'select_modules', side_effect=ValueError('selection failed')):
+            code, _, stderr = self.run_main({'PILOT_TEST_SHARD': '1/1'})
+        self.assertEqual(code, 2)
+        self.assertEqual(stderr, 'run_unittests: selection failed\n')
+
     def test_main_exit_code_follows_test_outcome(self):
         failed, _, _ = self.run_main({}, successful=False)
         passed, _, _ = self.run_main({}, successful=True)

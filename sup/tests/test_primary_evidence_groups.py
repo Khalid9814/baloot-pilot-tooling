@@ -249,8 +249,40 @@ class PrimaryEvidenceGroupTests(unittest.TestCase):
 
     def test_database_member_digest_refuses_wrong_column_order_exactly(self):
         self.assert_schema_refused(
-            'CREATE TABLE evidence (pr INTEGER NOT NULL, run TEXT NOT NULL, head TEXT NOT NULL, '
-            'transcript_sha256 TEXT NOT NULL, identity_sha256 TEXT NOT NULL, UNIQUE(pr, head, run))'
+            'CREATE TABLE evidence (pr INTEGER NOT NULL, head TEXT NOT NULL, run TEXT NOT NULL, '
+            'transcript_sha256 TEXT NOT NULL, identity_sha256 TEXT NOT NULL); '
+            'CREATE UNIQUE INDEX evidence_key ON evidence(pr, run, head)'
+        )
+
+    def test_database_member_digest_refuses_non_unique_index_with_duplicate_keys_exactly(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / 'non-unique-index.sqlite3'
+            first = dict(self.rows[0])
+            second = dict(first)
+            second['transcript_sha256'] = 'b' * 64
+            second['identity_sha256'] = 'c' * 64
+            with sqlite3.connect(database) as connection:
+                self.create_index_table(connection, unique=False)
+                connection.execute('CREATE INDEX k ON evidence(pr, head, run)')
+                connection.executemany(
+                    'INSERT INTO evidence VALUES (?, ?, ?, ?, ?)',
+                    [tuple(row[key] for key in (
+                        'pr', 'head', 'run', 'transcript_sha256', 'identity_sha256'
+                    )) for row in (first, second)],
+                )
+            with self.assertRaises(ValueError) as error:
+                evidence.member_digest(
+                    'evidence/index.sqlite3', database.read_bytes(), root
+                )
+            self.assertEqual(str(error.exception), 'invalid evidence index row')
+
+    def test_database_member_digest_ignores_unique_index_on_another_table_exactly(self):
+        self.assert_schema_refused(
+            'CREATE TABLE evidence (pr INTEGER NOT NULL, head TEXT NOT NULL, run TEXT NOT NULL, '
+            'transcript_sha256 TEXT NOT NULL, identity_sha256 TEXT NOT NULL); '
+            'CREATE TABLE other (pr INTEGER, head TEXT, run TEXT); '
+            'CREATE UNIQUE INDEX other_key ON other(pr, head, run)'
         )
 
     def test_database_member_digest_preserves_row_field_order(self):

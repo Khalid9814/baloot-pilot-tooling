@@ -61,20 +61,25 @@ def collect(state_root, now, context):
                 continue
             if status not in STATUSES:
                 raise ValueError('unknown owner status')
-            if 'phase' not in row:
-                continue
-            phase = row.get('phase')
-            reason = row.get('reason_code')
-            if phase not in PHASES or reason not in REASONS:
-                raise ValueError('unknown owner lifecycle label')
-            if phase == 'complete':
-                continue
-            if phase == 'delivery' and status not in ('sending', 'uncertain'):
-                continue
-            stamp = _timestamp(row.get('last_transition_at'))
-            age = int((now - stamp).total_seconds() // 60)
-            if age < 15:
-                continue
+            legacy_delivery = 'phase' not in row
+            if legacy_delivery:
+                if status not in ('sending', 'uncertain'):
+                    continue
+                phase = 'delivery'
+                reason = 'delivery-pending' if status == 'sending' else 'delivery-uncertain'
+            else:
+                phase = row.get('phase')
+                reason = row.get('reason_code')
+                if phase not in PHASES or reason not in REASONS:
+                    raise ValueError('unknown owner lifecycle label')
+                if phase == 'complete':
+                    continue
+                if phase == 'delivery' and status not in ('sending', 'uncertain'):
+                    continue
+                stamp = _timestamp(row.get('last_transition_at'))
+                age = int((now - stamp).total_seconds() // 60)
+                if age < 15:
+                    continue
             operation_id = row.get('id')
             if not isinstance(operation_id, str):
                 raise ValueError('invalid operation identity')

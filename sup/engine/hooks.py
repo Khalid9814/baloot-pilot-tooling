@@ -1,4 +1,8 @@
-"""Load and select trusted project hook modules without executing them."""
+"""Load trusted hook records and return checked pathnames without executing them.
+
+The selected path is checked when it is returned. The path is not an open file
+descriptor, so a later caller open observes the filesystem at that later time.
+"""
 import errno
 import json
 import os

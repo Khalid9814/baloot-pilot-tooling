@@ -44,7 +44,7 @@ class ProjectHooksTests(unittest.TestCase):
         self.assertEqual(Path(hooks.__file__).resolve(), ENGINE / 'hooks.py')
 
     def test_project_name_grammar(self):
-        for name in ('a/b', 'a\n', 'a ', 'a' * 65, '-a', '../x'):
+        for name in ('a/b', 'a\n', 'a ', 'a' * 65, '-a', '../x', 'A', 5, None):
             with self.subTest(name=name):
                 self.refusal('hooks: invalid project name', hooks.load_project_hooks, name,
                              root=self.root)
@@ -155,15 +155,47 @@ class ProjectHooksTests(unittest.TestCase):
             {'schema': 1, 'project': 'a', 'hooks': {'gate': '/etc/passwd'}},
             {'schema': 1, 'project': 'a', 'hooks': {'gate': 'a\n'}},
             {'schema': 1, 'project': 'a', 'hooks': {'gate': 'A'}},
+            {'schema': 1, 'project': 'a', 'hooks': {'xgatex': 'x'}},
+            {'schema': 1, 'project': 'a', 'hooks': {'commandsx': 'x'}},
+            {'schema': 1, 'project': 'a', 'hooks': {'sourcex': 'x'}},
+            {'schema': 1, 'project': 'a', 'hooks': {'gate': '-x'}},
+            {'schema': 1, 'project': 'a', 'hooks': {'gate': 'a' * 65}},
             {'schema': 1, 'project': 'a', 'hooks': {'gate': None}},
             {'schema': 1, 'project': 'a', 'hooks': {'gate': []}},
             {'schema': 1, 'project': 'A', 'hooks': {}},
+            {'schema': 1, 'project': '-a', 'hooks': {}},
             {'schema': 1, 'project': 5, 'hooks': {}},
             [1], None, 'x',
         ]
         for record in invalid:
             with self.subTest(record=record):
                 self.write(record=record)
+                self.refusal('hooks: module.json does not match the contract',
+                             hooks.load_project_hooks, 'a', root=self.root)
+
+        self.write(record={'schema': 1, 'project': 'a\n', 'hooks': {}})
+        self.refusal('hooks: module.json does not match the contract',
+                     hooks.load_project_hooks, 'a', root=self.root)
+        self.write(
+            name='a' * 64,
+            record={'schema': 1, 'project': 'a' * 65, 'hooks': {}},
+        )
+        self.refusal('hooks: module.json does not match the contract',
+                     hooks.load_project_hooks, 'a' * 64, root=self.root)
+        self.write(record={'schema': 1, 'project': 'a', 'hooks': {'gate': 'a' * 64}})
+        self.assertEqual(hooks.load_project_hooks('a', root=self.root), {'gate': 'a' * 64})
+
+    def test_hook_points_are_valid(self):
+        for point in hooks.POINTS:
+            self.write(record={'schema': 1, 'project': 'a', 'hooks': {point: 'x'}})
+            self.assertEqual(hooks.load_project_hooks('a', root=self.root), {point: 'x'})
+
+    def test_hooks_value_must_be_object(self):
+        for value in ([], 'x'):
+            with self.subTest(value=value):
+                self.write(record={'schema': 1, 'project': 'a', 'hooks': value})
+                self.refusal('hooks: module.json does not match the contract',
+                             hooks.project_hook, 'a', 'gate', root=self.root)
                 self.refusal('hooks: module.json does not match the contract',
                              hooks.load_project_hooks, 'a', root=self.root)
 
@@ -190,6 +222,72 @@ class ProjectHooksTests(unittest.TestCase):
                          'a', 'review', root=self.root)
         finally:
             hooks.TRUSTED['gate'].clear()
+
+    def test_project_hook_returns_absolute_path_for_relative_root(self):
+        self.write(record={'schema': 1, 'project': 'a', 'hooks': {'gate': 'g'}})
+        target = self.root / 'trusted.py'
+        target.write_text('pass\n', encoding='utf-8')
+        relative_root = os.path.relpath(self.root, Path.cwd())
+        with patch.dict(hooks.TRUSTED['gate'], {'g': ('trusted.py',)}):
+            result = hooks.project_hook('a', 'gate', root=relative_root)
+        self.assertTrue(result.is_absolute())
+        self.assertEqual(result, (Path(relative_root) / 'trusted.py').absolute())
+
+    def test_open_descriptors_are_non_inheritable_and_closed(self):
+        proc_fds = Path('/proc/self/fd')
+        if not proc_fds.is_dir():
+            self.skipTest('/proc/self/fd is unavailable')
+
+        self.write()
+        flags_seen = []
+        open_flags_seen = []
+        original_open = os.open
+
+        def open_spy(*args, **kwargs):
+            descriptor = original_open(*args, **kwargs)
+            flags_seen.append(os.get_inheritable(descriptor))
+            open_flags_seen.append(args[1])
+            return descriptor
+
+        before = len(os.listdir(proc_fds))
+        with patch.object(hooks.os, 'open', side_effect=open_spy):
+            self.assertEqual(hooks.load_project_hooks('a', root=self.root), {})
+        after_success = len(os.listdir(proc_fds))
+        self.assertEqual(flags_seen, [False, False, False, False])
+        self.assertEqual(len(open_flags_seen), 4)
+        self.assertTrue(all(flags & os.O_CLOEXEC for flags in open_flags_seen))
+        self.assertEqual(after_success, before)
+
+        flags_seen.clear()
+        open_flags_seen.clear()
+        path = self.root / 'projects' / 'a' / 'module.json'
+        path.unlink()
+        path.mkdir()
+        before_failure = len(os.listdir(proc_fds))
+        with patch.object(hooks.os, 'open', side_effect=open_spy):
+            self.refusal('hooks: unsafe path', hooks.load_project_hooks, 'a', root=self.root)
+        after_failure = len(os.listdir(proc_fds))
+        self.assertEqual(flags_seen, [False, False, False, False])
+        self.assertEqual(len(open_flags_seen), 4)
+        self.assertTrue(all(flags & os.O_CLOEXEC for flags in open_flags_seen))
+        self.assertEqual(after_failure, before_failure)
+
+        path.rmdir()
+        self.write()
+        before_oserror = len(os.listdir(proc_fds))
+        with patch.object(hooks.os, 'fstat', side_effect=OSError('injected')):
+            self.refusal('hooks: unsafe path', hooks.load_project_hooks, 'a', root=self.root)
+        self.assertEqual(len(os.listdir(proc_fds)), before_oserror)
+
+        self.write(record={'schema': 1, 'project': 'a', 'hooks': {'gate': 'g'}})
+        trusted = self.root / 'trusted.py'
+        trusted.write_text('pass\n', encoding='utf-8')
+        with patch.dict(hooks.TRUSTED['gate'], {'g': ('trusted.py',)}):
+            before_selection = len(os.listdir(proc_fds))
+            with patch.object(hooks.os, 'open', side_effect=open_spy):
+                self.assertEqual(
+                    hooks.project_hook('a', 'gate', root=self.root), trusted.absolute())
+            self.assertEqual(len(os.listdir(proc_fds)), before_selection)
 
     def test_trusted_module_walk(self):
         self.write(record={'schema': 1, 'project': 'a', 'hooks': {'gate': 'g'}})

@@ -1,4 +1,10 @@
 """Read-only first-pass task report for the tooling pilot."""
+# LIBRARY_ADMISSION: Strict JSON decoding | json | json.loads(parse_constant) |
+#   Python 3.12 json docs and decision_inventory.py#_reject_json_constant checked 2026-12-02 | sup/engine/first_pass.py
+# LIBRARY_ADMISSION: URL parsing | urllib.parse | urlsplit |
+#   Python 3.12 urllib.parse docs checked 2026-12-02 | sup/engine/first_pass.py
+# LIBRARY_ADMISSION: Bounded file reads | repo:sup/scope_production/storage.py#read_regular |
+#   storage.py#read_regular checked 2026-12-02 | sup/engine/first_pass.py
 import argparse
 from collections import Counter
 from datetime import datetime
@@ -20,9 +26,11 @@ class Refusal(ValueError):
 
 
 def _decode(raw, refusal):
+    from decision_inventory import _reject_json_constant
+
     try:
-        return json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
+        return json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
+    except (UnicodeDecodeError, ValueError, RecursionError) as error:
         raise Refusal(refusal) from error
 
 
@@ -80,7 +88,11 @@ def _pull_shape(value):
 
 
 def _pull_number(url):
-    parts = urlsplit(url).path.split("/")
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        return None
+    parts = path.split("/")
     if len(parts) != 5 or parts[0] != "" or parts[3] != "pull":
         return None
     if not parts[1] or not parts[2] or not re.fullmatch(r"[0-9]+", parts[4]):
@@ -108,9 +120,10 @@ def report(results_dir, pulls_path, since, until):
             ignored += 1
             continue
         issue, claimed = parsed
+        if not start <= claimed < end:
+            continue
         row = _read_result(path, read_regular)
-        if start <= claimed < end:
-            rows.append((issue, row))
+        rows.append((issue, row))
 
     try:
         pulls_raw = read_regular(pulls_path, PULLS_LIMIT)
@@ -129,10 +142,10 @@ def report(results_dir, pulls_path, since, until):
             failures[row.get("reason", "unspecified")] += 1
             continue
         number = _pull_number(row.get("pr_url", ""))
-        facts = pulls.get(number) if number is not None else None
-        if facts is None:
+        if number is None or number not in pulls:
             outcomes["no_pull_facts"] += 1
             continue
+        facts = pulls[number]
         if not _pull_shape(facts):
             raise Refusal(f"pull facts {number} has invalid shape")
         if facts["state"] == "open":

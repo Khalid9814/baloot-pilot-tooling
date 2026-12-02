@@ -28,13 +28,16 @@ The Aqar baseline is 53%; the goal is 80% first-pass success.
 ## Input validation and refusals
 
 The report accepts only UTC stamps with valid calendar dates and times. It
-refuses malformed stamped result files, including files whose stamps are
-outside the requested window; every recognized result file is read and
-validated before window filtering. Result files must be regular readable files
-of at most 4096 bytes and contain a UTF-8 JSON object with a valid outcome and
+uses the timestamp in each recognized result filename as the claim time and
+filters by the requested window before opening the file. Recognized result
+files outside the window are ignored, even if their contents are malformed or
+unreadable. In-window result files must be regular readable files of at most
+4096 bytes and contain strict UTF-8 JSON objects with a valid outcome and
 string-valued optional fields. The pulls file must be a regular readable file
-of at most 4194304 bytes and contain a JSON object. Referenced pull facts must
-match the required state, merge flag, head SHA, and commits shape.
+of at most 4194304 bytes and contain strict UTF-8 JSON with an object root.
+Referenced pull facts must match the required state, merge flag, head SHA, and
+commits shape. An explicit null facts entry is present but invalid; only a
+missing entry contributes to `no_pull_facts`.
 
 Input refusals print `first-pass report refused: <reason>` to stderr and exit
 with status 2. Files without a recognized result filename are ignored and

@@ -197,6 +197,13 @@ class ToolingFirstPass(unittest.TestCase):
                 "task result 1-20261201T000100Z.json is not UTF-8 JSON",
                 lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
             )
+        for raw in (b'{"outcome":"failure","reason":"\xff"}',
+                    '{"outcome":"failure"}'.encode("utf-16")):
+            path.write_bytes(raw)
+            self.assert_refusal(
+                "task result 1-20261201T000100Z.json is not UTF-8 JSON",
+                lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
+            )
         self.assert_refusal(
             "task result 1-20261201T000100Z.json is not UTF-8 JSON",
             lambda: first_pass._decode(
@@ -204,6 +211,36 @@ class ToolingFirstPass(unittest.TestCase):
                 "task result 1-20261201T000100Z.json is not UTF-8 JSON",
             ),
         )
+
+    def test_json_non_finite_constants_refuse(self):
+        path = self.add_row("1", "20261201T000100Z")
+        self.write_pulls()
+        for token in (b"NaN", b"Infinity", b"-Infinity"):
+            with self.subTest(token=token):
+                self.assert_refusal(
+                    "invalid first-pass JSON",
+                    lambda: first_pass._decode(
+                        b'{"value":' + token + b"}",
+                        "invalid first-pass JSON",
+                    ),
+                )
+                path.write_bytes(b'{"outcome":"failure","reason":' + token + b"}")
+                self.assert_refusal(
+                    "task result 1-20261201T000100Z.json is not UTF-8 JSON",
+                    lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
+                )
+
+        path.write_text(
+            '{"outcome":"success","pr_url":"https://host/o/r/pull/1"}',
+            encoding="utf-8",
+        )
+        for token in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(pull_constant=token):
+                self.pulls.write_text('{"1":' + token + "}", encoding="utf-8")
+                self.assert_refusal(
+                    "pull facts is not UTF-8 JSON",
+                    lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
+                )
 
     def test_result_shape_refusals_cover_all_fields(self):
         path = self.add_row("1", "20261201T000100Z")
@@ -265,14 +302,22 @@ class ToolingFirstPass(unittest.TestCase):
             lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
         )
 
-    def test_result_validation_precedes_window_filter(self):
+    def test_out_of_window_result_is_skipped_before_read_and_validation(self):
         path = self.add_row("1", "20261130T235959Z")
-        path.write_text("[]", encoding="utf-8")
+        path.write_bytes(b"x" * 4097)
         self.write_pulls()
-        self.assert_refusal(
-            "task result 1-20261130T235959Z.json has invalid shape",
-            lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
-        )
+        from scope_production.storage import read_regular
+
+        read_paths = []
+
+        def track_read(read_path, limit):
+            read_paths.append(Path(read_path))
+            return read_regular(read_path, limit)
+
+        with patch("scope_production.storage.read_regular", side_effect=track_read):
+            result = first_pass.report(self.results, self.pulls, SINCE, UNTIL)
+        self.assertEqual(result["attempted"], 0)
+        self.assertEqual(read_paths, [self.pulls])
 
     def test_missing_failure_reason_and_pr_url_defaults(self):
         self.add_row("1", "20261201T000100Z")
@@ -299,6 +344,7 @@ class ToolingFirstPass(unittest.TestCase):
             "https://host/o//pull/1",
             "o/r/x/pull/1",
             "https://host/o/r/x/pull/1",
+            "https://[broken/o/r/pull/1",
         )
         for index, url in enumerate(urls):
             with self.subTest(url=url):
@@ -306,6 +352,16 @@ class ToolingFirstPass(unittest.TestCase):
                 self.add_pull(1)
         result = self.run_report()
         self.assertEqual(result["pr_outcomes"]["no_pull_facts"], len(urls))
+
+    def test_explicit_null_pull_facts_refuse(self):
+        self.add_row("1", "20261201T000100Z", outcome="success",
+                     pr_url="https://host/o/r/pull/1")
+        self.pull_data["1"] = None
+        self.write_pulls()
+        self.assert_refusal(
+            "pull facts 1 has invalid shape",
+            lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
+        )
 
     def run_cli(self, extra=None):
         args = [sys.executable, "-B", str(SUP / "engine" / "first_pass.py"),

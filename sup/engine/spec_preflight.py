@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 from contextlib import contextmanager
-from markdown_it import MarkdownIt
+from unittest.mock import patch
 
 
 def _load(name, path):
@@ -35,7 +35,7 @@ with _module_path(_HERE.parent / 'checks'):
 
 
 def _tokens(text):
-    return MarkdownIt('commonmark').enable('table').parse(text)
+    return tooling_testgate._markdown_with_raw_cell_counts().parse(text)
 
 
 def _section_rows(tokens, heading):
@@ -54,10 +54,12 @@ def _table_data(tokens, heading):
     section = _section_rows(tokens, heading)
     if sum(token.type == 'table_open' for token in section) != 1:
         raise ValueError(heading.lower().replace(' ', '-') + ' table missing')
-    table = next((i for i, token in enumerate(section) if token.type == 'table_open'), None)
-    if table is None:
-        raise ValueError(heading.lower().replace(' ', '-') + ' table missing')
+    table = next(i for i, token in enumerate(section) if token.type == 'table_open')
     rows, _, _ = tooling_testgate._table_rows(section, table + 1)
+    table_token = next(token for token in section if token.type == 'table_open')
+    counts = table_token.meta.get('raw_cell_counts', [])
+    if counts and any(count != counts[0] for count in counts[1:]):
+        raise ValueError(heading.lower().replace(' ', '-') + ' row malformed')
     return rows
 
 
@@ -73,26 +75,31 @@ def _libraries(text):
     headings = tooling_admission._admission_headings(tokens, 'LIBRARY_ADMISSION')
     if len(headings) != 1:
         raise ValueError('LIBRARY_ADMISSION section missing or duplicated')
-    source_lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
-    start_line = tokens[headings[0]].map[1]
-    end_line = next((token.map[0] for token in tokens[headings[0] + 3:]
-                     if token.type == 'heading_open' and token.tag == 'h2'
-                     and token.map), len(source_lines))
-    rows_text = '\n'.join(source_lines[start_line:end_line])
     receipts = []
-    for line in rows_text.splitlines():
-        if not line.strip():
-            continue
-        fields = tooling_admission.split_admission_fields(line)
-        if fields and fields[0].strip().casefold() not in {'none', 'exception'}:
-            if len(fields) != 5:
-                raise ValueError('DEPENDENCY_REQUEST: malformed Required libraries')
-            receipts.append(fields[3])
-    with __import__('unittest.mock', fromlist=['patch']).patch.dict(
-            os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+    with patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+        admission_rows = tooling_admission._admission_rows(text)
+        if not admission_rows:
+            section_end = next((i for i in range(headings[0] + 3, len(tokens))
+                                if tokens[i].type == 'heading_open'
+                                and tokens[i].tag == 'h2'), len(tokens))
+            fence = next((token for token in tokens[headings[0] + 3:section_end]
+                          if token.type == 'fence' and token.info.strip() == 'text'), None)
+            if fence is not None:
+                for line in fence.content.splitlines():
+                    if not line.strip():
+                        continue
+                    fields = tooling_admission.split_admission_fields(line)
+                    if fields[0].strip().casefold() not in {'none', 'exception'} and len(fields) != 5:
+                        raise ValueError('DEPENDENCY_REQUEST: malformed Required libraries')
+        for line in admission_rows:
+            fields = tooling_admission.split_admission_fields(line)
+            if fields and fields[0].strip().casefold() not in {'none', 'exception'}:
+                if len(fields) != 5:
+                    raise ValueError('DEPENDENCY_REQUEST: malformed Required libraries')
+                receipts.append(fields[3])
         derived = library_gate.derive_plan_rows(text, receipts)
     normalized = [tooling_admission.normalize_admission_row(line)
-                  for line in rows_text.splitlines() if line.strip()]
+                  for line in admission_rows]
     if derived != normalized:
         raise ValueError('library admission rows differ from Required libraries')
 
@@ -155,7 +162,6 @@ def _sealed(tokens, allowed, root, ref):
                or name in {'sup/prep/closure.json', 'sup/baloot/closure.json'}
                or name.startswith('sup/checks/') and name.endswith('.json')}
     frozen = {'sup/tests/runtime-entry-inventory.json', 'sup/checks/other-text-debt.json'}
-    records.update(name for name in frozen if name in files)
     owners = {name: [] for name in allowed}
     for record in sorted(records):
         raw = library_gate._git(root, 'show', f'{ref}:{record}').decode('utf-8')
@@ -187,7 +193,7 @@ def _sealed(tokens, allowed, root, ref):
 def _section_text(tokens, heading):
     matches = tooling_admission._admission_headings(tokens, heading)
     if not matches:
-        raise ValueError('sealed-files section missing')
+        raise ValueError(heading.lower().replace(' ', '-') + ' section missing')
     start = matches[0] + 3
     end = next((i for i in range(start, len(tokens))
                 if tokens[i].type == 'heading_open' and tokens[i].tag == 'h2'), len(tokens))

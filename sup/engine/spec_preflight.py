@@ -33,6 +33,27 @@ tooling_testgate = _load('spec_preflight_tooling_testgate', _HERE / 'tooling_tes
 with _module_path(_HERE.parent / 'checks'):
     size_guard = _load('spec_preflight_size_guard', _HERE.parent / 'checks' / 'size_guard.py')
 
+# Digest-only pins have no quoted entry path for the record scan below.
+_ENTRY_CERTIFICATES = {
+    'baloot-autoreview-cloud.sh': ('sup/cloud_review/extraction.json',),
+    'baloot.sh': ('sup/baloot/extraction.json', 'sup/baloot/closure.json',
+                  'sup/baloot/current-wiring.json'),
+    'sup/cmdlink-worker.sh': ('sup/cmdlink/extraction.json',),
+    'prep.sh': ('sup/prep/extraction.json', 'sup/prep/closure.json',
+                'sup/prep/behavior-revisions.json',
+                'sup/prep/history/s1-extraction.json'),
+    'sup/agreement_producer.py': ('sup/agreement_producer_parts/extraction.json',),
+    'sup/health_invariants.py': ('sup/health_parts/extraction.json',),
+    'sup/isolate.py': ('sup/isolate_parts/extraction.json',),
+    'sup/landing.py': ('sup/landing_parts/extraction.json',),
+    'sup/owner_telegram.py': ('sup/owner_telegram_parts/extraction.json',),
+    'sup/plan_evidence.py': ('sup/plan_evidence_parts/extraction.json',),
+    'sup/plan-next.py': ('sup/plan_next_parts/extraction.json',),
+    'sup/state_generation.py': ('sup/state_generation_parts/extraction.json',
+                                'sup/state_generation_parts/custody-extraction.json'),
+    'watchdog.py': ('sup/watchdog_parts/extraction.json',),
+}
+
 
 def _tokens(text):
     return tooling_testgate._markdown_with_raw_cell_counts().parse(text)
@@ -124,7 +145,7 @@ def _budgets(tokens, allowed, root, ref):
     budgets = {}
     for row in rows[1:]:
         if (len(row) != 3 or not row[0].strip()
-                or not row[1].isdigit() or not row[2].isdigit()):
+                or not _ascii_digits(row[1]) or not _ascii_digits(row[2])):
             raise ValueError('file budgets row malformed: ' + ' | '.join(row))
         name = row[0].strip().strip('`')
         if not name or name in budgets:
@@ -160,13 +181,25 @@ def _sealed(tokens, allowed, root, ref):
     files = library_gate._tree_paths(root, ref)
     records = {name for name in files if name.endswith('extraction.json')
                or name in {'sup/prep/closure.json', 'sup/baloot/closure.json'}
+               or name == 'companion/manifest.json'
                or name.startswith('sup/checks/') and name.endswith('.json')}
-    frozen = {'sup/tests/runtime-entry-inventory.json', 'sup/checks/other-text-debt.json'}
+    frozen = {'companion/manifest.json', 'sup/tests/runtime-entry-inventory.json',
+              'sup/checks/other-text-debt.json'}
     owners = {name: [] for name in allowed}
     for record in sorted(records):
         raw = library_gate._git(root, 'show', f'{ref}:{record}').decode('utf-8')
+        if record == 'companion/manifest.json':
+            members = json.loads(raw).get('files', {})
+            for name in allowed:
+                if name.startswith('companion/') and name[10:] in members:
+                    owners[name].append(record)
+            continue
         for name in allowed:
             if json.dumps(name) in raw:
+                owners[name].append(record)
+    for name in allowed:
+        for record in _ENTRY_CERTIFICATES.get(name, ()):
+            if record in files and record not in owners[name]:
                 owners[name].append(record)
     for name in allowed:
         if name in frozen or 'sup/checks/other-text-debt.json' in owners[name]:
@@ -206,6 +239,10 @@ def _section_text(tokens, heading):
             if code is not None:
                 lines.append('- `' + code + '`')
     return '## Allowed files\n' + '\n'.join(lines)
+
+
+def _ascii_digits(value):
+    return bool(value) and all('0' <= character <= '9' for character in value)
 
 
 def check(path, root, ref='HEAD'):

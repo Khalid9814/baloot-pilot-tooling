@@ -1,113 +1,20 @@
 """Tests for the issue queue spec preflight."""
-import json
 import os
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from sup.engine import spec_preflight
 
 
-class SpecPreflightTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self.temporary.name)
-        self.git('init', '-q')
-        self.git('config', 'user.email', 'pilot@example.invalid')
-        self.git('config', 'user.name', 'Pilot Test')
-        (self.root / 'sup/tests').mkdir(parents=True)
-        (self.root / 'sup/tests/test_existing.py').write_text(
-            'class Existing(unittest.TestCase):\n'
-            '    def test_present(self):\n'
-            '        self.assertTrue(True)\n', encoding='utf-8')
-        self.git('add', '.')
-        self.git('commit', '-qm', 'fixture')
-        self.ref = self.git('rev-parse', 'HEAD').strip()
-        self.initial_ref = self.ref
-        self.spec_path = self.root / 'issue.md'
-        self.write_spec(self.valid_spec())
+from sup.tests.support.spec_preflight import SpecPreflightFixture
 
-    def tearDown(self):
-        self.temporary.cleanup()
 
-    def git(self, *args):
-        result = subprocess.run(['git', *args], cwd=self.root,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                check=True, text=True)
-        return result.stdout
-
-    def valid_spec(self):
-        return ('## Required libraries\n\n'
-                'None: the change only wires existing in-repo helpers\n\n'
-                'Existing helpers: repo:sup/engine/library_gate.py#derive_plan_rows\n\n'
-                '## LIBRARY_ADMISSION\n\n'
-                '```text\nnone | no generic logic is added\n```\n\n'
-                '## Named test\n\n'
-                '| Named test | Test file |\n|---|---|\n'
-                '| existing: Existing.test_present | sup/tests/test_existing.py |\n\n'
-                '## File budgets\n\n'
-                '| file | current lines | added lines |\n|---|---|---|\n'
-                '| `sup/tests/test_existing.py` | 3 | 0 |\n\n'
-                '## Allowed files\n\n- `sup/tests/test_existing.py`\n')
-
-    def run_check(self):
-        return spec_preflight.check(self.spec_path, self.root, self.ref)
-
-    def write_spec(self, value):
-        self.spec_path.write_text(value, encoding='utf-8')
-
-    def check_text(self, value):
-        self.write_spec(value)
-        return self.run_check()
-
-    def assert_value_error(self, expected, function, *args):
-        try:
-            function(*args)
-        except ValueError as error:
-            self.assertEqual(expected, str(error))
-        else:
-            self.fail('expected ValueError')
-
-    def commit(self, message):
-        self.git('add', '.')
-        self.git('commit', '-qm', message)
-        return self.git('rev-parse', 'HEAD').strip()
-
-    def add_seal(self, name, record='sup/checks/sample-extraction.json'):
-        path = self.root / record
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('{"files": [' + json.dumps(name) + ']}',
-                        encoding='utf-8')
-        self.ref = self.commit('add seal')
-
-    def reset_fixture(self):
-        self.git('reset', '--hard', self.initial_ref)
-        self.git('clean', '-fd')
-        self.ref = self.initial_ref
-        self.write_spec(self.valid_spec())
-
-    def with_allowed(self, text, name='sup/tests/test_existing.py'):
-        return text.replace('sup/tests/test_existing.py', name)
-
-    def with_budget(self, text, name, current, added):
-        text = text.replace(
-            '| `sup/tests/test_existing.py` | 3 | 0 |',
-            f'| `{name}` | {current} | {added} |')
-        return text.replace('- `sup/tests/test_existing.py`', f'- `{name}`')
-
-    def budget_spec(self, rows):
-        text = self.valid_spec().replace(
-            '| `sup/tests/test_existing.py` | 3 | 0 |',
-            '\n'.join(f'| `{name}` | {current} | {added} |'
-                      for name, current, added in rows))
-        allowed = '\n'.join(f'- `{name}`' for name, _, _ in rows)
-        return text.replace('- `sup/tests/test_existing.py`', allowed)
-
+class SpecPreflightTests(SpecPreflightFixture):
     def test_valid_spec_passes(self):
         self.assertEqual([], self.run_check())
 
@@ -136,6 +43,9 @@ class SpecPreflightTests(unittest.TestCase):
         text = self.valid_spec().replace(
             '- `sup/tests/test_existing.py`', '- `sup/tests/test_existing.py`\n\n')
         self.assertEqual([], self.check_text(text))
+        later_fence = self.valid_spec() + (
+            '\n## Notes\n\n```text\n- `sup/tests/not-allowed.py`\n```\n')
+        self.assertEqual([], self.check_text(later_fence))
         cases = [
             ('duplicate', text.replace('## Allowed files', '## Allowed files\n\n'
                                         '## Allowed files', 1),
@@ -201,6 +111,30 @@ class SpecPreflightTests(unittest.TestCase):
         derive.assert_called_once_with(text, [
             'source-a, checked 2026-12-02', 'source-b, checked 2026-12-02'])
 
+    def test_library_fallback_is_scoped_to_h2_section(self):
+        text = self.valid_spec().replace(
+            '```text\nnone | no generic logic is added\n```',
+            'intro')
+        later = text.replace(
+            '## Named test', '## Later\n\n```text\nprovider | a | b\n```\n\n## Named test')
+        nested = text.replace(
+            'intro', 'intro\n\n### Nested details\n\n```text\nprovider | a | b\n```')
+        with patch.object(spec_preflight.tooling_admission, '_admission_rows',
+                          return_value=[]), patch.object(
+                              spec_preflight.library_gate, 'derive_plan_rows',
+                              return_value=[]):
+            self.assertIsNone(spec_preflight._libraries(later))
+            self.assert_value_error(
+                'DEPENDENCY_REQUEST: malformed Required libraries',
+                spec_preflight._libraries, nested)
+            exception = text.replace(
+                'intro', 'intro\n\n```text\nexception | scoped exception\n```')
+            try:
+                result = spec_preflight._libraries(exception)
+            except ValueError as error:
+                result = str(error)
+            self.assertEqual(None, result)
+
     def test_library_rows_must_equal_table(self):
         text = self.valid_spec().replace(
             'none | no generic logic is added', 'none | unrelated row')
@@ -246,6 +180,20 @@ class SpecPreflightTests(unittest.TestCase):
         self.assertEqual(['budget test added lines exceed 800: 801'],
                          self.check_text(text))
 
+    def test_budget_blank_row_cannot_hide_an_allowed_file(self):
+        self.reset_fixture()
+        extra = self.root / 'sup/tests/test_extra.py'
+        extra.write_text('class Extra:\n    pass\n', encoding='utf-8')
+        self.ref = self.commit('add extra test')
+        text = self.valid_spec().replace(
+            '| `sup/tests/test_existing.py` | 3 | 0 |',
+            '| `sup/tests/test_existing.py` | 3 | 0 |\n\n'
+            '| `sup/tests/test_extra.py` | 2 | 0 |')
+        text = text.replace('- `sup/tests/test_existing.py`',
+                            '- `sup/tests/test_existing.py`\n- `sup/tests/test_extra.py`')
+        self.assertEqual(['allowed file missing from budget: sup/tests/test_extra.py'],
+                         self.check_text(text))
+
     def test_sections_stop_at_next_h2_and_require_one_table(self):
         cases = [
             ('wrong heading', self.valid_spec().replace('## File budgets', '## Budgets'),
@@ -263,6 +211,8 @@ class SpecPreflightTests(unittest.TestCase):
                 '## Allowed files', '## Notes\n\n| file | current lines | added lines |\n'
                 '|---|---|---|\n| `docs/later.md` | 0 | 0 |\n\n## Allowed files'),
              []),
+            ('h3 inside section', self.valid_spec().replace(
+                '## File budgets\n\n', '## File budgets\n\n### Details\n\n'), []),
         ]
         for name, text, expected in cases:
             with self.subTest(name=name):
@@ -341,6 +291,10 @@ class SpecPreflightTests(unittest.TestCase):
              ["file budgets row malformed: 'sup/tests/test_existing.py' | x | 0"]),
             ('bad added', self.valid_spec().replace('| 3 | 0 |', '| 3 | y |'),
              ["file budgets row malformed: 'sup/tests/test_existing.py' | 3 | y"]),
+            ('superscript digits', self.valid_spec().replace('| 3 | 0 |', '| ³ | 0 |'),
+             ["file budgets row malformed: 'sup/tests/test_existing.py' | ³ | 0"]),
+            ('Arabic Indic digits', self.valid_spec().replace('| 3 | 0 |', '| ٣ | 0 |'),
+             ["file budgets row malformed: 'sup/tests/test_existing.py' | ٣ | 0"]),
             ('negative added', self.valid_spec().replace('| 3 | 0 |', '| 3 | -1 |'),
              ["file budgets row malformed: 'sup/tests/test_existing.py' | 3 | -1"]),
             ('empty name', self.valid_spec().replace(
@@ -420,75 +374,6 @@ class SpecPreflightTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(expected, self.check_text(text))
 
-    def test_sealed_record_selection_and_quoted_membership(self):
-        names = [
-            'a/extraction.json', 'sample-extraction.json', 'sup/prep/closure.json',
-            'sup/baloot/closure.json', 'sup/checks/sample.json',
-        ]
-        for record in names:
-            with self.subTest(record=record):
-                self.reset_fixture()
-                self.add_seal('sup/tests/test_existing.py', record)
-                self.assertEqual(
-                    ['sealed file not declared: sup/tests/test_existing.py'], self.run_check())
-        for record in ('sup/checks/foo.txt', 'sup/x/foo.json'):
-            with self.subTest(record=record):
-                self.reset_fixture()
-                self.add_seal('sup/tests/test_existing.py', record)
-                self.assertEqual([], self.run_check())
-        self.reset_fixture()
-        self.add_seal('sup/tests/test_existing.py')
-        path = self.root / 'sup/checks/sample-extraction.json'
-        path.write_text('sup/tests/test_existing.py', encoding='utf-8')
-        self.ref = self.commit('make seal unquoted')
-        self.assertEqual([], self.run_check())
-
-    def test_sealed_frozen_owner_and_declaration_contract(self):
-        self.add_seal('sup/tests/test_existing.py', 'sup/tests/runtime-entry-inventory.json')
-        self.assertEqual([], self.run_check())
-        self.reset_fixture()
-        self.add_seal('sup/tests/test_existing.py', 'sup/checks/other-text-debt.json')
-        self.assertEqual(['frozen file in allowed files: sup/tests/test_existing.py'],
-                         self.run_check())
-        cases = [
-            ('duplicate', '## Sealed files\n\n- `sup/tests/test_existing.py`\n'
-             '## Sealed files\n\n- `sup/tests/test_existing.py`',
-             ['sealed-files section not parseable']),
-            ('heading variant', '## sealed files\n\n- `sup/tests/test_existing.py`',
-             ['sealed file not declared: sup/tests/test_existing.py']),
-            ('prose', '## Sealed files\n\nplain prose\n',
-             ['sealed-files section not parseable']),
-            ('empty', '## Sealed files\n\n',
-             ['sealed-files section not parseable']),
-            ('not allowed', '## Sealed files\n\n- `sup/tests/other.py`\n',
-             ['declared sealed file not allowed: sup/tests/other.py']),
-            ('not pinned', '## Sealed files\n\n- `sup/tests/test_existing.py`\n',
-             ['declared sealed file is not pinned: sup/tests/test_existing.py']),
-            ('inline only', '## Sealed files\n\n`sup/tests/test_existing.py`\n',
-             []),
-            ('section end', '## Sealed files\n\n## Notes\n\n'
-             '- `sup/tests/test_existing.py`\n',
-             ['sealed-files section not parseable']),
-        ]
-        for name, section, expected in cases:
-            with self.subTest(name=name):
-                self.reset_fixture()
-                text = self.valid_spec().replace('## Allowed files',
-                                                 section + '\n## Allowed files', 1)
-                if name not in {'not allowed', 'not pinned', 'section end'}:
-                    self.add_seal('sup/tests/test_existing.py')
-                self.assertEqual(expected, self.check_text(text))
-        pinned = self.valid_spec().replace('## Allowed files',
-            '## Sealed files\n\n- `sup/tests/test_existing.py`\n\n## Allowed files')
-        self.reset_fixture()
-        self.add_seal('sup/tests/test_existing.py')
-        self.assertEqual([], self.check_text(pinned))
-
-    def test_section_text_heading_specific_error(self):
-        tokens = spec_preflight._tokens(self.valid_spec())
-        self.assert_value_error(
-            'notes section missing', spec_preflight._section_text, tokens, 'Notes')
-
     def test_check_boundary_order_and_stage_behavior(self):
         self.spec_path.write_bytes(b'x' * 65536)
         self.assertEqual(['allowed-files section missing'], self.run_check())
@@ -525,6 +410,10 @@ class SpecPreflightTests(unittest.TestCase):
             with redirect_stdout(StringIO()):
                 self.assertEqual(0, spec_preflight.main([str(self.spec_path), str(self.root)]))
             check.assert_called_with(str(self.spec_path), str(self.root), 'HEAD')
+            with redirect_stdout(StringIO()):
+                self.assertEqual(0, spec_preflight.main(
+                    [str(self.spec_path), str(self.root), self.ref]))
+            check.assert_called_with(str(self.spec_path), str(self.root), self.ref)
             output = StringIO()
             with redirect_stdout(output):
                 self.assertEqual(2, spec_preflight.main(['a', 'b', 'c', 'd']))

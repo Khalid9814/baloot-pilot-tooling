@@ -35,9 +35,11 @@ the test total. Library admission rows are checked structurally against the
 issue's Required libraries section, with receipts derived from that section.
 The checker temporarily sets its required-libraries flag through a
 process-wide environment patch and imports the patch helper dynamically.
-Sealed-record discovery currently recognizes `*extraction.json`, the two
-closure records, `sup/checks/*.json`, and the runtime-entry inventory and
-other-text-debt frozen records. It does not yet recognize
-`sup/prep/behavior-revisions.json` or `sup/baloot/current-wiring.json`.
-Inline code paths in the Sealed files section count as declarations, including
-when they appear in prose.
+Sealed-record discovery recognizes `*extraction.json`, the prep and baloot
+closure records, `sup/checks/*.json`, `companion/manifest.json`, and the direct
+frozen names `sup/tests/runtime-entry-inventory.json` and
+`sup/checks/other-text-debt.json`. It also maps public entry paths to their
+certificates when a certificate pins the entry only by digest, including the
+prep, baloot, cmdlink, cloud-review, and extracted Python wrappers. Inline code
+paths in the Sealed files section count as declarations, including when they
+appear in prose.

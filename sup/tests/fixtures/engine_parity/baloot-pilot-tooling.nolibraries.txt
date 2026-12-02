@@ -13,11 +13,11 @@
     "gh pr list -R KhalidWorks/Autopilot-tooling --state all --limit 1000 --json number,headRefName,closingIssuesReferences",
     "git clone clone -q --depth 200 https://github.com/KhalidWorks/Autopilot-tooling WORK/tooling-pilot/runs/issue-7-STAMP/repo",
     "gh issue edit 7 -R KhalidWorks/Autopilot-tooling --remove-label pilot:working --add-label pilot:failed",
-    "gh issue comment 7 -R KhalidWorks/Autopilot-tooling --body Pilot could not prepare this issue: issue library gate: Traceback (most recent call last):   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 574, in <module>     raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 227, in admission_action     result = m. Run directory on Suknana: `WORK/tooling-pilot/runs/issue-7-STAMP`. Remove `pilot:failed` and add `pilot:ready` to retry."
+    "gh issue comment 7 -R KhalidWorks/Autopilot-tooling --body Pilot could not prepare this issue: issue library gate: <TRACEBACK> Run directory on Suknana: `WORK/tooling-pilot/runs/issue-7-STAMP`. Remove `pilot:failed` and add `pilot:ready` to retry."
   ],
   "log": [
     "TIME [tooling-pilot] claimed issue #7",
-    "TIME [tooling-pilot] issue #7 failed: issue library gate: Traceback (most recent call last):   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 574, in <module>     raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 227, in admission_action     result = m"
+    "TIME [tooling-pilot] issue #7 failed: issue library gate: <TRACEBACK>"
   ],
   "files": [
     "tooling-pilot/runs/issue-7-STAMP/issue.md",

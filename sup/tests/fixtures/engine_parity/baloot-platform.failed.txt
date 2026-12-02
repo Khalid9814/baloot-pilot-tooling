@@ -13,15 +13,13 @@
     "gh pr list -R Khalid9814/baloot-platform --state all --limit 1000 --json number,headRefName,closingIssuesReferences",
     "git clone clone -q --depth 200 https://github.com/Khalid9814/baloot-platform WORK/baloot-autopilot3/runs/issue-7-STAMP/repo",
     "codex exec -m gpt-6-luna -s read-only -C WORK/baloot-autopilot3/runs/issue-7-STAMP/repo -o WORK/baloot-autopilot3/runs/issue-7-STAMP/plan.md -",
-    "codex exec -m gpt-6-luna -s workspace-write -C WORK/baloot-autopilot3/runs/issue-7-STAMP/repo -o WORK/baloot-autopilot3/runs/issue-7-STAMP/summary.md -",
     "gh issue edit 7 -R Khalid9814/baloot-platform --remove-label pilot:working --add-label pilot:failed",
-    "gh issue comment 7 -R Khalid9814/baloot-platform --body Pilot could not prepare this issue: touched a file outside the allowed list: b.txt. Run directory on Suknana: `WORK/baloot-autopilot3/runs/issue-7-STAMP`. Remove `pilot:failed` and add `pilot:ready` to retry."
+    "gh issue comment 7 -R Khalid9814/baloot-platform --body Pilot could not prepare this issue: plan refused: plan library not admitted DEPENDENCY_REQUEST: repo:sup/engine/pilot_profile.py#load | load profile | missing from admitted lock . Run directory on Suknana: `WORK/baloot-autopilot3/runs/issue-7-STAMP`. Remove `pilot:failed` and add `pilot:ready` to retry."
   ],
   "log": [
     "TIME [tooling-pilot] claimed issue #7",
     "TIME [tooling-pilot] codex plan start #7 (gpt-6-luna) in WORK/baloot-autopilot3/runs/issue-7-STAMP",
-    "TIME [tooling-pilot] codex start #7 (gpt-6-luna) in WORK/baloot-autopilot3/runs/issue-7-STAMP",
-    "TIME [tooling-pilot] issue #7 failed: touched a file outside the allowed list: b.txt"
+    "TIME [tooling-pilot] issue #7 failed: plan refused: plan library not admitted DEPENDENCY_REQUEST: repo:sup/engine/pilot_profile.py#load | load profile | missing from admitted lock "
   ],
   "files": [
     "baloot-autopilot3/baloot-state/issues/7.md",

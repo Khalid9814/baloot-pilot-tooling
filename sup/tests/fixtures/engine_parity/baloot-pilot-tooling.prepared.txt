@@ -12,12 +12,43 @@
     "gh issue view 7 -R KhalidWorks/Autopilot-tooling --json title,body --jq \"# \" + .title + \"\\n\\n\" + (.body // \"\")",
     "gh pr list -R KhalidWorks/Autopilot-tooling --state all --limit 1000 --json number,headRefName,closingIssuesReferences",
     "git clone clone -q --depth 200 https://github.com/KhalidWorks/Autopilot-tooling WORK/tooling-pilot/runs/issue-7-STAMP/repo",
-    "gh issue edit 7 -R KhalidWorks/Autopilot-tooling --remove-label pilot:working --add-label pilot:failed",
-    "gh issue comment 7 -R KhalidWorks/Autopilot-tooling --body Pilot could not prepare this issue: issue library gate: Traceback (most recent call last):   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 574, in <module>     raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 227, in admission_action     result = m. Run directory on Suknana: `WORK/tooling-pilot/runs/issue-7-STAMP`. Remove `pilot:failed` and add `pilot:ready` to retry."
+    "codex exec -m gpt-6-luna -s read-only -C WORK/tooling-pilot/runs/issue-7-STAMP/repo -o WORK/tooling-pilot/runs/issue-7-STAMP/plan.md -",
+    "codex exec -m gpt-6-luna -s workspace-write -C WORK/tooling-pilot/runs/issue-7-STAMP/repo -o WORK/tooling-pilot/runs/issue-7-STAMP/summary.md -",
+    "git push -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrackedCache=false -c commit.gpgsign=false push -q -u origin SHA:refs/heads/pilot/issue-7-STAMP",
+    "gh pr create -R KhalidWorks/Autopilot-tooling --draft --base main --head pilot/issue-7-STAMP --title pilot: Test issue (#7) --body-file WORK/tooling-pilot/runs/issue-7-STAMP/pr-body.final.md",
+    "Closes #7",
+    "",
+    "Prepared by the tooling pilot on Suknana. Draft until the supervisor reviews it.",
+    "",
+    "## Agent summary",
+    "(no summary)",
+    "",
+    "## Implementation plan",
+    "```text",
+    "Files: a.txt",
+    "Approach: pin profile behaviour",
+    "Reuse: existing profile loader",
+    "Tests: test_profile_cli_output_is_pinned",
+    "```",
+    "",
+    "## Local gate",
+    "- add 1; prod 0/400; tests 0/800; file 1/600; total <1500",
+    "- syntax, git diff --check, size guard: pass",
+    "- unit tests: not run on the host (agent code); hosted qualification runs them isolated",
+    "- hosted pilot-qualification: not run (supervisor starts it)",
+    "",
+    "## LIBRARY_ADMISSION",
+    "```text",
+    "load profile | repo:sup/engine/pilot_profile.py#load | load(name=None) | pilot_profile.py, checked 2026-12-01 | sup/tests/test_engine_parity.py",
+    "```",
+    "gh issue edit 7 -R KhalidWorks/Autopilot-tooling --remove-label pilot:working --add-label pilot:prepared",
+    "gh issue comment 7 -R KhalidWorks/Autopilot-tooling --body Pilot prepared https://example.invalid/pr/7 (draft)."
   ],
   "log": [
     "TIME [tooling-pilot] claimed issue #7",
-    "TIME [tooling-pilot] issue #7 failed: issue library gate: Traceback (most recent call last):   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 574, in <module>     raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 227, in admission_action     result = m"
+    "TIME [tooling-pilot] codex plan start #7 (gpt-6-luna) in WORK/tooling-pilot/runs/issue-7-STAMP",
+    "TIME [tooling-pilot] codex start #7 (gpt-6-luna) in WORK/tooling-pilot/runs/issue-7-STAMP",
+    "TIME [tooling-pilot] issue #7 prepared: https://example.invalid/pr/7"
   ],
   "files": [
     "tooling-pilot/runs/issue-7-STAMP/issue.md",
@@ -25,5 +56,5 @@
     "tooling-pilot/state/slot.lock",
     "tooling-pilot/state/task-results/7-STAMP.json"
   ],
-  "required": "ValueError: DEPENDENCY_REQUEST: malformed Required libraries"
+  "required": ""
 }

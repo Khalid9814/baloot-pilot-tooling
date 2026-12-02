@@ -12,12 +12,16 @@
     "gh issue view 7 -R KhalidWorks/Autopilot-tooling --json title,body --jq \"# \" + .title + \"\\n\\n\" + (.body // \"\")",
     "gh pr list -R KhalidWorks/Autopilot-tooling --state all --limit 1000 --json number,headRefName,closingIssuesReferences",
     "git clone clone -q --depth 200 https://github.com/KhalidWorks/Autopilot-tooling WORK/tooling-pilot/runs/issue-7-STAMP/repo",
+    "codex exec -m gpt-6-luna -s read-only -C WORK/tooling-pilot/runs/issue-7-STAMP/repo -o WORK/tooling-pilot/runs/issue-7-STAMP/plan.md -",
+    "codex exec -m gpt-6-luna -s workspace-write -C WORK/tooling-pilot/runs/issue-7-STAMP/repo -o WORK/tooling-pilot/runs/issue-7-STAMP/summary.md -",
     "gh issue edit 7 -R KhalidWorks/Autopilot-tooling --remove-label pilot:working --add-label pilot:failed",
-    "gh issue comment 7 -R KhalidWorks/Autopilot-tooling --body Pilot could not prepare this issue: issue library gate: Traceback (most recent call last):   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 574, in <module>     raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 227, in admission_action     result = m. Run directory on Suknana: `WORK/tooling-pilot/runs/issue-7-STAMP`. Remove `pilot:failed` and add `pilot:ready` to retry."
+    "gh issue comment 7 -R KhalidWorks/Autopilot-tooling --body Pilot could not prepare this issue: touched a file outside the allowed list: b.txt. Run directory on Suknana: `WORK/tooling-pilot/runs/issue-7-STAMP`. Remove `pilot:failed` and add `pilot:ready` to retry."
   ],
   "log": [
     "TIME [tooling-pilot] claimed issue #7",
-    "TIME [tooling-pilot] issue #7 failed: issue library gate: Traceback (most recent call last):   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 574, in <module>     raise SystemExit(admission_action(['tooling_pilot.py', 'admission', *sys.argv[1:]]))                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   File \"/home/khalid/work/tooling-pilot/runs/issue-674-STAMP/repo/sup/engine/tooling_admission.py\", line 227, in admission_action     result = m"
+    "TIME [tooling-pilot] codex plan start #7 (gpt-6-luna) in WORK/tooling-pilot/runs/issue-7-STAMP",
+    "TIME [tooling-pilot] codex start #7 (gpt-6-luna) in WORK/tooling-pilot/runs/issue-7-STAMP",
+    "TIME [tooling-pilot] issue #7 failed: touched a file outside the allowed list: b.txt"
   ],
   "files": [
     "tooling-pilot/runs/issue-7-STAMP/issue.md",
@@ -25,5 +29,5 @@
     "tooling-pilot/state/slot.lock",
     "tooling-pilot/state/task-results/7-STAMP.json"
   ],
-  "required": "ValueError: DEPENDENCY_REQUEST: malformed Required libraries"
+  "required": ""
 }

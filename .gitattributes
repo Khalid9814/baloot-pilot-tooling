@@ -1,2 +1,3 @@
 # Historical byte certificates intentionally retain original EOF blank lines.
 sup/prep/history/*.before whitespace=-blank-at-eof
+sup/cloud_review/history/*.before whitespace=-blank-at-eof

@@ -270,7 +270,7 @@ def _validated_rows(connection):
             connection.execute(
                 'PRAGMA index_info("%s")' % row[1].replace('"', '""')
             ).fetchall()
-            for row in unique if row[2]
+            for row in unique if row[2] and not row[4]
         ]
         if not any([column[2] for column in index] == ['pr', 'head', 'run'] for index in keys):
             _refuse('invalid evidence index row')

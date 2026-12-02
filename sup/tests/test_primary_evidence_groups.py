@@ -233,6 +233,20 @@ class PrimaryEvidenceGroupTests(unittest.TestCase):
             'UNIQUE(pr, head, run, identity_sha256))'
         )
 
+    def test_database_member_digest_refuses_extra_column_exactly(self):
+        self.assert_schema_refused(
+            'CREATE TABLE evidence (pr INTEGER NOT NULL, head TEXT NOT NULL, run TEXT NOT NULL, '
+            'transcript_sha256 TEXT NOT NULL, identity_sha256 TEXT NOT NULL, extra TEXT, '
+            'UNIQUE(pr, head, run))'
+        )
+
+    def test_database_member_digest_refuses_partial_unique_index_exactly(self):
+        self.assert_schema_refused(
+            'CREATE TABLE evidence (pr INTEGER NOT NULL, head TEXT NOT NULL, run TEXT NOT NULL, '
+            'transcript_sha256 TEXT NOT NULL, identity_sha256 TEXT NOT NULL); '
+            'CREATE UNIQUE INDEX evidence_key ON evidence(pr, head, run) WHERE pr > 1000'
+        )
+
     def test_database_member_digest_refuses_wrong_column_order_exactly(self):
         self.assert_schema_refused(
             'CREATE TABLE evidence (pr INTEGER NOT NULL, run TEXT NOT NULL, head TEXT NOT NULL, '
@@ -505,7 +519,7 @@ class PrimaryEvidenceGroupTests(unittest.TestCase):
             root = Path(temporary)
             database = root / 'bad-schema.sqlite3'
             with sqlite3.connect(database) as connection:
-                connection.execute(schema_sql)
+                connection.executescript(schema_sql)
             with self.assertRaises(ValueError) as error:
                 evidence.member_digest('evidence/index.sqlite3', database.read_bytes(), root)
             self.assertEqual(str(error.exception), 'invalid evidence index row')

@@ -1,3 +1,7 @@
+# LIBRARY_ADMISSION: duplicate JSON helper integration test | repo:sup/lesson_index.py#unique_object |
+#   unique_object(pairs) through hooks.load_project_hooks object_pairs_hook |
+#   source receipt sup/lesson_index.py at 7f65ee72, checked 2026-12-02 | sup/tests/test_project_hooks.py
+
 import json
 import os
 from pathlib import Path
@@ -56,6 +60,13 @@ class ProjectHooksTests(unittest.TestCase):
         (self.root / 'projects' / 'a').mkdir(parents=True)
         self.refusal('hooks: file not found', hooks.load_project_hooks, 'a', root=self.root)
 
+    def test_default_engine_root_is_used(self):
+        self.assertEqual(hooks.ENGINE_ROOT, Path(__file__).resolve().parents[2])
+        self.assertEqual(hooks.load_project_hooks.__defaults__, (hooks.ENGINE_ROOT,))
+        self.write()
+        with patch.object(hooks.load_project_hooks, '__defaults__', (self.root,)):
+            self.assertEqual(hooks.load_project_hooks('a'), {})
+
     def test_symlinked_engine_root_accepted(self):
         actual = self.root / 'engine'
         actual.mkdir()
@@ -113,6 +124,36 @@ class ProjectHooksTests(unittest.TestCase):
         self.write(raw=raw + b' ' * (hooks.MAX_BYTES + 1 - len(raw)))
         self.refusal('hooks: module.json too large', hooks.load_project_hooks, 'a', root=self.root)
 
+    def test_size_refusal_reads_only_cap_plus_one(self):
+        self.write(raw=b'x' * (hooks.MAX_BYTES * 4))
+        read_sizes = []
+        original_read = os.read
+
+        def read_spy(descriptor, size):
+            data = original_read(descriptor, size)
+            read_sizes.append(len(data))
+            return data
+
+        with patch.object(hooks.os, 'read', side_effect=read_spy):
+            self.refusal('hooks: module.json too large', hooks.load_project_hooks,
+                         'a', root=self.root)
+        self.assertEqual(sum(read_sizes), 4097)
+
+    def test_short_reads_are_completed(self):
+        self.write()
+        read_count = []
+        original_read = os.read
+
+        def short_read(descriptor, size):
+            data = original_read(descriptor, 1)
+            read_count.append(len(data))
+            return data
+
+        with patch.object(hooks.os, 'read', side_effect=short_read):
+            result = hooks.load_project_hooks('a', root=self.root)
+        self.assertEqual(result, {})
+        self.assertGreater(len(read_count), 1)
+
     def test_strict_utf8(self):
         self.write(raw=b'{"schema":1,"project":"\xff","hooks":{}}')
         self.refusal('hooks: module.json is not valid UTF-8', hooks.load_project_hooks, 'a', root=self.root)
@@ -135,6 +176,19 @@ class ProjectHooksTests(unittest.TestCase):
                 self.write(raw=raw)
                 self.refusal('hooks: duplicate key in module.json', hooks.load_project_hooks,
                              'a', root=self.root)
+
+        self.write(raw=b'{"schema":1,"project":"a","hooks":{"gate\\n":"g"}}')
+        self.refusal('hooks: module.json does not match the contract', hooks.load_project_hooks,
+                     'a', root=self.root)
+
+    def test_duplicate_keys_use_shared_helper(self):
+        from sup import lesson_index
+
+        self.write(raw=b'{"schema":1,"project":"a","project":"a","hooks":{}}')
+        with patch.object(lesson_index, 'unique_object', wraps=lesson_index.unique_object) as helper:
+            self.refusal('hooks: duplicate key in module.json', hooks.load_project_hooks,
+                         'a', root=self.root)
+        self.assertEqual(helper.call_count, 2)
 
     def test_contract_shape(self):
         valid = {'schema': 1, 'project': 'a', 'hooks': {}}

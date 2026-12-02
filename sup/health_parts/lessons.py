@@ -33,10 +33,14 @@ def lessons_alerts(_module_context, /, path):
         with lock_path.open('rb') as lock:
             fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
             try:
-                validate_pending_locked(rules)
+                pending_valid = validate_pending_locked(rules)
             except JournalRefusal:
                 journal_alert = {'lessons-journal-recovery': (
                     'CRIT', 'lesson journal recovery refused; intent retained')}
+            else:
+                if pending_valid is True:
+                    journal_alert = {'lessons-journal-recovery': (
+                        'CRIT', 'valid lesson publication pending recovery; intent retained')}
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
     except BlockingIOError:

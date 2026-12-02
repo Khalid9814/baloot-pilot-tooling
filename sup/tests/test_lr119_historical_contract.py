@@ -32,8 +32,18 @@ class HistoricalLR119Contract(unittest.TestCase):
         self.assertEqual(question_key('LR119-F0', self.question),
                          'AGREEMENT-INPUTS LR119-F0 question=' + self.DIGEST)
         self.assertEqual(callback_answers(self.question), {})
-        row = dict(question=self.question, pending=dict(kind='text'))
-        self.assertFalse(target(row))
+        row = self.target_row(self.question)
+        self.assertEqual(target(row), False)
+
+    def target_row(self, question, key=None):
+        if key is None:
+            key = question_key('LR119-F0', question)
+        return dict(question=question, key=key, pending=dict(kind='text'))
+
+    def test_correction_target_requires_historical_exclusion_and_matching_key(self):
+        ordinary = 'LR119-F0: [missing-primary-source] ordinary question.'
+        self.assertEqual(target(self.target_row(ordinary)), True)
+        self.assertEqual(target(self.target_row(ordinary, key='wrong-key')), False)
 
     def make_receipt(self, root, question, answer='اعتمد', update_id=219656006):
         message_id = 20

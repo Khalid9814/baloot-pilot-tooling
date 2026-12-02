@@ -110,6 +110,8 @@ class PrepushEvidence(unittest.TestCase):
 
     def test_table_missing_refused(self):
         self.assertRefused('prepush table missing', module.parse_table, 'plain text')
+        self.assertRefused('prepush table missing', module.parse_table,
+                           '| X | Named killing test |\n|---|---|\n| MUT_A | test_a |')
         for text in (
                 '| Mutation | Named killing test | Killing test |\n|---|---|---|\n| X | test_a | test_a |',
                 '| Mutation | ID | Named killing test |\n|---|---|---|\n| X | X | test_a |'):
@@ -162,8 +164,31 @@ class PrepushEvidence(unittest.TestCase):
                     expected = 'prepush input malformed'
                 self.assertRefused(expected, module.parse_input, json.dumps(value))
 
+    def test_input_tests_reject_non_strings(self):
+        text = json.dumps({'mutations': [INPUT_OBJ['mutations'][0]],
+                           'tests': [1, 'sup.tests.test_sample']})
+        self.assertRefused('prepush input malformed', module.parse_input, text)
+
+    def test_input_test_paths_are_anchored(self):
+        for test, module_name in (
+                ('sup.tests.test_sample.Case.notatest', 'sup.tests.test_sample'),
+                ('sup.tests.test_sample.Case.test_x.extra', 'sup.tests.test_sample'),
+                ('sup.tests.sample.Case.test_one', 'sup.tests.sample'),
+                ('sample.test_sample.Case.test_one', 'sample.test_sample'),
+                ('test_sample.Case.test_one', 'test_sample.Case.test_one')):
+            value = {'mutations': [{'id': 'MUT_A', 'test': test}],
+                     'tests': [module_name]}
+            self.assertRefused('prepush input row malformed: MUT_A', module.parse_input,
+                               json.dumps(value))
+
+    def test_input_row_test_must_be_string(self):
+        value = {'mutations': [{'id': 'MUT_A', 'test': 5}],
+                 'tests': ['sup.tests.test_sample']}
+        self.assertRefused('prepush input malformed', module.parse_input, json.dumps(value))
+
     def test_result_shape_refused(self):
         for text in ('wrong\n-- | ------\nMUT_A | killed',
+                     'id | result\nXX\nMUT_A | killed',
                      'id | result\n-- | ------\nMUT_A | killed\nMUT_A | killed',
                      'id | result\n-- | ------\nMUT_A'):
             self.assertRefused('prepush result malformed', module.parse_result, text)
@@ -181,6 +206,11 @@ class PrepushEvidence(unittest.TestCase):
     def test_bind_result_ids_differ(self):
         self.assertRefused('prepush result ids differ', module.bind,
                            {'MUT_A': ['test_one']}, {'MUT_A': 'X.test_one'}, {})
+
+    def test_bind_rejects_extra_result_ids(self):
+        self.assertRefused('prepush result ids differ', module.bind,
+                           {'MUT_A': ['test_one']}, {'MUT_A': 'X.test_one'},
+                           {'MUT_A': 'killed', 'MUT_Z': 'killed'})
 
     def test_bind_verdicts_refused(self):
         for verdict in ('SURVIVED', 'killed-by-timeout', 'apply-error', 'no-result',
@@ -205,12 +235,32 @@ class PrepushEvidence(unittest.TestCase):
                 {'id': 'MUT_B', 'test': 'sup.tests.test_sample.Case.test_two', 'verdict': 'killed'}]})
 
     def test_build_binding_values_refused(self):
-        for base, tree, message in (('A' * 40, TREE, 'prepush base malformed'),
-                                    ('x' * 39, TREE, 'prepush base malformed'),
-                                    (BASE, 'X' * 40, 'prepush tree malformed')):
+        for base, tree, message in (
+                ('A' * 40, TREE, 'prepush base malformed'),
+                ('a' * 41, TREE, 'prepush base malformed'),
+                ('x' * 39, TREE, 'prepush base malformed'),
+                (BASE, 'A' * 40, 'prepush tree malformed'),
+                (BASE, 'a' * 41, 'prepush tree malformed'),
+                (BASE, 'a' * 39, 'prepush tree malformed')):
             self.assertRefused(message, module.build, base, tree, TABLE, INPUT, RESULT)
         self.assertRefused('prepush table and input ids differ', module.build, BASE, TREE,
                            TABLE, INPUT.replace('MUT_B', 'MUT_C'), RESULT)
+
+    def test_build_sorts_unique_test_modules_and_mutations(self):
+        value = dict(INPUT_OBJ)
+        value['mutations'] = list(reversed(INPUT_OBJ['mutations']))
+        value['tests'] = [
+            'sup.tests.test_zeta', 'sup.tests.test_sample', 'sup.tests.test_delta',
+            'sup.tests.test_beta', 'sup.tests.test_omega', 'sup.tests.test_alpha',
+            'sup.tests.test_gamma', 'sup.tests.test_theta', 'sup.tests.test_sample']
+        receipt = module.build(BASE, TREE, TABLE, json.dumps(value), RESULT)
+        self.assertEqual(receipt['tests'], [
+            'sup.tests.test_alpha', 'sup.tests.test_beta', 'sup.tests.test_delta',
+            'sup.tests.test_gamma', 'sup.tests.test_omega', 'sup.tests.test_sample',
+            'sup.tests.test_theta', 'sup.tests.test_zeta'])
+        self.assertEqual(receipt['mutations'], [
+            {'id': 'MUT_A', 'test': 'sup.tests.test_sample.Case.test_one', 'verdict': 'killed'},
+            {'id': 'MUT_B', 'test': 'sup.tests.test_sample.Case.test_two', 'verdict': 'killed'}])
 
     def test_verify_accepts_fresh_receipt(self):
         receipt = module.build(BASE, TREE, TABLE, INPUT, RESULT)
@@ -224,6 +274,22 @@ class PrepushEvidence(unittest.TestCase):
             altered = dict(receipt)
             altered[key] = value
             self.assertRefused('prepush receipt stale: ' + key, module.verify,
+                               json.dumps(altered), BASE, TREE, TABLE, INPUT)
+
+    def test_verify_schema_requires_exact_json_type(self):
+        receipt = module.build(BASE, TREE, TABLE, INPUT, RESULT)
+        for schema in (True, 1.0):
+            altered = dict(receipt)
+            altered['schema'] = schema
+            self.assertRefused('prepush receipt stale: schema', module.verify,
+                               json.dumps(altered), BASE, TREE, TABLE, INPUT)
+
+    def test_verify_mutations_shape_refused(self):
+        receipt = module.build(BASE, TREE, TABLE, INPUT, RESULT)
+        for rows in ('x', 5):
+            altered = dict(receipt)
+            altered['mutations'] = rows
+            self.assertRefused('prepush result ids differ', module.verify,
                                json.dumps(altered), BASE, TREE, TABLE, INPUT)
 
     def test_verify_receipt_shape_refused(self):
@@ -281,6 +347,46 @@ class PrepushEvidence(unittest.TestCase):
                 '--table', 'x', '--input', 'y'], capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stderr.splitlines()[-1], expected)
+
+    def test_cli_requires_subcommand_and_input_flags(self):
+        command = [sys.executable, '-I', '-B', str(MODULE_PATH)]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr.splitlines()[-1],
+                         'error: the following arguments are required: command')
+        flags = ('--base', '--tree', '--table', '--input')
+        values = {'--base': BASE, '--tree': TREE, '--table': 'x', '--input': 'y'}
+        for verb in ('build', 'verify'):
+            for missing in flags:
+                args = [part for flag, value in values.items() if flag != missing
+                        for part in (flag, value)]
+                result = subprocess.run(command + [verb] + args, capture_output=True,
+                                        text=True, timeout=20)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stderr.splitlines()[-1],
+                                 'prepush_evidence.py ' + verb + ': error: the following arguments '
+                                 'are required: ' + missing)
+
+    def test_cli_oversized_result_and_receipt_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = {}
+            for name, value in (('table', TABLE), ('input', INPUT)):
+                paths[name] = Path(folder) / name
+                paths[name].write_text(value)
+            command = [sys.executable, '-I', '-B', str(MODULE_PATH)]
+            oversized = Path(folder) / 'oversized'
+            oversized.write_bytes(b'x' * (module.LIMITS['result'] + 1))
+            build = subprocess.run(command + ['build', '--base', BASE, '--tree', TREE,
+                '--table', str(paths['table']), '--input', str(paths['input']),
+                '--result', str(oversized)], capture_output=True, text=True, timeout=20)
+            self.assertEqual((build.returncode, build.stdout, build.stderr),
+                             (2, '', 'prepush result too large\n'))
+            oversized.write_bytes(b'x' * (module.LIMITS['receipt'] + 1))
+            verify = subprocess.run(command + ['verify', '--base', BASE, '--tree', TREE,
+                '--table', str(paths['table']), '--input', str(paths['input']),
+                '--receipt', str(oversized)], capture_output=True, text=True, timeout=20)
+            self.assertEqual((verify.returncode, verify.stdout, verify.stderr),
+                             (2, '', 'prepush receipt too large\n'))
 
 
 if __name__ == '__main__':

@@ -1,4 +1,8 @@
-"""Build and verify mutation evidence bound to its source inputs."""
+"""Build and verify mutation evidence bound to its source inputs.
+
+Verification proves receipt consistency with its supplied sources. It does not
+prove that the mutation runner actually applied each mutation.
+"""
 # LIBRARY_ADMISSION: Load trusted helpers by path | importlib.util |
 #   importlib.util.spec_from_file_location, module_from_spec, spec.loader.exec_module |
 #   Python 3.12 importlib.util docs, checked 2026-12-01 | sup/engine/prepush_evidence.py
@@ -174,7 +178,9 @@ def verify(receipt_text, base, tree, table_text, input_text):
                     'id | result\n-- | ------\n' + ''.join(
                         str(key) + ' | ' + str(value) + '\n' for key, value in result.items()))
     for key in KEYS:
-        if receipt.get(key) != rebuilt[key]:
+        actual = receipt.get(key)
+        expected = rebuilt[key]
+        if type(actual) is not type(expected) or actual != expected:
             raise ValueError('prepush receipt stale: ' + key)
     return True
 

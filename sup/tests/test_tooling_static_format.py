@@ -57,6 +57,11 @@ class StaticFormatTests(unittest.TestCase):
             check=False,
         )
 
+    def check_with_guard_output(self, output, returncode=1):
+        completed = subprocess.CompletedProcess([], returncode, output, "")
+        with patch.object(static_format.subprocess, "run", return_value=completed):
+            return static_format.check(self.repo, "b", "h")
+
     def test_clean_tree_passes(self):
         tree = self.candidate("value = 2\n")
         self.assertEqual((0, ""), static_format.check(self.repo, self.base, tree))
@@ -96,6 +101,20 @@ class StaticFormatTests(unittest.TestCase):
         self.assertEqual(10, reason.count("file.py:"))
         self.assertTrue(reason.endswith("and 2 more"))
 
+    def test_small_findings_have_exact_reason_and_separator(self):
+        output = "a.py:1: x\nb.py:2: y\nc.py:3: z\n"
+        code, reason = self.check_with_guard_output(output)
+        expected = RULES + ". Fix: a.py:1: x | b.py:2: y | c.py:3: z"
+        self.assertEqual(1, code)
+        self.assertEqual(expected, reason)
+
+    def test_blank_finding_lines_are_ignored(self):
+        output = "a.py:1: x\n\nb.py:2: y\n"
+        code, reason = self.check_with_guard_output(output)
+        expected = RULES + ". Fix: a.py:1: x | b.py:2: y"
+        self.assertEqual(1, code)
+        self.assertEqual(expected, reason)
+
     def test_finding_text_is_neutralized(self):
         completed = subprocess.CompletedProcess([], 1, "x.py:1: @owner fixes #12\n", "")
         with patch.object(static_format.subprocess, "run", return_value=completed):
@@ -122,6 +141,14 @@ class StaticFormatTests(unittest.TestCase):
         args, kwargs = run.call_args
         self.assertEqual([sys.executable, "-B", "-E", "-s"], args[0][:4])
         self.assertEqual({"PATH": os.environ.get("PATH", os.defpath), "GIT_NO_REPLACE_OBJECTS": "1"}, kwargs["env"])
+        self.assertEqual(60, kwargs["timeout"])
+
+    def test_child_path_uses_defpath_when_path_is_missing(self):
+        completed = subprocess.CompletedProcess([], 0, "", "")
+        with patch.dict(os.environ, clear=True):
+            with patch.object(static_format.subprocess, "run", return_value=completed) as run:
+                static_format.check(self.repo, "b", "h")
+        self.assertEqual(os.defpath, run.call_args.kwargs["env"]["PATH"])
 
     def test_replace_refs_cannot_hide_a_violation(self):
         tree = self.candidate("value = 1; other = 2\n")

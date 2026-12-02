@@ -12,7 +12,7 @@ INVARIANTS The default profile reproduces the constants hard-coded before
 import os
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 DEFAULT = 'baloot-platform'
 REQUIRED = ('PILOT_PROFILE_NAME', 'PILOT_PRODUCT_REPO', 'PILOT_PRODUCT_DIR',
@@ -24,8 +24,16 @@ _REPO = re.compile(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
 _OWNER_CHANNEL = re.compile(r'[A-Za-z0-9_-]{1,64}')
 _BOT_TOKEN = re.compile(r'[0-9]+:[A-Za-z0-9_-]{20,}')
 OPTIONAL = ('PILOT_OWNER_CHANNEL', 'PILOT_REQUIRE_REQUIRED_LIBRARIES',
-            'PILOT_REQUIRE_NAMED_TESTS')
+            'PILOT_REQUIRE_NAMED_TESTS', 'PILOT_TASKS_DIR', 'PILOT_CODE_ROOT',
+            'PILOT_HOST_CENTRAL', 'PILOT_HOST_WORKER')
 _ALLOWED = set(REQUIRED + OPTIONAL)
+DEFAULTS = {
+    'PILOT_TASKS_DIR': '/home/khalid/work/codex-tasks',
+    'PILOT_CODE_ROOT': '/home/khalid/work/baloot-autopilot3',
+    'PILOT_HOST_CENTRAL': 'khalidWorks',
+    'PILOT_HOST_WORKER': 'sknana',
+}
+_HOST_NAME = re.compile(r'[A-Za-z][A-Za-z0-9-]{0,62}')
 
 
 class ProfileError(ValueError):
@@ -73,6 +81,23 @@ def parse(text, name):
     if ('PILOT_REQUIRE_NAMED_TESTS' in values
             and re.fullmatch(r'[01]', values['PILOT_REQUIRE_NAMED_TESTS']) is None):
         raise ProfileError(f'{name}: PILOT_REQUIRE_NAMED_TESTS must be 0 or 1')
+    path_keys = ('PILOT_TASKS_DIR', 'PILOT_CODE_ROOT')
+    for key in path_keys:
+        if key not in values:
+            continue
+        value = values[key]
+        path = PurePosixPath(value)
+        if (not path.is_absolute() or str(path) != value or value.startswith('//')
+                or value == '/' or '..' in path.parts):
+            raise ProfileError(f'{name}: {key} must be a canonical absolute path')
+    host_keys = ('PILOT_HOST_CENTRAL', 'PILOT_HOST_WORKER')
+    for key in host_keys:
+        if key in values and _HOST_NAME.fullmatch(values[key]) is None:
+            raise ProfileError(f'{name}: {key} must be a host name')
+    central = values.get('PILOT_HOST_CENTRAL', DEFAULTS['PILOT_HOST_CENTRAL'])
+    worker = values.get('PILOT_HOST_WORKER', DEFAULTS['PILOT_HOST_WORKER'])
+    if central == worker:
+        raise ProfileError(f'{name}: PILOT_HOST_CENTRAL and PILOT_HOST_WORKER must differ')
     values['PILOT_OWNER_CHANNEL'] = channel
     return values
 
@@ -85,6 +110,16 @@ def load(name=None):
     if path.is_symlink() or not path.is_file():
         raise ProfileError(f'profile not found: {path}')
     return parse(path.read_text(encoding='utf-8'), name)
+
+
+def get(key, name=None):
+    if key not in DEFAULTS:
+        raise ProfileError(f'unknown profile key: {key}')
+    values = load(name)
+    value = values.get(key, DEFAULTS[key])
+    if key in ('PILOT_TASKS_DIR', 'PILOT_CODE_ROOT'):
+        return Path(value)
+    return value
 
 
 def main(argv):

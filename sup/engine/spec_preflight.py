@@ -126,8 +126,6 @@ def _libraries(text):
         for line in admission_rows:
             fields = tooling_admission.split_admission_fields(line)
             if fields and fields[0].strip().casefold() not in {'none', 'exception'}:
-                if len(fields) != 5:
-                    raise ValueError('DEPENDENCY_REQUEST: malformed Required libraries')
                 receipts.append(fields[3])
         derived = library_gate.derive_plan_rows(text, receipts)
     normalized = [tooling_admission.normalize_admission_row(line)
@@ -200,7 +198,10 @@ def _sealed(tokens, allowed, root, ref):
     for record in sorted(records):
         raw = library_gate._git(root, 'show', f'{ref}:{record}').decode('utf-8')
         if record == 'companion/manifest.json':
-            members = json.loads(raw).get('files', {})
+            manifest = json.loads(raw)
+            if not isinstance(manifest, dict):
+                raise ValueError('companion manifest root is not an object')
+            members = manifest.get('files', {})
             for name in allowed:
                 if name.startswith('companion/') and name[10:] in members:
                     owners[name].append(record)

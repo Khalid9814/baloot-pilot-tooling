@@ -435,8 +435,9 @@ class SpecPreflightTests(SpecPreflightFixture):
         self.ref = self.commit('add malformed manifest')
         text = self.spec_for_paths(['companion/manifest.json', 'companion/file.txt'])
         self.write_spec(text)
-        with self.assertRaisesRegex(AttributeError, "'list' object has no attribute 'get'"):
-            spec_preflight.main([str(self.spec_path), str(self.root), self.ref])
+        self.assertEqual(['companion manifest root is not an object'],
+                         spec_preflight.check(self.spec_path, self.root, self.ref))
+        self.assertEqual(1, spec_preflight.main([str(self.spec_path), str(self.root), self.ref]))
 
     def test_budget_files_equal_allowed(self):
         text = self.valid_spec().replace('| `sup/tests/test_existing.py` | 3 | 0 |',

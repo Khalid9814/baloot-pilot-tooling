@@ -59,6 +59,17 @@ class ReceiptSourceTests(unittest.TestCase):
             GATE.derive_plan_rows(body, receipts)
         self.assertEqual(str(caught.exception), message)
 
+    def bind_plan_accepts(self, body, rows):
+        with tempfile.TemporaryDirectory() as directory:
+            issue_path = Path(directory) / 'issue.md'
+            plan_path = Path(directory) / 'plan.json'
+            issue_path.write_text(body, encoding='utf-8')
+            plan_path.write_text(json.dumps({'library_admission': rows}), encoding='utf-8')
+            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1',
+                                              'PILOT_REPAIR_PLAN': '1'}):
+                result = GATE.bind_plan(issue_path, plan_path)
+        self.assertEqual(result, 0)
+
     def test_writer_receipt_wins_over_planner(self):
         row = GATE.derive_plan_rows(issue(), [])[0]
         self.assertIn(RECEIPT, row)
@@ -146,20 +157,19 @@ class ReceiptSourceTests(unittest.TestCase):
                     'DEPENDENCY_REQUEST: malformed writer library admission',
                     helper_issue(writer), [])
 
-    def test_frozen_plan_gate_refuses_ordinary_writer_row_for_none_issue(self):
-        issue_body = helper_issue(WRITER)
-        with tempfile.TemporaryDirectory() as directory:
-            issue_path = Path(directory) / 'issue.md'
-            plan_path = Path(directory) / 'plan.json'
-            issue_path.write_text(issue_body, encoding='utf-8')
-            plan_path.write_text(json.dumps({
-                'library_admission': ['none | no generic logic is added']}), encoding='utf-8')
-            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
-                with self.assertRaises(ValueError) as caught:
-                    GATE.bind_plan(issue_path, plan_path)
-        self.assertEqual(
-            str(caught.exception),
-            'DEPENDENCY_REQUEST: library admission does not match Required libraries')
+    def test_bind_plan_accepts_malformed_writer_section_as_on_main(self):
+        self.bind_plan_accepts(issue(writer='not a row'), [
+            'parse configuration | json | json.loads | Planner docs, checked 2026-12-02 | '
+            + NEED[3]])
+
+    def test_bind_plan_accepts_four_field_writer_section_as_on_main(self):
+        writer = 'parse configuration | json | json.loads | ' + NEED[3]
+        self.bind_plan_accepts(issue(writer=writer), [
+            'parse configuration | json | json.loads | Planner docs, checked 2026-12-02 | '
+            + NEED[3]])
+
+    def test_bind_plan_accepts_none_plan_with_writer_rows_as_on_main(self):
+        self.bind_plan_accepts(helper_issue(WRITER), ['none | no generic logic is added'])
 
     def test_frozen_plan_gate_accepts_exact_none_row(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -237,23 +247,18 @@ class ReceiptSourceTests(unittest.TestCase):
             result = PILOT.normalize(plan(library_admission=[planner_row]), ['sup/engine/tooling_pilot.py'])
         self.assertEqual(result['library_admission'], [planner_row])
 
-    def test_bind_plan_still_accepts_planner_receipts(self):
-        with tempfile.TemporaryDirectory() as directory:
-            issue_path = Path(directory) / 'issue.md'
-            plan_path = Path(directory) / 'plan.json'
-            issue_path.write_text(issue(), encoding='utf-8')
-            plan_path.write_text(json.dumps({'library_admission': [
-                'parse configuration | json | json.loads | Other source, checked 2026-12-01 | '
-                + NEED[3]]}), encoding='utf-8')
-            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
-                self.assertEqual(GATE.bind_plan(issue_path, plan_path), 0)
-            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1',
-                                              'PILOT_REPAIR_PLAN': '1'}):
-                with self.assertRaises(ValueError) as caught:
-                    GATE.bind_plan(issue_path, plan_path)
-            self.assertEqual(
-                str(caught.exception),
-                'DEPENDENCY_REQUEST: library admission does not match Required libraries')
+    def test_repair_rows_and_receipts_stay_verbatim_while_fresh_plan_uses_writer(self):
+        planner_row = ('parse configuration | json | json.loads | Planner source, checked 2026-12-01 | '
+                       + NEED[3])
+        value = plan(library_admission=[planner_row],
+                     library_admission_receipts=['Planner source, checked 2026-12-01'])
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1',
+                                          'PILOT_REPAIR_PLAN': '1'}):
+            repaired = PILOT.normalize(value, ['sup/engine/tooling_pilot.py'], issue())
+        self.assertEqual(repaired['library_admission'], [planner_row])
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}, clear=True):
+            fresh = PILOT.normalize(value, ['sup/engine/tooling_pilot.py'], issue())
+        self.assertEqual(fresh['library_admission'], [WRITER])
 
     def test_cli_plan_takes_writer_receipts(self):
         with tempfile.TemporaryDirectory() as directory:

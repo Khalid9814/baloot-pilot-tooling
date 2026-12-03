@@ -62,8 +62,7 @@ When a fresh planner response supplies `library_admission_receipts`, the gate
 derives admission rows from the issue's writer section when present; planner
 rows cannot replace those writer receipts on that path. Without the receipt
 field, legacy row-based plans remain accepted. A confirmed repair plan may
-carry admission rows directly, and the frozen-plan gate checks their receipt
-against the writer section only on that repair path. For repo providers, use
+carry admission rows directly. For repo providers, use
 `basename#symbol, checked YYYY-MM-DD`. Receipts are limited to 80 characters.
 
 For a change that only wires existing helpers, use these two paragraphs
@@ -79,7 +78,7 @@ only form for a no-generic-logic task. It must appear alone; ordinary writer
 rows use the five-field format below. Fresh planner responses provide receipts
 for writer-derived rows. Legacy planner responses with admission rows remain
 accepted when no receipt field is supplied; repair plans may also carry rows
-directly, subject to the repair-path frozen-plan check.
+directly.
 For other work with no qualifying provider or helper wiring, ask the
 supervisor how to file the task under the current gate. Keep the issue
 description truthful.

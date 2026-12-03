@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -288,9 +289,20 @@ class PlanfixTests(unittest.TestCase):
             plan_path = Path(directory) / 'plan.json'
             issue_path.write_text(issue_body, encoding='utf-8')
             plan_path.write_text(json.dumps({'library_admission': [plan_row]}), encoding='utf-8')
-            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}, clear=True):
-                result = GATE.bind_plan(issue_path, plan_path)
-        self.assertEqual(result, 0)
+            for env in ({'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'},
+                        {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1', 'PILOT_REPAIR_PLAN': '1'}):
+                with mock.patch.dict(os.environ, env, clear=True):
+                    result = GATE.bind_plan(issue_path, plan_path)
+                self.assertEqual(result, 0)
+
+    def test_plan_refusal_rewrites_dependency_request_message_exactly(self):
+        source = (ROOT / 'sup/engine/tooling-pilot.sh').read_text(encoding='utf-8')
+        self.assertIn("sed 's/^DEPENDENCY_REQUEST:/plan library gate: /'", source)
+        result = subprocess.run(
+            ['sed', 's/^DEPENDENCY_REQUEST:/plan library gate: /'],
+            input='DEPENDENCY_REQUEST: malformed library admission\n',
+            capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, 'plan library gate:  malformed library admission\n')
 
     def test_rows_only_plan_keeps_existing_path_unchanged(self):
         rows = [admission_row(0, 'shlex')]

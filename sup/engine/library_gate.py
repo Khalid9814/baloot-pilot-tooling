@@ -182,19 +182,15 @@ def validate_issue(path):
 def bind_plan(issue_path, plan_path):
     if os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') != '1':
         return 0
-    issue_body = Path(issue_path).read_text(encoding='utf-8')
-    section = _required_section(issue_body)
-    writer = writer_receipts(issue_body)
+    section = _required_section(Path(issue_path).read_text(encoding='utf-8'))
     plan = json.loads(Path(plan_path).read_text(encoding='utf-8'))
     rows = plan.get('library_admission') if isinstance(plan, dict) else None
     if section['none']:
-        if (rows != ['none | no generic logic is added']
-                or (writer is not None and writer)):
+        if rows != ['none | no generic logic is added']:
             raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
         return 0
     if not isinstance(rows, list):
         raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
-    repair = os.environ.get('PILOT_REPAIR_PLAN') == '1'
     used = set()
     for raw in rows:
         clean = _admission().normalize_admission_row(raw)
@@ -220,9 +216,6 @@ def bind_plan(issue_path, plan_path):
                 matched = row
                 break
         if not matched or not fields[3]:
-            raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
-        key = (fields[0], provider, fields[2], fields[4])
-        if writer is not None and repair and writer.get(key) != fields[3]:
             raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
         used.add(tuple(matched))
     if len(used) != len(section['rows']) or len(rows) != len(used):

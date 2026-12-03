@@ -45,6 +45,9 @@ class ClaimLeaseAdoption(unittest.TestCase):
         raw = (json.dumps(request, sort_keys=True) + "\n").encode()
         proof = self.state / "adoption.json"
         proof.write_bytes(raw)
+        sys.path.insert(0, str(SUP))
+        import decision_inventory
+        decision_inventory.publish_current(self.state)
         result = subprocess.run(
             [
                 sys.executable,
@@ -61,8 +64,6 @@ class ClaimLeaseAdoption(unittest.TestCase):
             timeout=20,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        sys.path.insert(0, str(SUP))
-        import decision_inventory
         from pr_lifecycle import save
         save(self.state / "decision-inventory.json", decision_inventory.snapshot_locked(self.state))
 
@@ -381,11 +382,28 @@ class ClaimLeaseAdoption(unittest.TestCase):
             "sup/repair_lifecycle/maintenance.py",
         }
         self.assertEqual(runtime_consumers(ROOT), expected)
+        self.assertEqual(legacy_consumers(ROOT), set())
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "sup").mkdir()
             (root / "sup/new_writer.py").write_text("subprocess.run(['bash', 'claim.sh', 'credit-rounds'])\n")
             self.assertNotEqual(runtime_consumers(root), expected)
+
+
+def legacy_consumers(root):
+    names = runtime_consumers(root)
+    legacy = set()
+    for name in names:
+        if name == "sup/claim.sh":
+            continue
+        source = (Path(root) / name).read_text()
+        active = "\n".join(line for line in source.splitlines()
+                              if not line.strip().startswith("#"))
+        if "claim-repair-v1" in active and "claim-repair-leased-v1" not in active:
+            legacy.add(name)
+        if "lease-publish.py" in active and "--lease-token" not in active:
+            legacy.add(name)
+    return legacy
 
 
 def runtime_consumers(root):
@@ -407,7 +425,7 @@ def runtime_consumers(root):
     else:
         names = [path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()]
     found = set()
-    operations = ("claim-repair-v1", "adopt-accounting", "credit-rounds")
+    operations = ("claim-repair-v1", "claim-repair-leased-v1", "adopt-accounting", "credit-rounds")
     for name in names:
         if not name or any(value in name for value in exclusions):
             continue

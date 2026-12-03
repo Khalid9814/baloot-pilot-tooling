@@ -464,8 +464,14 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "dispatch_operations",
     "original_sha256": "a148a3a2ad2de297f276a53f184c09d3b733683267ea1dacedba3666a23e5abc",
-    "adapted_sha256": "343b3216cc8c3d3adb6a37c7416afce3d7261849bbee860bc6fea773bb3dcb5a",
-    "reason": "Issue #496: queue all eligible operations in their dedicated FIFO executor."
+    "adapted_sha256": "4be7aa0647358906036a3fe2bc400a922ba64f7bfb3a7b82147f0660f4363388",
+    "reason": "B15-23: failed operation recovery audits name the persisted section, key, and validated phase.",
+    "history": [
+      {
+        "adapted_sha256": "343b3216cc8c3d3adb6a37c7416afce3d7261849bbee860bc6fea773bb3dcb5a",
+        "reason": "Issue #496: queue all eligible operations in their dedicated FIFO executor."
+      }
+    ]
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -542,8 +548,14 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "poll_once",
     "original_sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
-    "adapted_sha256": "47df292d8ae13503ee26f3c3e902f44de7c5a9e2bf9fc7f463b2ff5c4834745f",
-    "reason": "Issue #496: keep clarification inline for wait=False and join only this poll\u2019s submissions."
+    "adapted_sha256": "e40b95b9da3933ae61629da95714aa708142400bc1def8ac50d266504a0036f6",
+    "reason": "B15-23: failed operation recovery audits name the persisted section, key, and validated phase.",
+    "history": [
+      {
+        "adapted_sha256": "47df292d8ae13503ee26f3c3e902f44de7c5a9e2bf9fc7f463b2ff5c4834745f",
+        "reason": "Issue #496: keep clarification inline for wait=False and join only this poll\u2019s submissions."
+      }
+    ]
   },
   {
     "entry": "sup/owner_telegram.py",

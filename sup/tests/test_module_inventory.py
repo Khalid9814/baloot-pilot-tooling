@@ -1,5 +1,6 @@
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -8,17 +9,19 @@ ROOT = Path(__file__).resolve().parents[2]
 SUP = ROOT / "sup"
 sys.path.insert(0, str(SUP))
 
+from code_generation import RUNTIME_DIRS, RUNTIME_FILES, pilot_runtime_member
 from engine.module_roles import RoleError, classify, frozen_paths, load_roles
 
 
-def _repository_paths():
+def _repository_paths(root=ROOT):
     paths = []
-    for path in ROOT.rglob("*"):
-        relative = path.relative_to(ROOT)
+    for path in root.rglob("*"):
+        relative = path.relative_to(root)
         if ".git" in relative.parts:
             continue
-        if path.is_file() or path.is_symlink():
-            paths.append(relative.as_posix())
+        member = relative.as_posix()
+        if (path.is_file() or path.is_symlink()) and not pilot_runtime_member(member):
+            paths.append(member)
     return sorted(paths)
 
 
@@ -40,6 +43,29 @@ class ModuleInventoryTests(unittest.TestCase):
                     classify(path, self.rules, self.frozen),
                     ("engine", "project", "vendor", "frozen"),
                 )
+
+    def test_repository_paths_use_git_free_tree(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "sup").mkdir()
+            (root / "sup/source.py").write_text("source\n", encoding="utf-8")
+            self.assertEqual(_repository_paths(root), ["sup/source.py"])
+
+    def test_repository_paths_exclude_runtime_members(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "sup").mkdir()
+            (root / "sup/source.py").write_text("source\n", encoding="utf-8")
+            runtime_files = (*RUNTIME_FILES, "sup/worker.rlock", "sup/worker.mutex", "sup/worker.tmp")
+            for member in runtime_files:
+                path = root / member
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            for directory in RUNTIME_DIRS:
+                path = root / directory / "nested/state.json"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            self.assertEqual(_repository_paths(root), ["sup/source.py"])
 
     def test_inventory_and_debt_paths_are_frozen(self):
         inventory = self.frozen

@@ -19,6 +19,7 @@
     {"path": "docs/engine/","role": "engine"},
     {"path": "hooks/","role": "project"},
     {"path": "profiles/","role": "project"},
+    {"path": "projects/","role": "project"},
     {"path": "rules/","role": "project"},
     {"path": "rules/standing-lessons.index.json","role": "frozen"},
     {"path": "rules/standing-lessons.md","role": "frozen"},

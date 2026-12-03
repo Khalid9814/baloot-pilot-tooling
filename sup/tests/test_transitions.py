@@ -1,0 +1,224 @@
+"""Tests for the static lifecycle transition ledger checker."""
+
+import contextlib
+import io
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from sup.engine.transitions import check_transitions, main
+
+
+class Transitions(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "docs/engine").mkdir(parents=True)
+        (self.root / "sup/tests").mkdir(parents=True)
+        self.write_ledger("A")
+        self.write_test()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def write_test(self, source=None):
+        path = self.root / "sup/tests/test_sample.py"
+        path.write_text(source or "import unittest\nclass Case(unittest.TestCase):\n def test_ok(self): pass\n")
+
+    def write_ledger(self, required="A", test="UNCOVERED", rows=None, header=None):
+        header = header or (
+            "| id | transition | implemented at | guard / decision | state read / written | "
+            "lock / boundary | regression tests | coverage note |"
+        )
+        entries = rows or [f"| A | t | x | g | s | l | {test} | note |"]
+        body = "\n".join(entries)
+        source = f"## Required transition ids\n\n{required}\n\n{header}\n|---|---|---|---|---|---|---|---|\n{body}\n"
+        (self.root / "docs/engine/transitions.md").write_text(source)
+
+    def check(self, **kwargs):
+        return check_transitions(self.root, **kwargs)
+
+    def test_ledger_required_ids_are_generic(self):
+        self.write_ledger("arbitrary")
+        self.write_ledger("arbitrary", rows=["| arbitrary | t | x | g | s | l | UNCOVERED | n |"])
+        self.assertEqual([], self.check())
+
+    def test_caller_required_ids_override_ledger(self):
+        self.assertEqual([], self.check(required_ids={"A"}))
+
+    def test_existing_test_id_passes(self):
+        value = "`sup.tests.test_sample.Case.test_ok`"
+        self.write_ledger("A", value)
+        self.assertEqual([], self.check())
+
+    def test_missing_test_id_refuses_exactly(self):
+        value = "sup.tests.test_sample.Case.test_missing"
+        self.write_ledger("A", value)
+        self.assertEqual([f"transition A references missing test id: {value}"], self.check())
+
+    def test_empty_regression_cell_refuses_exactly(self):
+        self.write_ledger("A", "")
+        self.assertEqual(["transition A has no regression test or UNCOVERED"], self.check())
+
+    def test_invalid_regression_cell_refuses_exactly(self):
+        for cell in ["prose", "UNCOVERED; prose", "id1;id2", "id1, id2", "Nest.helper"]:
+            with self.subTest(cell=cell):
+                self.write_ledger("A", cell)
+                self.assertEqual([f"transition A has invalid regression test cell: {cell}"], self.check())
+
+    def test_every_ledger_required_id_is_mandatory(self):
+        self.write_ledger("A, B")
+        self.assertEqual(["required transition missing: B"], self.check())
+
+    def test_required_ids_section_refuses_exactly(self):
+        path = self.root / "docs/engine/transitions.md"
+        original = path.read_text()
+        path.write_text(original.replace("## Required transition ids", "## Other"))
+        self.assertEqual(["required transition ids section missing or duplicated"], self.check())
+        path.write_text(original + "\n## Required transition ids\n\nA\n")
+        self.assertEqual(["required transition ids section missing or duplicated"], self.check())
+
+    def test_duplicate_required_id_refuses_exactly(self):
+        for text in ["", "A, A", "A,"]:
+            self.write_ledger(text)
+            self.assertEqual(["required transition id missing or duplicated"], self.check())
+
+    def test_duplicate_transition_id_refuses_exactly(self):
+        row = "| A | t | x | g | s | l | UNCOVERED | n |"
+        self.write_ledger("A", rows=[row, row])
+        self.assertEqual(["transition row id missing or duplicated"], self.check())
+
+    def test_table_headers_are_exact(self):
+        self.write_ledger(header="| id | wrong |")
+        self.assertEqual(["transition table missing or malformed"], self.check())
+
+    def test_malformed_row_width_refuses_exactly(self):
+        self.write_ledger(rows=["| A | t | x | g | s | l | UNCOVERED | n | extra |"])
+        self.assertEqual(["transition table missing or malformed"], self.check())
+        self.write_ledger(rows=["| A | t | x | g | s | l | UNCOVERED |"])
+        self.assertEqual(["transition table missing or malformed"], self.check())
+        row = "| A | t | x | g | s | l | UNCOVERED | n\x0c |"
+        self.write_ledger(rows=[row])
+        self.assertEqual([], self.check())
+
+    def test_duplicate_transition_table_refuses_exactly(self):
+        path = self.root / "docs/engine/transitions.md"
+        path.write_text(path.read_text() + "\n| a | b |\n|---|---|\n| x | y |\n")
+        self.assertEqual(["transition table missing or malformed"], self.check())
+
+    def test_only_direct_testcase_methods_are_discoverable(self):
+        sources = [
+            "import unittest\nclass Case(unittest.TestCase):\n class Nest:\n  def test_ok(self): pass\n",
+            "import unittest\nclass Case(unittest.TestCase):\n def helper(self): pass\n",
+            "import unittest\nclass Parent(unittest.TestCase):\n def test_ok(self): pass\nclass Case(Parent): pass\n",
+        ]
+        expected = ["transition A references missing test id: sup.tests.test_sample.Case.test_ok"]
+        for source in sources:
+            self.write_test(source)
+            self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
+            self.assertEqual(expected, self.check())
+
+    def test_project_fixture_base_is_refused(self):
+        self.write_test("class Fixture: pass\nclass Case(Fixture):\n def test_ok(self): pass\n")
+        self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
+        message = "transition A references missing test id: sup.tests.test_sample.Case.test_ok"
+        self.assertEqual([message], self.check())
+
+    def test_async_test_methods_exist(self):
+        self.write_test("import unittest\nclass Case(unittest.TestCase):\n async def test_ok(self): pass\n")
+        self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
+        self.assertEqual([], self.check())
+
+    def test_ledger_read_failures_refuse_exactly(self):
+        self.assertEqual(["cannot read transition ledger: docs/missing.md"], self.check(table_path="docs/missing.md"))
+        path = self.root / "docs/engine/transitions.md"
+        original = path.read_bytes()
+        path.write_bytes(original + b" " * (262144 - len(original)))
+        self.assertEqual([], self.check())
+        path.write_bytes(original + b" " * (262145 - len(original)))
+        self.assertEqual(["cannot read transition ledger: docs/engine/transitions.md"], self.check())
+        path.write_bytes(b"\xff")
+        self.assertEqual(["cannot read transition ledger: docs/engine/transitions.md"], self.check())
+        path.write_bytes(b"\xff\xfe" + original)
+        self.assertEqual(["cannot read transition ledger: docs/engine/transitions.md"], self.check())
+        path.unlink()
+        path.symlink_to("gone")
+        self.assertEqual(["cannot read transition ledger: docs/engine/transitions.md"], self.check())
+        path.unlink()
+        path.mkdir()
+        self.assertEqual(["cannot read transition ledger: docs/engine/transitions.md"], self.check())
+        path.rmdir()
+        os.mkfifo(path)
+        result = []
+        worker = threading.Thread(target=lambda: result.extend(self.check()), daemon=True)
+        worker.start()
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(["cannot read transition ledger: docs/engine/transitions.md"], result)
+
+    def test_test_source_read_failures_refuse_exactly(self):
+        self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
+        self.assertEqual([], self.check())
+        path = self.root / "sup/tests/test_sample.py"
+        original = path.read_bytes()
+        path.write_bytes(original + b" " * (524288 - len(original)))
+        self.assertEqual([], self.check())
+        path.write_bytes(original + b" " * (524289 - len(original)))
+        self.assertEqual(["cannot read transition tests: sup/tests/test_sample.py"], self.check())
+        path.write_bytes(b"x = '\xff'\n")
+        self.assertEqual(["cannot read transition tests: sup/tests/test_sample.py"], self.check())
+        path.write_bytes(b"\xff\xfe" + original)
+        self.assertEqual(["cannot read transition tests: sup/tests/test_sample.py"], self.check())
+        path.write_bytes(b"class Case(:\n")
+        self.assertEqual(["cannot read transition tests: sup/tests/test_sample.py"], self.check())
+        path.unlink()
+        path.symlink_to("absent.py")
+        self.assertEqual(["cannot read transition tests: sup/tests/test_sample.py"], self.check())
+        path.unlink()
+        path.mkdir()
+        self.assertEqual(["cannot read transition tests: sup/tests/test_sample.py"], self.check())
+        path.rmdir()
+        os.mkfifo(path)
+        result = []
+        worker = threading.Thread(target=lambda: result.extend(self.check()), daemon=True)
+        worker.start()
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(["cannot read transition tests: sup/tests/test_sample.py"], result)
+
+    def test_test_source_decode_and_depth_contract(self):
+        base = "import unittest\nclass Case(unittest.TestCase):\n def test_ok(self):\n  "
+        for expression in ["a." * 2000 + "b", "+".join(["1"] * 2000)]:
+            self.write_test(base + expression + "\n")
+            result = self.check()
+            self.assertTrue(result == [] or result == ["cannot read transition tests: sup/tests/test_sample.py"])
+        for expression in ["a." * 100000 + "b", "+".join(["1"] * 100000)]:
+            self.write_test(base + expression + "\n")
+            result = self.check()
+            self.assertTrue(result == [] or result == [
+                "cannot read transition tests: sup/tests/test_sample.py"
+            ])
+
+    def test_cli_success_contract(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = main([str(self.root)])
+        self.assertEqual(0, result)
+        self.assertEqual("transition coverage: pass\n", output.getvalue())
+
+    def test_cli_failure_contract(self):
+        self.write_ledger("A, B")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = main([str(self.root)])
+        self.assertEqual(1, result)
+        self.assertEqual("required transition missing: B\n", output.getvalue())
+
+    def test_real_ledger_tracks_current_test_tree(self):
+        self.assertEqual([], check_transitions(Path(__file__).resolve().parents[2]))
+
+
+if __name__ == "__main__":
+    unittest.main()

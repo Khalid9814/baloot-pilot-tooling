@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Check issue specs before they are added to the pilot queue."""
+import hashlib
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from contextlib import contextmanager
@@ -32,33 +34,6 @@ tooling_admission = _load('spec_preflight_tooling_admission', _HERE / 'tooling_a
 tooling_testgate = _load('spec_preflight_tooling_testgate', _HERE / 'tooling_testgate.py')
 with _module_path(_HERE.parent / 'checks'):
     size_guard = _load('spec_preflight_size_guard', _HERE.parent / 'checks' / 'size_guard.py')
-
-# Digest-only pins have no quoted entry path for the record scan below.
-_ENTRY_CERTIFICATES = {
-    'baloot-autoreview-cloud.sh': ('sup/cloud_review/extraction.json',),
-    'baloot.sh': ('sup/baloot/extraction.json', 'sup/baloot/closure.json',
-                  'sup/baloot/current-wiring.json'),
-    'sup/cmdlink-worker.sh': ('sup/cmdlink/extraction.json',),
-    'prep.sh': ('sup/prep/extraction.json', 'sup/prep/closure.json',
-                'sup/prep/behavior-revisions.json',
-                'sup/prep/history/s1-extraction.json'),
-    'sup/agreement_producer.py': ('sup/agreement_producer_parts/extraction.json',),
-    'sup/health_invariants.py': ('sup/health_parts/extraction.json',),
-    'sup/isolate.py': ('sup/isolate_parts/extraction.json',),
-    'sup/landing.py': ('sup/landing_parts/extraction.json',),
-    'sup/owner_telegram.py': ('sup/owner_telegram_parts/extraction.json',),
-    'sup/plan_evidence.py': ('sup/plan_evidence_parts/extraction.json',),
-    'sup/plan-next.py': ('sup/plan_next_parts/extraction.json',),
-    'sup/state_generation.py': ('sup/state_generation_parts/extraction.json',
-                                'sup/state_generation_parts/custody-extraction.json'),
-    'watchdog.py': ('sup/watchdog_parts/extraction.json',),
-}
-
-_MANIFEST_BOOTSTRAPS = {
-    'sup/prep/closure.json': 'prep.sh',
-    'sup/baloot/closure.json': 'baloot.sh',
-}
-
 
 def _tokens(text):
     return tooling_testgate._markdown_with_raw_cell_counts().parse(text)
@@ -210,12 +185,24 @@ def _sealed(tokens, allowed, root, ref):
             if json.dumps(name) in raw:
                 owners[name].append(record)
     for name in allowed:
-        for record in _ENTRY_CERTIFICATES.get(name, ()):
-            if record in files and record not in owners[name]:
+        if name not in files:
+            continue
+        digest = hashlib.sha256(
+            library_gate._git(root, 'show', f'{ref}:{name}')).hexdigest()
+        git_env = dict(os.environ)
+        git_env['GIT_NO_REPLACE_OBJECTS'] = '1'
+        try:
+            result = subprocess.run(
+                library_gate.GIT_PREFIX + ['grep', '-F', '-l', '-z', '-e', digest, ref, '--'],
+                cwd=root, env=git_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                check=False, timeout=30)
+        except subprocess.TimeoutExpired as error:
+            raise ValueError('could not search repository digest pins') from error
+        if result.returncode not in (0, 1):
+            raise ValueError('could not search repository digest pins')
+        for record in result.stdout.decode('utf-8').split('\0'):
+            if record and record != name and record not in owners[name]:
                 owners[name].append(record)
-        bootstrap = _MANIFEST_BOOTSTRAPS.get(name)
-        if bootstrap in files and bootstrap not in owners[name]:
-            owners[name].append(bootstrap)
     for name in allowed:
         if name in frozen or 'sup/checks/other-text-debt.json' in owners[name]:
             raise ValueError('frozen file in allowed files: ' + name)

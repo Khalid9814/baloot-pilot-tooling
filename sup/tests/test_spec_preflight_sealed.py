@@ -1,4 +1,5 @@
 """Seal ownership and declaration tests for spec preflight."""
+import hashlib
 import unittest
 
 from sup.engine import spec_preflight
@@ -12,17 +13,11 @@ class SpecPreflightSealTests(SpecPreflightFixture):
         manifest.write_text('{}\n', encoding='utf-8')
         entry = self.root / bootstrap
         entry.parent.mkdir(parents=True, exist_ok=True)
-        entry.write_text("manifest = '" + name + "'\n", encoding='utf-8')
+        digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        entry.write_text("manifest_sha256 = '" + digest + "'\n", encoding='utf-8')
         self.ref = self.commit('add digest-pinned closure manifest')
-        text = self.valid_spec().replace(
-            '| `sup/tests/test_existing.py` | 3 | 0 |',
-            '| `' + name + '` | 1 | 0 |')
-        text = text.replace('- `sup/tests/test_existing.py`', '- `' + name + '`')
-        self.assertEqual(['sealed file not declared: ' + name], self.check_text(text))
-        declared = text.replace(
-            '## Allowed files',
-            '## Sealed files\n\n- `' + name + '`\n\n## Allowed files')
-        self.assertEqual([], self.check_text(declared))
+        text = self.with_budget(self.valid_spec(), name, 1, 0)
+        self.assert_sealed_declaration(name, text)
 
     def test_prep_closure_manifest_requires_seal_declaration(self):
         self.assert_closure_manifest_seal('sup/prep/closure.json', 'prep.sh')
@@ -82,16 +77,14 @@ class SpecPreflightSealTests(SpecPreflightFixture):
                 paths = [entry]
                 text = self.spec_for_paths(paths)
                 self.add_entry_seal(entry, record)
-                self.assertEqual(['sealed file not declared: ' + entry],
-                                 self.check_text(text))
-                declared = text.replace('## Allowed files',
-                                        '## Sealed files\n\n- `' + entry + '`\n\n'
-                                        '## Allowed files')
-                self.assertEqual([], self.check_text(declared))
+                self.assert_sealed_declaration(entry, text)
 
-    def test_entry_certificate_table_has_all_rows(self):
-        self.assertEqual(13, len(spec_preflight._ENTRY_CERTIFICATES))
-        self.assertEqual(19, sum(map(len, spec_preflight._ENTRY_CERTIFICATES.values())))
+    def test_cmdlink_payload_digest_requires_seal_declaration(self):
+        name = 'sup/cmdlink/sync-payload.sh'
+        text = self.spec_for_paths([name])
+        self.add_entry_seal(name, 'sup/cmdlink/extraction.json', 'payload_sha256',
+                            include='cmdlink/sync-payload.sh')
+        self.assert_sealed_declaration(name, text)
 
     def test_sealed_section_prose_does_not_declare_paths(self):
         text = '## Sealed files\n\nDo not touch `sup/x.json`.\n'

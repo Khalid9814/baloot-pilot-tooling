@@ -8,6 +8,10 @@ Specs that change either closure manifest must also list that manifest under
 `Sealed files`; its bootstrap entry is the pin owner.
 
 Before changing a file, check whether it is listed in any of these records.
+Spec preflight treats a tracked file as sealed when a tracked repository file
+contains either its quoted path in a recognized record or its exact SHA-256
+digest. Digest ownership is derived from the selected tree, so digest-only
+closure, payload and entry pins do not depend on a maintained path table.
 
 | Record | What it pins | How a change is recorded |
 | --- | --- | --- |

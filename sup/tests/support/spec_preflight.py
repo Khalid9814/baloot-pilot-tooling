@@ -1,5 +1,6 @@
 """Shared fixtures for spec preflight tests."""
 import json
+import hashlib
 from pathlib import Path
 import subprocess
 import tempfile
@@ -80,14 +81,24 @@ class SpecPreflightFixture(unittest.TestCase):
                         encoding='utf-8')
         self.ref = self.commit('add seal')
 
-    def add_entry_seal(self, entry, record):
-        path = self.root / record
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('{"entry_sha256": "' + 'a' * 64 + '"}', encoding='utf-8')
+    def add_entry_seal(self, entry, record, field='entry_sha256', include=None):
         entry_path = self.root / entry
         entry_path.parent.mkdir(parents=True, exist_ok=True)
         entry_path.write_text('x\n', encoding='utf-8')
+        digest = hashlib.sha256(entry_path.read_bytes()).hexdigest()
+        path = self.root / record
+        path.parent.mkdir(parents=True, exist_ok=True)
+        row = {field: digest}
+        if include:
+            row['include'] = include
+        path.write_text(json.dumps(row), encoding='utf-8')
         self.ref = self.commit('add entry seal')
+
+    def assert_sealed_declaration(self, name, text):
+        self.assertEqual(['sealed file not declared: ' + name], self.check_text(text))
+        declared = text.replace('## Allowed files',
+                                '## Sealed files\n\n- `' + name + '`\n\n## Allowed files')
+        self.assertEqual([], self.check_text(declared))
 
     def add_vendor_seal(self, entry):
         member = entry.removeprefix('companion/')

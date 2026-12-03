@@ -446,12 +446,7 @@ class SpecPreflightTests(SpecPreflightFixture):
                          self.check_text(text))
 
     def test_sealed_requires_declaration(self):
-        (self.root / 'sup/checks').mkdir(parents=True)
-        (self.root / 'sup/checks/sample-extraction.json').write_text(
-            '{"files": ["sup/tests/test_existing.py"]}', encoding='utf-8')
-        self.git('add', '.')
-        self.git('commit', '-qm', 'seal fixture')
-        self.ref = self.git('rev-parse', 'HEAD').strip()
+        self.add_seal('sup/tests/test_existing.py')
         self.assertEqual(['sealed file not declared: sup/tests/test_existing.py'], self.run_check())
 
     def test_frozen_files_refused(self):

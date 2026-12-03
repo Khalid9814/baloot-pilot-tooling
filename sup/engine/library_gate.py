@@ -239,10 +239,78 @@ def _plan_provider(provider):
     return provider[:-9] if provider.endswith(' (stdlib)') else provider
 
 
+def _clean_receipt(receipt):
+    admission = _admission()
+    if (not isinstance(receipt, str) or '\n' in receipt or '\r' in receipt
+            or '`' in receipt or admission._has_control_characters(receipt)):
+        raise ValueError('DEPENDENCY_REQUEST: malformed library admission receipt')
+    clean = admission.normalize_admission_row(receipt)
+    if (not clean or len(clean) > 80 or '`' in clean
+            or len(admission.split_admission_fields(clean)) != 1
+            or not re.fullmatch(r'.+, checked [0-9]{4}-[0-9]{2}-[0-9]{2}', clean)):
+        raise ValueError('DEPENDENCY_REQUEST: malformed library admission receipt')
+    return clean
+
+
+def writer_receipts(issue_body):
+    admission = _admission()
+    tokens = admission.MarkdownIt('commonmark').parse(issue_body)
+    headings = admission._admission_headings(tokens)
+    if not headings:
+        return None
+    malformed = 'DEPENDENCY_REQUEST: malformed writer library admission'
+    if len(headings) != 1:
+        raise ValueError(malformed)
+    start = headings[0] + 3
+    while start < len(tokens) and tokens[start].type == 'blank_line':
+        start += 1
+    if start >= len(tokens):
+        raise ValueError(malformed)
+    token = tokens[start]
+    if token.type == 'fence' and token.info.strip() == 'text':
+        lines = token.content.rstrip('\n').split('\n')
+    elif token.type == 'paragraph_open' and start + 1 < len(tokens):
+        lines = tokens[start + 1].content.splitlines()
+    else:
+        raise ValueError(malformed)
+    result = {}
+    none_row = False
+    seen_row = False
+    for line in lines:
+        if not line.strip():
+            continue
+        if '`' in line:
+            raise ValueError('DEPENDENCY_REQUEST: malformed library admission receipt')
+        fields = admission.split_admission_fields(
+            admission.normalize_admission_row(line))
+        if fields == ['none', 'no generic logic is added']:
+            if seen_row:
+                raise ValueError(malformed)
+            none_row = True
+            seen_row = True
+            continue
+        if fields and fields[0] == 'none':
+            raise ValueError(malformed)
+        if none_row:
+            raise ValueError(malformed)
+        seen_row = True
+        if len(fields) != 5 or not all(fields):
+            raise ValueError(malformed)
+        if fields[0] in ('exception', 'none'):
+            continue
+        key = (fields[0], fields[1], fields[2], fields[4])
+        if key in result:
+            raise ValueError(malformed)
+        result[key] = fields[3]
+    return result
+
+
 def derive_plan_rows(issue_body, receipts):
     section = _required_section(issue_body)
     ordinary = [row for row in section['rows'] if row[1] != 'exception']
-    if not isinstance(receipts, list) or len(receipts) != len(ordinary):
+    preflight = os.environ.get('PILOT_SPEC_PREFLIGHT') == '1'
+    writer = None if preflight else writer_receipts(issue_body)
+    if writer is None and (not isinstance(receipts, list) or len(receipts) != len(ordinary)):
         raise ValueError('DEPENDENCY_REQUEST: library admission receipt count mismatch')
     if section['none']:
         return ['none | no generic logic is added']
@@ -253,18 +321,26 @@ def derive_plan_rows(issue_body, receipts):
         if need[1] == 'exception':
             rows.append(' | '.join(_exception_plan_fields(need)))
             continue
-        receipt = receipts[receipt_index]
-        receipt_index += 1
-        if (not isinstance(receipt, str) or '\n' in receipt or '\r' in receipt
-                or '`' in receipt or admission._has_control_characters(receipt)):
-            raise ValueError('DEPENDENCY_REQUEST: malformed library admission receipt')
-        clean = admission.normalize_admission_row(receipt)
-        if (not clean or len(clean) > 80 or '`' in clean
-                or len(admission.split_admission_fields(clean)) != 1
-                or not re.fullmatch(r'.+, checked [0-9]{4}-[0-9]{2}-[0-9]{2}', clean)):
-            raise ValueError('DEPENDENCY_REQUEST: malformed library admission receipt')
+        if writer is None:
+            receipt = receipts[receipt_index]
+            receipt_index += 1
+        else:
+            key = (need[0], _plan_provider(need[1]), need[2], need[3])
+            if key not in writer:
+                raise ValueError(
+                    'DEPENDENCY_REQUEST: writer library admission does not match Required libraries')
+            receipt = writer.pop(key)
+        clean = _clean_receipt(receipt)
+        repo = re.fullmatch(r'repo:(.+\.py)#([A-Za-z_][A-Za-z0-9_]*)', need[1])
+        if (writer is not None and repo and not clean.startswith(
+                PurePosixPath(repo.group(1)).name + '#' + repo.group(2) + ', checked ')):
+            raise ValueError(
+                'DEPENDENCY_REQUEST: writer library receipt does not name the repo provider')
         fields = [need[0], _plan_provider(need[1]), need[2], clean, need[3]]
         rows.append(' | '.join(fields))
+    if writer:
+        raise ValueError(
+            'DEPENDENCY_REQUEST: writer library admission does not match Required libraries')
     return admission.validate_admission(rows)
 
 

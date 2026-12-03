@@ -60,6 +60,8 @@ Format adopted from the Aqar pilot (see `docs/engine/PILOT-COMPARISON.md`).
   Record each generic-logic need in the applicable pre-code record and PR
   body using five fields: need, provider, exact API, documentation receipt
   and calling file. Use the applicable issue and plan formats in LIBRARIES.md.
+  The exact two-field `none | no generic logic is added` row is reserved for
+  tasks adding no generic logic; all ordinary admission rows have five fields.
   If no admitted provider fits, stop the affected implementation and report
   `DEPENDENCY_REQUEST`; never use a hand-written substitute. A hand-written
   generic exception requires a recorded

@@ -22,6 +22,7 @@ MAX_MODULES = 64
 MAX_TREE_BYTES = 268435456
 MAX_TREE_FILES = 20000
 CAPTURE_BYTES = 65536
+RESULT_MAX_BYTES = 1_048_576
 ACTIVE_CHILDREN = []
 CANCELLED = threading.Event()
 CHILD_LOCK = threading.RLock()
@@ -175,7 +176,8 @@ def validate(value, root):
     seen = set()
     normalized = []
     for item in mutations:
-        if not isinstance(item, dict) or set(item) != {'id', 'path', 'old', 'new'}:
+        required = {'id', 'path', 'old', 'new'}
+        if not isinstance(item, dict) or set(item) not in (required, required | {'test'}):
             fail('mutate: invalid input: invalid mutation record')
         identifier, path, old, new = (item[key] for key in ('id', 'path', 'old', 'new'))
         if any(not isinstance(part, str) or has_surrogate(part)
@@ -183,6 +185,12 @@ def validate(value, root):
             fail('mutate: invalid input: invalid mutation record')
         if re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}', identifier) is None:
             fail('mutate: invalid input: invalid mutation record')
+        test = item.get('test')
+        if 'test' in item:
+            pattern = r'(sup\.tests\.test_[A-Za-z0-9_]+)\.([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)'
+            match = re.fullmatch(pattern, test) if isinstance(test, str) else None
+            if match is None or match.group(1) not in modules:
+                fail('mutate: invalid input: invalid mutation record')
         if identifier in seen:
             fail('mutate: invalid input: duplicate mutation id')
         seen.add(identifier)
@@ -191,7 +199,7 @@ def validate(value, root):
         if path not in sources:
             fail('mutate: invalid input: invalid mutation record')
         source, mode = sources[path]
-        normalized.append((identifier, path, old, new, source, mode, None))
+        normalized.append((identifier, path, old, new, source, mode, None, test))
     for name in modules:
         if not isinstance(name, str) or re.fullmatch(r'sup\.tests\.test_[A-Za-z0-9_]+', name) is None:
             fail('mutate: invalid input: invalid test module')
@@ -233,6 +241,52 @@ def drain(stream, retained, deadline):
             retained.extend(chunk[:remaining])
 
 
+CHILD_SOURCE = '''
+import json
+import sys
+import unittest
+
+result_path = sys.argv[1]
+modules = sys.argv[2:]
+loader = unittest.TestLoader()
+failed = []
+errored = []
+
+class Result(unittest.TextTestResult):
+    def addFailure(self, test, err):
+        failed.append(test.id())
+        super().addFailure(test, err)
+
+    def addSubTest(self, test, subtest, err):
+        if err is not None:
+            if issubclass(err[0], test.failureException):
+                failed.append(test.id())
+            else:
+                errored.append(test.id())
+        super().addSubTest(test, subtest, err)
+
+    def addError(self, test, err):
+        errored.append(test.id())
+        super().addError(test, err)
+
+    def addUnexpectedSuccess(self, test):
+        errored.append(test.id())
+        super().addUnexpectedSuccess(test)
+
+class Runner(unittest.TextTestRunner):
+    resultclass = Result
+
+    def run(self, test):
+        result = super().run(test)
+        with open(result_path, 'w', encoding='utf-8') as stream:
+            json.dump({'load_errors': len(loader.errors), 'failed': failed, 'errored': errored}, stream)
+        return result
+
+unittest.main(module=None, argv=['unittest', *modules], testRunner=Runner,
+              testLoader=loader, exit=True)
+'''
+
+
 def child(root, modules, timeout, run_root):
     global LAUNCHING
     home = run_root / 'home'
@@ -257,7 +311,8 @@ def child(root, modules, timeout, run_root):
             LAUNCHING = launching
             try:
                 process = subprocess.Popen(
-                    [sys.executable, '-B', '-m', 'unittest', *modules], cwd=root,
+                    [sys.executable, '-B', '-c', CHILD_SOURCE,
+                     str(run_root / 'result.json'), *modules], cwd=root,
                     env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     start_new_session=True)
                 ACTIVE_CHILDREN.append(process)
@@ -306,7 +361,7 @@ class ChildTerminated(Exception):
 
 
 def write_mutant(destination, mutation):
-    identifier, path, old, new, original, mode, source_error = mutation
+    identifier, path, old, new, original, mode, source_error = mutation[:7]
     if source_error:
         return 'apply-error'
     try:
@@ -333,7 +388,42 @@ def write_mutant(destination, mutation):
     return None
 
 
-def run_one(root, modules, mutation, timeout, parent, snapshot, index):
+def read_result(path):
+    try:
+        raw = records.read(path, RESULT_MAX_BYTES)
+        if raw is None:
+            return None
+        result = json.loads(raw.decode('utf-8', errors='strict'))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if (not isinstance(result, dict) or set(result) != {'load_errors', 'failed', 'errored'} or
+            type(result['load_errors']) is not int or result['load_errors'] < 0):
+        return None
+    if any(not isinstance(result[key], list) or
+           any(not isinstance(item, str) for item in result[key]) for key in ('failed', 'errored')):
+        return None
+    return result
+
+
+def decide(code, result, intended):
+    if code is None:
+        return 'killed-by-timeout'
+    if result is None:
+        return 'no-result'
+    if code == 0 and (result['load_errors'] or result['failed']):
+        return 'no-result'
+    if result['load_errors'] > 0:
+        return 'load-error'
+    if (intended is None and result['failed']) or intended in result['failed']:
+        return 'killed'
+    if intended in result['errored']:
+        return 'test-error'
+    if result['failed'] or result['errored'] or code != 0:
+        return 'unrelated-failure'
+    return 'SURVIVED'
+
+
+def run_one(root, modules, mutation, timeout, parent, snapshot, index, intended=None):
     with tempfile.TemporaryDirectory(prefix='mutant-', dir=parent) as name:
         run_root = Path(name)
         destination = run_root / 'tree'
@@ -345,8 +435,7 @@ def run_one(root, modules, mutation, timeout, parent, snapshot, index):
         if error:
             return error
         code, _ = child(destination, modules, timeout, run_root)
-        return 'killed' if code not in (0, None) else (
-            'killed-by-timeout' if code is None else 'SURVIVED')
+        return decide(code, read_result(run_root / 'result.json'), intended)
 
 
 def baseline(root, modules, index, timeout, parent, snapshot):
@@ -415,7 +504,7 @@ def main(argv=None):
                 return 3
 
             def execute(mutation):
-                return run_one(ROOT, modules, mutation, args.timeout, parent, snapshot, index)
+                return run_one(ROOT, modules, mutation, args.timeout, parent, snapshot, index, mutation[7])
 
             with ThreadPoolExecutor(max_workers=args.workers) as pool:
                 try:

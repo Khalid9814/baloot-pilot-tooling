@@ -116,7 +116,7 @@ class EngineParity(unittest.TestCase):
         )
         return self.normalize_checkout(result.stdout, root)
 
-    def make_slot(self, profile):
+    def make_slot(self, profile, valid_admission=False):
         harness = test_tooling_pilot.ToolingPilot('test_no_ready_issue_is_idle')
         with tempfile.TemporaryDirectory() as environment_directory:
             environment_root = Path(environment_directory)
@@ -149,10 +149,20 @@ class EngineParity(unittest.TestCase):
         )
         if profile == 'baloot-pilot-tooling':
             harness.env['PILOT_REQUIRE_REQUIRED_LIBRARIES'] = '1'
+        if valid_admission and profile == 'baloot-platform':
+            provider = 'pathlib (stdlib)'
+            api = 'Path'
+            receipt = 'Python 3.12 pathlib docs, checked 2026-12-03'
+            plan_provider = 'pathlib'
+        else:
+            provider = 'repo:sup/engine/pilot_profile.py#load'
+            api = 'load(name=None)'
+            receipt = 'pilot_profile.py, checked 2026-12-01'
+            plan_provider = provider
         harness.env['TEST_ISSUE_BODY'] = (
             '# Test issue\n\n## Allowed files\n- `a.txt`\n\n## Acceptance\n- pass\n\n'
             '## Required libraries\n\n| need | library@version | exact API the writer must call | calling file |\n'
-            '|---|---|---|---|\n| load profile | repo:sup/engine/pilot_profile.py#load | load(name=None) | '
+            f'|---|---|---|---|\n| load profile | {provider} | {api} | '
             'sup/tests/test_engine_parity.py |\n'
         )
         harness.env['TEST_PLAN'] = json.dumps({
@@ -160,8 +170,7 @@ class EngineParity(unittest.TestCase):
             'approach': 'pin profile behaviour',
             'reuse': 'existing profile loader',
             'tests': ['test_profile_cli_output_is_pinned'],
-            'library_admission': ['load profile | repo:sup/engine/pilot_profile.py#load | '
-                                  'load(name=None) | pilot_profile.py, checked 2026-12-01 | '
+            'library_admission': [f'load profile | {plan_provider} | {api} | {receipt} | '
                                   'sup/tests/test_engine_parity.py'],
         })
         date = Path(harness.env['PATH'].split(':')[0]) / 'date'
@@ -240,12 +249,52 @@ class EngineParity(unittest.TestCase):
                             required.splitlines()[-1],
                             'ValueError: DEPENDENCY_REQUEST: malformed Required libraries',
                         )
+                    elif profile == 'baloot-platform':
+                        self.assertEqual(result.returncode, 1, result.stderr + harness.log.read_text())
+                        failures = [
+                            line.split('] ', 1)[1]
+                            for line in harness.log.read_text().splitlines()
+                            if 'issue #7 failed:' in line
+                        ]
+                        self.assertEqual(
+                            failures,
+                            ['issue #7 failed: plan refused: plan library not admitted '
+                             'DEPENDENCY_REQUEST: repo:sup/engine/pilot_profile.py#load | load profile | '
+                             'missing from admitted lock '],
+                        )
                     else:
                         self.assertIn(result.returncode, (0, 1), result.stderr)
                     self.assertEqual(
                         self.normalize_flow(harness),
                         (FIXTURES / f'{profile}.{scenario}.txt').read_text(),
                     )
+
+    def test_platform_flows_reach_intended_outcomes(self):
+        for scenario in ('prepared', 'failed', 'nolibraries'):
+            with self.subTest(scenario=scenario):
+                harness = self.make_slot('baloot-platform', valid_admission=True)
+                if scenario == 'failed':
+                    harness.env['TEST_ACTION'] = 'extra'
+                if scenario == 'nolibraries':
+                    harness.env['TEST_ISSUE_BODY'] = (
+                        '# Test issue\n\n## Allowed files\n- `a.txt`\n'
+                    )
+                result = harness.run_slot()
+                calls = harness.calls_made()
+                if scenario == 'failed':
+                    self.assertEqual(result.returncode, 1, result.stderr + harness.log.read_text())
+                    failures = [
+                        line.split('] ', 1)[1]
+                        for line in harness.log.read_text().splitlines()
+                        if 'issue #7 failed:' in line
+                    ]
+                    self.assertEqual(
+                        failures,
+                        ['issue #7 failed: touched a file outside the allowed list: b.txt'],
+                    )
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr + harness.log.read_text())
+                    self.assertTrue(any('pr create' in call for call in calls), calls)
 
     @unittest.skipUnless(shutil.which('jq'), 'jq is required for filter evaluation')
     def test_selection_filters_pick_lowest_eligible_issue(self):

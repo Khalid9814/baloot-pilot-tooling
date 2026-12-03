@@ -315,7 +315,8 @@ def writer_receipts(issue_body):
 def derive_plan_rows(issue_body, receipts):
     section = _required_section(issue_body)
     ordinary = [row for row in section['rows'] if row[1] != 'exception']
-    writer = writer_receipts(issue_body)
+    preflight = os.environ.get('PILOT_SPEC_PREFLIGHT') == '1'
+    writer = None if preflight else writer_receipts(issue_body)
     if writer is None and (not isinstance(receipts, list) or len(receipts) != len(ordinary)):
         raise ValueError('DEPENDENCY_REQUEST: library admission receipt count mismatch')
     if section['none']:
@@ -338,7 +339,7 @@ def derive_plan_rows(issue_body, receipts):
             receipt = writer.pop(key)
         clean = _clean_receipt(receipt)
         repo = re.fullmatch(r'repo:(.+\.py)#([A-Za-z_][A-Za-z0-9_]*)', need[1])
-        if (repo and not clean.startswith(
+        if (writer is not None and repo and not clean.startswith(
                 PurePosixPath(repo.group(1)).name + '#' + repo.group(2) + ', checked ')):
             raise ValueError(
                 'DEPENDENCY_REQUEST: writer library receipt does not name the repo provider')

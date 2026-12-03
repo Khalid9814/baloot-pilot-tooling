@@ -77,7 +77,8 @@ def _libraries(text):
     if len(headings) != 1:
         raise ValueError('LIBRARY_ADMISSION section missing or duplicated')
     receipts = []
-    with patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+    with patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1',
+                                 'PILOT_SPEC_PREFLIGHT': '1'}):
         section_end = next((i for i in range(headings[0] + 3, len(tokens))
                             if tokens[i].type == 'heading_open' and tokens[i].tag == 'h2'),
                            len(tokens))

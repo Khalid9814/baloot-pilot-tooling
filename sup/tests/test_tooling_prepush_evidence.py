@@ -1,4 +1,5 @@
 """Mutation receipt parsing, binding and CLI tests."""
+import hashlib
 import importlib.util
 import json
 import os
@@ -36,6 +37,12 @@ def run_cli(folder, *args):
            'LC_ALL': 'C.UTF-8'}
     command = [sys.executable, '-I', '-B', str(MODULE_PATH), *args]
     return subprocess.run(command, capture_output=True, text=True, env=env, timeout=20)
+
+
+runner_spec = importlib.util.spec_from_file_location(
+    'mutation_runner', ROOT / 'sup' / 'ci' / 'mutate.py')
+runner = importlib.util.module_from_spec(runner_spec)
+runner_spec.loader.exec_module(runner)
 
 
 class PrepushEvidence(unittest.TestCase):
@@ -175,6 +182,31 @@ class PrepushEvidence(unittest.TestCase):
                            {'MUT_A': ['ExpectedCase.test_one']},
                            {'MUT_A': 'sup.tests.test_sample.test_one'},
                            {'MUT_A': 'killed'})
+
+    def test_runner_input_bytes_bind_to_named_killing_test(self):
+        test_name = (
+            'sup.tests.test_tooling_prepush_evidence.PrepushEvidence.'
+            'test_runner_input_bytes_bind_to_named_killing_test')
+        value = {
+            'mutations': [{
+                'id': 'MUT_A',
+                'path': 'sup/engine/prepush_evidence.py',
+                'old': 'def parse_input(text):',
+                'new': 'def parse_input(changed):',
+                'test': test_name}],
+            'tests': ['sup.tests.test_tooling_prepush_evidence']}
+        input_text = json.dumps(value)
+        normalized, modules, _, _ = runner.validate(value, ROOT)
+        parsed, parsed_modules = module.parse_input(input_text)
+        self.assertEqual(normalized[0][7], test_name)
+        self.assertEqual(modules, parsed_modules)
+        self.assertEqual(parsed, {'MUT_A': test_name})
+        table = ('| Mutation | Named killing test |\n|---|---|\n'
+                 '| MUT_A | ' + test_name + ' |')
+        result = 'id | result\n-- | ------\nMUT_A | killed\n'
+        receipt = module.build(BASE, TREE, table, input_text, result)
+        self.assertEqual(receipt['input'], hashlib.sha256(
+            input_text.encode('utf-8')).hexdigest())
 
     def test_fully_qualified_table_test_binds_exact_input(self):
         name = 'sup.tests.test_sample.ExpectedCase.test_one'

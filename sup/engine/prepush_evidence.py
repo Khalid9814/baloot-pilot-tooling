@@ -1,7 +1,8 @@
 """Build and verify mutation evidence bound to its source inputs.
 
-Verification proves receipt consistency with its supplied sources. It does not
-prove that the mutation runner actually applied each mutation.
+Input documents use the mutation runner's optional per-mutation test selector.
+Receipts hash the exact input bytes; they do not prove the runner applied each
+mutation.
 """
 # LIBRARY_ADMISSION: Load trusted helpers by path | importlib.util |
 #   importlib.util.spec_from_file_location, module_from_spec, spec.loader.exec_module |

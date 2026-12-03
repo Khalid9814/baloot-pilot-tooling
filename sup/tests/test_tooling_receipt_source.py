@@ -208,6 +208,15 @@ class ReceiptSourceTests(unittest.TestCase):
                 self.assertEqual(result['library_admission'], [
                     'parse configuration | json | json.loads | ' + RECEIPT + ' | ' + NEED[3]])
 
+    def test_fresh_admission_rows_without_receipts_use_writer_authority(self):
+        substituted = ('parse configuration | json | json.loads | '
+                       'Planner source, checked 2026-12-01 | ' + NEED[3])
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+            result = PILOT.normalize(
+                plan(library_admission=[substituted]),
+                ['sup/engine/tooling_pilot.py'], issue())
+        self.assertEqual(result['library_admission'], [WRITER])
+
     def test_fresh_plan_receipts_without_writer_section_are_used(self):
         body = issue().split('\n## LIBRARY_ADMISSION')[0]
         with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):

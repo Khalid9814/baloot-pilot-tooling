@@ -99,6 +99,16 @@ class PlanfixTests(unittest.TestCase):
             r'PILOT_REPAIR_PLAN=\$\{REPAIR_PR:\+1\}\s+python3 -I -B '
             r'"\$ENGINE/sup/engine/tooling_admission\.py"')
 
+    def test_plan_normalizer_receives_repair_mode(self):
+        source = (ROOT / 'sup/engine/tooling-pilot.sh').read_text(encoding='utf-8')
+        start = source.index('PLAN_CHECK=$RUN/plan-check.txt')
+        end = source.index('\nadmission required-plan', start)
+        body = source[start:end]
+        self.assertRegex(
+            body,
+            r'PILOT_REPAIR_PLAN=\$\{REPAIR_PR:\+1\}\s+python3 -I -B '
+            r'"\$ENGINE/sup/engine/tooling_pilot\.py"')
+
     def test_plan_prompt_requests_receipts_not_rows(self):
         with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
             schema = ADMISSION.planner_schema()
@@ -231,6 +241,17 @@ class PlanfixTests(unittest.TestCase):
             self.assertEqual(exception_rows, [
                 'exception | parse fixed records | exception: handwritten parser | SPEC-1 section 2 | '
                 'edge-case tests:malformed records; bypass tests:duplicate keys'])
+
+    def test_writer_none_admission_is_accepted_with_required_library_profile(self):
+        none_issue = (
+            '## Required libraries\n\n'
+            'None: the change only wires existing in-repo helpers\n\n'
+            'Existing helpers: repo:sup/engine/library_gate.py#bind_plan\n'
+            '\n## LIBRARY_ADMISSION\n\n'
+            '```text\nnone | no generic logic is added\n```\n')
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+            rows = GATE.derive_plan_rows(none_issue, [])
+        self.assertEqual(rows, ['none | no generic logic is added'])
 
     def test_bind_plan_still_refuses_changed_api_or_provider(self):
         good = GATE.derive_plan_rows(ISSUE, receipt_rows())

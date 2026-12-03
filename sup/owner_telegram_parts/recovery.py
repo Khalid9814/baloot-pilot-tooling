@@ -1,6 +1,5 @@
 """Bridge: recovery methods; dependencies resolve through the public entry."""
 
-
 class RecoveryMethods:
     def consumption_pending(self, q):
         fields = self._owner_api.continue_grant(q['question'])
@@ -205,6 +204,15 @@ class RecoveryMethods:
             q['application_message'] = self._owner_api.result_message(q)
             q.update(result_notification_pending=True, notification_pending=True)
             self.save(data)
+            fields = {}
+            if application == 'applied':
+                operation_identity = dict(binding, operation=operation, handled=handled.name,
+                                          pr=pr, repo=self._owner_api.REPO,
+                                          update_id=q['pending']['update_id'])
+                fields.update(
+                    operation_id=self._owner_api.hashlib.sha256(
+                        self._owner_api.json.dumps(operation_identity, sort_keys=True).encode()).hexdigest(),
+                    phase='completion')
             self.audit(operation+'-applied' if application == 'applied' else application,
-                       pr=pr, line=q['receipt']['line'])
+                       pr=pr, line=q['receipt']['line'], **fields)
         return True

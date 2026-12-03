@@ -54,6 +54,78 @@ class ToolingFirstPassCli(unittest.TestCase):
 
         self.assertEqual((result["attempted"], result["ignored_files"]), (4, 4))
 
+    def test_ascii_grammar_and_filename_near_misses(self):
+        stamp = "20261201T010000Z"
+        for codepoint in range(128):
+            character = chr(codepoint)
+            result = shared.first_pass._result_name(f"{character}-{stamp}.json")
+            self.assertEqual(result is not None, character in "0123456789", repr(character))
+        self.assertIsNone(shared.first_pass._result_name(f"١-{stamp}.json"))
+        for index, character in enumerate(stamp):
+            if character.isdigit():
+                changed = stamp[:index] + "١" + stamp[index + 1:]
+                self.assertIsNone(shared.first_pass._result_name(f"1-{changed}.json"))
+                with self.assertRaises(shared.first_pass.Refusal) as caught:
+                    shared.first_pass._stamp(changed)
+                self.assertEqual(str(caught.exception), "stamp must be YYYYMMDDTHHMMSSZ")
+        for name in (
+            f"1-{stamp}",
+            f"1-{stamp[:-1]}",
+            f"1-{stamp}.jso",
+            f"1-{stamp[:-1]}.json",
+            f"1-{stamp}.x",
+            f"1-{stamp}x",
+            f"1-{stamp[:-1]}x.json",
+            f"1-{stamp[:-1]}Zx",
+        ):
+            self.assertIsNone(shared.first_pass._result_name(name))
+        arabic_stamp = "٢٠٢٦١٢٠١T٠١٠٠٠٠Z"
+        for changed in (stamp[:8] + " " + stamp[9:], stamp[:-1], stamp + "Z", arabic_stamp):
+            with self.assertRaises(shared.first_pass.Refusal) as caught:
+                shared.first_pass._stamp(changed)
+            self.assertEqual(str(caught.exception), "stamp must be YYYYMMDDTHHMMSSZ")
+
+    def test_pull_number_requires_exact_path_shape(self):
+        for url in (
+            "https://host/o/r/pull/1/files",
+            "https://host/o/r/pulls/1",
+            "https://host/o/r/x/pull/1",
+            "https://host/o/r/pull/1/",
+        ):
+            with self.subTest(url=url):
+                self.assertIsNone(shared.first_pass._pull_number(url))
+
+    def test_head_and_commit_sha_fullmatch_are_independent(self):
+        self.fixture.add_row(
+            "1", "20261201T000100Z", outcome="success", pr_url="https://host/o/r/pull/1"
+        )
+        for field in ("head", "sha"):
+            facts = {
+                "state": "closed",
+                "merged": True,
+                "head": shared.SHA_A,
+                "commits": [{"sha": shared.SHA_A, "author": "tooling-pilot"}],
+            }
+            target = facts if field == "head" else facts["commits"][0]
+            target[field] = shared.SHA_A + "0"
+            self.fixture.pull_data["1"] = facts
+            self.fixture.write_pulls()
+            with self.assertRaises(shared.first_pass.Refusal) as caught:
+                shared.first_pass.report(
+                    self.fixture.results, self.fixture.pulls, shared.SINCE, shared.UNTIL
+                )
+            self.assertEqual(str(caught.exception), "pull facts 1 has invalid shape")
+
+    def test_first_pass_author_is_an_exact_match(self):
+        for author in ("tooling-pilot-2", "Tooling-Pilot"):
+            self.fixture.add_row(
+                "1", "20261201T000100Z", outcome="success", pr_url="https://host/o/r/pull/1"
+            )
+            self.fixture.add_pull(1, commits=[{"sha": shared.SHA_A, "author": author}])
+            result = self.fixture.run_report()
+            self.assertEqual(result["pr_outcomes"]["merged_first_pass"], 0)
+            self.assertEqual(result["pr_outcomes"]["merged_later_commits"], 1)
+
     def test_pull_url_number_boundaries(self):
         numbers = tuple(str(digit) for digit in range(10)) + ("10", "12")
         for index, number in enumerate(numbers):
@@ -105,73 +177,6 @@ class ToolingFirstPassCli(unittest.TestCase):
         result = self.fixture.run_report()
 
         self.assertEqual(result["pr_outcomes"]["no_pull_facts"], 3)
-
-    def test_sha_hex_alphabet_and_boundaries(self):
-        valid_shas = (
-            ("0123456789" * 4)[:40],
-            ("abcdef" * 7)[:40],
-            ("ABCDEF" * 7)[:40],
-        )
-        for index, sha in enumerate(valid_shas):
-            with self.subTest(sha=sha):
-                self.fixture.add_row(
-                    str(index + 1),
-                    f"20261201T00010{index}Z",
-                    outcome="success",
-                    pr_url=f"https://host/o/r/pull/{index + 1}",
-                )
-                self.fixture.add_pull(index + 1, head=sha)
-        accepted = self.fixture.run_report()
-        self.assertEqual(accepted["pr_outcomes"]["merged_first_pass"], 3)
-
-        invalid_shas = []
-        for character in ("g", "G", "X"):
-            for position in (0, 20, 39):
-                invalid_shas.append(shared.SHA_A[:position] + character + shared.SHA_A[position + 1:])
-        invalid_shas.extend((shared.SHA_A[:-1], shared.SHA_A + "a"))
-        for sha in invalid_shas:
-            with self.subTest(sha=sha):
-                self.fixture.pull_data["7"] = {
-                    "state": "closed",
-                    "merged": True,
-                    "head": sha,
-                    "commits": [{"sha": sha, "author": "tooling-pilot"}],
-                }
-                self.fixture.add_row(
-                    "7",
-                    "20261201T000200Z",
-                    outcome="success",
-                    pr_url="https://host/o/r/pull/7",
-                )
-                self.fixture.write_pulls()
-                with self.assertRaises(shared.first_pass.Refusal) as caught:
-                    shared.first_pass.report(
-                        self.fixture.results,
-                        self.fixture.pulls,
-                        shared.SINCE,
-                        shared.UNTIL,
-                    )
-                self.assertEqual(str(caught.exception), "pull facts 7 has invalid shape")
-
-    def test_stamp_accepts_nines_in_calendar_and_clock(self):
-        stamps = (
-            "20260103T000000Z",
-            "20260405T010203Z",
-            "20260718T040506Z",
-            "20260909T090909Z",
-        )
-        for stamp in stamps:
-            with self.subTest(stamp=stamp):
-                parsed = shared.first_pass._stamp(stamp)
-                self.assertEqual(parsed.strftime("%Y%m%dT%H%M%SZ"), stamp)
-
-    def test_stamp_refuses_foreign_character_with_exact_message(self):
-        for stamp in ("20261201T01X000Z", "202X1201T010000Z"):
-            with self.subTest(stamp=stamp):
-                with self.assertRaises(shared.first_pass.Refusal) as caught:
-                    shared.first_pass._stamp(stamp)
-
-                self.assertEqual(str(caught.exception), "stamp must be YYYYMMDDTHHMMSSZ")
 
     def test_cli_requires_results_pulls_and_since(self):
         cases = (

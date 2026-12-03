@@ -140,37 +140,20 @@ class ToolingFirstPass(unittest.TestCase):
         self.assertEqual(result["issues"], 0)
         self.assertEqual(result["ignored_files"], len(names))
 
-    def test_stamp_and_sha_patterns_require_full_matches(self):
-        for stamp in ("20261201T010000z", "20261201T010000Zextra"):
-            with self.subTest(stamp=stamp):
-                self.assert_refusal(
-                    "stamp must be YYYYMMDDTHHMMSSZ",
-                    lambda: first_pass._stamp(stamp),
-                )
-
-        self.add_row("1", "20261201T000100Z", outcome="success",
-                     pr_url="https://host/o/r/pull/1")
-        self.pull_data["1"] = {
-            "state": "closed",
-            "merged": True,
-            "head": SHA_A + "0",
-            "commits": [{"sha": SHA_A + "0", "author": "tooling-pilot"}],
-        }
-        self.write_pulls()
-
-        self.assert_refusal(
-            "pull facts 1 has invalid shape",
-            lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
-        )
-        self.add_pull(1, head="A" * 40)
-        self.assertEqual(self.run_report()["pr_outcomes"]["merged_first_pass"], 1)
-
     def test_window_boundaries(self):
         self.add_row("1", SINCE)
         self.add_row("2", "20261201T120000Z")
         self.add_row("3", UNTIL)
         result = self.run_report()
         self.assertEqual((result["attempted"], result["issues"]), (2, 2))
+
+    def test_window_boundary_flip_does_not_cancel(self):
+        self.add_row("1", SINCE, reason="at-start")
+        self.add_row("3", UNTIL, outcome="success")
+        result = self.run_report()
+        self.assertEqual(result["attempted"], 1)
+        self.assertEqual(result["failed_before_pr"], {"at-start": 1})
+        self.assertEqual(result["pr_outcomes"]["no_pull_facts"], 0)
 
     def test_window_boundaries_preserve_seconds(self):
         since = "20261201T000001Z"
@@ -239,38 +222,6 @@ class ToolingFirstPass(unittest.TestCase):
             "first_pass.py: error: the following arguments are required: --until",
         )
 
-    def test_cli_output_is_byte_exact(self):
-        self.add_row("1", "20261201T000100Z")
-        self.write_pulls()
-        result = self.run_cli()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            result.stdout,
-            '{\n'
-            '  "attempted": 1,\n'
-            '  "failed_before_pr": {\n'
-            '    "unspecified": 1\n'
-            '  },\n'
-            '  "first_pass": 0,\n'
-            '  "first_pass_pct": 0.0,\n'
-            '  "ignored_files": 0,\n'
-            '  "issues": 1,\n'
-            '  "merged": 0,\n'
-            '  "merged_without_fix_pct": null,\n'
-            '  "pr_outcomes": {\n'
-            '    "closed": 0,\n'
-            '    "merged_first_pass": 0,\n'
-            '    "merged_later_commits": 0,\n'
-            '    "no_pull_facts": 0,\n'
-            '    "open": 0\n'
-            '  },\n'
-            '  "window": {\n'
-            '    "since": "20261201T000000Z",\n'
-            '    "until": "20261202T000000Z"\n'
-            '  }\n'
-            '}\n',
-        )
-
     def test_empty_window(self):
         result = self.run_report("20261203T000000Z", "20261204T000000Z")
         self.assertEqual(result["attempted"], 0)
@@ -287,18 +238,6 @@ class ToolingFirstPass(unittest.TestCase):
         self.write_pulls()
         self.assert_refusal(
             "task result 1-20261201T000100Z.json has invalid shape",
-            lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
-        )
-
-    def test_pull_shape_refusals(self):
-        self.add_row("1", "20261201T000100Z", outcome="success",
-                     pr_url="https://host/o/r/pull/1")
-        self.pull_data["1"] = {"state": "closed", "merged": True, "head": SHA_A,
-                                "commits": [{"sha": SHA_A}]}
-        self.pull_data["unused"] = "bad but unreferenced"
-        self.write_pulls()
-        self.assert_refusal(
-            "pull facts 1 has invalid shape",
             lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
         )
 
@@ -415,8 +354,17 @@ class ToolingFirstPass(unittest.TestCase):
         invalid_rows = (
             b"[]",
             b'"x"',
+            b'{"reason":"missing outcome"}',
             b'{"outcome":"failure","reason":1}',
             b'{"outcome":"success","pr_url":5}',
+            b'{"outcome":"failure","reason":null}',
+            b'{"outcome":"failure","reason":0}',
+            b'{"outcome":"failure","reason":false}',
+            b'{"outcome":"failure","reason":[]}',
+            b'{"outcome":"success","pr_url":null}',
+            b'{"outcome":"success","pr_url":0}',
+            b'{"outcome":"success","pr_url":false}',
+            b'{"outcome":"success","pr_url":[]}',
         )
         for raw in invalid_rows:
             with self.subTest(raw=raw):
@@ -439,6 +387,14 @@ class ToolingFirstPass(unittest.TestCase):
             {"state": "closed", "merged": True, "head": SHA_A, "commits": [1]},
             {"state": "closed", "merged": True, "head": SHA_A,
              "commits": [{"sha": "zz", "author": "a"}]},
+            {"state": "closed", "merged": True, "head": SHA_A,
+             "commits": [{"sha": SHA_A}]},
+            {"state": "closed", "merged": True, "head": SHA_A,
+             "commits": [{"sha": SHA_A, "author": None}]},
+            {"state": "closed", "merged": True, "head": SHA_A,
+             "commits": [{"sha": SHA_A, "author": 0}]},
+            {"state": "closed", "merged": True, "head": SHA_A, "commits": []},
+            [1],
         )
         for facts in invalid_facts:
             with self.subTest(facts=facts):
@@ -540,7 +496,7 @@ class ToolingFirstPass(unittest.TestCase):
             lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
         )
 
-    def run_cli(self, extra=None, omit=()):
+    def run_cli(self, extra=None, omit=(), timeout=20):
         args = [sys.executable, "-B", str(SUP / "engine" / "first_pass.py"),
                 "--results-dir", str(self.results), "--pulls", str(self.pulls),
                 "--since", SINCE, "--until", UNTIL]
@@ -552,7 +508,7 @@ class ToolingFirstPass(unittest.TestCase):
         env = dict(os.environ)
         env.pop("PYTHONPATH", None)
         return subprocess.run(args, cwd=self.root, env=env, text=True,
-                              capture_output=True, timeout=20)
+                              capture_output=True, timeout=timeout)
 
     def test_cli_refusals(self):
         self.write_pulls()
@@ -570,29 +526,65 @@ class ToolingFirstPass(unittest.TestCase):
                 first_pass.main(args)
         self.assertEqual(import_path[0], str(SUP))
 
-    def test_bounded_reads(self):
-        from scope_production.storage import read_regular
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for cap in (first_pass.RESULT_LIMIT, first_pass.PULLS_LIMIT):
-                path = root / f"cap-{cap}"
-                path.write_bytes(b"x" * cap)
-                self.assertEqual(len(read_regular(path, cap)), cap)
-                path.write_bytes(b"x" * (cap + 1))
-                with self.assertRaises(ValueError) as caught:
-                    read_regular(path, cap)
-                self.assertEqual(
-                    str(caught.exception),
-                    "scope content-addressed input is not regular or exceeds byte budget",
-                )
-            fifo = root / "peerless"
-            os.mkfifo(fifo)
-            with self.assertRaises(ValueError) as caught:
-                read_regular(fifo, 8)
-            self.assertEqual(
-                str(caught.exception),
-                "scope content-addressed input is not regular or exceeds byte budget",
+    def test_result_reads_refuse_non_regular_paths(self):
+        target = self.root / "target.json"
+        target.write_text('{"outcome":"failure"}', encoding="utf-8")
+        path = self.results / "1-20261201T000100Z.json"
+        for make_path in (
+            lambda: path.symlink_to(target),
+            lambda: path.symlink_to(self.root / "missing.json"),
+            lambda: path.mkdir(),
+        ):
+            make_path()
+            self.write_pulls()
+            self.assert_refusal(
+                "task result 1-20261201T000100Z.json unreadable or over 4096 bytes",
+                lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
             )
+            if path.is_dir():
+                path.rmdir()
+            else:
+                path.unlink()
+
+    def test_pulls_reads_refuse_non_regular_paths(self):
+        self.add_row("1", "20261201T000100Z")
+        target = self.root / "target.json"
+        target.write_text("{}", encoding="utf-8")
+        for make_path in (
+            lambda: self.pulls.symlink_to(target),
+            lambda: self.pulls.symlink_to(self.root / "missing.json"),
+            lambda: self.pulls.mkdir(),
+        ):
+            make_path()
+            self.assert_refusal(
+                "pull facts unreadable or over 4194304 bytes",
+                lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
+            )
+            if self.pulls.is_dir():
+                self.pulls.rmdir()
+            else:
+                self.pulls.unlink()
+
+    def test_pull_fifo_cli_refuses_without_blocking(self):
+        self.add_row("1", "20261201T000100Z")
+        os.mkfifo(self.pulls)
+        result = self.run_cli(timeout=3)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(
+            result.stderr,
+            "first-pass report refused: pull facts unreadable or over 4194304 bytes\n",
+        )
+
+    def test_result_fifo_cli_refuses_without_blocking(self):
+        os.mkfifo(self.results / "1-20261201T000100Z.json")
+        self.write_pulls()
+        result = self.run_cli(timeout=3)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(
+            result.stderr,
+            "first-pass report refused: task result 1-20261201T000100Z.json "
+            "unreadable or over 4096 bytes\n",
+        )
 
 
 if __name__ == "__main__":

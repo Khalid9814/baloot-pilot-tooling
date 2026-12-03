@@ -84,6 +84,8 @@ def _pull_shape(value):
             return False
         if not isinstance(commit.get("author"), str):
             return False
+    if value["merged"] and not commits:
+        return False
     return True
 
 

@@ -235,7 +235,7 @@ def main(argv=None):
         values = [read_text(args.table, 'table'), read_text(args.input, 'input')]
         if args.command == 'build':
             receipt = build(args.base, args.tree, *values, read_text(args.result, 'result'))
-            print(json.dumps(receipt, separators=(',', ':')))
+            sys.stdout.write(json.dumps(receipt, separators=(',', ':')))
         else:
             verify(read_text(args.receipt, 'receipt'), args.base, args.tree, *values)
             print('ok')

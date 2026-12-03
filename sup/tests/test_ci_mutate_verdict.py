@@ -123,24 +123,38 @@ class VerdictTests(unittest.TestCase):
                 expected = f'id | result\n-- | ------\nCHANGE | {verdict}\n'
                 self.assertEqual((result.returncode, result.stdout.decode()), (status, expected))
 
-    def test_skip_outcome_is_test_error(self):
+    def test_unrelated_skip_does_not_hide_survivor(self):
         source = ('import unittest\nfrom sup.ci import subject\n'
-                  '@unittest.skipIf(subject.VALUE == "after", "mutant skipped")\n'
                   'class Probe(unittest.TestCase):\n'
-                  ' def test_value(self):\n  pass\n')
-        result = self.invoke_test(source)
+                  ' def test_value(self):\n  pass\n'
+                  '@unittest.skipIf(subject.VALUE == "after", "mutant skipped")\n'
+                  'class Skipped(unittest.TestCase):\n'
+                  ' def test_other(self):\n  pass\n')
+        result = self.invoke_test(source, named=False)
         self.assertEqual((result.returncode, result.stdout.decode()),
-                         (1, 'id | result\n-- | ------\nCHANGE | test-error\n'))
+                         (1, 'id | result\n-- | ------\nCHANGE | SURVIVED\n'))
 
-    def test_expected_failure_is_test_error(self):
+    def test_unrelated_expected_failure_does_not_hide_survivor(self):
         expected_failure = ('import unittest\nfrom sup.ci import subject\n'
-                            'class Probe(unittest.TestCase):\n @unittest.expectedFailure\n'
+                            'class Probe(unittest.TestCase):\n'
+                            ' def test_value(self):\n  pass\n'
+                            'class ExpectedFailure(unittest.TestCase):\n'
+                            ' @unittest.expectedFailure\n'
+                            ' def test_other(self):\n'
+                            '  self.fail("expected failure")\n')
+        result = self.invoke_test(expected_failure, named=False)
+        self.assertEqual((result.returncode, result.stdout.decode()),
+                         (1, 'id | result\n-- | ------\nCHANGE | SURVIVED\n'))
+
+    def test_expected_failure_exception_is_not_a_kill(self):
+        expected_failure = ('import unittest\n'
+                            'class Probe(unittest.TestCase):\n'
+                            ' @unittest.expectedFailure\n'
                             ' def test_value(self):\n'
-                            '  with self.subTest(value=1):\n'
-                            '   self.fail("expected failure")\n')
+                            '  raise RuntimeError("expected failure")\n')
         result = self.invoke_test(expected_failure)
         self.assertEqual((result.returncode, result.stdout.decode()),
-                         (1, 'id | result\n-- | ------\nCHANGE | test-error\n'))
+                         (1, 'id | result\n-- | ------\nCHANGE | SURVIVED\n'))
 
     def test_crash_without_result_is_no_result(self):
         source = ('import os, unittest\nfrom sup.ci import subject\n'
@@ -174,6 +188,7 @@ class VerdictTests(unittest.TestCase):
             (0, dict(load_errors=0, failed=[], errored=['x']), 'x', 'test-error'),
             (1, dict(load_errors=0, failed=[], errored=['other']), 'x', 'unrelated-failure'),
             (0, dict(load_errors=0, failed=[], errored=['other']), 'x', 'unrelated-failure'),
+            (1, dict(load_errors=0, failed=[], errored=['other']), None, 'unrelated-failure'),
             (1, dict(load_errors=0, failed=['x'], errored=['x']), 'x', 'killed'),
             (1, dict(load_errors=0, failed=['x'], errored=[]), None, 'killed'),
             (1, good, 'x', 'unrelated-failure'),

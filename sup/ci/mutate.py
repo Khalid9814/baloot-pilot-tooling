@@ -269,14 +269,6 @@ class Result(unittest.TextTestResult):
         errored.append(test.id())
         super().addError(test, err)
 
-    def addSkip(self, test, reason):
-        errored.append(test.id())
-        super().addSkip(test, reason)
-
-    def addExpectedFailure(self, test, err):
-        errored.append(test.id())
-        super().addExpectedFailure(test, err)
-
     def addUnexpectedSuccess(self, test):
         errored.append(test.id())
         super().addUnexpectedSuccess(test)

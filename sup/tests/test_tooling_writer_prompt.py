@@ -12,6 +12,13 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'sup/engine/tooling-pilot.sh'
 WRITER = ROOT / 'sup/engine/prompts/writer.sh'
+PILOT_LOAD_SNIPPET = (
+    '. "$ENGINE/sup/engine/prompts/writer.sh" || '
+    '{ echo "writer prompt failed to load" >&2; exit 2; }'
+)
+PILOT_RENDER_SNIPPET = (
+    'render_writer_prompt "$(cat "$RUN/admission-prompt.txt")" > "$RUN/prompt.md"'
+)
 sys.path.insert(0, str(ROOT))
 from sup.tests.test_tooling_pilot import ToolingPilot as _ToolingPilot
 
@@ -107,8 +114,8 @@ class WriterPrompt(unittest.TestCase):
 
     def test_pilot_script_only_wires_the_module(self):
         source = SCRIPT.read_text()
-        self.assertEqual(source.count('. "$ENGINE/sup/engine/prompts/writer.sh" || { echo "writer prompt failed to load" >&2; exit 2; }'), 1)
-        self.assertEqual(source.count('render_writer_prompt "$(cat "$RUN/admission-prompt.txt")" > "$RUN/prompt.md"'), 1)
+        self.assertEqual(source.count(PILOT_LOAD_SNIPPET), 1)
+        self.assertEqual(source.count(PILOT_RENDER_SNIPPET), 1)
         self.assertNotIn('You are the implementing agent', source)
         self.assertNotIn('## Sealed-file guide', source)
 

@@ -29,7 +29,7 @@ questions reject typed answers, as do bare acknowledgments and non-substantive
 affirmations (`ConsumptionMethods.typed_reply` in
 `sup/owner_telegram_parts/consumption.py`; `text_answer` in
 `sup/owner_channel.py`). Typed text is recorded as a text answer, not classified
-here as approval or refusal: **A3-08 remains open**. Forwarded messages, other
+here as approval or refusal; the canonical answer forms are one registry (`callback_answers` in `sup/owner_channel.py`). Forwarded messages, other
 users/chats, mismatched messages/nonces, edited questions and repeated answers
 do not create evidence: a typed answer must be a reply from the owner chat to the
 exact sent question (`ConsumptionMethods.typed_reply` in
@@ -91,8 +91,10 @@ scope questions alike, stays pending and is retried with backoff (parked up to
 not require a new question solely because the release was deferred
 (`ContinuationMethods.deferred_release`, `park_release`, `renewable_release` and
 `ContinuationMethods.consume_continue` in
-`sup/owner_telegram_parts/continuation.py`). **A3-06 remains open**; this
-describes current code, not a promised fix. A release is marked applied only
+`sup/owner_telegram_parts/continuation.py`). When tooling code generation is
+unavailable, the release is deferred and retried under the same identity once
+it is restored (`ContinuationMethods.release_generation` in
+`sup/owner_telegram_parts/continuation.py`). A release is marked applied only
 after generation and GitHub state checks (`ApplicationMethods.release` in
 `sup/owner_telegram_parts/application.py`; `RecoveryMethods.reconcile_release`
 in `sup/owner_telegram_parts/recovery.py`).
@@ -281,6 +283,10 @@ bytes for deterministic evidence replay.
   dict fixtures once; real transport preserves the wire substring.
 * `owner-telegram.audit.jsonl` contains safe event/reason/identifier metadata,
   never config or raw updates. Archives contain owner metadata: protect backups.
+* The watchdog raises a WARN alert for an owner operation stalled 15 minutes or
+  more and for an unreconciled delivery (never resend), reading only
+  `owner-telegram-state.json` (`collect` in
+  `sup/watchdog_parts/owner_operations.py`).
 * `owner-record.sh` and Telegram share `owner_record.py`, the existing lock name,
   CHAIN inventory/append/verify, and a recoverable append journal. A crash between
   ledger and chain writes is completed from the journal on the next record.

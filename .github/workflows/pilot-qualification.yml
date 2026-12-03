@@ -10,10 +10,16 @@ name: Pilot qualification
 # merge_group runs the same shards and aggregator on the queue's merge commit (main plus queued PRs). Its
 # workflow comes from that merge commit, so it gets no secret: publish-gate never runs for merge_group, and the
 # pilot-gate environment admits main only.
+# Owner decision (2026-12-02): the repository is public and hosted runners are free, so qualification runs on every
+# push (opened, reopened, synchronize, ready_for_review) to an open, non-draft, same-repository PR into main; the
+# `pilot-qualification` label is no longer required and now only re-runs it by hand. Every gate below (fork, draft,
+# base, exact head SHA, no secret in the shards, concurrency) is unchanged; keep the two job conditions identical.
+# A newer push or any other lifecycle event cancels the older run through the workflow concurrency group, and
+# `pilot-gate` is published per head SHA, so a stale head can never set the status of the new head.
 on:
   pull_request_target:
     branches: [main]
-    types: [ready_for_review, converted_to_draft, synchronize, closed, labeled]
+    types: [opened, reopened, ready_for_review, converted_to_draft, synchronize, closed, labeled]
   merge_group:
     types: [checks_requested]
 
@@ -33,7 +39,9 @@ jobs:
         shard: [1, 2, 3, 4]
     if: >-
       ${{ github.event_name == 'merge_group' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification' &&
+      (github.event_name == 'pull_request_target' &&
+      (contains(fromJSON('["opened","reopened","synchronize","ready_for_review"]'), github.event.action) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification')) &&
       github.event.pull_request.state == 'open' && !github.event.pull_request.draft &&
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository) }}
@@ -113,6 +121,7 @@ jobs:
       - name: Run complete selftest
         env:
           PILOT_TEST_SHARD: ${{ matrix.shard }}/4
+          PILOT_TEST_SCOPE: full
         shell: bash
         run: |
           set -euo pipefail
@@ -146,7 +155,9 @@ jobs:
     needs: qualification
     if: >-
       ${{ always() && (github.event_name == 'merge_group' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification' &&
+      (github.event_name == 'pull_request_target' &&
+      (contains(fromJSON('["opened","reopened","synchronize","ready_for_review"]'), github.event.action) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification')) &&
       github.event.pull_request.state == 'open' && !github.event.pull_request.draft &&
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository)) }}

@@ -131,7 +131,8 @@ not evidence of historical production adoption or a live pilot run.
 
 ## Mixed-version workers
 
-New prep and metadata-review callers negotiate `claim-repair-v1`. The central
+Prep, metadata review, creation and maintenance use the leased claim protocol. Publisher compatibility requires the
+active lease token. Generation-only publication is refused. The central
 claim stores the protocol together with the exact host/process-start/generation
 identity. A legacy `claim` cannot acquire an adopted or fresh accounted PR;
 leased check/publication and round RPCs reject absent or foreign-generation

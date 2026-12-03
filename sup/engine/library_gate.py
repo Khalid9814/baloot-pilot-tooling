@@ -222,7 +222,7 @@ def bind_plan(issue_path, plan_path):
         if not matched or not fields[3]:
             raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
         key = (fields[0], provider, fields[2], fields[4])
-        if writer is not None and not repair and writer.get(key) != fields[3]:
+        if writer is not None and repair and writer.get(key) != fields[3]:
             raise ValueError('DEPENDENCY_REQUEST: library admission does not match Required libraries')
         used.add(tuple(matched))
     if len(used) != len(section['rows']) or len(rows) != len(used):

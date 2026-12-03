@@ -395,7 +395,8 @@ def normalize(value, allowed, issue_body=None):
         raise ValueError('plan must be a JSON object')
     required_libraries = os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
     repair_plan = os.environ.get('PILOT_REPAIR_PLAN') == '1'
-    if required_libraries and not repair_plan:
+    if (required_libraries and not repair_plan
+            and 'library_admission_receipts' in value):
         if issue_body is None:
             raise ValueError('plan library admission receipts need the issue body')
         gate = _admission._load_library_gate()

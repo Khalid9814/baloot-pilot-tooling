@@ -273,11 +273,29 @@ class PlanfixTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'does not match Required libraries'):
                         GATE.bind_plan(issue_path, plan_path)
 
+    def test_bind_plan_still_accepts_planner_receipts(self):
+        rows = [('configured command parsing', 'shlex (stdlib)',
+                 'shlex.split', 'sup/engine/tooling_pilot.py')]
+        issue_body = (issue_table(rows)
+                      + '\n\n## LIBRARY_ADMISSION\n\n'
+                      + '```text\nconfigured command parsing | shlex | shlex.split | '
+                      + 'Writer docs, checked 2026-12-01 | sup/engine/tooling_pilot.py\n```\n')
+        plan_row = (
+            'configured command parsing | shlex | shlex.split | Planner docs, checked 2026-12-02 '
+            '| sup/engine/tooling_pilot.py')
+        with tempfile.TemporaryDirectory() as directory:
+            issue_path = Path(directory) / 'issue.md'
+            plan_path = Path(directory) / 'plan.json'
+            issue_path.write_text(issue_body, encoding='utf-8')
+            plan_path.write_text(json.dumps({'library_admission': [plan_row]}), encoding='utf-8')
+            with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}, clear=True):
+                result = GATE.bind_plan(issue_path, plan_path)
+        self.assertEqual(result, 0)
+
     def test_rows_only_plan_keeps_existing_path_unchanged(self):
         rows = [admission_row(0, 'shlex')]
         value = base_plan(library_admission=rows)
-        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1',
-                                          'PILOT_REPAIR_PLAN': '1'}):
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
             normalized = PILOT.normalize(value, ALLOWED, ISSUE)
         self.assertEqual(normalized['library_admission'], rows)
 

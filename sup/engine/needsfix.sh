@@ -72,7 +72,8 @@ pilot.validate_snapshot_digest(record, data)
 print(f'{issue}\n{sha}\n{record["rendered"]}')
 PY
   then
-    printf '%s\n' "needs-fix intake refused: $(head -c 500 "$RUNS/needs-fix-$pr-check.txt" | tr '\n' ' ')" > "$STATE/needs-fix-refusal-$pr.txt"
+    cause=$(python3 -I -B "$ENGINE/sup/engine/failure_tail.py" "$RUNS/needs-fix-$pr-check.txt")
+    printf '%s\n' "needs-fix intake refused: $cause" > "$STATE/needs-fix-refusal-$pr.txt"
     if grep -q 'immutable issue snapshot missing' "$RUNS/needs-fix-$pr-check.txt"; then
       printf 'missing immutable issue snapshot for PR %s at %s\n' "$pr" "$(date -u +%FT%TZ)" > "$STATE/ESCALATE-$pr"
     fi

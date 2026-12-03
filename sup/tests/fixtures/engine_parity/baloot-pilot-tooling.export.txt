@@ -1,7 +1,7 @@
 PILOT_HOME=<ROOT>/tooling-pilot
 PILOT_LOG_FILE=<ROOT>/tooling-pilot/pilot-log.txt
 PILOT_OWNER_CHANNEL=
-PILOT_PRODUCT_DIR=<ROOT>/products/baloot-pilot-tooling
+PILOT_PRODUCT_DIR=<ROOT>/baloot-pilot-tooling
 PILOT_PRODUCT_REPO=KhalidWorks/Autopilot-tooling
 PILOT_PROFILE=baloot-pilot-tooling
 PILOT_PROFILE_DIR=<ROOT>/profiles

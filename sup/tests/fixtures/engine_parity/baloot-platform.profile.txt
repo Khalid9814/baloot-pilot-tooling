@@ -1,7 +1,7 @@
 PILOT_HOME=<ROOT>/baloot-autopilot3
 PILOT_LOG_FILE=<ROOT>/baloot-autopilot3/baloot-log.txt
 PILOT_OWNER_CHANNEL=
-PILOT_PRODUCT_DIR=<ROOT>/products/baloot-platform
+PILOT_PRODUCT_DIR=<ROOT>/baloot-platform
 PILOT_PRODUCT_REPO=Khalid9814/baloot-platform
 PILOT_PROFILE_NAME=baloot-platform
 PILOT_STATE_DIR=<ROOT>/baloot-autopilot3/baloot-state

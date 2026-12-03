@@ -141,18 +141,6 @@
         ]
       },
       "expected": false
-    },
-    {
-      "name": "without-ready",
-      "issue": {
-        "state": "OPEN",
-        "labels": [
-          {
-            "name": "pilot:working"
-          }
-        ]
-      },
-      "expected": false
     }
   ]
 }

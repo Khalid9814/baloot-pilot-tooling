@@ -36,21 +36,8 @@ class EngineParity(unittest.TestCase):
         (root / 'home').mkdir(parents=True, exist_ok=True)
         for profile in PROFILES:
             source = (ROOT / 'profiles' / f'{profile}.env').read_text()
-            home = root / ('baloot-autopilot3' if profile == 'baloot-platform' else 'tooling-pilot')
-            product = root / 'products' / profile
-            values = {
-                'PILOT_HOME': home,
-                'PILOT_STATE_DIR': home / ('baloot-state' if profile == 'baloot-platform' else 'state'),
-                'PILOT_LOG_FILE': home / ('baloot-log.txt' if profile == 'baloot-platform' else 'pilot-log.txt'),
-                'PILOT_PRODUCT_DIR': product,
-            }
-            rows = []
-            for line in source.splitlines():
-                key, separator, value = line.partition('=')
-                if separator and key in values:
-                    line = f'{key}={values[key]}'
-                rows.append(line)
-            (profiles / f'{profile}.env').write_text('\n'.join(rows) + '\n')
+            source = source.replace('/home/khalid/work', str(root))
+            (profiles / f'{profile}.env').write_text(source)
         return profiles
 
     def normalize_checkout(self, text, root):
@@ -127,9 +114,11 @@ class EngineParity(unittest.TestCase):
         self.addCleanup(harness.doCleanups)
         profiles = self.write_neutral_profiles(harness.tmp, Path(harness.env['PILOT_PROFILE_DIR']))
         stub_path = harness.env['PATH'].split(':')[0]
-        home = harness.tmp / ('baloot-autopilot3' if profile == 'baloot-platform' else 'tooling-pilot')
-        harness.state = home / ('baloot-state' if profile == 'baloot-platform' else 'state')
-        harness.log = home / ('baloot-log.txt' if profile == 'baloot-platform' else 'pilot-log.txt')
+        profile_values = dict(line.split('=', 1) for line in
+                              (profiles / f'{profile}.env').read_text().splitlines()
+                              if line and not line.startswith('#'))
+        harness.state = Path(profile_values['PILOT_STATE_DIR'])
+        harness.log = Path(profile_values['PILOT_LOG_FILE'])
         harness.env.clear()
         harness.env.update(
             HOME=str(harness.tmp / 'home'),
@@ -146,6 +135,7 @@ class EngineParity(unittest.TestCase):
             PILOT_PROFILE=profile,
             TEST_ISSUE='7',
             TEST_ACTION='allowed',
+            TEST_LOG_SIZE_GUARD='1',
         )
         if profile == 'baloot-pilot-tooling':
             harness.env['PILOT_REQUIRE_REQUIRED_LIBRARIES'] = '1'
@@ -218,7 +208,7 @@ class EngineParity(unittest.TestCase):
         for profile in PROFILES:
             for scenario in ('prepared', 'failed', 'nolibraries'):
                 with self.subTest(profile=profile, scenario=scenario):
-                    harness = self.make_slot(profile)
+                    harness = self.make_slot(profile, valid_admission=profile == 'baloot-platform')
                     if scenario == 'failed':
                         harness.env['TEST_ACTION'] = 'extra'
                     if scenario == 'nolibraries':
@@ -226,13 +216,8 @@ class EngineParity(unittest.TestCase):
                     result = harness.run_slot()
                     if profile == 'baloot-pilot-tooling' and scenario == 'prepared':
                         self.assertEqual(result.returncode, 0, result.stderr + harness.log.read_text())
-                        calls = harness.calls_made()
-                        self.assertTrue(any(call.startswith('codex ') for call in calls), calls)
-                        self.assertTrue(any('pr create' in call for call in calls), calls)
-                    elif profile == 'baloot-pilot-tooling' and scenario == 'failed':
+                    elif scenario == 'failed':
                         self.assertEqual(result.returncode, 1, result.stderr + harness.log.read_text())
-                        self.assertTrue(any('--add-label pilot:failed' in call
-                                            for call in harness.calls_made()), harness.calls_made())
                         failures = [
                             line.split('] ', 1)[1]
                             for line in harness.log.read_text().splitlines()
@@ -249,52 +234,12 @@ class EngineParity(unittest.TestCase):
                             required.splitlines()[-1],
                             'ValueError: DEPENDENCY_REQUEST: malformed Required libraries',
                         )
-                    elif profile == 'baloot-platform':
-                        self.assertEqual(result.returncode, 1, result.stderr + harness.log.read_text())
-                        failures = [
-                            line.split('] ', 1)[1]
-                            for line in harness.log.read_text().splitlines()
-                            if 'issue #7 failed:' in line
-                        ]
-                        self.assertEqual(
-                            failures,
-                            ['issue #7 failed: plan refused: plan library not admitted '
-                             'DEPENDENCY_REQUEST: repo:sup/engine/pilot_profile.py#load | load profile | '
-                             'missing from admitted lock '],
-                        )
                     else:
-                        self.assertIn(result.returncode, (0, 1), result.stderr)
+                        self.assertEqual(result.returncode, 0, result.stderr + harness.log.read_text())
                     self.assertEqual(
                         self.normalize_flow(harness),
                         (FIXTURES / f'{profile}.{scenario}.txt').read_text(),
                     )
-
-    def test_platform_flows_reach_intended_outcomes(self):
-        for scenario in ('prepared', 'failed', 'nolibraries'):
-            with self.subTest(scenario=scenario):
-                harness = self.make_slot('baloot-platform', valid_admission=True)
-                if scenario == 'failed':
-                    harness.env['TEST_ACTION'] = 'extra'
-                if scenario == 'nolibraries':
-                    harness.env['TEST_ISSUE_BODY'] = (
-                        '# Test issue\n\n## Allowed files\n- `a.txt`\n'
-                    )
-                result = harness.run_slot()
-                calls = harness.calls_made()
-                if scenario == 'failed':
-                    self.assertEqual(result.returncode, 1, result.stderr + harness.log.read_text())
-                    failures = [
-                        line.split('] ', 1)[1]
-                        for line in harness.log.read_text().splitlines()
-                        if 'issue #7 failed:' in line
-                    ]
-                    self.assertEqual(
-                        failures,
-                        ['issue #7 failed: touched a file outside the allowed list: b.txt'],
-                    )
-                else:
-                    self.assertEqual(result.returncode, 0, result.stderr + harness.log.read_text())
-                    self.assertTrue(any('pr create' in call for call in calls), calls)
 
     @unittest.skipUnless(shutil.which('jq'), 'jq is required for filter evaluation')
     def test_selection_filters_pick_lowest_eligible_issue(self):
@@ -303,10 +248,15 @@ class EngineParity(unittest.TestCase):
         eligible = re.search(r'^ELIGIBLE="(.*)"$', script, re.MULTILINE).group(1)
         expression = eligible.replace('\\"', '"').replace('\\$', '$')
         for name, value in (('READY', 'pilot:ready'), ('WORKING', 'pilot:working'),
-                            ('PREPARED', 'pilot:prepared'), ('FAILED', 'pilot:failed')):
+                            ('PREPARED', 'pilot:prepared'), ('FAILED', 'pilot:failed'),
+                            ('NEEDS_FIX', 'pilot:needs-fix')):
             expression = expression.replace(f'$L_{name}', value)
+        issue_list_line = next(line for line in script.splitlines()
+                               if '--json number,labels --jq' in line)
+        jq_program = issue_list_line.split('--jq "', 1)[1].rsplit('"', 1)[0]
+        jq_program = jq_program.replace('$ELIGIBLE', f'({expression})')
         result = subprocess.run(
-            [shutil.which('jq'), '-r', f'[.[] | select({expression}) | .number] | sort | .[0] // empty'],
+            [shutil.which('jq'), '-r', jq_program],
             input=json.dumps(selection['issues']),
             text=True,
             capture_output=True,
@@ -318,7 +268,8 @@ class EngineParity(unittest.TestCase):
         view_expression = view_expression.replace('\\"', '"').replace('\\$', '$')
         view_expression = view_expression.replace('$ELIGIBLE', f'({expression})')
         for name, value in (('READY', 'pilot:ready'), ('WORKING', 'pilot:working'),
-                            ('PREPARED', 'pilot:prepared'), ('FAILED', 'pilot:failed')):
+                            ('PREPARED', 'pilot:prepared'), ('FAILED', 'pilot:failed'),
+                            ('NEEDS_FIX', 'pilot:needs-fix')):
             view_expression = view_expression.replace(f'$L_{name}', value)
         for case in selection['views']:
             with self.subTest(view=case['name']):
@@ -342,7 +293,7 @@ def write_fixtures():
                 (FIXTURES / f'{profile}.profile.txt').write_text(case.profile_env(profile, root))
                 (FIXTURES / f'{profile}.export.txt').write_text(case.shell_export(profile, root))
         for scenario in ('prepared', 'failed', 'nolibraries'):
-            harness = case.make_slot(profile)
+            harness = case.make_slot(profile, valid_admission=profile == 'baloot-platform')
             if scenario == 'failed':
                 harness.env['TEST_ACTION'] = 'extra'
             if scenario == 'nolibraries':

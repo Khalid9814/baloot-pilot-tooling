@@ -14,6 +14,7 @@
     "git clone clone -q --depth 200 https://github.com/KhalidWorks/Autopilot-tooling WORK/tooling-pilot/runs/issue-7-STAMP/repo",
     "codex exec -m gpt-6-luna -s read-only -C WORK/tooling-pilot/runs/issue-7-STAMP/repo -o WORK/tooling-pilot/runs/issue-7-STAMP/plan.md -",
     "codex exec -m gpt-6-luna -s workspace-write -C WORK/tooling-pilot/runs/issue-7-STAMP/repo -o WORK/tooling-pilot/runs/issue-7-STAMP/summary.md -",
+    "python3 -B -E -s <CHECKOUT>/sup/checks/size_guard.py --root WORK/tooling-pilot/runs/issue-7-STAMP/checked-tree --git-root . --base SHA --report WORK/tooling-pilot/runs/issue-7-STAMP/size.json",
     "git push -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrackedCache=false -c commit.gpgsign=false push -q -u origin SHA:refs/heads/pilot/issue-7-STAMP",
     "gh pr create -R KhalidWorks/Autopilot-tooling --draft --base main --head pilot/issue-7-STAMP --title pilot: Test issue (#7) --body-file WORK/tooling-pilot/runs/issue-7-STAMP/pr-body.final.md",
     "Closes #7",

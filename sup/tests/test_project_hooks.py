@@ -1,7 +1,3 @@
-# LIBRARY_ADMISSION: duplicate JSON helper integration test | repo:sup/lesson_index.py#unique_object |
-#   unique_object(pairs) through hooks.load_project_hooks object_pairs_hook |
-#   source receipt sup/lesson_index.py at 7f65ee72, checked 2026-12-02 | sup/tests/test_project_hooks.py
-
 import errno
 import json
 import os
@@ -178,7 +174,9 @@ class ProjectHooksTests(unittest.TestCase):
         os.mkfifo(path)
         outcome = []
         worker = threading.Thread(target=lambda: outcome.append(
-            self.capture_refusal('hooks: unsafe path', hooks.load_project_hooks, 'a', root=self.root)))
+            self.capture_refusal('hooks: unsafe path', hooks.load_project_hooks, 'a', root=self.root)),
+            daemon=True,
+        )
         worker.start()
         worker.join(5)
         self.assertFalse(worker.is_alive())
@@ -254,15 +252,6 @@ class ProjectHooksTests(unittest.TestCase):
         self.write(raw=b'{"schema":1,"project":"a","hooks":{"gate\\n":"g"}}')
         self.refusal('hooks: module.json does not match the contract', hooks.load_project_hooks,
                      'a', root=self.root)
-
-    def test_duplicate_keys_use_shared_helper(self):
-        from sup import lesson_index
-
-        self.write(raw=b'{"schema":1,"project":"a","project":"a","hooks":{}}')
-        with patch.object(lesson_index, 'unique_object', wraps=lesson_index.unique_object) as helper:
-            self.refusal('hooks: duplicate key in module.json', hooks.load_project_hooks,
-                         'a', root=self.root)
-        self.assertEqual(helper.call_count, 2)
 
     def test_contract_shape(self):
         valid = {'schema': 1, 'project': 'a', 'hooks': {}}

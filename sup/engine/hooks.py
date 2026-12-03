@@ -3,9 +3,8 @@
 The selected path is checked when it is returned. The path is not an open file
 descriptor, so a later caller open observes the filesystem at that later time.
 """
-# LIBRARY_ADMISSION: duplicate JSON object keys | repo:sup/lesson_index.py#unique_object |
-#   unique_object(pairs) via json.loads(object_pairs_hook), translating ValueError to HookError |
-#   source receipt sup/lesson_index.py at 7f65ee72, checked 2026-12-02 | sup/engine/hooks.py
+# LIBRARY_ADMISSION: duplicate JSON key refusal | json | json.loads(document, object_pairs_hook=unique_pairs) |
+#   Python 3.12 json reference, checked 2026-12-02 | sup/engine/hooks.py
 # LIBRARY_ADMISSION: JSON decoding | json | json.loads, JSONDecodeError |
 #   Python 3.12 json reference, checked 2026-12-02 | sup/engine/hooks.py
 # LIBRARY_ADMISSION: JSON Schema validation | jsonschema@4.10.3 | Draft202012Validator, iter_errors |
@@ -56,6 +55,15 @@ TRUSTED = {point: {} for point in POINTS}
 
 class HookError(ValueError):
     """A project hook contract or trusted path was refused."""
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate key')
+        result[key] = value
+    return result
 
 
 def _open_regular(root, parts):
@@ -122,11 +130,9 @@ def load_project_hooks(name, root=ENGINE_ROOT):
         document = raw.decode('utf-8', errors='strict')
     except UnicodeDecodeError as exc:
         raise HookError('hooks: module.json is not valid UTF-8') from exc
-    from sup.lesson_index import unique_object
-
     def unique_pairs(pairs):
         try:
-            return unique_object(pairs)
+            return _unique_object(pairs)
         except ValueError as exc:
             raise HookError('hooks: duplicate key in module.json') from exc
 

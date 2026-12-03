@@ -1,3 +1,15 @@
+# LIBRARY_ADMISSION: edit-distance probe generation | itertools | itertools.chain.from_iterable |
+#   Python 3.12 itertools docs, checked 2026-12-03 | sup/tests/test_project_hooks_exhaustive.py
+# LIBRARY_ADMISSION: explicit character-domain probes | string |
+#   string.ascii_lowercase, string.digits, string.ascii_letters |
+#   Python 3.12 string docs, checked 2026-12-03 | sup/tests/test_project_hooks_exhaustive.py
+# LIBRARY_ADMISSION: bounded FIFO subprocess probe | subprocess | subprocess.run |
+#   Python 3.12 subprocess docs, checked 2026-12-03 | sup/tests/test_project_hooks_exhaustive.py
+# LIBRARY_ADMISSION: isolated interpreter selection | sys | sys.executable |
+#   Python 3.12 sys docs, checked 2026-12-03 | sup/tests/test_project_hooks_exhaustive.py
+# LIBRARY_ADMISSION: injected short-read behavior | unittest.mock | patch.object |
+#   Python 3.12 unittest.mock docs, checked 2026-12-03 | sup/tests/test_project_hooks_exhaustive.py
+
 import itertools
 import json
 import os
@@ -7,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ENGINE = Path(__file__).resolve().parents[1] / 'engine'
 sys.path.insert(0, str(ENGINE))
@@ -38,6 +51,59 @@ class ExhaustiveProjectHookTests(unittest.TestCase):
         with self.assertRaises(hooks.HookError) as raised:
             function(*args, **kwargs)
         self.assertEqual(str(raised.exception), message)
+
+    def test_multibyte_oversize_uses_byte_limit_message(self):
+        raw = json.dumps({'schema': 1, 'project': 'a', 'hooks': {}, 'extra': 'é' * 2100},
+                         ensure_ascii=False).encode('utf-8')
+        self.assertLess(len(raw.decode('utf-8')), hooks.MAX_BYTES)
+        self.assertGreater(len(raw), hooks.MAX_BYTES)
+        self.write({'schema': 1, 'project': 'a', 'hooks': {}})
+        (self.root / 'projects' / 'a' / 'module.json').write_bytes(raw)
+        self.refusal('hooks: module.json too large', hooks.load_project_hooks,
+                     'a', root=self.root)
+
+    def test_bounded_read_reduces_requested_size_after_short_reads(self):
+        self.write({'schema': 1, 'project': 'a', 'hooks': {}})
+        path = self.root / 'projects' / 'a' / 'module.json'
+        path.write_bytes(b'x' * (hooks.MAX_BYTES * 4))
+        requested_sizes = []
+        original_read = os.read
+
+        def short_read(descriptor, size):
+            requested_sizes.append(size)
+            return original_read(descriptor, min(size, 17))
+
+        with patch.object(hooks.os, 'read', side_effect=short_read):
+            self.refusal('hooks: module.json too large', hooks.load_project_hooks,
+                         'a', root=self.root)
+        self.assertGreater(len(requested_sizes), 1)
+        self.assertEqual(requested_sizes[0], hooks.MAX_BYTES + 1)
+        self.assertEqual(requested_sizes[1], hooks.MAX_BYTES + 1 - 17)
+
+    def test_engine_module_loads_without_repository_package_imports(self):
+        script = ('import sys\nfrom pathlib import Path\nsys.path.insert(0, sys.argv[1])\n'
+                  'import hooks\ntry:\n    print(hooks.load_project_hooks("a", root=Path(sys.argv[2])))\n'
+                  'except hooks.HookError as error:\n    print(str(error))\n')
+        path = self.root / 'projects' / 'a' / 'module.json'
+        path.parent.mkdir(parents=True)
+        path.write_text('{"schema":1,"project":"a","hooks":{}}', encoding='utf-8')
+        result = subprocess.run([sys.executable, '-I', '-c', script, str(ENGINE), str(self.root)],
+                                capture_output=True, cwd=ENGINE, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, '{}\n')
+        path.write_text('{"schema":1,"project":"a","project":"a","hooks":{}}',
+                        encoding='utf-8')
+        result = subprocess.run([sys.executable, '-I', '-c', script, str(ENGINE), str(self.root)],
+                                capture_output=True, cwd=ENGINE, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, 'hooks: duplicate key in module.json\n')
+
+    def test_bytes_project_name_is_refused(self):
+        self.refusal('hooks: invalid project name', hooks.load_project_hooks, b'a', root=self.root)
+
+    def test_unknown_hook_point_is_refused_before_project_lookup(self):
+        self.refusal('hooks: unknown hook point', hooks.project_hook, 'missing', 'unknown', root=self.root)
+        self.refusal('hooks: unknown hook point', hooks.project_hook, 'INVALID', 'unknown', root=self.root)
 
     def test_project_name_and_schema_project_character_classes(self):
         for character in ASCII + EXTRA:

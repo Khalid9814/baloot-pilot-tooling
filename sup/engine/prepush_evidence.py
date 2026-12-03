@@ -1,7 +1,7 @@
-"""Build and verify mutation evidence bound to its source inputs.
+"""Build and verify mutation evidence bound to the mutation runner's input.
 
-Input documents use the mutation runner's optional per-mutation test selector.
-Receipts hash the exact input bytes; they do not prove the runner applied each
+Evidence requires the runner's optional per-mutation test selector. Receipts
+hash the exact runner input bytes; they do not prove the runner applied each
 mutation.
 """
 # LIBRARY_ADMISSION: Load trusted helpers by path | importlib.util |
@@ -109,6 +109,8 @@ def parse_table(text, preserve_qualifiers=False):
 
 def parse_input(text):
     value = load_json(text, 'input')
+    if set(value) != {'mutations', 'tests'}:
+        raise ValueError('prepush input malformed')
     mutations = value.get('mutations')
     tests = value.get('tests')
     if not isinstance(mutations, list) or not mutations:
@@ -117,7 +119,14 @@ def parse_input(text):
         raise ValueError('prepush input malformed')
     result = {}
     for row in mutations:
-        if not isinstance(row, dict) or not isinstance(row.get('id'), str) or not isinstance(row.get('test'), str):
+        if (not isinstance(row, dict)
+                or set(row) != {'id', 'path', 'old', 'new', 'test'}
+                or not isinstance(row.get('id'), str)
+                or not isinstance(row.get('path'), str)
+                or not isinstance(row.get('old'), str)
+                or not isinstance(row.get('new'), str)
+                or not row['old'] or not row['new']
+                or not isinstance(row.get('test'), str)):
             raise ValueError('prepush input malformed')
         ident = row['id']
         test = row['test']

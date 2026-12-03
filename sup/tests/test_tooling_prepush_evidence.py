@@ -30,6 +30,11 @@ INPUT = json.dumps(INPUT_OBJ)
 RESULT = 'id | result\n-- | ------\nMUT_A | killed\nMUT_B | killed\n'
 
 
+def runner_row(ident, test):
+    return {'id': ident, 'path': 'sup/engine/prepush_evidence.py',
+            'old': 'old', 'new': 'new', 'test': test}
+
+
 def run_cli(folder, *args):
     home = Path(folder) / 'home'
     home.mkdir(exist_ok=True)
@@ -158,22 +163,22 @@ class PrepushEvidence(unittest.TestCase):
     def test_qualified_table_test_binds_class_and_digest(self):
         table = ('| Mutation | Named killing test |\n|---|---|\n'
                  '| MUT_A | ExpectedCase.test_one |')
-        input_obj = {'mutations': [
-            {'id': 'MUT_A', 'test': 'sup.tests.test_sample.ExpectedCase.test_one'}],
+        input_obj = {'mutations': [runner_row(
+            'MUT_A', 'sup.tests.test_sample.ExpectedCase.test_one')],
             'tests': ['sup.tests.test_sample']}
         receipt = module.build(BASE, TREE, table, json.dumps(input_obj),
                                'id | result\n-- | ------\nMUT_A | killed\n')
         changed_class = table.replace('ExpectedCase', 'OtherCase')
         changed_input = json.dumps({
-            'mutations': [{'id': 'MUT_A',
-                           'test': 'sup.tests.test_sample.OtherCase.test_one'}],
+            'mutations': [runner_row(
+                'MUT_A', 'sup.tests.test_sample.OtherCase.test_one')],
             'tests': ['sup.tests.test_sample']})
         changed_receipt = module.build(BASE, TREE, changed_class, changed_input,
                                        'id | result\n-- | ------\nMUT_A | killed\n')
         self.assertNotEqual(receipt['table'], changed_receipt['table'])
         unrelated_input = json.dumps({
-            'mutations': [{'id': 'MUT_A',
-                           'test': 'sup.tests.test_sample.UnrelatedCase.test_one'}],
+            'mutations': [runner_row(
+                'MUT_A', 'sup.tests.test_sample.UnrelatedCase.test_one')],
             'tests': ['sup.tests.test_sample']})
         self.assertRefused('prepush test not named in table: MUT_A', module.build,
                            BASE, TREE, table, unrelated_input,
@@ -196,7 +201,17 @@ class PrepushEvidence(unittest.TestCase):
                 'test': test_name}],
             'tests': ['sup.tests.test_tooling_prepush_evidence']}
         input_text = json.dumps(value)
-        normalized, modules, _, _ = runner.validate(value, ROOT)
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder)
+            source = repo / 'sup' / 'engine' / 'prepush_evidence.py'
+            test_file = repo / 'sup' / 'tests' / 'test_tooling_prepush_evidence.py'
+            source.parent.mkdir(parents=True)
+            test_file.parent.mkdir(parents=True)
+            shutil.copyfile(MODULE_PATH, source)
+            test_file.write_text('')
+            subprocess.run(['git', '-C', str(repo), 'init', '-q'], check=True)
+            subprocess.run(['git', '-C', str(repo), 'add', '.'], check=True)
+            normalized, modules, _, _ = runner.validate(value, repo)
         parsed, parsed_modules = module.parse_input(input_text)
         self.assertEqual(normalized[0][7], test_name)
         self.assertEqual(modules, parsed_modules)
@@ -213,7 +228,7 @@ class PrepushEvidence(unittest.TestCase):
         table = ('| Mutation | Named killing test |\n|---|---|\n'
                  '| MUT_A | ' + name + ' |')
         input_text = json.dumps({
-            'mutations': [{'id': 'MUT_A', 'test': name}],
+            'mutations': [runner_row('MUT_A', name)],
             'tests': ['sup.tests.test_sample']})
         result = 'id | result\n-- | ------\nMUT_A | killed\n'
         receipt = module.build(BASE, TREE, table, input_text, result)
@@ -258,8 +273,8 @@ class PrepushEvidence(unittest.TestCase):
             {'mutations': [], 'tests': ['sup.tests.test_sample']},
             {'mutations': INPUT_OBJ['mutations'], 'tests': 'x'},
             {'mutations': [None], 'tests': ['sup.tests.test_sample']},
-            {'mutations': [{'id': 1, 'test': 'x'}], 'tests': ['sup.tests.test_sample']},
-            {'mutations': [{'id': 'MUT_A', 'test': 'bad'}], 'tests': ['sup.tests.test_sample']},
+            {'mutations': [runner_row(1, 'x')], 'tests': ['sup.tests.test_sample']},
+            {'mutations': [runner_row('MUT_A', 'bad')], 'tests': ['sup.tests.test_sample']},
             {'mutations': [INPUT_OBJ['mutations'][0], INPUT_OBJ['mutations'][0]],
              'tests': ['sup.tests.test_sample']},
             {'mutations': [INPUT_OBJ['mutations'][0]], 'tests': ['sup.tests.other']},
@@ -289,15 +304,30 @@ class PrepushEvidence(unittest.TestCase):
                 ('sup.tests.sample.Case.test_one', 'sup.tests.sample'),
                 ('sample.test_sample.Case.test_one', 'sample.test_sample'),
                 ('test_sample.Case.test_one', 'test_sample.Case.test_one')):
-            value = {'mutations': [{'id': 'MUT_A', 'test': test}],
+            value = {'mutations': [runner_row('MUT_A', test)],
                      'tests': [module_name]}
             self.assertRefused('prepush input row malformed: MUT_A', module.parse_input,
                                json.dumps(value))
 
     def test_input_row_test_must_be_string(self):
-        value = {'mutations': [{'id': 'MUT_A', 'test': 5}],
+        value = {'mutations': [runner_row('MUT_A', 5)],
                  'tests': ['sup.tests.test_sample']}
         self.assertRefused('prepush input malformed', module.parse_input, json.dumps(value))
+
+    def test_input_requires_runner_schema(self):
+        value = {'mutations': [runner_row('MUT_A', 'sup.tests.test_sample.Case.test_one')],
+                 'tests': ['sup.tests.test_sample']}
+        missing_path = json.loads(json.dumps(value))
+        del missing_path['mutations'][0]['path']
+        self.assertRefused('prepush input malformed', module.parse_input,
+                           json.dumps(missing_path))
+        extra_mutation_key = json.loads(json.dumps(value))
+        extra_mutation_key['mutations'][0]['selector'] = 'ignored'
+        self.assertRefused('prepush input malformed', module.parse_input,
+                           json.dumps(extra_mutation_key))
+        extra_top_level_key = dict(value, metadata={})
+        self.assertRefused('prepush input malformed', module.parse_input,
+                           json.dumps(extra_top_level_key))
 
     def test_result_shape_refused(self):
         for text in ('wrong\n-- | ------\nMUT_A | killed',
@@ -380,20 +410,34 @@ class PrepushEvidence(unittest.TestCase):
             {'id': 'MUT_A', 'test': 'sup.tests.test_sample.Case.test_one', 'verdict': 'killed'},
             {'id': 'MUT_B', 'test': 'sup.tests.test_sample.Case.test_two', 'verdict': 'killed'}])
 
-    def test_build_refuses_receipt_larger_than_verify_limit(self):
+    def test_build_receipt_exact_limit_boundary(self):
         mutations = []
         table_rows = ['| Mutation | Named killing test |', '|---|---|']
         result_rows = ['id | result', '-- | ------']
-        for index in range(1000):
+        for index in range(600):
             ident = 'M' + str(index).zfill(4)
-            test_name = 'sup.tests.test_sample.Case.test_one'
-            mutations.append({'id': ident, 'test': test_name})
+            mutations.append(runner_row(
+                ident, 'sup.tests.test_sample.Case.test_one'))
             table_rows.append('| ' + ident + ' | test_one |')
             result_rows.append(ident + ' | killed')
-        input_text = json.dumps({
-            'mutations': mutations, 'tests': ['sup.tests.test_sample']})
+        input_value = {'mutations': mutations, 'tests': ['sup.tests.test_sample']}
+        input_text = json.dumps(input_value)
+        table_text = '\n'.join(table_rows)
+        result_text = '\n'.join(result_rows)
+        initial = module.build(BASE, TREE, table_text, input_text, result_text)
+        initial_size = len(json.dumps(initial, separators=(',', ':')).encode('utf-8'))
+        padding = module.LIMITS['receipt'] - initial_size
+        input_value['mutations'][-1]['test'] = (
+            'sup.tests.test_sample.' + 'C' + 'x' * (padding + 3) + '.test_one')
+        accepted_input = json.dumps(input_value)
+        accepted = module.build(BASE, TREE, table_text, accepted_input, result_text)
+        accepted_size = len(json.dumps(accepted, separators=(',', ':')).encode('utf-8'))
+        self.assertEqual(accepted_size, 65536)
+        input_value['mutations'][-1]['test'] = input_value['mutations'][-1]['test'].replace(
+            '.test_one', 'x.test_one')
+        oversized_input = json.dumps(input_value)
         self.assertRefused('prepush receipt too large', module.build, BASE, TREE,
-                           '\n'.join(table_rows), input_text, '\n'.join(result_rows))
+                           table_text, oversized_input, result_text)
 
     def test_verify_accepts_fresh_receipt(self):
         receipt = module.build(BASE, TREE, TABLE, INPUT, RESULT)

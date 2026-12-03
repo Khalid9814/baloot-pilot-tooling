@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 from sup.engine import spec_preflight
 
-
 from sup.tests.support.spec_preflight import SpecPreflightFixture
 
 
@@ -79,9 +78,7 @@ class SpecPreflightTests(SpecPreflightFixture):
             spec_preflight._libraries, blank)
 
     def test_library_fence_forms(self):
-        text = self.valid_spec().replace(
-            '```text\nnone | no generic logic is added\n```',
-            '```text\nnone | no generic logic is added\n```')
+        text = self.valid_spec()
         self.assertEqual([], self.check_text(text))
         unfenced = text.replace('```text\n', '').replace('\n```', '')
         self.assertEqual(
@@ -136,40 +133,35 @@ class SpecPreflightTests(SpecPreflightFixture):
     def test_library_rows_must_equal_table(self):
         text = self.valid_spec().replace(
             'none | no generic logic is added', 'none | unrelated row')
-        self.spec_path.write_text(text, encoding='utf-8')
-        self.assertEqual(['library admission rows differ from Required libraries'], self.run_check())
+        self.assertEqual(['library admission rows differ from Required libraries'],
+                         self.check_text(text))
 
     def test_named_table_required_and_errors(self):
         text = self.valid_spec().replace('| Named test | Test file |',
                                          '| Named killing test | Test file |')
-        self.spec_path.write_text(text, encoding='utf-8')
-        self.assertEqual(['named test table missing'], self.run_check())
+        self.assertEqual(['named test table missing'], self.check_text(text))
 
     def test_existing_named_tests_must_exist(self):
         text = self.valid_spec().replace('Existing.test_present', 'Existing.test_absent')
-        self.spec_path.write_text(text, encoding='utf-8')
-        self.assertEqual(['existing named test not found: Existing.test_absent'], self.run_check())
+        self.assertEqual(['existing named test not found: Existing.test_absent'],
+                         self.check_text(text))
 
     def test_budget_table_shape(self):
         text = self.valid_spec().replace('| current lines | added lines |',
                                          '| lines now | added lines |')
-        self.spec_path.write_text(text, encoding='utf-8')
-        self.assertEqual(['file budgets table missing'], self.run_check())
+        self.assertEqual(['file budgets table missing'], self.check_text(text))
 
     def test_budget_current_lines_measured(self):
         text = self.valid_spec().replace('| 3 | 0 |', '| 2 | 0 |')
-        self.spec_path.write_text(text, encoding='utf-8')
         self.assertEqual(['budget current lines differ: sup/tests/test_existing.py declared 2 actual 3'],
-                         self.run_check())
+                         self.check_text(text))
 
     def test_budget_file_cap(self):
         text = self.valid_spec().replace('| 3 | 0 |', '| 3 | 597 |')
-        self.spec_path.write_text(text, encoding='utf-8')
-        self.assertEqual([], self.run_check())
+        self.assertEqual([], self.check_text(text))
         text = text.replace('| 3 | 597 |', '| 3 | 598 |')
-        self.spec_path.write_text(text, encoding='utf-8')
         self.assertEqual(['budget exceeds 600 lines: sup/tests/test_existing.py 601'],
-                         self.run_check())
+                         self.check_text(text))
 
     def test_budget_test_added_cap(self):
         text = self.budget_spec([
@@ -226,7 +218,6 @@ class SpecPreflightTests(SpecPreflightFixture):
             ['DEPENDENCY_REQUEST: malformed Required libraries'], self.check_text(malformed))
 
     def test_library_row_shapes_and_exception_provider(self):
-        prefix = '## LIBRARY_ADMISSION\n\n'
         exception = self.valid_spec().replace(
             'none | no generic logic is added', 'exception | a | b | c | d')
         with patch.object(spec_preflight.library_gate, 'derive_plan_rows',
@@ -450,8 +441,8 @@ class SpecPreflightTests(SpecPreflightFixture):
     def test_budget_files_equal_allowed(self):
         text = self.valid_spec().replace('| `sup/tests/test_existing.py` | 3 | 0 |',
                                          '| `sup/tests/extra.py` | 0 | 0 |')
-        self.spec_path.write_text(text, encoding='utf-8')
-        self.assertEqual(['budget file not in allowed files: sup/tests/extra.py'], self.run_check())
+        self.assertEqual(['budget file not in allowed files: sup/tests/extra.py'],
+                         self.check_text(text))
 
     def test_sealed_requires_declaration(self):
         (self.root / 'sup/checks').mkdir(parents=True)
@@ -469,9 +460,8 @@ class SpecPreflightTests(SpecPreflightFixture):
         text = text.replace('- `sup/tests/test_existing.py`',
                             '- `sup/tests/test_existing.py`\n'
                             '- `sup/tests/runtime-entry-inventory.json`')
-        self.spec_path.write_text(text, encoding='utf-8')
         self.assertEqual(['frozen file in allowed files: sup/tests/runtime-entry-inventory.json'],
-                         self.run_check())
+                         self.check_text(text))
 
     def test_messages_are_neutralized(self):
         text = self.valid_spec().replace('| `sup/tests/test_existing.py` | 3 | 0 |',

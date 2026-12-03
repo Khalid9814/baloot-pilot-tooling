@@ -54,6 +54,11 @@ _ENTRY_CERTIFICATES = {
     'watchdog.py': ('sup/watchdog_parts/extraction.json',),
 }
 
+_MANIFEST_BOOTSTRAPS = {
+    'sup/prep/closure.json': 'prep.sh',
+    'sup/baloot/closure.json': 'baloot.sh',
+}
+
 
 def _tokens(text):
     return tooling_testgate._markdown_with_raw_cell_counts().parse(text)
@@ -207,6 +212,9 @@ def _sealed(tokens, allowed, root, ref):
         for record in _ENTRY_CERTIFICATES.get(name, ()):
             if record in files and record not in owners[name]:
                 owners[name].append(record)
+        bootstrap = _MANIFEST_BOOTSTRAPS.get(name)
+        if bootstrap in files and bootstrap not in owners[name]:
+            owners[name].append(bootstrap)
     for name in allowed:
         if name in frozen or 'sup/checks/other-text-debt.json' in owners[name]:
             raise ValueError('frozen file in allowed files: ' + name)

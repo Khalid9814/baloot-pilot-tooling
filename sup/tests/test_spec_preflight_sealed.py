@@ -6,6 +6,30 @@ from sup.tests.support.spec_preflight import SpecPreflightFixture
 
 
 class SpecPreflightSealTests(SpecPreflightFixture):
+    def assert_closure_manifest_seal(self, name, bootstrap):
+        manifest = self.root / name
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text('{}\n', encoding='utf-8')
+        entry = self.root / bootstrap
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.write_text("manifest = '" + name + "'\n", encoding='utf-8')
+        self.ref = self.commit('add digest-pinned closure manifest')
+        text = self.valid_spec().replace(
+            '| `sup/tests/test_existing.py` | 3 | 0 |',
+            '| `' + name + '` | 1 | 0 |')
+        text = text.replace('- `sup/tests/test_existing.py`', '- `' + name + '`')
+        self.assertEqual(['sealed file not declared: ' + name], self.check_text(text))
+        declared = text.replace(
+            '## Allowed files',
+            '## Sealed files\n\n- `' + name + '`\n\n## Allowed files')
+        self.assertEqual([], self.check_text(declared))
+
+    def test_prep_closure_manifest_requires_seal_declaration(self):
+        self.assert_closure_manifest_seal('sup/prep/closure.json', 'prep.sh')
+
+    def test_baloot_closure_manifest_requires_seal_declaration(self):
+        self.assert_closure_manifest_seal('sup/baloot/closure.json', 'baloot.sh')
+
     def test_sealed_record_selection_and_quoted_membership(self):
         names = [
             'a/extraction.json', 'sample-extraction.json', 'sup/prep/closure.json',
@@ -73,21 +97,9 @@ class SpecPreflightSealTests(SpecPreflightFixture):
         text = '## Sealed files\n\nDo not touch `sup/x.json`.\n'
         self.assertEqual('## Allowed files\n', spec_preflight._section_text(
             spec_preflight._tokens(text), 'Sealed files'))
-
-    def test_sealed_section_prose_with_two_paths_is_not_a_list(self):
-        text = ('## Sealed files\n\n`sup/x.json` and `sup/y.json`.\n')
+        text = '## Sealed files\n\n`sup/x.json` and `sup/y.json`.\n'
         self.assertEqual('## Allowed files\n', spec_preflight._section_text(
             spec_preflight._tokens(text), 'Sealed files'))
-
-    def test_other_text_debt_direct_name_is_frozen(self):
-        self.reset_fixture()
-        name = 'sup/checks/other-text-debt.json'
-        path = self.root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('{}\n', encoding='utf-8')
-        self.ref = self.commit('add frozen record')
-        text = self.spec_for_paths([name])
-        self.assertEqual(['frozen file in allowed files: ' + name], self.check_text(text))
 
     def test_vendor_manifest_member_requires_seal_declaration(self):
         name = 'companion/conductor/README.md'
@@ -99,14 +111,15 @@ class SpecPreflightSealTests(SpecPreflightFixture):
                                 '## Allowed files')
         self.assertEqual([], self.check_text(declared))
 
-    def test_vendor_manifest_itself_is_frozen(self):
-        name = 'companion/manifest.json'
-        path = self.root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('{}\n', encoding='utf-8')
-        self.ref = self.commit('add vendor manifest')
-        self.assertEqual(['frozen file in allowed files: ' + name],
-                         self.check_text(self.spec_for_paths([name])))
+    def test_direct_frozen_paths_are_refused(self):
+        for name in ('companion/manifest.json', 'sup/checks/other-text-debt.json'):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('{}\n', encoding='utf-8')
+                self.ref = self.commit('add frozen record')
+                self.assertEqual(['frozen file in allowed files: ' + name],
+                                 self.check_text(self.spec_for_paths([name])))
 
     def test_sealed_frozen_owner_and_declaration_contract(self):
         self.add_seal('sup/tests/test_existing.py', 'sup/tests/runtime-entry-inventory.json')

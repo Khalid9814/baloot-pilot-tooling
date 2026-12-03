@@ -43,4 +43,5 @@ certificates when a certificate pins the entry only by digest, including the
 prep, baloot, cmdlink, cloud-review, and extracted Python wrappers. The Sealed
 files section uses the same bullet-list path syntax as Allowed files. A
 standalone inline-code path remains accepted for compatibility; paths embedded
-in prose do not declare sealed files.
+in prose do not declare sealed files. Each prep and baloot closure manifest is
+also owned by its digest-pinning bootstrap entry.

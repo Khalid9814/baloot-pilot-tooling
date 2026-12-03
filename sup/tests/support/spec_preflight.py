@@ -113,9 +113,6 @@ class SpecPreflightFixture(unittest.TestCase):
         self.ref = self.initial_ref
         self.write_spec(self.valid_spec())
 
-    def with_allowed(self, text, name='sup/tests/test_existing.py'):
-        return text.replace('sup/tests/test_existing.py', name)
-
     def with_budget(self, text, name, current, added):
         text = text.replace(
             '| `sup/tests/test_existing.py` | 3 | 0 |',

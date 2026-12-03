@@ -4,6 +4,8 @@ Some files are byte-pinned so that a change cannot slip in unreviewed. Hosted
 `pilot-qualification` fails with messages such as `changed prep closure member`,
 `changed baloot closure member`, `changed function body`, `moved method bytes differ`
 or `changed public entry` when one of them changes without a matching record.
+Specs that change either closure manifest must also list that manifest under
+`Sealed files`; its bootstrap entry is the pin owner.
 
 Before changing a file, check whether it is listed in any of these records.
 

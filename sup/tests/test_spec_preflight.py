@@ -119,10 +119,8 @@ class SpecPreflightTests(SpecPreflightFixture):
             '## Named test', '## Later\n\n```text\nprovider | a | b\n```\n\n## Named test')
         nested = text.replace(
             'intro', 'intro\n\n### Nested details\n\n```text\nprovider | a | b\n```')
-        with patch.object(spec_preflight.tooling_admission, '_admission_rows',
-                          return_value=[]), patch.object(
-                              spec_preflight.library_gate, 'derive_plan_rows',
-                              return_value=[]):
+        with patch.object(spec_preflight.library_gate, 'derive_plan_rows',
+                          return_value=[]):
             self.assertIsNone(spec_preflight._libraries(later))
             self.assert_value_error(
                 'DEPENDENCY_REQUEST: malformed Required libraries',
@@ -220,6 +218,12 @@ class SpecPreflightTests(SpecPreflightFixture):
         later = cases[-1][1]
         rows = spec_preflight._section_rows(spec_preflight._tokens(later), 'File budgets')
         self.assertEqual(1, sum(token.type == 'table_open' for token in rows))
+
+    def test_malformed_library_row_field_count_is_refused(self):
+        malformed = self.valid_spec().replace(
+            'none | no generic logic is added', 'provider | api | receipt | calling_file')
+        self.assertEqual(
+            ['DEPENDENCY_REQUEST: malformed Required libraries'], self.check_text(malformed))
 
     def test_library_row_shapes_and_exception_provider(self):
         prefix = '## LIBRARY_ADMISSION\n\n'
@@ -430,6 +434,18 @@ class SpecPreflightTests(SpecPreflightFixture):
             with redirect_stdout(output):
                 self.assertEqual(1, spec_preflight.main([str(self.spec_path)]))
             self.assertEqual('spec check: internal error: IndexError\n', output.getvalue())
+
+    def test_main_surfaces_malformed_manifest_root(self):
+        manifest = self.root / 'companion/manifest.json'
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text('[]\n', encoding='utf-8')
+        entry = self.root / 'companion/file.txt'
+        entry.write_text('content\n', encoding='utf-8')
+        self.ref = self.commit('add malformed manifest')
+        text = self.spec_for_paths(['companion/manifest.json', 'companion/file.txt'])
+        self.write_spec(text)
+        with self.assertRaisesRegex(AttributeError, "'list' object has no attribute 'get'"):
+            spec_preflight.main([str(self.spec_path), str(self.root), self.ref])
 
     def test_budget_files_equal_allowed(self):
         text = self.valid_spec().replace('| `sup/tests/test_existing.py` | 3 | 0 |',

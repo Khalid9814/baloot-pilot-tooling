@@ -40,6 +40,7 @@ closure records, `sup/checks/*.json`, `companion/manifest.json`, and the direct
 frozen names `sup/tests/runtime-entry-inventory.json` and
 `sup/checks/other-text-debt.json`. It also maps public entry paths to their
 certificates when a certificate pins the entry only by digest, including the
-prep, baloot, cmdlink, cloud-review, and extracted Python wrappers. Inline code
-paths in the Sealed files section count as declarations, including when they
-appear in prose.
+prep, baloot, cmdlink, cloud-review, and extracted Python wrappers. The Sealed
+files section uses the same bullet-list path syntax as Allowed files. A
+standalone inline-code path remains accepted for compatibility; paths embedded
+in prose do not declare sealed files.

@@ -98,20 +98,26 @@ def _libraries(text):
         raise ValueError('LIBRARY_ADMISSION section missing or duplicated')
     receipts = []
     with patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
-        admission_rows = tooling_admission._admission_rows(text)
-        if not admission_rows:
-            section_end = next((i for i in range(headings[0] + 3, len(tokens))
-                                if tokens[i].type == 'heading_open'
-                                and tokens[i].tag == 'h2'), len(tokens))
-            fence = next((token for token in tokens[headings[0] + 3:section_end]
-                          if token.type == 'fence' and token.info.strip() == 'text'), None)
-            if fence is not None:
-                for line in fence.content.splitlines():
+        section_end = next((i for i in range(headings[0] + 3, len(tokens))
+                            if tokens[i].type == 'heading_open' and tokens[i].tag == 'h2'),
+                           len(tokens))
+        fence = next((token for token in tokens[headings[0] + 3:section_end]
+                      if token.type == 'fence' and token.info.strip() == 'text'), None)
+        admission_rows = []
+        if fence is not None:
+            rows = fence.content.rstrip('\n').split('\n')
+            try:
+                admission_rows = tooling_admission.validate_admission(rows)
+            except ValueError as error:
+                for line in rows:
                     if not line.strip():
                         continue
                     fields = tooling_admission.split_admission_fields(line)
-                    if fields[0].strip().casefold() not in {'none', 'exception'} and len(fields) != 5:
-                        raise ValueError('DEPENDENCY_REQUEST: malformed Required libraries')
+                    if (fields and fields[0].strip().casefold() not in {'none', 'exception'}
+                            and len(fields) != 5):
+                        raise ValueError(
+                            'DEPENDENCY_REQUEST: malformed Required libraries') from error
+                admission_rows = []
         for line in admission_rows:
             fields = tooling_admission.split_admission_fields(line)
             if fields and fields[0].strip().casefold() not in {'none', 'exception'}:
@@ -232,12 +238,25 @@ def _section_text(tokens, heading):
                 if tokens[i].type == 'heading_open' and tokens[i].tag == 'h2'), len(tokens))
     selected = tokens[start:end]
     lines = []
+    in_top_level_list = False
     for token in selected:
-        if token.type == 'inline' and token.children:
-            code = next((child.content for child in token.children
-                         if child.type == 'code_inline'), None)
-            if code is not None:
-                lines.append('- `' + code + '`')
+        if token.type == 'bullet_list_open' and token.level == 0:
+            in_top_level_list = True
+            continue
+        if token.type == 'bullet_list_close' and token.level == 0:
+            in_top_level_list = False
+            continue
+        if token.type != 'inline' or not token.children:
+            continue
+        if in_top_level_list and token.level == 3:
+            children = token.children
+            rendered = ''.join(
+                '`' + child.content + '`' if child.type == 'code_inline' else child.content
+                for child in children)
+            lines.append('- ' + rendered)
+        elif (not in_top_level_list and len(token.children) == 1
+              and token.children[0].type == 'code_inline'):
+            lines.append('- `' + token.children[0].content + '`')
     return '## Allowed files\n' + '\n'.join(lines)
 
 
@@ -289,8 +308,8 @@ def main(argv=None):
     ref = args[2] if len(args) > 2 else 'HEAD'
     try:
         messages = check(args[0], root, ref)
-    except Exception as error:
-        print(f'spec check: internal error: {type(error).__name__}')
+    except IndexError:
+        print('spec check: internal error: IndexError')
         return 1
     if not messages:
         print('spec check: ok')

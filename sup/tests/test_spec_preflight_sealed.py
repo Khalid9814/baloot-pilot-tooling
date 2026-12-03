@@ -65,6 +65,20 @@ class SpecPreflightSealTests(SpecPreflightFixture):
                                         '## Allowed files')
                 self.assertEqual([], self.check_text(declared))
 
+    def test_entry_certificate_table_has_all_rows(self):
+        self.assertEqual(13, len(spec_preflight._ENTRY_CERTIFICATES))
+        self.assertEqual(19, sum(map(len, spec_preflight._ENTRY_CERTIFICATES.values())))
+
+    def test_sealed_section_prose_does_not_declare_paths(self):
+        text = '## Sealed files\n\nDo not touch `sup/x.json`.\n'
+        self.assertEqual('## Allowed files\n', spec_preflight._section_text(
+            spec_preflight._tokens(text), 'Sealed files'))
+
+    def test_sealed_section_prose_with_two_paths_is_not_a_list(self):
+        text = ('## Sealed files\n\n`sup/x.json` and `sup/y.json`.\n')
+        self.assertEqual('## Allowed files\n', spec_preflight._section_text(
+            spec_preflight._tokens(text), 'Sealed files'))
+
     def test_other_text_debt_direct_name_is_frozen(self):
         self.reset_fixture()
         name = 'sup/checks/other-text-debt.json'

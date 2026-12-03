@@ -88,7 +88,8 @@ def verify(path,pr,head):
 
 def verify_bytes(path,pr,head,transcript,sidecar):
     path=Path(path)
-    if os.path.lexists(path.parent/f'.claim-install-{pr}.json'):raise ValueError('claim snapshot recovery required')
+    if os.path.lexists(path.parent / f'.claim-install-{pr}.json'):
+        raise ValueError('claim snapshot recovery required')
     try:record=json.loads(sidecar)
     except (UnicodeDecodeError,json.JSONDecodeError) as exc:raise ValueError('identity sidecar malformed JSON') from exc
     if not isinstance(record,dict):raise ValueError('identity sidecar malformed schema')
@@ -139,7 +140,8 @@ def collection_locked(path,pr,head,op,reason=''):
                 reference=preserve_original(state,int(pr),pending(lifecycle))
             except (sqlite3.Error,jsonschema.ValidationError) as error:
                 raise ValueError('original evidence archive failed') from error
-            if reference is not None:row['original_evidence']=reference
+            if reference is not None:
+                row['original_evidence'] = reference
     elif op=='fail':
         if same and row.get('status')=='failed':return False
         row=dict(head=head,epoch=epoch,status='failed',reason=reason,

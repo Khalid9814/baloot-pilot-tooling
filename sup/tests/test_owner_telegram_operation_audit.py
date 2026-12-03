@@ -45,6 +45,26 @@ class OwnerTelegramOperationAudit(unittest.TestCase):
         expected_id = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
         self.assertEqual(ids[0], expected_id)
 
+    def test_reconciled_completion_keeps_attempt_identity_and_names_completion(self):
+        request = self.f.externally_released_continue()
+        snapshot = json.dumps(dict(state='OPEN', labels=[dict(name='autopilot:needs-fix')]))
+        with patch.object(owner_tests.tg.Bridge, 'command', return_value=snapshot), \
+                patch.object(owner_tests.tg.Bridge, 'unhold') as release:
+            self.f.bridge.poll_once()
+        release.assert_not_called()
+        rows = self.rows()
+        attempts = [row for row in rows if row['event'] == 'release-attempt']
+        completion = [row for row in rows if row['event'] == 'continue-applied'][-1]
+        question = self.f.stored_question(request)
+        pr = owner_tests.tg.continue_grant(question['question'])['pr']
+        identity = dict(question['release_binding'], operation='continue',
+                        handled=owner_tests.tg.Path(question['handled']).name, pr=pr,
+                        repo=owner_tests.tg.REPO, update_id=question['pending']['update_id'])
+        expected_id = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+        self.assertEqual(completion['operation_id'], expected_id)
+        self.assertEqual(completion['operation_id'], attempts[-1]['operation_id'])
+        self.assertEqual(completion['phase'], 'completion')
+
     def test_refused_unhold_result_carries_identity_phase_and_legacy_rows_stay_bare(self):
         request = self.f.defer_continue()
         args = ['bash', str(owner_tests.tg.SUP / 'unhold.sh'), '1726', 'needs-fix']

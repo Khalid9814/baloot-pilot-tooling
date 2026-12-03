@@ -10,6 +10,13 @@ LIBRARY_ADMISSION: paths | pathlib@3.12 | Path.resolve/mkdir/write_text | pathli
 
 
 class ApplicationMethods:
+    def release_operation_id(self, q, pr, operation, binding, handled):
+        identity = dict(binding, operation=operation, handled=handled,
+                        pr=pr, repo=self._owner_api.REPO,
+                        update_id=q['pending']['update_id'])
+        return self._owner_api.hashlib.sha256(
+            self._owner_api.json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
     def apply_github_approval(self, data, q, fields):
         import fcntl
         import re
@@ -338,11 +345,7 @@ class ApplicationMethods:
             if generation not in generations: generations.append(generation)
             q['release_generation'] = generation
             expected['release_generation'] = generation
-            identity = dict(binding, operation=operation, handled=handled.name,
-                            pr=pr, repo=self._owner_api.REPO,
-                            update_id=q['pending']['update_id'])
-            operation_id = self._owner_api.hashlib.sha256(
-                self._owner_api.json.dumps(identity, sort_keys=True).encode()).hexdigest()
+            operation_id = self.release_operation_id(q, pr, operation, binding, handled.name)
             # Pending custody comes first: even a crash before the outbox save
             # leaves proof that this operation has not attempted a label edit.
             journal = dict(expected, phase='prepared')

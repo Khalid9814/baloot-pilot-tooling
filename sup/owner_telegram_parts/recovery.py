@@ -205,6 +205,10 @@ class RecoveryMethods:
             q['application_message'] = self._owner_api.result_message(q)
             q.update(result_notification_pending=True, notification_pending=True)
             self.save(data)
+            fields = {}
+            if application == 'applied':
+                fields.update(operation_id=self.release_operation_id(
+                    q, pr, operation, binding, handled.name), phase='completion')
             self.audit(operation+'-applied' if application == 'applied' else application,
-                       pr=pr, line=q['receipt']['line'])
+                       pr=pr, line=q['receipt']['line'], **fields)
         return True

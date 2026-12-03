@@ -10,13 +10,6 @@ LIBRARY_ADMISSION: paths | pathlib@3.12 | Path.resolve/mkdir/write_text | pathli
 
 
 class ApplicationMethods:
-    def release_operation_id(self, q, pr, operation, binding, handled):
-        identity = dict(binding, operation=operation, handled=handled,
-                        pr=pr, repo=self._owner_api.REPO,
-                        update_id=q['pending']['update_id'])
-        return self._owner_api.hashlib.sha256(
-            self._owner_api.json.dumps(identity, sort_keys=True).encode()).hexdigest()
-
     def apply_github_approval(self, data, q, fields):
         import fcntl
         import re
@@ -345,7 +338,11 @@ class ApplicationMethods:
             if generation not in generations: generations.append(generation)
             q['release_generation'] = generation
             expected['release_generation'] = generation
-            operation_id = self.release_operation_id(q, pr, operation, binding, handled.name)
+            operation_identity = dict(binding, operation=operation, handled=handled.name,
+                                      pr=pr, repo=self._owner_api.REPO,
+                                      update_id=q['pending']['update_id'])
+            operation_id = self._owner_api.hashlib.sha256(
+                self._owner_api.json.dumps(operation_identity, sort_keys=True).encode()).hexdigest()
             # Pending custody comes first: even a crash before the outbox save
             # leaves proof that this operation has not attempted a label edit.
             journal = dict(expected, phase='prepared')
@@ -379,13 +376,17 @@ class ApplicationMethods:
             raise
         finally:
             if previous_generation is None:
-                try: del self.operation.release_generation
-                except AttributeError: pass
+                try:
+                    del self.operation.release_generation
+                except AttributeError:
+                    pass
             else:
                 self.operation.release_generation = previous_generation
             if previous_operation_id is None:
-                try: del self.operation.audit_operation_id
-                except AttributeError: pass
+                try:
+                    del self.operation.audit_operation_id
+                except AttributeError:
+                    pass
             else:
                 self.operation.audit_operation_id = previous_operation_id
         with self._owner_api.locked(self.state/'.claimlock.mutex'):

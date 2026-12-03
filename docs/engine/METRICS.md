@@ -13,7 +13,8 @@ the commit SHA equals the merged head SHA, and the author is exactly `tooling-pi
 facts refuse the report.
 
 `first_pass` is the first-pass count; `first_pass_pct` divides it by all attempts. `merged_without_fix_pct` divides it
-by merged PRs. Empty denominators produce `null`. The Aqar baseline is 53%; the goal is 80% first-pass success.
+by merged PRs. When there are attempts but no merged PRs, `merged_without_fix_pct` is `0.0`; with no attempts it is
+`null`. The Aqar baseline is 53%; the goal is 80% first-pass success.
 
 ## Input validation
 

@@ -174,7 +174,9 @@ def report(results_dir, pulls_path, since, until):
             "merged_first_pass", "merged_later_commits", "open", "closed", "no_pull_facts"
         )},
         "merged": merged,
-        "merged_without_fix_pct": round(100 * first_pass / merged, 1) if merged else None,
+        "merged_without_fix_pct": (
+            round(100 * first_pass / merged, 1) if merged else (0.0 if attempted else None)
+        ),
         "ignored_files": ignored,
     }
 

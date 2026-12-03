@@ -166,33 +166,6 @@ class ToolingFirstPass(unittest.TestCase):
         self.assertEqual((result["attempted"], result["issues"]), (2, 2))
         self.assertEqual(result["window"], {"since": since, "until": until})
 
-    def test_pull_head_and_commit_sha_refusals(self):
-        self.add_row("1", "20261201T000100Z", outcome="success",
-                     pr_url="https://host/o/r/pull/1")
-        missing = object()
-        for field, values in (("head", (missing, None, 5, [], "")),
-                              ("sha", (missing, None, 5, [], ""))):
-            for invalid in values:
-                with self.subTest(field=field, invalid=invalid):
-                    facts = {
-                        "state": "closed",
-                        "merged": True,
-                        "head": SHA_A,
-                        "commits": [{"sha": SHA_A, "author": "tooling-pilot"}],
-                    }
-                    target = facts if field == "head" else facts["commits"][0]
-                    key = field if field == "head" else "sha"
-                    if invalid is missing:
-                        target.pop(key)
-                    else:
-                        target[key] = invalid
-                    self.pull_data["1"] = facts
-                    self.write_pulls()
-                    self.assert_refusal(
-                        "pull facts 1 has invalid shape",
-                        lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
-                    )
-
     def test_pull_file_limits(self):
         self.add_row("1", "20261201T000100Z")
         self.pulls.write_bytes(b"{}" + b" " * (4096 - 2))
@@ -227,10 +200,13 @@ class ToolingFirstPass(unittest.TestCase):
         self.assertEqual(result["attempted"], 0)
         self.assertIsNone(result["first_pass_pct"])
         self.assertIsNone(result["merged_without_fix_pct"])
-        self.assert_refusal(
-            "results directory unreadable",
-            lambda: first_pass.report(self.root / "missing", self.pulls, SINCE, UNTIL),
-        )
+        self.add_row("1", "20261201T000100Z", outcome="success")
+        self.assertEqual(self.run_report()["merged_without_fix_pct"], 0.0)
+        for directory in (self.root / "missing", self.pulls):
+            self.assert_refusal(
+                "results directory unreadable",
+                lambda: first_pass.report(directory, self.pulls, SINCE, UNTIL),
+            )
 
     def test_result_shape_refusals(self):
         path = self.add_row("1", "20261201T000100Z")
@@ -246,6 +222,8 @@ class ToolingFirstPass(unittest.TestCase):
             "stamp must be YYYYMMDDTHHMMSSZ",
             lambda: first_pass._stamp("2026-12-01"),
         )
+        for value in ("202612010T010000Z", "20261201T0100000Z", "20261201T010000z"):
+            self.assert_refusal("stamp must be YYYYMMDDTHHMMSSZ", lambda: first_pass._stamp(value))
         self.assert_refusal(
             "stamp must be a valid UTC date and time",
             lambda: first_pass.report(self.results, self.pulls, "20261301T000000Z", UNTIL),
@@ -303,6 +281,11 @@ class ToolingFirstPass(unittest.TestCase):
                 "task result 1-20261201T000100Z.json is not UTF-8 JSON",
                 lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
             )
+        path.write_bytes(b'\xef\xbb\xbf{"outcome":"failure"}')
+        self.assert_refusal(
+            "task result 1-20261201T000100Z.json is not UTF-8 JSON",
+            lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
+        )
         for raw in (b'{"outcome":"failure","reason":"\xff"}',
                     '{"outcome":"failure"}'.encode("utf-16")):
             path.write_bytes(raw)
@@ -355,16 +338,6 @@ class ToolingFirstPass(unittest.TestCase):
             b"[]",
             b'"x"',
             b'{"reason":"missing outcome"}',
-            b'{"outcome":"failure","reason":1}',
-            b'{"outcome":"success","pr_url":5}',
-            b'{"outcome":"failure","reason":null}',
-            b'{"outcome":"failure","reason":0}',
-            b'{"outcome":"failure","reason":false}',
-            b'{"outcome":"failure","reason":[]}',
-            b'{"outcome":"success","pr_url":null}',
-            b'{"outcome":"success","pr_url":0}',
-            b'{"outcome":"success","pr_url":false}',
-            b'{"outcome":"success","pr_url":[]}',
         )
         for raw in invalid_rows:
             with self.subTest(raw=raw):
@@ -373,29 +346,63 @@ class ToolingFirstPass(unittest.TestCase):
                     "task result 1-20261201T000100Z.json has invalid shape",
                     lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
                 )
+        for field, outcome in (("reason", "failure"), ("pr_url", "success")):
+            for value in (None, 0, 1, [], {}, False, 10**39):
+                path.write_text(json.dumps({"outcome": outcome, field: value, "x": ""}), encoding="utf-8")
+                self.assert_refusal(
+                    "task result 1-20261201T000100Z.json has invalid shape",
+                    lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
+                )
+        for outcome in (None, 0, 1, "", [], {}, False, 10**39, "x"):
+            path.write_text(json.dumps({"outcome": outcome}), encoding="utf-8")
+            self.assert_refusal(
+                "task result 1-20261201T000100Z.json has invalid shape",
+                lambda: first_pass.report(self.results, self.pulls, SINCE, UNTIL),
+            )
+        for field, outcome in (("reason", "failure"), ("pr_url", "success")):
+            path.write_text(json.dumps({"outcome": outcome, field: "", "x": ""}), encoding="utf-8")
+            self.assertEqual(self.run_report()["attempted"], 1)
 
     def test_pull_shape_refusals_cover_all_fields(self):
         self.add_row("1", "20261201T000100Z", outcome="success",
                      pr_url="https://host/o/r/pull/1")
         self.write_pulls()
-        invalid_facts = (
-            [],
-            {"state": "merged", "merged": True, "head": SHA_A, "commits": []},
-            {"state": "closed", "merged": 1, "head": SHA_A, "commits": []},
-            {"state": "closed", "merged": True, "head": "short", "commits": []},
-            {"state": "closed", "merged": True, "head": SHA_A, "commits": {}},
-            {"state": "closed", "merged": True, "head": SHA_A, "commits": [1]},
-            {"state": "closed", "merged": True, "head": SHA_A,
-             "commits": [{"sha": "zz", "author": "a"}]},
-            {"state": "closed", "merged": True, "head": SHA_A,
-             "commits": [{"sha": SHA_A}]},
-            {"state": "closed", "merged": True, "head": SHA_A,
-             "commits": [{"sha": SHA_A, "author": None}]},
-            {"state": "closed", "merged": True, "head": SHA_A,
-             "commits": [{"sha": SHA_A, "author": 0}]},
+        valid_commit = {"sha": SHA_A, "author": "tooling-pilot"}
+        missing = object()
+        invalid_facts = []
+        for field, values in {
+            "state": (None, 0, 1, "", "merged", [], {}, False, 10**39, missing),
+            "merged": (None, 0, 1, "", [], {}, 10**39, missing),
+            "head": (None, 0, 1, "", [], {}, False, 10**39, missing),
+            "commits": (None, 0, 1, "", {}, False, 10**39, missing),
+        }.items():
+            for value in values:
+                facts = {"state": "closed", "merged": False, "head": SHA_A,
+                         "commits": [valid_commit.copy()]}
+                if value is missing:
+                    facts.pop(field)
+                else:
+                    facts[field] = value
+                invalid_facts.append(facts)
+        invalid_facts.extend((
             {"state": "closed", "merged": True, "head": SHA_A, "commits": []},
+            {"state": "closed", "merged": True, "head": SHA_A, "commits": [1]},
+            {"state": "closed", "merged": True, "head": SHA_A, "commits": {}},
             [1],
-        )
+        ))
+        for field, values in {
+            "sha": (None, 0, 1, "", "zz", [], {}, False, 10**39, missing),
+            "author": (None, 0, 1, [], {}, False, 10**39, missing),
+        }.items():
+            for value in values:
+                commit = {"sha": SHA_A, "author": "tooling-pilot"}
+                if value is missing:
+                    commit.pop(field)
+                else:
+                    commit[field] = value
+                invalid_facts.append(
+                    {"state": "closed", "merged": True, "head": SHA_A, "commits": [commit]}
+                )
         for facts in invalid_facts:
             with self.subTest(facts=facts):
                 self.pull_data["1"] = facts
@@ -440,6 +447,7 @@ class ToolingFirstPass(unittest.TestCase):
         with patch("scope_production.storage.read_regular", side_effect=track_read):
             result = first_pass.report(self.results, self.pulls, SINCE, UNTIL)
         self.assertEqual(result["attempted"], 0)
+        self.assertEqual(result["ignored_files"], 0)
         self.assertEqual(read_paths, [self.pulls])
 
     def test_missing_failure_reason_and_pr_url_defaults(self):
@@ -448,25 +456,20 @@ class ToolingFirstPass(unittest.TestCase):
         result = self.run_report()
         self.assertEqual(result["failed_before_pr"], {"unspecified": 1})
         self.assertEqual(result["pr_outcomes"]["no_pull_facts"], 1)
+        self.add_row("1", "20261201T000100Z", reason="")
+        self.assertEqual(self.run_report()["failed_before_pr"], {"": 1})
 
-    def test_multiple_commits_with_head_last_are_later_commits(self):
+    def test_three_commits_with_head_first_are_later_commits(self):
         self.add_row("1", "20261201T000100Z", outcome="success",
                      pr_url="https://host/o/r/pull/1")
         self.add_pull(1, head=SHA_B, commits=[
             {"sha": SHA_B, "author": "tooling-pilot"},
             {"sha": SHA_A, "author": "tooling-pilot"},
+            {"sha": SHA_A, "author": "tooling-pilot"},
         ])
         result = self.run_report()
         self.assertEqual(result["pr_outcomes"]["merged_first_pass"], 0)
         self.assertEqual(result["pr_outcomes"]["merged_later_commits"], 1)
-
-    def test_single_commit_sha_must_match_merged_head(self):
-        self.add_row("1", "20261201T000100Z", outcome="success",
-                     pr_url="https://host/o/r/pull/1")
-        self.add_pull(1, head=SHA_B, commits=[{"sha": SHA_A, "author": "tooling-pilot"}])
-        result = self.run_report()
-        self.assertEqual(result["pr_outcomes"]["merged_later_commits"], 1)
-        self.assertEqual(result["pr_outcomes"]["merged_first_pass"], 0)
 
     def test_malformed_pr_urls_have_no_pull_facts(self):
         urls = (

@@ -137,7 +137,7 @@ class MutateHardeningTests(unittest.TestCase):
                     'from signal import SIGINT as I, SIGTERM as T, getsignal as G\n'
                     'from sup.ci import mutate\n'
                     'original = mutate.subprocess.Popen\ndef launch(*args, **kwargs):\n'
-                    '    if args[0][1:4] == ["-B", "-m", "unittest"]:\n'
+                    '    if args[0][1:3] == ["-B", "-c"]:\n'
                     '        process = original(["sleep", "6"], **kwargs)\n'
                     f'        open({str(self.base / "baseline-child-pid")!r}, "w").write(str(process.pid))\n'
                     f'        if not {reader_race!r}: os.kill(os.getpid(), {signum})\n'

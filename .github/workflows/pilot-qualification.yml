@@ -121,6 +121,7 @@ jobs:
       - name: Run complete selftest
         env:
           PILOT_TEST_SHARD: ${{ matrix.shard }}/4
+          PILOT_TEST_SCOPE: full
         shell: bash
         run: |
           set -euo pipefail

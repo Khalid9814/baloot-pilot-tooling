@@ -1,0 +1,146 @@
+{
+  "issues": [
+    {
+      "number": 9,
+      "labels": [
+        {
+          "name": "pilot:ready"
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "labels": [
+        {
+          "name": "pilot:ready"
+        },
+        {
+          "name": "pilot:working"
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "labels": [
+        {
+          "name": "pilot:ready"
+        },
+        {
+          "name": "pilot:prepared"
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "labels": [
+        {
+          "name": "pilot:ready"
+        },
+        {
+          "name": "pilot:failed"
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "labels": [
+        {
+          "name": "pilot:ready"
+        },
+        {
+          "name": "pilot:needs-fix"
+        }
+      ]
+    },
+    {
+      "number": 8,
+      "labels": [
+        {
+          "name": "pilot:ready"
+        },
+        {
+          "name": "pilot:library-exception"
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "labels": [
+        {
+          "name": "other"
+        }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "name": "open-ready",
+      "issue": {
+        "state": "OPEN",
+        "labels": [
+          {
+            "name": "pilot:ready"
+          }
+        ]
+      },
+      "expected": true
+    },
+    {
+      "name": "closed-ready",
+      "issue": {
+        "state": "CLOSED",
+        "labels": [
+          {
+            "name": "pilot:ready"
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "working",
+      "issue": {
+        "state": "OPEN",
+        "labels": [
+          {
+            "name": "pilot:ready"
+          },
+          {
+            "name": "pilot:working"
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "prepared",
+      "issue": {
+        "state": "OPEN",
+        "labels": [
+          {
+            "name": "pilot:ready"
+          },
+          {
+            "name": "pilot:prepared"
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "failed",
+      "issue": {
+        "state": "OPEN",
+        "labels": [
+          {
+            "name": "pilot:ready"
+          },
+          {
+            "name": "pilot:failed"
+          }
+        ]
+      },
+      "expected": false
+    }
+  ]
+}

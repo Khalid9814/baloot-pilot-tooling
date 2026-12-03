@@ -2,7 +2,7 @@
   "parent_commit": "b81292b48814f4d2829bfd9d16645f8f61472e71",
   "parent_sha256": "d91e71b8fa61f811bd85e0284c0ca3073a158fa780c31750df271727dcaceb7d",
   "parent_blob": "b822e0f6fefcae3647ce248db6d0594630bd5f97",
-  "entry_sha256": "007c3b8ee3ad5160786a5804cf688d19c29a4ac63232bf5c5e089a10413521ae",
+  "entry_sha256": "e5925c26d583fd0b860ea390140e8e3e35df4bbedecfc6ed6c677aadd8d9e0c9",
   "payload_sha256": "80746632bf90a4aa90495409783271ca5e15c0eafd35239b6ff3d16edd6e23f6",
   "include": "# BEGIN cmdlink sync payload\n_cmdlink_payload=\"$(dirname \"$(readlink -f \"${BASH_SOURCE[0]}\")\")/cmdlink/sync-payload.sh\"\n  _cmdlink_payload_hash=$(sha256sum \"$_cmdlink_payload\" | cut -d' ' -f1)\n  [ \"$_cmdlink_payload_hash\" = \\\n    \"80746632bf90a4aa90495409783271ca5e15c0eafd35239b6ff3d16edd6e23f6\" ] || {\n    echo 'cmdlink payload identity mismatch' >&2\n    exit 1\n  }\n. \"$_cmdlink_payload\"\nunset _cmdlink_payload\n# END cmdlink sync payload\n"
 }

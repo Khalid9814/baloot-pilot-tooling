@@ -20,7 +20,7 @@ PILOT_RENDER_SNIPPET = (
     'render_writer_prompt "$(cat "$RUN/admission-prompt.txt")" > "$RUN/prompt.md"'
 )
 sys.path.insert(0, str(ROOT))
-from sup.tests.test_tooling_pilot import ToolingPilot as _ToolingPilot
+from sup.tests import test_tooling_pilot as shared
 
 DIGESTS = {
     ('create', True, False): '24c0f675a5a772c9b3eb0d28996828d6536f2760fc63701960a3704b185b5e36',
@@ -33,6 +33,11 @@ DIGESTS = {
 
 
 class WriterPrompt(unittest.TestCase):
+    def test_module_discovery_does_not_collect_shared_fixture_cases(self):
+        module = sys.modules[__name__]
+        tests = unittest.defaultTestLoader.loadTestsFromModule(module)
+        self.assertEqual(tests.countTestCases(), 8)
+
     def run_shell(self, args, env=None, **kwargs):
         clean_env = {
             'PATH': '/usr/bin:/bin',
@@ -120,7 +125,7 @@ class WriterPrompt(unittest.TestCase):
         self.assertNotIn('## Sealed-file guide', source)
 
     def test_missing_prompt_module_stops_before_any_work(self):
-        pilot = _ToolingPilot('runTest')
+        pilot = shared.ToolingPilot('runTest')
         with tempfile.TemporaryDirectory() as home:
             with patch.dict(
                 os.environ,
@@ -148,7 +153,7 @@ class WriterPrompt(unittest.TestCase):
         self.assertEqual(pilot.calls_made(), [])
 
     def test_create_run_writes_the_rendered_prompt(self):
-        pilot = _ToolingPilot('runTest')
+        pilot = shared.ToolingPilot('runTest')
         plan = (
             '{"files":["a.txt"],"approach":"write the allowed file",'
             '"reuse":"none","tests":["writer prompt"],'

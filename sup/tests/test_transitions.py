@@ -3,8 +3,6 @@
 import contextlib
 import io
 import os
-import subprocess
-import sys
 import tempfile
 import threading
 import unittest
@@ -54,6 +52,11 @@ class Transitions(unittest.TestCase):
     def test_caller_required_ids_replace_ledger_ids(self):
         self.assertEqual(["required transition missing: B"], self.check(required_ids={"B"}))
 
+    def test_empty_caller_required_ids_replace_ledger_ids(self):
+        row = "| A | t | x | g | s | l | UNCOVERED | n |"
+        self.write_ledger("B", rows=[row])
+        self.assertEqual([], self.check(required_ids=set()))
+
     def test_existing_test_id_passes(self):
         value = "`sup.tests.test_sample.Case.test_ok`"
         self.write_ledger("A", value)
@@ -73,6 +76,12 @@ class Transitions(unittest.TestCase):
                     [f"transition A references missing test id: {missing}"],
                     self.check(),
                 )
+
+    def test_missing_test_id_stops_after_first_exactly(self):
+        first = "sup.tests.test_sample.Case.test_missing_first"
+        second = "sup.tests.test_sample.Case.test_missing_second"
+        self.write_ledger("A", f"{first}; {second}")
+        self.assertEqual([f"transition A references missing test id: {first}"], self.check())
 
     def test_empty_regression_cell_refuses_exactly(self):
         self.write_ledger("A", "")
@@ -99,6 +108,23 @@ class Transitions(unittest.TestCase):
             with self.subTest(cell=cell):
                 self.write_ledger("A", cell)
                 self.assertEqual([f"transition A has invalid regression test cell: {cell}"], self.check())
+
+    def test_uncovered_mixed_with_test_id_refuses_exactly(self):
+        test_id = "sup.tests.test_sample.Case.test_ok"
+        cell = f"UNCOVERED; {test_id}"
+        self.write_ledger("A", cell)
+        self.assertEqual([f"transition A has invalid regression test cell: {cell}"], self.check())
+
+    def test_double_backticks_refuse_exactly(self):
+        test_id = "sup.tests.test_sample.Case.test_ok"
+        cell = f"``{test_id}``"
+        self.write_ledger("A", cell)
+        self.assertEqual([f"transition A has invalid regression test cell: {cell}"], self.check())
+
+    def test_blank_transition_id_refuses_exactly(self):
+        row = "|  | t | x | g | s | l | UNCOVERED | n |"
+        self.write_ledger(rows=[row])
+        self.assertEqual(["transition row id missing or duplicated"], self.check())
 
     def test_semicolon_space_separates_valid_test_ids(self):
         test_id = "sup.tests.test_sample.Case.test_ok"
@@ -137,6 +163,19 @@ class Transitions(unittest.TestCase):
         self.write_ledger(header=wrong_header)
         self.assertEqual(["transition table missing or malformed"], self.check())
 
+    def test_header_only_table_refuses_exactly(self):
+        path = self.root / "docs/engine/transitions.md"
+        header = (
+            "| id | transition | implemented at | guard / decision | state read / written | "
+            "lock / boundary | regression tests | coverage note |"
+        )
+        path.write_text(
+            "## Required transition ids\n\nA\n\n"
+            + header
+            + "\n|---|---|---|---|---|---|---|---|\n"
+        )
+        self.assertEqual(["transition table missing or malformed"], self.check())
+
     def test_malformed_row_width_refuses_exactly(self):
         self.write_ledger(rows=["| A | t | x | g | s | l | UNCOVERED | n | extra |"])
         self.assertEqual(["transition table missing or malformed"], self.check())
@@ -157,6 +196,11 @@ class Transitions(unittest.TestCase):
     def test_escaped_pipe_cell_uses_parser_metadata(self):
         row = r"| A | t\|x | x | g | s | l | UNCOVERED | n |"
         self.write_ledger(rows=[row])
+        self.assertEqual([], self.check())
+
+    def test_crlf_ledger_is_accepted(self):
+        path = self.root / "docs/engine/transitions.md"
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
         self.assertEqual([], self.check())
 
     def test_source_paths_refuse_traversal_and_symlinked_parents_exactly(self):
@@ -202,6 +246,38 @@ class Transitions(unittest.TestCase):
         self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
         message = "transition A references missing test id: sup.tests.test_sample.Case.test_ok"
         self.assertEqual([message], self.check())
+
+    def test_directly_imported_testcase_is_discoverable(self):
+        self.write_test(
+            "from unittest import TestCase\n"
+            "class Case(TestCase):\n"
+            " def test_ok(self): pass\n"
+        )
+        self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
+        self.assertEqual([], self.check())
+
+    def test_unimported_bare_testcase_is_refused(self):
+        self.write_test(
+            "class Case(TestCase):\n"
+            " def test_ok(self): pass\n"
+        )
+        self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
+        self.assertEqual(
+            ["transition A references missing test id: sup.tests.test_sample.Case.test_ok"],
+            self.check(),
+        )
+
+    def test_non_unittest_testcase_attribute_is_refused(self):
+        self.write_test(
+            "import arbitrary\n"
+            "class Case(arbitrary.TestCase):\n"
+            " def test_ok(self): pass\n"
+        )
+        self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
+        self.assertEqual(
+            ["transition A references missing test id: sup.tests.test_sample.Case.test_ok"],
+            self.check(),
+        )
 
     def test_async_test_methods_exist(self):
         self.write_test("import unittest\nclass Case(unittest.TestCase):\n async def test_ok(self): pass\n")
@@ -295,18 +371,17 @@ class Transitions(unittest.TestCase):
         self.assertEqual(0, result)
         self.assertEqual("transition coverage: pass\n", output.getvalue())
 
-    def test_script_entrypoint_success_contract(self):
-        script = Path(__file__).resolve().parents[1] / "engine/transitions.py"
-        result = subprocess.run(
-            [sys.executable, "-B", str(script), str(self.root)],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
-        self.assertEqual(0, result.returncode)
-        self.assertEqual("transition coverage: pass\n", result.stdout)
-        self.assertEqual("", result.stderr)
+    def test_cli_default_root_uses_current_directory(self):
+        output = io.StringIO()
+        previous = Path.cwd()
+        try:
+            os.chdir(self.root)
+            with contextlib.redirect_stdout(output), patch("sys.argv", ["transitions.py"]):
+                result = main()
+        finally:
+            os.chdir(previous)
+        self.assertEqual(0, result)
+        self.assertEqual("transition coverage: pass\n", output.getvalue())
 
     def test_cli_failure_contract(self):
         self.write_ledger("A, B")

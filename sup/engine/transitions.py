@@ -143,7 +143,7 @@ def check_transitions(root, table_path=None, required_ids=None):
     table_end = next((i for i in range(table_index + 1, len(tokens)) if tokens[i].type == "table_close"), -1)
     rows = [token for token in tokens[table_index + 1:table_end] if token.type == "tr_open"]
     raw_cell_counts = tokens[table_index].meta.get("raw_cell_counts", [])
-    if not rows or len(rows) != len(raw_cell_counts) or any(
+    if len(rows) < 2 or len(rows) != len(raw_cell_counts) or any(
         token.map is None or count != 8 for token, count in zip(rows, raw_cell_counts)
     ):
         return ["transition table missing or malformed"]

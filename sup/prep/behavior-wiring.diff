@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '81cf71a090b4cf25ab7c81db690953106f35b2f418cb191b8bf6e40e1e8fd16c':
+++    if hashlib.sha256(manifest_raw).hexdigest() != 'f073826f97ce942cdba7b9d089934f77408e85ae8e483c5ea6220d367fde66c3':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -314,14 +314,152 @@
 @@ -284 +553 @@
 -@@ -273 +273 @@
 +@@ -273 +325 @@
-@@ -302 +571,16 @@
+@@ -302 +571,154 @@
 -@@ -105 +105 @@
-+@@ -91,2 +91,2 @@
++@@ -17 +17 @@
++-  local rc head base key final
+++  local rc key final proof proof_mode
++@@ -19 +19,4 @@
++-  key=""; if declare -F publication_gate > /dev/null; then key=$(publication_gate --key) || return 1; fi
+++  key=""
+++  if declare -F publication_gate > /dev/null; then
+++    key=$(publication_gate --key) || return 1
+++  fi
++@@ -22 +25,2 @@
++-  head=$(git rev-parse HEAD) && base=$(git rev-parse origin/main) || return 1
+++  proof=$(sed -n '1p' "$W/publication-gate-pending" 2>/dev/null) || proof=
+++  proof_mode=$(sed -n '2p' "$W/publication-gate-pending" 2>/dev/null) || proof_mode=
++@@ -24,2 +28,12 @@
++-  final=changed; if [ -n "$key" ]; then final=$(publication_gate --key) || return 1; fi
++-  if [ "$(cat "$W/publication-gate-head" 2>/dev/null)" = "$final" ] || [ "$final" = "$key" ]; then printf '%s\n' "$final" > "$W/publication-gate-head"; else rm -f "$W/publication-gate-head"; fi
+++  final=changed
+++  if [ -n "$key" ]; then
+++    final=$(publication_gate --key) || return 1
+++  fi
+++  rm -f "$W/publication-gate-head" "$W/publication-gate-pending"
+++  if [ -n "$proof" ]; then
+++    if [ "$final" = "$proof" ]; then
+++      printf '%s\n' "$final" > "$W/publication-gate-head"
+++    fi
+++  elif [ "$final" = "$key" ]; then
+++    printf '%s\n' "$final" > "$W/publication-gate-head"
+++  fi
++@@ -28 +42,2 @@
++-  local before after rc
+++  local before after executed rc mode author
+++  rm -f "$W/publication-gate-head" "$W/publication-gate-pending"
++@@ -30,2 +45,5 @@
++-  prep_local_gate; rc=$?
++-  [ "$rc" = 0 ] || { rm -f "$W/publication-gate-head"; return "$rc"; }
+++  LAST_GATE_MODE=
+++  GATE_LIGHT_AUTHOR=
+++  GH_NOCACHE=1 prep_local_gate
+++  rc=$?
+++  [ "$rc" = 0 ] || return "$rc"
++@@ -34 +52,11 @@
++-  printf '%s\n' "$after" > "$W/publication-gate-head"
+++  mode=${LAST_GATE_MODE:-full}
+++  author=
+++  if [ "$mode" = light ]; then
+++    author=${GATE_LIGHT_AUTHOR:-}
+++  fi
+++  executed=$(publication_gate --executed "$mode" "$author") || return 1
+++  if [ "$before" != "$executed" ]; then
+++    log "executed gate mode differs from the publication decision"
+++    return 1
+++  fi
+++  printf '%s\n%s\n' "$executed" "${LAST_GATE_MODE:-heavy}" > "$W/publication-gate-pending"
++@@ -37 +65,30 @@
++-  local head base key mode=full policy final f cp=${pr:-${fixpr:-${adopt:-}}}
+++  local head base key mode=full author= policy final proof proof_mode f cp=${pr:-${fixpr:-${adopt:-}}}
+++  if ! declare -F publication_gate_key > /dev/null; then
+++    publication_gate_key() {
+++      local mode=${1:-full} author=${2:-} head base task_code tools file policy cp=${pr:-${fixpr:-${adopt:-}}}
+++      head=$(git rev-parse HEAD) || return 1
+++      base=$(git rev-parse origin/main) || return 1
+++      if ! task_code=$(sed -n '/^TASK_CODE:/ {p;q;}' "$W/task.md" 2>/dev/null); then
+++        task_code=
+++      fi
+++      tools=${CODEX_TASKS_DEVTOOLS:-${PILOT_TEST_TOOLS_ROOT:-/home/khalid/work/codex-tasks}/devtools}
+++      policy=$({
+++        printf '%s\n' "$mode" "$author" "${BALOOT_HEAVY_LOCKS:-1}" "$cp" "${BALOOT_TASK:-}" "$task_code"
+++        for file in "$D/gate.sh" "$D/gate-summary.sh" "$D/sup/author_selfcheck.py" \
+++            "$tools"/*.py "$tools"/*.cjs; do
+++          if [ -e "$file" ]; then
+++            sha256sum "$file" || return 1
+++          else
+++            printf 'missing %s\n' "$file"
+++          fi
+++        done
+++      } | sha256sum) || return 1
+++      printf '%s %s %s %s\n' "$head" "$base" "$(cat "$W/setup-tree" 2>/dev/null)" "$policy"
+++    }
+++  fi
+++  if [ "${1:-}" = --executed ]; then
+++    mode=${2:-full}
+++    author=${3:-}
+++    publication_gate_key "$mode" "$author"
+++    return $?
+++  fi
++@@ -43,10 +100,9 @@
++-  if declare -F gate_light_authorized > /dev/null && GH_NOCACHE=1 gate_light_authorized "$cp"; then mode=light; fi
++-  policy=$({
++-    printf '%s\n' "$mode" "${GATE_LIGHT_AUTHOR:-}" "${BALOOT_HEAVY_LOCKS:-1}"
++-    for f in "${BALOOT_OWNER_LEDGER:-/home/khalid/work/codex-tasks/claude-ledger.md}" "$S/no-light-gate-codes" \
++-        "$D/gate.sh" "$D/gate-summary.sh" "$D/sup/author_selfcheck.py" /home/khalid/work/codex-tasks/devtools/gate.py; do
++-      if [ -e "$f" ]; then sha256sum "$f" || return 1; else printf 'missing %s\n' "$f"; fi
++-    done
++-  } | sha256sum) || return 1
++-  key="$head $base $(cat "$W/setup-tree" 2>/dev/null) $policy"
++-  [ "${1:-}" != --key ] || { printf '%s\n' "$key"; return 0; }
+++  if declare -F gate_light_authorized > /dev/null && GH_NOCACHE=1 gate_light_authorized "$cp"; then
+++    mode=light
+++    author=${GATE_LIGHT_AUTHOR:-}
+++  fi
+++  key=$(publication_gate_key "$mode" "$author") || return 1
+++  if [ "${1:-}" = --key ]; then
+++    printf '%s\n' "$key"
+++    return 0
+++  fi
++@@ -53,0 +110,9 @@
+++  proof=$(sed -n '1p' "$W/publication-gate-pending" 2>/dev/null) || proof=
+++  proof_mode=$(sed -n '2p' "$W/publication-gate-pending" 2>/dev/null) || proof_mode=
+++  if [ -n "$proof" ] && [ "$proof" = "$key" ]; then
+++    LAST_GATE_MODE=$proof_mode
+++    record_gate_pass || return 1
+++    printf '%s\n' "$proof" > "$W/publication-gate-head"
+++    rm -f "$W/publication-gate-pending"
+++    return 0
+++  fi
++@@ -60,0 +126,2 @@
+++  proof=$(sed -n '1p' "$W/publication-gate-pending" 2>/dev/null) || proof=
+++  proof_mode=$(sed -n '2p' "$W/publication-gate-pending" 2>/dev/null) || proof_mode=
++@@ -62 +129,14 @@
++-  [ "$final" = "$key" ] || { log "publication authority changed during the gate; no cached pass"; return 1; }
+++  if [ -n "$proof" ]; then
+++    if [ "$final" != "$proof" ]; then
+++      log "publication authority changed during the gate; no cached pass"
+++      return 1
+++    fi
+++  else
+++    if [ "$final" != "$key" ]; then
+++      log "publication authority changed during the gate; no cached pass"
+++      return 1
+++    fi
+++    proof=$key
+++    proof_mode=${LAST_GATE_MODE:-heavy}
+++  fi
+++  LAST_GATE_MODE=$proof_mode
++@@ -64 +144,2 @@
++-  printf '%s\n' "$key" > "$W/publication-gate-head"
+++  printf '%s\n' "$proof" > "$W/publication-gate-head"
+++  rm -f "$W/publication-gate-pending"
++@@ -91,2 +172,2 @@
 +-  local draft_pr=${fixpr:-${adopt:-${newpr:-}}}
 +-  claim_fence "${fixpr:-${adopt:-}}" || return 1
 ++  local draft_pr=${fixpr:-${adopt:-${newpr:-}}} _bp=${fixpr:-${adopt:-${newpr:-}}}
 ++  claim_fence "${_review_pr:-${fixpr:-${adopt:-}}}" || return 1
-+@@ -94 +94,8 @@
++@@ -94 +175,8 @@
 +-  author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1
 ++  if [ "${_author_selfcheck_passed:-0}" != 1 ]; then
 ++    author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" --stage-only || return 1
@@ -331,9 +469,9 @@
 ++      log "staged body head differs from current HEAD; no handoff"; return 1;
 ++    }
 ++  fi
-+@@ -105 +112 @@
-@@ -304,0 +589,74 @@
-+@@ -114,0 +122,19 @@
++@@ -105 +193 @@
+@@ -304,0 +727,74 @@
++@@ -114,0 +203,19 @@
 ++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
 ++        local _staged_head _fresh_head _fresh_body
 ++        _staged_head=$(cat .autopilot/pr-body-update-head 2>/dev/null) || _staged_head=
@@ -381,141 +519,3 @@
 ++      [ "$delivery" = pending ] || return 0
 ++      if [ -n "$generation" ] && [ -n "$attempt" ]; then
 ++        receipt="$KW_S/wake-receipts/$generation-$attempt.json"
-++        if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-++          $KW_SSH "mkdir -p -- '$KW_S/wake-receipts'" >/dev/null 2>&1 || true
-++          _notify="systemd-run --user --collect --quiet /usr/bin/python3 -B"
-++          _notify+=" /home/khalid/work/baloot-autopilot3/sup/run-landed.py"
-++          _notify+=" sup/wake-supervisor.sh '$k' '$m' --receipt '$receipt' --attempt '$attempt'"
-++          $KW_SSH "$_notify" > /dev/null 2>&1 || true
-++        else
-++          mkdir -p -- "$KW_S/wake-receipts" 2>/dev/null || true
-++          systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" \
-++            sup/wake-supervisor.sh "$k" "$m" --receipt "$receipt" --attempt "$attempt" \
-++            > /dev/null 2>&1 || true
-++        fi
-++        return 0
-++      fi
-++    fi
-++  fi
-+@@ -8 +37,4 @@
-+-    $KW_SSH "systemd-run --user --collect --quiet /usr/bin/python3 -B /home/khalid/work/baloot-autopilot3/sup/run-landed.py sup/wake-supervisor.sh '$k' '$m (from sknana)'" > /dev/null 2>&1 || true
-++    _notify="systemd-run --user --collect --quiet /usr/bin/python3 -B"
-++    _notify+=" /home/khalid/work/baloot-autopilot3/sup/run-landed.py"
-++    _notify+=" sup/wake-supervisor.sh '$k' '$m'"
-++    $KW_SSH "$_notify" > /dev/null 2>&1 || true
-+@@ -10 +42,2 @@
-+-    systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
-++    systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" \
-++      sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
-@@ -310 +668,2 @@
--@@ -11 +11 @@
-+@@ -10,2 +10,10 @@
-+-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -311,0 +671,9 @@
-++  if [ "$op" = ask-scope ]; then
-++    local encoded
-++    encoded=$(printf '%s' "$sig" | base64 | tr -d '\n') || return 1
-++    if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-++      printf '%s' "$encoded" | $KW_SSH "python3 '${KW_S%/baloot-state}/sup/prep/scope_delivery.py' '$KW_S' '$pr'"
-++    else printf '%s' "$encoded" | python3 "$D/sup/prep/scope_delivery.py" "$S" "$pr"; fi
-++    return
-++  fi
-++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -313 +681,51 @@
--@@ -32 +32 @@
-+@@ -15 +23 @@
-+-  local pr=${fixpr:-${adopt:-}}
-++  local pr=${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
-+@@ -16,0 +25 @@
-++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
-+@@ -18,4 +27,28 @@
-+-  local -a args=(--state "$S" --pr "$pr" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --generation "${CLAIM_GENERATION:-}")
-+-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then args=(--state "$KW_S" --pr "$pr" --host sknana --pid $$ --generation "${CLAIM_GENERATION:-}" --ssh "$KW_SSH"); fi
-+-  local expected_head=""
-+-  if [ "$1" = git ] && [ "${2:-}" = push ] && [ -n "${br:-}" ]; then expected_head=$(git rev-parse "origin/$br") || return 1
-++  local -a args=(
-++    --state "$S"
-++    --pr "$pr"
-++    --host "${BALOOT_HOST:-khalidWorks}"
-++    --pid $$
-++    --generation "${CLAIM_GENERATION:-}"
-++    --lease-token
-++  )
-++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-++    args=(
-++      --state "$KW_S"
-++      --pr "$pr"
-++      --host sknana
-++      --pid $$
-++      --generation "${CLAIM_GENERATION:-}"
-++      --ssh "$KW_SSH"
-++      --lease-token
-++    )
-++  fi
-++  local expected_head="" push_branch upstream result_head
-++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
-++    push_branch=${br:-}
-++    if [ -z "$push_branch" ]; then
-++      push_branch=$(git symbolic-ref --quiet --short HEAD) || return 1
-++      upstream=$(git rev-parse --symbolic-full-name '@{upstream}') || return 1
-++      [ "$upstream" = "refs/remotes/origin/$push_branch" ] || return 1
-++    fi
-++    expected_head=$(git rev-parse --verify "refs/remotes/origin/$push_branch^{commit}") || return 1
-+@@ -24,2 +57,5 @@
-+-  if [ "$1" = git ] && [ "${2:-}" = push ]; then args+=(--result-head "$(git rev-parse HEAD)"); fi
-+-  python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
-++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
-++    result_head=$(git rev-parse --verify 'HEAD^{commit}') || return 1
-++    args+=(--result-head "$result_head")
-++  fi
-++  CLAIM_TOKEN="$CLAIM_TOKEN" python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
-+@@ -28 +64 @@
-+-  local pr=${1:-${fixpr:-${adopt:-}}}
-++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
-+@@ -31,3 +67,9 @@
-+-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -315,2 +733,18 @@
--+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
--@@ -40 +40 @@
-+-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
-++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
-++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-++    local remote_check
-++    remote_check="bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$'"
-++    remote_check+=" '$CLAIM_GENERATION' lease"
-++    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_check"
-++  else
-++    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION" lease
-++  fi
-+@@ -36 +78,5 @@
-+-  local boot created
-++  CLAIM_OUTCOME=observation-failure
-++  CLAIM_DIAGNOSTIC=""
-++  # Legacy claim-repair-v1 callers outside prep remain on the 18b allowlist.
-++  local boot created claim_error claim_status
-++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
-+@@ -40,5 +86,183 @@
-@@ -318,2 +752,3 @@
--+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
--@@ -44 +44 @@
-+-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
-+-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
-+-}
-@@ -321,2 +756,190 @@
--+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
--@@ -50 +50 @@
-++    local remote_claim
-++    remote_claim="bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-leased-v1 '$1' sknana '$$'"
-++    remote_claim+=" '$boot' '$created'"
-++    CLAIM_LEASE_RESULT=$($KW_SSH "$remote_claim" 2>"$claim_error") || {
-++      claim_status=$?
-++      claim_capture_failure "$claim_status" "$claim_error"
-++      rm -f "$claim_error"
-++      if declare -F claim_outcome_record >/dev/null; then
-++        claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
-++      fi
-++      return 1
-++    }
-++  else
-++    CLAIM_LEASE_RESULT=$(bash "$D/sup/claim.sh" claim-repair-leased-v1 "$1" khalidWorks $$ 2>"$claim_error") || {
-++      claim_status=$?

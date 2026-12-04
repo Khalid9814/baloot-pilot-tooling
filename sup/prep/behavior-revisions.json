@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "8270ba840a2dc3dca2fac3268afb1dae5de6c23eebde1ca9706ca3c98734d3ce",
-  "closure_sha256": "81cf71a090b4cf25ab7c81db690953106f35b2f418cb191b8bf6e40e1e8fd16c",
+  "entry_sha256": "2acede1cd0023746b6e0db28576b51c342335746bf50d9089a2805060adb906c",
+  "closure_sha256": "f073826f97ce942cdba7b9d089934f77408e85ae8e483c5ea6220d367fde66c3",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -113,11 +113,13 @@
       "path": "sup/prep/publication.sh",
       "historical_path": "sup/prep/history/publication.sh.before",
       "historical_sha256": "11cd4d3d782b87621eb9ba92839c7d0a55989941bd9dd5f0761045e092597c12",
-      "current_sha256": "2ca6fc5041ccb0ca104cd7f131adb4dbff405c140eae6e0889d6c6a40611d913",
-      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; issue 386 A2-02: stage checked prospective PR body for exact candidate HEAD, push first, then lease-publish and refresh readback baseline; Issue 394 P0-06b: separate post-push body publication failure with status 64 and honor scoped review self-check/body deferral.",
+      "current_sha256": "8b31a878bd07a7d30ebd904c4b89c51dc0bb30ce948ad78782a5bd450925d747",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; issue 386 A2-02: stage checked prospective PR body for exact candidate HEAD, push first, then lease-publish and refresh readback baseline; Issue 394 P0-06b: separate post-push body publication failure with status 64 and honor scoped review self-check/body deferral.; Issue 705 P0-13b slice 1: bind the reusable publication pass to the executed mode and author, pinned key inputs, and successful evidence recording; PR 707 repair: normalize denied light-gate authors for full-mode execution and expand changed shell statements",
       "prior_current_sha256": [
         "0ddaa64070fbea983379ad8af679f3e7f162bd2d70366a06359cff58f417e4d0",
-        "65a30991dc38678d3251c247ad085eacd59b4e2a3090e21150c43a5fcfa50250"
+        "65a30991dc38678d3251c247ad085eacd59b4e2a3090e21150c43a5fcfa50250",
+        "1e47dc1198ba28f6f992efb4a03843a859f5e7870da4ead42432a45b52855bbd",
+        "52ef31272c32a22ed749309f99bb9c8976a23cf154ebd04fec31cdc891ee304f"
       ]
     },
     {
@@ -277,8 +279,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "b47cfab27232497291b2215e5b30d283c08590b58ca368c250d46d6a24149416",
-  "wiring_delta_sha256": "d222189f9251c813812a8bc425e81f12a0201c51b8ab41417fa29a644f48eeb0",
+  "current_wiring_sha256": "b71ac147b96069f74b816357b3b52d124074810cf29e09135524ba7ccafeed94",
+  "wiring_delta_sha256": "8f9b908ed7c10ecfaf89dd521b34d5637071351fc256c894d1dddf30a6456a25",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -361,15 +363,15 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "08311f8e1f2b73b6c440fd1e398661360080f0e5036027db5bf0e347ac35ce3f"
+      "sha256": "61a7c7ca13adcfafbbebab79b2cab212cf0a93d851e0ec01a8a1b1ca6d17cbc3"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "931fd92b01097f4b130a936857882f4c0b00ffb3a430298aeb57b8df43364534"
+      "sha256": "f6886784333bd4cfa5bd305d652f87eb2affbd3852833969612e22efe2b6fb0a"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "49e00e34968b07bb54b6691d7d918784214fbbd9ed9363c0f8e5b236471585e7"
+      "sha256": "c918f966f37e9046fd530bed50c98b72568e420e0de389473e3aa3ff411656fc"
     }
   ]
 }

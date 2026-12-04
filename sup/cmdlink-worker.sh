@@ -394,7 +394,7 @@ run_handler() {  # $1 = full command line
     sync-doc)
       case "$2" in BRIEF-CORE.md|claude-review-common.md|SUPERVISOR_RULES.md|SUPERVISOR_ROLE.md) ;; *) echo "REFUSED: doc not allowlisted"; return;; esac
       bk="$2.bak-$(date -u +%H%M%S)"
-      if ap3_coupled_tooling "$2" "$2.new" "$bk"; then
+      if [ -d "$d/$bk" ] || ap3_coupled_tooling "$2" "$2.new" "$bk"; then
         echo "REFUSED: coupled tooling member requires ap3-sync bundle"
         return
       fi
@@ -436,7 +436,7 @@ run_handler() {  # $1 = full command line
       # copy ONE allowlisted devtools file from khalidWorks (exact names only), keep a backup
       case "$2" in post_packet.py|overlap-stacks.json|gate_slots.py|gate.py|gate_test_inputs.py|gate_import_refs.cjs|trailer-grandfathered.json|heavy_receipts.py|overlap-claim-paths.json|overlap-retired-claims.json|overlap-released-paths.json|overlapcheck.py|overlap_claim_paths.py|overlap_retirements.py) ;; *) echo "REFUSED: file not allowlisted"; return;; esac
       bk="devtools/$2.bak-$(date -u +%H%M%S)"
-      if ap3_coupled_tooling "devtools/$2" "devtools/$2.new" "$bk"; then
+      if [ -d "$d/$bk" ] || ap3_coupled_tooling "devtools/$2" "devtools/$2.new" "$bk"; then
         echo "REFUSED: coupled tooling member requires ap3-sync bundle"
         return
       fi

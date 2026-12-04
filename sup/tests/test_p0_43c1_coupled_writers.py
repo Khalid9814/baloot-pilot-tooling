@@ -1,6 +1,7 @@
 """Resolved-identity checks for the cmdlink single-file writers."""
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -27,6 +28,78 @@ class CoupledWriters(unittest.TestCase):
             ['bash', '-c', script, 'worker', str(root), *names],
             capture_output=True, text=True, timeout=10,
         )
+
+    def invoke_handler(self, root, handler, marker):
+        start = self.worker.index('run_handler() {')
+        end = self.worker.index('\n}\n\nself_update()', start) + 2
+        handler_source = self.worker[start:end]
+        fake_scp = marker.parent / 'fake-scp'
+        fake_scp.write_text(f'#!/bin/sh\ntouch {shlex.quote(str(marker))}\n')
+        fake_scp.chmod(0o755)
+        bin_dir = marker.parent / 'bin'
+        bin_dir.mkdir()
+        date = bin_dir / 'date'
+        date.write_text('#!/bin/sh\nprintf "123456\\n"\n')
+        date.chmod(0o755)
+        script = f'd="$1"; shift; R=remote; SCP={shlex.quote(str(fake_scp))}; SSH=true\n'
+        script += 'AP3_COUPLED_TOOLING=(' + ' '.join(self.array) + ')\n'
+        script += 'valid_task() { [[ "$1" =~ ^[a-z0-9][a-z0-9.-]{0,120}$ ]]; }\n'
+        script += 'ap3_coupled_tooling() {' + self.function + '\n}\n'
+        script += handler_source + '\nrun_handler "$1"'
+        env = os.environ.copy()
+        env['PATH'] = str(bin_dir) + ':' + env['PATH']
+        command = (
+            'sync-doc BRIEF-CORE.md'
+            if handler == 'sync-doc'
+            else 'sync-devtools trailer-grandfathered.json'
+        )
+        return subprocess.run(
+            ['bash', '-c', script, 'worker', str(root), command],
+            capture_output=True, text=True, timeout=10, env=env,
+        )
+
+    def make_backup_alias(self, root, handler, form):
+        member = root / 'devtools/gate.py'
+        member.parent.mkdir(parents=True, exist_ok=True)
+        member.write_text('coupled gate')
+        if handler == 'sync-doc':
+            source = root / 'BRIEF-CORE.md'
+            backup = root / 'BRIEF-CORE.md.bak-123456'
+        else:
+            source = root / 'devtools/trailer-grandfathered.json'
+            backup = root / 'devtools/trailer-grandfathered.json.bak-123456'
+        dangling_target = root / 'devtools/gate_speed.py'
+        source.write_text('source document')
+        if form == 'file':
+            os.link(member, backup)
+        elif form in ('directory', 'symlink-directory'):
+            directory = backup
+            if form == 'symlink-directory':
+                directory = root / 'backup-target'
+            directory.mkdir()
+            os.link(member, directory / source.name)
+            if form == 'symlink-directory':
+                backup.symlink_to(directory, target_is_directory=True)
+        elif form == 'symlink-file':
+            backup.symlink_to(member)
+        elif form == 'dangling-symlink':
+            backup.symlink_to(dangling_target)
+        return member
+
+    def test_real_handlers_refuse_each_backup_destination_form(self):
+        forms = ('file', 'directory', 'symlink-directory', 'symlink-file', 'dangling-symlink')
+        refusal = 'REFUSED: coupled tooling member requires ap3-sync bundle'
+        for handler in ('sync-doc', 'sync-devtools'):
+            for form in forms:
+                with self.subTest(handler=handler, destination=form):
+                    with tempfile.TemporaryDirectory() as tmp:
+                        root = Path(tmp)
+                        marker = root / 'scp-called'
+                        member = self.make_backup_alias(root, handler, form)
+                        result = self.invoke_handler(root, handler, marker)
+                        self.assertEqual(result.stdout, refusal + '\n')
+                        self.assertFalse(marker.exists())
+                        self.assertEqual(member.read_text(), 'coupled gate')
 
     def test_array_equals_the_tooling_closure(self):
         self.assertEqual(len(self.array), 30)

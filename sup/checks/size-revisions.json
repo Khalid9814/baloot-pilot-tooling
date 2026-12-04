@@ -53,7 +53,7 @@
       "id": "issue-43c1-coupled-writers",
       "target": "sknana-tools/cmdlink.sh",
       "from_sha256": "4e888af9138690e356b02b53e53333a2e431bd10791d01e771a0c8c194c40782",
-      "to_sha256": "bb302fbd5a83abb79dbfdb333e05c38bf6114d768fc721c87e9a74fc405cd8bf",
+      "to_sha256": "0ed00dfa4984644e508016f66a50e4f8903571e2ed1ed30797addc9651e072c6",
       "reason": "Refuse single-file worker writes to coupled tooling bundle members.",
       "parent_row": "issue-444-lesson-recovery-pack"
     }

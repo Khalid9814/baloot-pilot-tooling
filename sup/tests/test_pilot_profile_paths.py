@@ -60,6 +60,10 @@ class PilotProfilePathTest(unittest.TestCase):
             self.assertEqual(pilot_profile.get('PILOT_HOST_WORKER'), 'sknana')
             self.assertNotIn('PILOT_TASKS_DIR', values)
 
+    def test_default_profile_serves_defaults_without_a_name(self):
+        with patch.dict(os.environ, clear=True):
+            self.assertEqual(pilot_profile.get('PILOT_HOST_WORKER'), 'sknana')
+
     def test_valid_values_are_read_and_typed(self):
         extra = ('PILOT_TASKS_DIR=/srv/tasks\nPILOT_CODE_ROOT=/srv/code\n'
                  'PILOT_HOST_CENTRAL=central-1\nPILOT_HOST_WORKER=worker\n')
@@ -135,6 +139,16 @@ class PilotProfilePathTest(unittest.TestCase):
         self.write(BASE.replace('test', 'second') + 'PILOT_HOST_WORKER=second-worker\n', 'second')
         with patch.dict(os.environ, {'PILOT_PROFILE_DIR': str(self.directory), 'PILOT_PROFILE': 'second'}):
             self.assertEqual(pilot_profile.get('PILOT_HOST_WORKER'), 'second-worker')
+
+    def test_get_uses_explicit_name_when_environment_selects_another_profile(self):
+        self.write(BASE.replace('PILOT_PROFILE_NAME=test', 'PILOT_PROFILE_NAME=alpha')
+                   + 'PILOT_HOST_WORKER=alpha-worker\n', 'alpha')
+        self.write(BASE.replace('PILOT_PROFILE_NAME=test', 'PILOT_PROFILE_NAME=beta')
+                   + 'PILOT_HOST_WORKER=beta-worker\n', 'beta')
+        with patch.dict(os.environ, {'PILOT_PROFILE_DIR': str(self.directory), 'PILOT_PROFILE': 'alpha'}):
+            value = pilot_profile.get('PILOT_HOST_WORKER', 'beta')
+        self.assertEqual(value, 'beta-worker')
+        self.assertNotEqual(value, 'alpha-worker')
 
     def test_absent_keys_are_not_added_to_load_or_main(self):
         self.write(BASE)

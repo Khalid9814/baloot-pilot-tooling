@@ -22,6 +22,12 @@ for _cloud_module in candidates claims publication followups collect-results dis
   fi
 done
 unset _cloud_module
+# The target helper runs as a program: require it readable before any import.
+if [ ! -f "$CLOUD_REVIEW_DIR/finding_targets.py" ] ||
+    [ ! -r "$CLOUD_REVIEW_DIR/finding_targets.py" ]; then
+  printf 'cloud review: missing or invalid module: %s\n' finding_targets.py >&2
+  return 1 2>/dev/null || exit 1
+fi
 . "$CLOUD_REVIEW_DIR/candidates.sh"
 # Local mode imports only these helpers; sourcing has no writes or launches.
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0

@@ -1,6 +1,6 @@
 --- extracted-parent
 +++ entry-with-wiring
-@@ -10,7 +10,19 @@
+@@ -10,7 +10,25 @@
  # `Claude review PASS at head <sha>` or `Claude review CHANGES REQUESTED at head <sha>`; this script polls it and does the local side effects
  # (review.sh --mark | evidence + guidance + needs-fix label | follow-up queue items | aqar-log line).
  # Local fallback qualification is tracked by G035; prefer the current cloud policy.
@@ -17,11 +17,17 @@
 +  fi
 +done
 +unset _cloud_module
++# The target helper runs as a program: require it readable before any import.
++if [ ! -f "$CLOUD_REVIEW_DIR/finding_targets.py" ] ||
++    [ ! -r "$CLOUD_REVIEW_DIR/finding_targets.py" ]; then
++  printf 'cloud review: missing or invalid module: %s\n' finding_targets.py >&2
++  return 1 2>/dev/null || exit 1
++fi
 +. "$CLOUD_REVIEW_DIR/candidates.sh"
  # Local mode imports only these helpers; sourcing has no writes or launches.
  [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
  
-@@ -73,12 +85,12 @@
+@@ -73,12 +91,12 @@
    exit 0
  fi
  

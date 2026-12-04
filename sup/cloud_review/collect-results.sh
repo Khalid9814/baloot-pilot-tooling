@@ -189,56 +189,9 @@ JOB
     rep=$(printf '%s\n' "$body" | awk '/^## Repair guidance/{f=1;next} /^## /{f=0} f')
     findings=$(printf '%s\n' "$body" | sed -n 's/^REVIEW-FINDINGS: //p')
     printf '%s\n' "$findings" > "$C/results/$attempt.findings.json" || continue
-    if [ -z "$rep" ] || ! blk=$(python3 - "$C/results/$attempt.findings.json" "$R" "$n" "$h" "$C/deployments/$attempt.json" "$attempt" "$input_id" <<'FINDINGS'
-import base64,json,subprocess,sys
-from pathlib import Path,PurePosixPath
-from urllib.parse import quote
-from jsonschema import Draft7Validator
-schema={"type":"array","minItems":1,"maxItems":100,"items":{"type":"object","required":["line","reason"],"properties":{
-    "path":{"type":"string","minLength":1},"target":{"enum":["file","base-file","deleted-file","pr-body","pr-title"]},
-    "base":{"type":"string","pattern":"^[0-9a-f]{40}$"},
-    "line":{"type":"integer","minimum":1},"reason":{"type":"string","pattern":r"\S"}},"additionalProperties":False}}
-findings=json.loads(Path(sys.argv[1]).read_text());Draft7Validator(schema).validate(findings)
-repo,pr,head,deployment,attempt,input_id=sys.argv[2:]
-def get(endpoint):
-    p=subprocess.run(['bash','-c','gh api "$1"','_',f'repos/{repo}/'+endpoint],capture_output=True,text=True,timeout=125)
-    if p.returncode:raise ValueError('finding target unreadable: '+endpoint)
-    return json.loads(p.stdout)
-validated=[]
-for f in findings:
-    target=f.get('target','file');line=f['line']
-    if target in ('file','base-file','deleted-file'):
-        raw=f.get('path','');path=PurePosixPath(raw)
-        if (not path.parts or path.is_absolute() or raw!=str(path) or '..' in path.parts or
-            any(ord(c)<32 or ord(c)==127 for c in raw) or '\\' in raw):raise ValueError('unsafe finding path')
-        ref=head
-        if target in ('base-file','deleted-file'):
-            receipt=json.loads(Path(deployment).read_text())
-            ref=f.get('base')
-            if (not ref or receipt.get('attempt')!=attempt or receipt.get('head')!=head or
-                    receipt.get('input_sha256')!=input_id or receipt.get('base')!=ref):
-                raise ValueError('base-side finding is not bound to the dispatched snapshot')
-            diff=get('compare/'+ref+'...'+head)
-            changes=[item for item in diff.get('files',[]) if raw in (item.get('filename'),item.get('previous_filename'))]
-            if len(changes)!=1 or (target=='deleted-file' and changes[0].get('status')!='removed'):
-                raise ValueError('base-side target is not in the exact diff')
-        item=get('contents/'+quote(raw,safe='/')+'?ref='+ref)
-        if item.get('type')!='file' or item.get('path')!=raw or item.get('encoding')!='base64':raise ValueError('finding target is not a readable file')
-        data=base64.b64decode(''.join(item['content'].split()),validate=True)
-        # Binary asset findings use line 1; text targets require a real source line.
-        limit=1 if b'\x00' in data else max(1,len(data.splitlines()))
-        if not 1<=line<=limit:raise ValueError('finding source line is outside exact-head file')
-        location=raw+':'+str(line)+((' (base '+ref+')') if ref!=head else '')
-    else:
-        item=get('pulls/'+pr)
-        if item.get('head',{}).get('sha')!=head:raise ValueError('metadata target head moved')
-        data=item.get('body' if target=='pr-body' else 'title')
-        if not isinstance(data,str) or line>len(data.splitlines()):raise ValueError('invalid PR metadata line')
-        location=target+':'+str(line)
-    validated.append(location+': '+f['reason'])
-print('\n'.join(validated))
-FINDINGS
-    ); then
+    if [ -z "$rep" ] || ! blk=$(python3 "$CLOUD_REVIEW_DIR/finding_targets.py" \
+        "$C/results/$attempt.findings.json" "$R" "$n" "$h" \
+        "$C/deployments/$attempt.json" "$attempt" "$input_id"); then
       printf '%s malformed-review %s\n' "$n" "$C/results/$attempt.json" > "$S/ESCALATE-reviewinvalid-$n"
       log "unusable CHANGES #$n; reviewer infrastructure, result retained"
       continue

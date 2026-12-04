@@ -1,9 +1,11 @@
 # Cloud review
 
-`baloot-autoreview-cloud.sh` remains the CLI and runtime fence. It resolves six
-shell files plus `finding_targets.py` from itself. It checks all seven as
-readable regular files and runs `bash -n` on six shell files before imports or
-effects. Missing members refuse with status 1 in preview and sourced local mode; source only the entry for helpers.
+`baloot-autoreview-cloud.sh` remains the CLI and runtime fence. It resolves an
+explicit closure of six shell files plus one mandatory helper program,
+`finding_targets.py`, from itself. It checks all seven as readable regular files
+and runs `bash -n` on six shell files before imports or effects. Missing members
+refuse with status 1 in preview and sourced local mode. Source only the entry
+for helpers.
 The loader also sets `CLOUD_REVIEW_DIR`; no module chooses code from `$A` or cwd.
 The entry does not copy itself: its existing bounded timeout re-exec uses the
 same entry path. There is no new snapshot mechanism or cross-version atomicity
@@ -19,8 +21,8 @@ immutable code roots. All seven files must ship beside the entry.
 | collect-results.sh | Busy/deferred/pending result validation and reconciliation | Top-level stage, through final claim release |
 | dispatch.sh | Free-session selection, policy, receipts, reservations and adapter disposition | Top-level stage after collection |
 
-Shell bodies derive from extraction.json; revised stage ranges use original
-bytes in history/. The two stages are sourced
+Shell bodies derive from extraction.json; revised stage ranges are read from
+their historical copies in history/. The two stages are sourced
 in the original shell, never wrapped in functions or new subshells. They share
 the original globals (`A`, `AR`, `C`, `S`, `R`, `now`, job coordinates, evidence
 identities and claim generation); the original pipeline/subshell scopes remain.
@@ -29,7 +31,8 @@ stay in the entry. The claim trap and release-before-dispatch ordering remain.
 Modules are libraries/stages, not executable CLI entries.
 
 `finding_targets.py` is an importable helper, not an extraction range. The entry
-fence requires it before the first source; the source profile captures it and callers supply a reader.
+fence requires it before the first source; the source profile captures it and
+callers supply a reader.
 
 `extraction.json` maps zero-based half-open parent byte ranges to current file
 ranges. Their concatenation reconstructs the complete 610-line parent and must

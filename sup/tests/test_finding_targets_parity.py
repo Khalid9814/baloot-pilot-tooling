@@ -41,7 +41,9 @@ print(json.dumps(data[endpoint]))
     def run_program(self, source, findings, endpoints, args=None):
         path = self.root / 'findings.json'
         path.write_text(json.dumps(findings))
-        (self.root / 'receipt.json').write_text(json.dumps({}))
+        receipt = {'attempt': 'attempt', 'head': 'a' * 40,
+                   'input_sha256': 'c' * 64, 'base': 'b' * 40}
+        (self.root / 'receipt.json').write_text(json.dumps(receipt))
         old = source == 'old'
         command = [sys.executable, '-', str(path), 'org/repo', '7', 'a' * 40,
                    str(self.root / 'receipt.json'), 'attempt', 'c' * 64]
@@ -81,6 +83,22 @@ print(json.dumps(data[endpoint]))
              {'pulls/7': {'head': {'sha': head}, 'title': 'title'}},
              0, 'pr-title:1: title\n', ''),
         ]
+        for index in range(85):
+            name = f'src/generated-{index}.py'
+            payload = base64.b64encode(f'line-{index}\n'.encode()).decode()
+            item = {'type': 'file', 'path': name, 'encoding': 'base64', 'content': payload}
+            cases.append(([{'path': name, 'line': 1, 'reason': f'generated-{index}'}],
+                          {'contents/' + name + '?ref=' + head: item}, 0,
+                          f'{name}:1: generated-{index}\n', ''))
+        cases.append(([{'path': 'src/deleted.py', 'target': 'deleted-file',
+                        'base': 'b' * 40, 'line': 1, 'reason': 'deleted'}],
+                       {'compare/' + 'b' * 40 + '...' + head: {'files': [
+                           {'filename': 'src/deleted.py', 'status': 'removed'}]},
+                        'contents/src/deleted.py?ref=' + 'b' * 40: {
+                            'type': 'file', 'path': 'src/deleted.py', 'encoding': 'base64',
+                            'content': base64.b64encode(b'base\n').decode()}},
+                       0, 'src/deleted.py:1 (base ' + 'b' * 40 + '): deleted\n', ''))
+        self.assertEqual(len(cases), 90)
         for findings, endpoints, status, stdout, stderr_tail in cases:
             with self.subTest(findings=findings):
                 old = self.run_program('old', findings, endpoints)
@@ -105,6 +123,16 @@ print(json.dumps(data[endpoint]))
                 new = subprocess.run(new_command, capture_output=True, text=True,
                                      cwd=self.root, timeout=10)
                 self.assertEqual(old.returncode, new.returncode)
+
+    def test_import_has_no_process_effects(self):
+        result = subprocess.run([sys.executable, '-c',
+                                 'import cloud_review.finding_targets'],
+                                capture_output=True, text=True, cwd=self.root,
+                                env=dict(os.environ, PYTHONPATH=str(ROOT / 'sup')),
+                                timeout=10)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, '')
+        self.assertEqual(result.stderr, '')
 
 
 if __name__ == '__main__':

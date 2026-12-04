@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "8270ba840a2dc3dca2fac3268afb1dae5de6c23eebde1ca9706ca3c98734d3ce",
-  "closure_sha256": "81cf71a090b4cf25ab7c81db690953106f35b2f418cb191b8bf6e40e1e8fd16c",
+  "entry_sha256": "91dfe00f7ffa32db253ea0b5f5d8668ba6fdf15b9231bd54346426a658c75d96",
+  "closure_sha256": "f28ababf2c077e481ec7b7733fcfdeb44a42a3c89ac4868e487c21a6cb069877",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -113,11 +113,12 @@
       "path": "sup/prep/publication.sh",
       "historical_path": "sup/prep/history/publication.sh.before",
       "historical_sha256": "11cd4d3d782b87621eb9ba92839c7d0a55989941bd9dd5f0761045e092597c12",
-      "current_sha256": "2ca6fc5041ccb0ca104cd7f131adb4dbff405c140eae6e0889d6c6a40611d913",
-      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; issue 386 A2-02: stage checked prospective PR body for exact candidate HEAD, push first, then lease-publish and refresh readback baseline; Issue 394 P0-06b: separate post-push body publication failure with status 64 and honor scoped review self-check/body deferral.",
+      "current_sha256": "52ef31272c32a22ed749309f99bb9c8976a23cf154ebd04fec31cdc891ee304f",
+      "reason": "Explicit F15/F16/F18/F19 behavior repair; not structural equivalence; issue 386 A2-02: stage checked prospective PR body for exact candidate HEAD, push first, then lease-publish and refresh readback baseline; Issue 394 P0-06b: separate post-push body publication failure with status 64 and honor scoped review self-check/body deferral.; Issue 705 P0-13b slice 1: bind the reusable publication pass to the executed mode and author, pinned key inputs, and successful evidence recording; Issue 705 P0-13b slice 1: bind the reusable publication pass to the executed mode and author, pinned key inputs, and successful evidence recording",
       "prior_current_sha256": [
         "0ddaa64070fbea983379ad8af679f3e7f162bd2d70366a06359cff58f417e4d0",
-        "65a30991dc38678d3251c247ad085eacd59b4e2a3090e21150c43a5fcfa50250"
+        "65a30991dc38678d3251c247ad085eacd59b4e2a3090e21150c43a5fcfa50250",
+        "1e47dc1198ba28f6f992efb4a03843a859f5e7870da4ead42432a45b52855bbd"
       ]
     },
     {
@@ -277,8 +278,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "b47cfab27232497291b2215e5b30d283c08590b58ca368c250d46d6a24149416",
-  "wiring_delta_sha256": "d222189f9251c813812a8bc425e81f12a0201c51b8ab41417fa29a644f48eeb0",
+  "current_wiring_sha256": "1f1603d9fa7d26e2857af283cb22ba1a3ef51af413f88f3563b3a2457ac2e63d",
+  "wiring_delta_sha256": "fae7da56b96c08f21b76ab092a4977debc6076aa8c13cc0c45601137ca8cab8b",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -361,15 +362,15 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "08311f8e1f2b73b6c440fd1e398661360080f0e5036027db5bf0e347ac35ce3f"
+      "sha256": "a0009123cb4647eeded49aff2b7bab6ec14f08cc667e93d8759f3ec87654145c"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "931fd92b01097f4b130a936857882f4c0b00ffb3a430298aeb57b8df43364534"
+      "sha256": "cff5dc6f1154f6f63a93a4ba78be68e9f6169c4c5927a87d6cf10e1add013833"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "49e00e34968b07bb54b6691d7d918784214fbbd9ed9363c0f8e5b236471585e7"
+      "sha256": "ac524fcfad78b1221ce13a9070ebb6d942e59a218e90d72947663e6ce7537c22"
     }
   ]
 }

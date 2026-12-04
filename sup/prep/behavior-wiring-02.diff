@@ -1,3 +1,104 @@
+++    return
+++  fi
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+@@ -313 +782,51 @@
+-@@ -32 +32 @@
++@@ -15 +23 @@
++-  local pr=${fixpr:-${adopt:-}}
+++  local pr=${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}
++@@ -16,0 +25 @@
+++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
++@@ -18,4 +27,28 @@
++-  local -a args=(--state "$S" --pr "$pr" --host "${BALOOT_HOST:-khalidWorks}" --pid $$ --generation "${CLAIM_GENERATION:-}")
++-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then args=(--state "$KW_S" --pr "$pr" --host sknana --pid $$ --generation "${CLAIM_GENERATION:-}" --ssh "$KW_SSH"); fi
++-  local expected_head=""
++-  if [ "$1" = git ] && [ "${2:-}" = push ] && [ -n "${br:-}" ]; then expected_head=$(git rev-parse "origin/$br") || return 1
+++  local -a args=(
+++    --state "$S"
+++    --pr "$pr"
+++    --host "${BALOOT_HOST:-khalidWorks}"
+++    --pid $$
+++    --generation "${CLAIM_GENERATION:-}"
+++    --lease-token
+++  )
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    args=(
+++      --state "$KW_S"
+++      --pr "$pr"
+++      --host sknana
+++      --pid $$
+++      --generation "${CLAIM_GENERATION:-}"
+++      --ssh "$KW_SSH"
+++      --lease-token
+++    )
+++  fi
+++  local expected_head="" push_branch upstream result_head
+++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
+++    push_branch=${br:-}
+++    if [ -z "$push_branch" ]; then
+++      push_branch=$(git symbolic-ref --quiet --short HEAD) || return 1
+++      upstream=$(git rev-parse --symbolic-full-name '@{upstream}') || return 1
+++      [ "$upstream" = "refs/remotes/origin/$push_branch" ] || return 1
+++    fi
+++    expected_head=$(git rev-parse --verify "refs/remotes/origin/$push_branch^{commit}") || return 1
++@@ -24,2 +57,5 @@
++-  if [ "$1" = git ] && [ "${2:-}" = push ]; then args+=(--result-head "$(git rev-parse HEAD)"); fi
++-  python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
+++  if [ "$1" = git ] && [ "${2:-}" = push ]; then
+++    result_head=$(git rev-parse --verify 'HEAD^{commit}') || return 1
+++    args+=(--result-head "$result_head")
+++  fi
+++  CLAIM_TOKEN="$CLAIM_TOKEN" python3 "$D/sup/lease-publish.py" "${args[@]}" -- "$@"
++@@ -28 +64 @@
++-  local pr=${1:-${fixpr:-${adopt:-}}}
+++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
++@@ -31,3 +67,9 @@
++-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+@@ -315,2 +834,18 @@
+-+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
+-@@ -40 +40 @@
++-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
+++  [ -n "${CLAIM_TOKEN:-}" ] || return 1
+++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
+++    local remote_check
+++    remote_check="bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$'"
+++    remote_check+=" '$CLAIM_GENERATION' lease"
+++    printf '%s' "$CLAIM_TOKEN" | $KW_SSH "$remote_check"
+++  else
+++    printf '%s' "$CLAIM_TOKEN" | bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION" lease
+++  fi
++@@ -36 +78,5 @@
++-  local boot created
+++  CLAIM_OUTCOME=observation-failure
+++  CLAIM_DIAGNOSTIC=""
+++  # Legacy claim-repair-v1 callers outside prep remain on the 18b allowlist.
+++  local boot created claim_error claim_status
+++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
++@@ -40,5 +86,183 @@
+@@ -318,2 +853,3 @@
+-+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
+-@@ -44 +44 @@
++-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
++-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
++-}
+@@ -321,2 +857,190 @@
+-+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
+-@@ -50 +50 @@
+++    local remote_claim
+++    remote_claim="bash '${KW_S%/baloot-state}/sup/claim.sh' claim-repair-leased-v1 '$1' sknana '$$'"
+++    remote_claim+=" '$boot' '$created'"
+++    CLAIM_LEASE_RESULT=$($KW_SSH "$remote_claim" 2>"$claim_error") || {
+++      claim_status=$?
+++      claim_capture_failure "$claim_status" "$claim_error"
+++      rm -f "$claim_error"
+++      if declare -F claim_outcome_record >/dev/null; then
+++        claim_outcome_record "$1" claim "$1" "$CLAIM_OUTCOME" pending "$CLAIM_DIAGNOSTIC"
+++      fi
+++      return 1
+++    }
+++  else
+++    CLAIM_LEASE_RESULT=$(bash "$D/sup/claim.sh" claim-repair-leased-v1 "$1" khalidWorks $$ 2>"$claim_error") || {
+++      claim_status=$?
 ++      claim_capture_failure "$claim_status" "$claim_error"
 ++      rm -f "$claim_error"
 ++      if declare -F claim_outcome_record >/dev/null; then
@@ -173,7 +274,7 @@
 ++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
 +@@ -49,2 +275,17 @@
 +-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +947,20 @@
+@@ -324,2 +1048,20 @@
 -+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
 ++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
@@ -196,7 +297,7 @@
 +@@ -52,24 +292,0 @@
 +-root, pr = Path(sys.argv[1]), sys.argv[2]
 +-def scan():
-@@ -327,2 +968,22 @@
+@@ -327,2 +1069,22 @@
 -+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
@@ -221,7 +322,7 @@
 +-        raise ValueError("required authoritative evidence missing")
 +-    return result
 +@@ -77,12 +294,55 @@
-@@ -332,6 +993,7 @@
+@@ -332,6 +1094,7 @@
 -+    with (root/".claimlock.mutex").open("a") as lock:
 -+        fcntl.flock(lock,fcntl.LOCK_EX)
 -+        records = scan()
@@ -235,7 +336,7 @@
 +-    sys.exit(1)
 +-PYSNAPSHOT
 +-  then rm -f "$snapshot"; return 1; fi
-@@ -340 +1002,56 @@
+@@ -340 +1103,56 @@
 --from pathlib import Path
 ++    row=json.loads(Path(sys.argv[1]).read_bytes())
 ++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
@@ -293,7 +394,7 @@
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
 +@@ -90,45 +350,93 @@
-@@ -383 +1100,96 @@
+@@ -383 +1201,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -391,7 +492,7 @@
 ++sys.exit(0 if valid else 1)
 ++PYWRITERFINISHED
 ++}
-@@ -391 +1203,87 @@
+@@ -391 +1304,87 @@
 -@@ -133,2 +133,2 @@
 +@@ -0,0 +1,4 @@
 ++# LIBRARY_ADMISSION: archive validation | PyYAML@6.0.1 | yaml.safe_load |
@@ -418,104 +519,3 @@
 ++    LA_LOAD_RESULT=authority-invalid
 ++    return 1
 ++  }
-+@@ -69,0 +84 @@
-++    LA_LOAD_RESULT=legacy
-+@@ -71,0 +87,8 @@
-++  if [ "$lookup_rc" = 44 ]; then
-++    LA_LOAD_RESULT=authority-missing
-++    return 1
-++  fi
-++  if [ "$lookup_rc" = 45 ]; then
-++    LA_LOAD_RESULT=authority-invalid
-++    return 1
-++  fi
-+@@ -73,2 +96,27 @@
-+-  tc=$(cat "$W/libadmit-legacy-mapping") && [[ "$tc" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 1
-+-  la_get "$tc/latest.md" > "$W/libadmit-retrieved.md" && la_get "$tc/latest.meta" > "$W/libadmit-retrieved.meta" || return 1
-++  tc=$(cat "$W/libadmit-legacy-mapping") || return 1
-++  if ! [[ "$tc" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
-++    LA_LOAD_RESULT=authority-invalid
-++    return 1
-++  fi
-++  la_get "$tc/latest.md" > "$W/libadmit-retrieved.md"
-++  lookup_rc=$?
-++  if [ "$lookup_rc" = 44 ]; then
-++    LA_LOAD_RESULT=authority-missing
-++    return 1
-++  fi
-++  if [ "$lookup_rc" = 45 ]; then
-++    LA_LOAD_RESULT=authority-invalid
-++    return 1
-++  fi
-++  [ "$lookup_rc" = 0 ] || return 1
-++  la_get "$tc/latest.meta" > "$W/libadmit-retrieved.meta"
-++  lookup_rc=$?
-++  if [ "$lookup_rc" = 44 ]; then
-++    LA_LOAD_RESULT=authority-missing
-++    return 1
-++  fi
-++  if [ "$lookup_rc" = 45 ]; then
-++    LA_LOAD_RESULT=authority-invalid
-++    return 1
-++  fi
-++  [ "$lookup_rc" = 0 ] || return 1
-+@@ -86,2 +134,7 @@
-+-  [ "$?" = 0 ] || return 1
-+-  cp "$W/libadmit-retrieved.md" ".autopilot/$tc-libadmit.md" || return 1
-++  if [ "$?" != 0 ]; then
-++    LA_LOAD_RESULT=authority-invalid
-++    return 1
-++  fi
-++  if ! cp "$W/libadmit-retrieved.md" ".autopilot/$tc-libadmit.md"; then
-++    return 1
-++  fi
-+@@ -88,0 +142 @@
-++  LA_LOAD_RESULT=modern
-+@@ -95 +149,6 @@
-+-    la_load_pr "$pr" && cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-frozen.md"; return
-++    la_load_pr "$pr" || return 1
-++    if ! cp ".autopilot/$LA_TC-libadmit.md" "$W/libadmit-frozen.md"; then
-++      LA_LOAD_RESULT=transport-error
-++      return 1
-++    fi
-++    return 0
-+@@ -133,2 +192,2 @@
-@@ -396 +1294 @@
--@@ -136 +136 @@
-+@@ -136 +195 @@
-@@ -401 +1299,69 @@
--@@ -113 +113 @@
-+@@ -1 +1 @@
-+-trap 'capture_existing_exit; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"' EXIT
-++trap '_repair_exit=$?; capture_existing_exit; repair_round_complete "$_repair_exit"; [ -z "${TASK_START_HEAD:-}" ] || [ -n "${newpr:-}${INITIAL_JOB:-}" ] || task_incident task-exited-without-pr "$TASK_START_HEAD"; task_release; pg_stop; rm -f "$S/claims/slot$SLOT" ${fixpr:+"$S/working-$fixpr"} ${adopt:+"$S/working-$adopt"} ${newpr:+"$S/working-$newpr"}; release_pr "${fixpr:-}"; release_pr "${adopt:-}"; release_pr "${_initial_disposition_pr:-}"' EXIT
-+@@ -85,0 +86,6 @@
-++WRITER_RECOVERY=${WRITER_RECOVERY:-}
-++if ! declare -F select_claim_candidate >/dev/null; then
-++  select_claim_candidate() {
-++    claim_pr "$1" && fixpr=$1
-++  }
-++fi
-+@@ -89,0 +96,53 @@
-++_reconcile_pending_wakes() {
-++  if declare -F KW_SSH >/dev/null; then
-++    KW_SSH=KW_SSH
-++  fi
-++  _wake_json=$(python3 -B "$D/sup/claim_outcomes/__init__.py" pending-wakes \
-++    "$S" 2>/dev/null) || return 0
-++  _wake_rows=$(printf '%s' "$_wake_json" | python3 -c '
-++import json
-++import sys
-++fields = ("pr", "incident", "identity", "wake_attempt", "wake_key", "wake_message_sha256")
-++for row in json.load(sys.stdin):
-++    print("\t".join(str(row.get(field, "")) for field in fields))
-++') || return 0
-++  _wake_count=0
-++  while IFS=$'\t' read -r _pr _incident _generation _attempt _key _digest; do
-++    [ -n "$_pr" ] || continue
-++    _wake_count=$((_wake_count + 1))
-++    [ "$_wake_count" -le 10 ] || break
-++    _receipt="$KW_S/wake-receipts/$_generation-$_attempt.json"
-++    if declare -F KW_SSH >/dev/null; then
-++      _raw=$($KW_SSH "cat -- '$_receipt'" 2>/dev/null) || _raw=''
-++    else
-++      _raw=$(timeout 20 $KW_SSH "cat -- '$_receipt'" 2>/dev/null) || _raw=''

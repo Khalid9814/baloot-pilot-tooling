@@ -33,8 +33,10 @@ def selftest_due(_module_context, /, state, generation, now):
 
 
 def selftest_transition(_module_context, /, state, action, rc, now):
+    import os
     from primary_evidence import tooling_generation
     from pr_lifecycle import save
+    from health_parts.submitted_reports import read_regular
     state = _module_context['Path'](state); now = now if now is not None else _module_context['time'].time()
     generation = tooling_generation()
     if action in ('finish', 'submit-failed') and (type(rc) is not int or not 0 <= rc <= 255):
@@ -62,12 +64,10 @@ def selftest_transition(_module_context, /, state, action, rc, now):
         row['failure'] = dict(row['submit_failure'], reason='submission failed; retry within 30 min')
     elif action == 'finish':
         attempt = row['attempt']
-        log = state/attempt['log']
-        if log.is_symlink() or not log.is_file():
-            raise ValueError('selftest log missing')
+        log_bytes = read_regular(os.path.realpath(state), attempt['log'], 8388608)
         if generation != attempt['generation']:
             rc = 125
-        done = dict(attempt, at=now, rc=rc, log_sha256=_module_context['hashlib'].sha256(log.read_bytes()).hexdigest())
+        done = dict(attempt, at=now, rc=rc, log_sha256=_module_context['hashlib'].sha256(log_bytes).hexdigest())
         row['completion'] = done
         save(state/'selftest-runs'/(attempt['id']+'.json'), done, durable=True)
         if rc == 0:
@@ -104,8 +104,15 @@ def selftest_alerts(_module_context, /, state, now, generation, *, scheduling):
         elif now-passed['at'] >= 6*3600:
             problem = 'last PASS stale (over 6 hours)'
         else:
-            log = _module_context['Path'](state)/passed['log']
-            if (log.is_symlink() or _module_context['hashlib'].sha256(log.read_bytes()).hexdigest() != passed['log_sha256']):
+            import os
+            from health_parts.submitted_reports import read_regular
+            try:
+                log_bytes = read_regular(os.path.realpath(state), passed['log'], 8388608)
+            except FileNotFoundError:
+                raise
+            except (OSError, ValueError):
+                problem = 'PASS log changed or missing'
+            if not problem and _module_context['hashlib'].sha256(log_bytes).hexdigest() != passed['log_sha256']:
                 problem = 'PASS log changed or missing'
         # A new run never clears the preceding failed/unknown-generation result.
         if problem:

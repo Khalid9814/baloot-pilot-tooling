@@ -47,6 +47,27 @@ class IsolationEscalationMetadataBounds(unittest.TestCase):
         operation(value)
         path.write_text(json.dumps(value, ensure_ascii=False))
 
+    def bounded_probe(self, operation, *paths):
+        script = '''import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1] + "/sup")
+import isolation_escalations as escalation
+operation = sys.argv[2]
+try:
+    if operation == "sealed":
+        escalation.sealed_config(Path(sys.argv[3]))
+    else:
+        result = escalation.resolution(Path(sys.argv[3]), Path(sys.argv[4]))
+        print(result)
+except Exception as error:
+    print(f"{type(error).__name__}: {error}")
+'''
+        result = subprocess.run(
+            [sys.executable, '-B', '-c', script, str(ROOT), operation, *map(str, paths)],
+            capture_output=True, text=True, timeout=2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
     def test_receipt_exact_cap_supersedes(self):
         self.later()
         path = self.metadata_path('receipt.json')
@@ -85,7 +106,8 @@ class IsolationEscalationMetadataBounds(unittest.TestCase):
         path = self.metadata_path('receipt.json')
         path.unlink()
         os.mkfifo(path)
-        self.assertRaises(ValueError, escalation.sealed_config, self.directory)
+        self.assertEqual(self.bounded_probe('sealed', self.directory),
+                         'ValueError: isolation artifact is not a regular file\n')
         self.assertTrue(self.path.exists())
 
     def test_receipt_invalid_utf8_inside_valid_object_keeps_open(self):
@@ -99,8 +121,12 @@ class IsolationEscalationMetadataBounds(unittest.TestCase):
         self.later()
         receipt = json.loads(self.metadata_path('receipt.json').read_text())
         receipt['reason'] = REASON+' é'
-        self.metadata_path('receipt.json').write_text(json.dumps(receipt, ensure_ascii=False))
-        self.path.write_text('Isolation failed closed; no unsandboxed retry.\n'+REASON+' é\n')
+        receipt_bytes = json.dumps(receipt, ensure_ascii=False).encode('utf-8')
+        self.metadata_path('receipt.json').write_bytes(receipt_bytes)
+        note_bytes = ('Isolation failed closed; no unsandboxed retry.\n'+REASON+' é\n').encode('utf-8')
+        self.path.write_bytes(note_bytes)
+        self.assertIn('é'.encode('utf-8'), receipt_bytes)
+        self.assertIn('é'.encode('utf-8'), note_bytes)
         self.assertEqual(escalation.reconcile(self.state, 1794528000), {})
         self.assertFalse(self.path.exists())
 
@@ -167,7 +193,8 @@ class IsolationEscalationMetadataBounds(unittest.TestCase):
         path = self.metadata_path('config.json')
         path.unlink()
         os.mkfifo(path)
-        self.assertRaises(ValueError, escalation.sealed_config, self.directory)
+        self.assertEqual(self.bounded_probe('sealed', self.directory),
+                         'ValueError: isolation artifact is not a regular file\n')
         self.assertTrue(self.path.exists())
 
     def test_config_invalid_utf8_inside_valid_object_keeps_open(self):
@@ -177,7 +204,13 @@ class IsolationEscalationMetadataBounds(unittest.TestCase):
 
     def test_config_valid_utf8_twin_reverifies(self):
         config = dict(self.fixture.config, note='é')
-        self.fixture.evidence(self.fixture.path.name.removeprefix('ESCALATE-isolation-'), config)
+        directory = self.fixture.evidence(
+            self.fixture.path.name.removeprefix('ESCALATE-isolation-'), config)
+        config_bytes = json.dumps(config, ensure_ascii=False).encode('utf-8')
+        (directory/'config.json').write_bytes(config_bytes)
+        from isolation_audit import seal
+        seal(directory, config, directory.name, 'prove', 0, True)
+        self.assertIn('é'.encode('utf-8'), config_bytes)
         self.assertEqual(escalation.reconcile(self.state, 1794528000), {})
 
     def test_config_utf16_keeps_open(self):
@@ -216,17 +249,24 @@ class IsolationEscalationMetadataBounds(unittest.TestCase):
         self.assertEqual(escalation.resolution(self.state, self.path)[0], 'superseded')
 
     def test_candidate_valid_utf8_twin_supersedes(self):
-        from isolation_audit import sha
+        from isolation_audit import access_events, seal, sha
         config = dict(self.fixture.config, note='é', sources={
             'isolation_audit.py': sha(SUP/'isolation_audit.py')})
         candidate = self.fixture.evidence(NEW, config)
+        candidate_config = dict(config, run_id=NEW)
+        config_bytes = json.dumps(candidate_config, ensure_ascii=False).encode('utf-8')
+        (candidate/'config.json').write_bytes(config_bytes)
+        events, complete = access_events(candidate, candidate_config, 'prove')
+        (candidate/'access.json').write_text(json.dumps(events), encoding='utf-8')
+        seal(candidate, candidate_config, NEW, 'prove', 0, complete)
+        self.assertIn('é'.encode('utf-8'), config_bytes)
         self.assertEqual(escalation.resolution(self.state, self.path)[0], 'superseded')
 
     def test_candidate_peerless_fifo_is_skipped_within_deadline(self):
         candidate = self.later()
         (candidate/'config.json').unlink()
         os.mkfifo(candidate/'config.json')
-        self.assertIsNone(escalation.resolution(self.state, self.path))
+        self.assertEqual(self.bounded_probe('resolution', self.state, self.path), 'None\n')
 
     def test_candidate_100000_depth_is_skipped_cleanly(self):
         candidate = self.later()
@@ -321,7 +361,8 @@ class IsolationEscalationMetadataBounds(unittest.TestCase):
     def test_note_peerless_fifo_returns_within_deadline(self):
         self.path.unlink()
         os.mkfifo(self.path)
-        self.assertRaises(ValueError, escalation.resolution, self.state, self.path)
+        self.assertEqual(self.bounded_probe('resolution', self.state, self.path),
+                         'ValueError: isolation artifact is not a regular file\n')
         self.assertTrue(self.path.exists())
 
     def test_note_missing_after_enumeration_warns(self):
@@ -348,8 +389,12 @@ class IsolationEscalationMetadataBounds(unittest.TestCase):
         self.later()
         receipt = json.loads(self.metadata_path('receipt.json').read_text())
         receipt['reason'] = REASON+' é'
-        self.metadata_path('receipt.json').write_text(json.dumps(receipt, ensure_ascii=False))
-        self.path.write_text('Isolation failed closed; no unsandboxed retry.\n'+REASON+' é\n')
+        receipt_bytes = json.dumps(receipt, ensure_ascii=False).encode('utf-8')
+        self.metadata_path('receipt.json').write_bytes(receipt_bytes)
+        note_bytes = ('Isolation failed closed; no unsandboxed retry.\n'+REASON+' é\n').encode('utf-8')
+        self.path.write_bytes(note_bytes)
+        self.assertIn('é'.encode('utf-8'), receipt_bytes)
+        self.assertIn('é'.encode('utf-8'), note_bytes)
         self.assertEqual(escalation.reconcile(self.state, 1794528000), {})
 
     def test_note_crlf_matches(self):
@@ -376,7 +421,8 @@ class IsolationEscalationMetadataBounds(unittest.TestCase):
         self.fixture.evidence(self.directory.name, self.fixture.config)
         self.path.unlink()
         os.mkfifo(self.path)
-        self.assertRaises(ValueError, escalation.resolution, self.state, self.path)
+        self.assertEqual(self.bounded_probe('resolution', self.state, self.path),
+                         'ValueError: isolation artifact is not a regular file\n')
 
     def test_recovery_cli_deep_receipt_persists_warning(self):
         self.metadata_path('receipt.json').write_text('{"x":'+ '['*100000+'0'+']'*100000+'}')

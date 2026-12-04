@@ -76,6 +76,64 @@ class RawWorkerExecution(unittest.TestCase):
     def produce(self):
         return produce_from_landed(self.deployment, self.destination, self.expected)
 
+    def inconsistent_raw(self, destination, mutation, link_target=None):
+        contents = dict(self.contents)
+        modes = dict(self.modes)
+        types = dict(self.types)
+        receipt = json.loads(self.receipt.read_bytes())
+        name = 'baloot-autopilot3/prep.sh'
+        if mutation == 'link':
+            contents[name] = os.fsencode(link_target)
+            modes[name] = 0o777
+            types[name] = 'symlink'
+            receipt['manifest'][name] = dict(sha256=digest(contents[name]), executable=True)
+            receipt['manifest_sha256'] = landing.digest(landing.encoded(receipt['manifest']))
+            receipt['generation'] = landing.digest(landing.encoded(dict(
+                commit=receipt['commit'], manifest=receipt['manifest_sha256'])))
+        elif mutation == 'bytes':
+            contents[name] = b'changed qualified bytes\n'
+        elif mutation == 'executable':
+            modes[name] = 0o444
+        receipt_bytes = landing.encoded(receipt)
+        expected = replace(
+            self.expected,
+            landed_generation=receipt['generation'],
+            receipt_sha256=digest(receipt_bytes),
+        )
+        source = source_identity(contents, expected.commit, modes, types)
+        expected = replace(expected, generation=source)
+        with patch('worker_execution.store.verify_raw'):
+            from worker_execution.store import write_raw
+            write_raw(destination, contents, modes, types, receipt_bytes, expected)
+        return expected
+
+    def test_internal_link_type_check_reaches_qualification(self):
+        targets = (
+            '../codex-tasks/devtools/fixture.py',
+            '/home/khalid/work/codex-tasks/devtools/fixture.py',
+        )
+        for index, target in enumerate(targets):
+            with self.subTest(target=target):
+                destination = self.root/f'raw-link-{index}'
+                expected = self.inconsistent_raw(destination, 'link', target)
+                with self.assertRaises(ValueError) as error:
+                    verify_raw(destination, expected)
+                self.assertEqual(str(error.exception), 'raw member differs from original qualified manifest')
+
+    def test_regular_bytes_still_match_original_qualified_manifest(self):
+        destination = self.root/'raw-bytes'
+        expected = self.inconsistent_raw(destination, 'bytes')
+        with self.assertRaises(ValueError) as error:
+            verify_raw(destination, expected)
+        self.assertEqual(str(error.exception), 'raw member differs from original qualified manifest')
+
+    def test_regular_executable_still_matches_original_qualified_manifest(self):
+        destination = self.root/'raw-executable'
+        expected = self.inconsistent_raw(destination, 'executable')
+        with self.assertRaises(ValueError) as error:
+            verify_raw(destination, expected)
+        self.assertEqual(str(error.exception), 'raw member differs from original qualified manifest')
+
     def test_real_producer_to_verifier_preserves_source_bytes_and_separate_identity(self):
         row = self.produce()
         self.assertEqual(row, verify_raw(self.destination, self.expected))

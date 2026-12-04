@@ -100,8 +100,8 @@ item without an implementation status.
 | P2-06 | Unstated | PARTIAL | #90/#97. `tracker.py:24` and `sup/ciminutes.py:15` load the repo from a profile. `sup/tests/test_pilot_profile.py:52` covers selected profiles. `governor.py:26` still pins a product path and runtime/prompt/host literals remain. |
 | P2-07 | Unstated | NOT STARTED | #404 provides an individual verifier at `sup/checks/baloot_wiring_revision.py:229`, covered by `sup/tests/test_baloot_declared_revisions.py:54`. No `sealed-registry.json`, generic `seal.py` commands or corresponding test exists. |
 | P2-08 | Unstated | NOT STARTED | `sup/checks/function_extraction.py:25` directly compares `ast.dump` with the retained signature. No cross-version normalizer or 3.12/3.13 parity evidence was found. |
-| P2-09 | Unstated | NOT STARTED | `docs/engine/SHARED-PILOT-PLAN.md` contains the module proposal. No `sup/engine/hooks.py`, `projects/` manifest or boundary-test change was found. |
-| P2-10 | Unstated | NOT STARTED | `gate.sh` and `sup/engine/library_gate.py:182` provide existing logic. No merged `projects/baloot/hooks/` adapters or module tests were found. |
+| P2-09 | Unstated | PARTIAL | `sup/engine/hooks.py`, `sup/tests/test_project_hooks.py`, and `projects/_template/module.json` provide the trusted hook loader, boundary tests, and template manifest. Instantiated project manifests remain absent. |
+| P2-10 | Unstated | PARTIAL | `sup/engine/hooks.py` and `sup/tests/test_project_hooks.py` provide the shared hook contract and module tests. Project-specific `projects/baloot/hooks/` adapters remain absent. |
 | P2-11 | Unstated | NOT STARTED | `sup/selftest.sh` still uses the repository test layout and `sup/tests/` holds the common suites. No `projects/baloot/tests/` or split-discovery change was found. |
 | P2-12 | Unstated | PARTIAL | #227. `sup/code_generation.py:25` defines the sets and `sup/tests/test_gitignore_runtime_members.py:73` checks drift against `.gitignore`. The tracked file is maintained directly. Option B's generator is missing. |
 | P2-13 | Unstated | NOT STARTED | The current units are tracked under `units/`, and `sup/landing.py:332` covers Baloot generation activation. No `sup/engine/install.py`, renderer templates or byte-parity test was found. |
@@ -151,7 +151,7 @@ item without an implementation status.
 | P4-12 | Unstated | BLOCKED | Shared plan §F records F-2 approval. No Aqar ruleset change receipt or `profiles/aqar/` change was available. |
 | P4-13 | Unstated | UNVERIFIED | No Aqar host state or cutover evidence was supplied. P4-10 and P4-11 are the plan prerequisites. |
 | P4-14 | Unstated | UNVERIFIED | No finding-to-PR mapping or coverage records were available for the estimated follow-ups. |
-| P5-01 | Unstated | NOT STARTED | No `projects/_template/` or merged template fixture was found. P2-09 is the dependency. |
+| P5-01 | Unstated | PARTIAL | `projects/_template/module.json` provides the project manifest template. The third-project onboarding fixture and acceptance remain. P2-09 is the dependency. |
 | P5-02 | Unstated | NOT STARTED | No `sup/engine/install.py` or install/doctor regression suite was found. The P2-13 renderer remains outstanding. |
 | P5-03 | Unstated | NOT STARTED | `sup/tests/e2e/run.sh` starts the existing connected Baloot scenario. The third-project fixture, onboarding path and corresponding test are absent. |
 | P5-04 | Unstated | NOT STARTED | No `docs/engine/ONBOARDING.md` or merged equivalent was found. |
@@ -222,6 +222,8 @@ the evidence changed or the shared plan gained a status.
   first, with the stated agreement checks.
 
 ## Pending owner decisions
+
+- **Decision 71 (2026-12-01):** Per-project profile settings select merge authority (`merge_by=owner|pilot`) and the number of clean independent exact-head reviews (`required_reviews=0|1|2`); main defaults to pilot-2. All modes require green hosted qualification including `pilot-gate`, decision-14 size and format caps, no unresolved review threads, and merge-queue submission with `--match-head-commit`, never `--admin`. The pilot cannot change these settings. The new rule takes effect only after ENG-merge lands and the owner separately lands it on the live pilot; until then the supervisor keeps existing merge delegation and the pilot does not merge.
 
 - **P0-35 and P0-38.** Decided (option A and option D). No open owner decision remains; the specs are in progress.
 - **PR #484.** Confirm closure after the replacement P0-45r work meets the

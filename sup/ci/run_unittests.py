@@ -13,6 +13,14 @@ TEST_ROOT = ROOT/'sup/tests'
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT/'sup'))
 
+from sup.ci.error_registry import (
+    GateError,
+    GateFailure,
+    exit_code,
+    selector_fallback_reason,
+    stderr_line,
+)
+
 # LIBRARY_ADMISSION: parsing | re@Python 3.12 | re.fullmatch | Python 3.12 re documentation | sup/ci/run_unittests.py
 # LIBRARY_ADMISSION: process runner | subprocess@Python 3.12 | subprocess.run |
 #   Python 3.12 subprocess documentation (2026-11-24) | sup/ci/run_unittests.py
@@ -49,10 +57,10 @@ def parse_shard(value):
         return None
     match = re.fullmatch(r'([0-9]+)/([0-9]+)', value)
     if match is None:
-        raise ValueError('PILOT_TEST_SHARD must be formatted as <i>/<n>')
+        raise GateError(GateFailure.SHARD_FORMAT)
     index, count = (int(part) for part in match.groups())
     if count < 1 or count > 16 or index < 1 or index > count:
-        raise ValueError('PILOT_TEST_SHARD requires 1 <= i <= n <= 16')
+        raise GateError(GateFailure.SHARD_RANGE)
     return index, count
 
 
@@ -103,7 +111,7 @@ def select_modules(modules, value, scoped=False):
         return []
     index, count = selection
     if len(names) < count and not scoped:
-        raise ValueError('PILOT_TEST_SHARD cannot exceed the discovered module count')
+        raise GateError(GateFailure.SHARD_COUNT)
     return list(partition_modules(modules, count)[index-1])
 
 
@@ -111,8 +119,8 @@ def main():
     try:
         selection = parse_shard(os.environ.get('PILOT_TEST_SHARD'))
     except ValueError as error:
-        print(f'run_unittests: {error}', file=sys.stderr)
-        return 2
+        print(stderr_line(error), end='', file=sys.stderr)
+        return exit_code(error)
     discovered = unittest.defaultTestLoader.discover(str(TEST_ROOT), 'test_*.py')
     modules = group_test_modules(discovered)
     scoped = os.environ.get('PILOT_TEST_SCOPE') != 'full' and bool(
@@ -134,19 +142,19 @@ def main():
             names = [name for name in modules
                      if name.rsplit('.', 1)[-1] in requested]
             if requested - {name.rsplit('.', 1)[-1] for name in names}:
-                raise ValueError('selector returned unknown test modules')
+                raise GateError(GateFailure.SELECTOR_UNKNOWN)
             modules = {name: modules[name] for name in names}
         except (OSError, ValueError, KeyError, subprocess.SubprocessError,
                 json.JSONDecodeError) as error:
-            reason = f'selector error, running all tests: {error}'
+            reason = selector_fallback_reason(error)
             modules = group_test_modules(discovered)
             scoped = False
     try:
         selected = select_modules(
             modules, os.environ.get('PILOT_TEST_SHARD'), scoped=scoped)
     except ValueError as error:
-        print(f'run_unittests: {error}', file=sys.stderr)
-        return 2
+        print(stderr_line(error), end='', file=sys.stderr)
+        return exit_code(error)
     label = 'all' if selection is None else f'{selection[0]}/{selection[1]}'
     print(f'PILOT_TEST_SCOPE={"scoped" if scoped else "full"} '
           f'modules={len(selected)} reason={reason} shard={label}: '
@@ -158,7 +166,7 @@ def main():
         for module in selected:
             suite.addTests(modules[module])
     result = unittest.TextTestRunner(verbosity=2, resultclass=ImmediateResult).run(suite)
-    return int(not result.wasSuccessful())
+    return 0 if result.wasSuccessful() else GateFailure.TESTS_FAILED.exit_code
 
 
 if __name__ == '__main__':

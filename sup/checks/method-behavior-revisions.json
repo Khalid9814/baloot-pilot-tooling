@@ -208,8 +208,8 @@
     "module": "sup/owner_telegram_parts/application.py",
     "name": "release",
     "original_sha256": "f44db3fca74a0abe2ea1649c3734fb48b1789c7c6377d3beb9b3d7b9380e5fcf",
-    "adapted_sha256": "fd2a2453b8e3dd053f408de296e11f534bb9219c5ca72d1bdbe4bd92f7704155",
-    "reason": "Issue #12 A3-14/A3-15: release completion and crash reconciliation require an OPEN PR, exactly one schedulable state label, and the same measured tooling generation."
+    "adapted_sha256": "8c75ef8675d6f697716e5759796e0385e08bafb9386ec519131fa4029a1a18ec",
+    "reason": "B15-13 repair round 2: release attempts retain stable audit operation identity and phase."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -241,8 +241,8 @@
     "module": "sup/owner_telegram_parts/recovery.py",
     "name": "reconcile_release",
     "original_sha256": "f1ebb38a52b595ab03163188a5fafeef53ce8fc6d990a043762ee2a3730050cd",
-    "adapted_sha256": "c411d2eef752a926da4122a0f17b3d45f141028dd8816bba1520f663fd9f9e88",
-    "reason": "Issues #12 A3-14/A3-15, #228 B15-12, and Codex P2: the first unrelated terminal save carries disposition custody; retries remain idempotent and do not settle before the valid disposition is durable."
+    "adapted_sha256": "c70fe1af2cb6a5e14874f3e04227945bb7e1efcda2482898614f170f1b422e5e",
+    "reason": "B15-13 repair round 2: reconciled completion audits retain the release operation identity and phase."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -418,8 +418,8 @@
     "module": "sup/owner_telegram_parts/application.py",
     "name": "command",
     "original_sha256": "ed16554943fd003ff43b725918b32617bde31f327b042bc633923a9f838c9a29",
-    "adapted_sha256": "e9852d09303a1d04a1dc52396b51359cfab43c398d575addab51b180126dc1f8",
-    "reason": "Issue #172: bound unhold-result audit rows retain grant, epoch, and handled identity from argv."
+    "adapted_sha256": "d9b7ea65f777113ccc52e29876f2c72eb3938a13294c6438b6b82ea100a567ca",
+    "reason": "Issue #172: bound unhold-result audit rows retain grant, epoch, and handled identity from argv. B15-13: correlate release audit rows with a stable operation identity and explicit phase."
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -464,8 +464,14 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "dispatch_operations",
     "original_sha256": "a148a3a2ad2de297f276a53f184c09d3b733683267ea1dacedba3666a23e5abc",
-    "adapted_sha256": "343b3216cc8c3d3adb6a37c7416afce3d7261849bbee860bc6fea773bb3dcb5a",
-    "reason": "Issue #496: queue all eligible operations in their dedicated FIFO executor."
+    "adapted_sha256": "4be7aa0647358906036a3fe2bc400a922ba64f7bfb3a7b82147f0660f4363388",
+    "reason": "B15-23: failed operation recovery audits name the persisted section, key, and validated phase.",
+    "history": [
+      {
+        "adapted_sha256": "343b3216cc8c3d3adb6a37c7416afce3d7261849bbee860bc6fea773bb3dcb5a",
+        "reason": "Issue #496: queue all eligible operations in their dedicated FIFO executor."
+      }
+    ]
   },
   {
     "entry": "sup/owner_telegram.py",
@@ -542,8 +548,14 @@
     "module": "sup/owner_telegram_parts/polling.py",
     "name": "poll_once",
     "original_sha256": "b28ae9583e35529c389cd6c6e278f4575661facd6985ade51a2159b365f427ed",
-    "adapted_sha256": "47df292d8ae13503ee26f3c3e902f44de7c5a9e2bf9fc7f463b2ff5c4834745f",
-    "reason": "Issue #496: keep clarification inline for wait=False and join only this poll\u2019s submissions."
+    "adapted_sha256": "e40b95b9da3933ae61629da95714aa708142400bc1def8ac50d266504a0036f6",
+    "reason": "B15-23: failed operation recovery audits name the persisted section, key, and validated phase.",
+    "history": [
+      {
+        "adapted_sha256": "47df292d8ae13503ee26f3c3e902f44de7c5a9e2bf9fc7f463b2ff5c4834745f",
+        "reason": "Issue #496: keep clarification inline for wait=False and join only this poll\u2019s submissions."
+      }
+    ]
   },
   {
     "entry": "sup/owner_telegram.py",

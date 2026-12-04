@@ -17,6 +17,7 @@
     {"path": "autoreview/","role": "project"},
     {"path": "companion/","role": "vendor"},
     {"path": "docs/engine/","role": "engine"},
+    {"path": "docs/rules/size-chain-grants/","role": "engine"},
     {"path": "hooks/","role": "project"},
     {"path": "profiles/","role": "project"},
     {"path": "projects/","role": "project"},

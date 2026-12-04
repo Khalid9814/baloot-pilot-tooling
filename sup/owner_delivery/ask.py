@@ -9,6 +9,7 @@ import subprocess
 import time
 import math
 import psutil
+from owner_record import atomic
 
 FAILED = "owner-ask delivery failed"
 UNCERTAIN = "owner-ask delivery uncertain; reconciliation required"
@@ -238,7 +239,8 @@ def _spawn(q, identity, call):
 
 def alert(q, status):
     severity = "CRIT" if status in (FAILED, UNCERTAIN) else "WARN"
-    (q.root / "enforcement-question-alert.json").write_text(json.dumps(dict(severity=severity, reason=status)) + "\n")
+    raw = (json.dumps(dict(severity=severity, reason=status)) + "\n").encode("utf-8")
+    atomic(q.root / "enforcement-question-alert.json", raw)
 
 
 def deliver_if_ask(q, revalidate=True, repo="/home/khalid/work/baloot-platform"):

@@ -1,21 +1,22 @@
 """Bounded planning artifact validation for the tooling pilot."""
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
 from markdown_it import MarkdownIt
 
 MAX_PLAN_BYTES = 65536
-MAX_ITEMS = 50
-MAX_FIELD = 240
-MAX_RENDERED = 4000
 MAX_NEEDS_FIX_BYTES = 65536
 MAX_NEEDS_FIX_TEXT_BYTES = 4000
 _admission_spec = importlib.util.spec_from_file_location(
     'tooling_admission', Path(__file__).with_name('tooling_admission.py'))
 _admission = importlib.util.module_from_spec(_admission_spec)
 _admission_spec.loader.exec_module(_admission)
+MAX_ITEMS = _admission.MAX_ITEMS
+MAX_FIELD = _admission.PLAN_MAX_FIELD
+MAX_RENDERED = _admission.PLAN_MAX_RENDERED
 admitted_libraries = _admission.admitted_libraries
 admission_action = _admission.admission_action
 validate_admission = _admission.validate_admission
@@ -389,12 +390,22 @@ def validate_needs_fix_scope(paths, issue_body):
     return paths
 
 
-def normalize(value, allowed):
+def normalize(value, allowed, issue_body=None):
     if not isinstance(value, dict):
         raise ValueError('plan must be a JSON object')
-    if 'library_admission' not in value:
+    required_libraries = os.environ.get('PILOT_REQUIRE_REQUIRED_LIBRARIES') == '1'
+    repair_plan = os.environ.get('PILOT_REPAIR_PLAN') == '1'
+    if (required_libraries and not repair_plan
+            and 'library_admission_receipts' in value):
+        if issue_body is None:
+            raise ValueError('plan library admission receipts need the issue body')
+        gate = _admission._load_library_gate()
+        admission = validate_admission(
+            gate.derive_plan_rows(issue_body, value.get('library_admission_receipts')))
+    elif 'library_admission' in value:
+        admission = validate_admission(value['library_admission'])
+    else:
         raise ValueError('plan library admission missing')
-    admission = validate_admission(value['library_admission'])
     files = value.get('files')
     tests = value.get('tests')
     if not isinstance(files, list) or not files or len(files) > MAX_ITEMS:
@@ -456,7 +467,8 @@ def main(argv):
         if len(argv) > 2 and argv[1] == 'admission':
             return admission_action(argv)
         issue, raw, output = map(Path, argv[1:4])
-        plan = normalize(read_plan(raw), allowed_paths(issue.read_text(encoding='utf-8')))
+        issue_body = issue.read_text(encoding='utf-8')
+        plan = normalize(read_plan(raw), allowed_paths(issue_body), issue_body)
         repair_body = output.with_name('repair-body.md')
         if repair_body.exists():
             _admission.validate_repair_body(

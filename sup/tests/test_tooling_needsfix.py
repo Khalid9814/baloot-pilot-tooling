@@ -8,7 +8,7 @@ from sup.engine import tooling_pilot as pilot
 
 class NeedsFixEvidence(unittest.TestCase):
     expected = {'pr': 42, 'sha': 'a' * 40, 'issue': 200,
-                'repository': 'Khalid9814/baloot-pilot-tooling'}
+                'repository': 'KhalidWorks/Autopilot-tooling'}
 
     def record(self, **updates):
         value = {'schema': 1, **self.expected, 'summary': 'review evidence',
@@ -145,10 +145,10 @@ class NeedsFixEvidence(unittest.TestCase):
 
     def test_each_pull_request_identity_predicate_is_enforced(self):
         expected = {'pr': 42, 'sha': 'a' * 40, 'issue': 200,
-                    'repository': 'Khalid9814/baloot-pilot-tooling'}
+                    'repository': 'KhalidWorks/Autopilot-tooling'}
         metadata = {'pr': 42, 'state': 'OPEN', 'sha': 'a' * 40,
                     'branch': 'pilot/issue-200-20261118T120000Z', 'base': 'main',
-                    'issue': 200, 'head_owner': 'Khalid9814',
+                    'issue': 200, 'head_owner': 'KhalidWorks',
                     'head_repository': expected['repository'], 'repository': expected['repository']}
         for key, value in [('pr', 43), ('pr', 42.0), ('state', 'CLOSED'), ('sha', 'b' * 40),
                            ('sha', 'A' * 40), ('branch', 'someone/else'), ('branch', None),

@@ -131,8 +131,9 @@ checks. The hosted workflow below provides fresh-runner qualification.
 ## GitHub pull-request gate (G01)
 
 `.github/workflows/pilot-qualification.yml` runs the existing complete selftest
-and connected E2E only when `pilot-qualification` is added to an open, non-draft pull
-request after its final Codex review is clean. It uses a fresh Ubuntu 22.04 runner,
+and connected E2E on opened, reopened, ready_for_review and synchronize of an open, non-draft,
+same-repository pull request into main (owner decision 2026-12-02), and when `pilot-qualification` is added
+by hand. It uses a fresh Ubuntu 22.04 runner,
 immutable action commits, read-only
 repository permission and no persisted checkout credential. The policy anchor
 comes from GitHub's PR base, never from candidate code. Full history
@@ -142,7 +143,11 @@ mandatory; there is no skip or unsandboxed fallback. E2E still runs after a
 selftest failure if provisioning succeeded, while the job remains failed.
 Logs are retained on success and failure. No model request or deployment runs.
 
-### Reviewed label release gate
+### Reviewed label release gate (historical, superseded 2026-12-02)
+
+Owner decision 2026-12-02 (public repository, free hosted runners): qualification now starts on every push to a
+non-draft PR; the label is optional and re-runs by hand. The label-only sequence below is kept for history. A
+push cancels the older run of the same PR, so a stale head cannot set `pilot-gate` on the new head.
 
 Create each new PR as a draft. Complete static checks and explicitly request
 GitHub Codex review on the final head while it is still draft; request that review
@@ -316,7 +321,26 @@ Nested provisioning invokes the assembled wrapper, so a source checkout below
 The pilot-flow fixture rewrites the actual heavy.sh root assignment and gives
 its private lock acquisition a two-second deadline; it never waits on host locks.
 
+### Merge queue (owner decision 61, 2026-11-28)
+
+The repository moved to `KhalidWorks/Autopilot-tooling` (GitHub redirects the old
+`Khalid9814/baloot-pilot-tooling` URLs). The ruleset `main-up-to-date` now enables a merge queue in place of strict
+up-to-date checks. `pilot-qualification.yml` also runs on `merge_group` (`checks_requested`):
+- **Shards and aggregator:** the four shards and the required aggregator `Pilot selftest and E2E` run on the merge
+  group commit, with `merge_group.base_sha` as the trusted base.
+- **No secret:** `publish-gate` never runs for `merge_group`, so a merge-group run holds no secret.
+- **Concurrency:** the per-shard concurrency group falls back to `github.ref`, which is unique per merge group.
+- **App installation:** the `pilot-gate` App (`baloot-pilot-gate-khalid`) is installed on the KhalidWorks
+  organization for selected repositories, and `publish-gate` has published `pilot-gate` here since the move.
+- **Live ruleset:** `main-up-to-date` is the only ruleset. It has deletion and non-fast-forward protection, the
+  required check `Pilot selftest and E2E` with strict up-to-date off, and the merge queue (squash, all-green
+  grouping, up to 3 entries built, 90-minute check timeout). It does not require `pilot-gate`, approvals,
+  resolved conversations or linear history; the supervisor gate checks those before queueing.
+
 ### `pilot-gate` status and the `main` ruleset (owner decision F-1, 2026-11-17)
+
+Historical: the ruleset described in this paragraph was replaced. The live ruleset is described in "Merge queue"
+above. The publisher design below still applies.
 
 The `main` ruleset (no bypass) requires a pull request with 0 approvals, the commit status `pilot-gate` published
 only by the dedicated GitHub App (strict up-to-date off), resolved conversations and linear history, and blocks
@@ -344,7 +368,8 @@ the ruleset). `sup/ci/gate_status.py` mints the App token with PyJWT
 from candidate tests by the isolation wrapper and not overridable from `local_qual.sh`, read
 without following links, directory 0700, key 0600, owned by the user). Nothing secret is printed or written.
 
-Applying the `pilot-qualification` label starts a hosted run, so label permission is part of this trust boundary.
+A push to a same-repository PR or applying the `pilot-qualification` label starts a hosted run, so write
+permission and label permission are part of this trust boundary.
 Activation order: first create the `pilot-gate` environment (deployment branches: selected, exactly `main`), put
 `PILOT_GATE_PRIVATE_KEY` and `PILOT_GATE_CLIENT_ID` in it and delete both repository-level copies (a surviving
 repository secret is readable by a workflow on any branch); then merge this tooling while `main` is unprotected; prove one

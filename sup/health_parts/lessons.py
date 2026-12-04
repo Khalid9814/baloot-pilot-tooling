@@ -1,7 +1,7 @@
 """Plan chooser lessons; explicit call-time context preserves public dependency seams."""
-# LIBRARY_ADMISSION: read-only journal health validation | Python@3.12 stdlib |
-# fcntl.flock, pathlib.Path via helper | Python 3.12 pathlib/fcntl (2026-11-24) |
-# sup/health_parts/lessons.py
+# LIBRARY_ADMISSION: read-only journal health validation | Python@3.12 stdlib | fcntl.flock, read_text, open,
+#     exists, is_symlink | Python 3.12 Library Reference pathlib and fcntl, checked 2026-11-27 |
+#     sup/health_parts/lessons.py
 
 
 def bad_lessons(_module_context, /, text):
@@ -33,10 +33,14 @@ def lessons_alerts(_module_context, /, path):
         with lock_path.open('rb') as lock:
             fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
             try:
-                validate_pending_locked(rules)
+                pending_valid = validate_pending_locked(rules)
             except JournalRefusal:
                 journal_alert = {'lessons-journal-recovery': (
                     'CRIT', 'lesson journal recovery refused; intent retained')}
+            else:
+                if pending_valid is True:
+                    journal_alert = {'lessons-journal-recovery': (
+                        'CRIT', 'valid lesson publication pending recovery; intent retained')}
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
     except BlockingIOError:

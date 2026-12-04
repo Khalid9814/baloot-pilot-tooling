@@ -53,7 +53,7 @@ class GateStatus(unittest.TestCase):
         self.assertLessEqual(jwt_call[1]['exp'] - jwt_call[1]['iat'], 600)
         method, url, auth, body = self.calls[2]
         self.assertTrue(url.endswith('/app/installations/42/access_tokens'))
-        self.assertEqual(body, {'repositories': ['baloot-pilot-tooling'], 'permissions': {'statuses': 'write'}})
+        self.assertEqual(body, {'repositories': ['Autopilot-tooling'], 'permissions': {'statuses': 'write'}})
         method, url, auth, body = self.calls[3]
         self.assertEqual((method, url), ('POST', gate_status.API + f'/repos/{gate_status.REPO}/statuses/{SHA}'))
         self.assertEqual(auth, 'Bearer ' + SECRET_TOKEN)

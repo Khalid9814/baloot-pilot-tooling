@@ -6,10 +6,22 @@ name: Pilot qualification
 # The candidate is checked out by exact head SHA and runs only in qualification shards, with a read-only token,
 # no secret, and no cache or artifact that a later job consumes (keep it that way). The final aggregator restores
 # the exact required check name without running candidate code.
+# Owner decision 61 (2026-11-28): the repository moved to KhalidWorks/Autopilot-tooling to use a merge queue.
+# merge_group runs the same shards and aggregator on the queue's merge commit (main plus queued PRs). Its
+# workflow comes from that merge commit, so it gets no secret: publish-gate never runs for merge_group, and the
+# pilot-gate environment admits main only.
+# Owner decision (2026-12-02): the repository is public and hosted runners are free, so qualification runs on every
+# push (opened, reopened, synchronize, ready_for_review) to an open, non-draft, same-repository PR into main; the
+# `pilot-qualification` label is no longer required and now only re-runs it by hand. Every gate below (fork, draft,
+# base, exact head SHA, no secret in the shards, concurrency) is unchanged; keep the two job conditions identical.
+# A newer push or any other lifecycle event cancels the older run through the workflow concurrency group, and
+# `pilot-gate` is published per head SHA, so a stale head can never set the status of the new head.
 on:
   pull_request_target:
     branches: [main]
-    types: [ready_for_review, converted_to_draft, synchronize, closed, labeled]
+    types: [opened, reopened, ready_for_review, converted_to_draft, synchronize, closed, labeled]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -25,26 +37,34 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-    if: ${{ github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification' && github.event.pull_request.state == 'open' && !github.event.pull_request.draft && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
-    # Owner decision 2026-11-20: candidate qualification runs on Ubicloud standard runners (Ubuntu 22.04 image,
-    # 2 vCPU) to cut cost; the job holds no secret. publish-gate below stays on a GitHub-hosted runner because it
-    # mints the pilot-gate App token.
-    runs-on: ubicloud-standard-2-ubuntu-2204 # Pin modern runtimes; retain nested namespace enforcement.
+    if: >-
+      ${{ github.event_name == 'merge_group' ||
+      (github.event_name == 'pull_request_target' &&
+      (contains(fromJSON('["opened","reopened","synchronize","ready_for_review"]'), github.event.action) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification')) &&
+      github.event.pull_request.state == 'open' && !github.event.pull_request.draft &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository) }}
+    # Owner decision 55 (2026-11-28): the repository is public, so candidate qualification runs on free
+    # GitHub-hosted ubuntu-22.04 runners again (replaces the 2026-11-20 Ubicloud cost decision); the job holds
+    # no secret. publish-gate below also stays on a GitHub-hosted runner because it mints the pilot-gate App token.
+    runs-on: ubuntu-22.04 # Pin modern runtimes; retain nested namespace enforcement.
     timeout-minutes: 55
     # One hosted qualification per PR and shard at a time, never cancelled (owner decision 2026-11-20 replaces
     # the repository-wide group of F-1; owner decision 21 runs four shards of one PR in parallel).
     concurrency:
-      group: pilot-qualification-hosted-${{ github.event.pull_request.number }}-shard-${{ matrix.shard }}
+      group: pilot-qualification-hosted-${{ github.event.pull_request.number || github.ref }}-shard-${{ matrix.shard }}
       cancel-in-progress: false
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      TRUSTED_PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      TRUSTED_PR_BASE: >-
+        ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
     steps:
       - name: Check out candidate and policy history
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -101,6 +121,7 @@ jobs:
       - name: Run complete selftest
         env:
           PILOT_TEST_SHARD: ${{ matrix.shard }}/4
+          PILOT_TEST_SCOPE: full
         shell: bash
         run: |
           set -euo pipefail
@@ -133,10 +154,13 @@ jobs:
     name: Pilot selftest and E2E
     needs: qualification
     if: >-
-      ${{ always() && github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification' &&
+      ${{ always() && (github.event_name == 'merge_group' ||
+      (github.event_name == 'pull_request_target' &&
+      (contains(fromJSON('["opened","reopened","synchronize","ready_for_review"]'), github.event.action) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'pilot-qualification')) &&
       github.event.pull_request.state == 'open' && !github.event.pull_request.draft &&
       github.event.pull_request.base.ref == 'main' &&
-      github.event.pull_request.head.repo.full_name == github.repository }}
+      github.event.pull_request.head.repo.full_name == github.repository)) }}
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     permissions: {}

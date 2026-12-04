@@ -1,7 +1,25 @@
-{
-  "path": "sup/cloud_review/claims.sh",
-  "historical_path": "sup/cloud_review/history/issue07-claims.sh.before",
-  "historical_sha256": "4ad61a378a36c35a25d1436a83890492e792ae4ac59f9caf6d4aa72e97b745f9",
-  "current_sha256": "439bd6cf79fa2b7f8ae9374ecc772ac597c21ca6b8631b69d82e425053d19170",
-  "reason": "Issue7 metadata review claim negotiates central repair accounting version without reserving a writer attempt; original extraction bytes retained."
-}
+[
+  {
+    "path": "sup/cloud_review/claims.sh",
+    "historical_path": "sup/cloud_review/history/issue07-claims.sh.before",
+    "historical_sha256": "4ad61a378a36c35a25d1436a83890492e792ae4ac59f9caf6d4aa72e97b745f9",
+    "reason": "Issue 18b adopts token-bound claims, with issue07 history and extraction proof retained.",
+    "prior_current_path": "sup/cloud_review/history/issue18b-claims.sh.before",
+    "prior_current_sha256": "439bd6cf79fa2b7f8ae9374ecc772ac597c21ca6b8631b69d82e425053d19170",
+    "current_sha256": "51756caa8bb5f4ca809f2c1e4fcbd08b9ddd4f9e4c8a2e657170445cffc97190"
+  },
+  {
+    "path": "sup/cloud_review/publication.sh",
+    "historical_path": "sup/cloud_review/history/issue18b-publication.sh.before",
+    "historical_sha256": "18e077c1fc6735f2dfe7624c55b7f6ee962dbd444de0ff993f48d10c6a8f694b",
+    "current_sha256": "9b5b55ab0e8d0b947672827c58b75c0db7c16427f32bb9d0a20bd582a1fc896b",
+    "reason": "Issue 18b binds publication to the active claim token, with original bytes retained."
+  },
+  {
+    "path": "sup/cloud_review/collect-results.sh",
+    "historical_path": "sup/cloud_review/history/targets-collect-results.sh.before",
+    "historical_sha256": "3dc621cf9bd403da2937c714921c160c51fd69667800c8b2734a76a16cc24660",
+    "reason": "ENG-REVIEW-TARGETS: the target check moved to finding_targets.py.",
+    "current_sha256": "a5cbf6dae724c236eaca461943d139efa423d328b249f3fbb5c6a248780b3375"
+  }
+]

@@ -29,8 +29,10 @@ import sys
 import tempfile
 
 import agreement_sources as sources
+from owner_continuation import CONTINUATION_OUTBOX_MAX_BYTES
 from plan_owner import CHAIN, Owner, PAIR
 from pilot_git import command, environment
+from repair_lifecycle.records import read as read_record
 
 ROOT = Path(__file__).resolve().parent.parent
 TASKS = sources.TASKS
@@ -54,8 +56,14 @@ def _clarification_state(owner):
     if reader is None and not path.exists() and not path.is_symlink():
         return {}
     try:
-        raw = reader(path, missing=b'{"questions":{}}') if reader is not None else path.read_bytes()
-        data = json.loads(raw)
+        if reader is not None:
+            raw = reader(path, missing=b'{"questions":{}}')
+            data = json.loads(raw)
+        else:
+            raw = read_record(path, CONTINUATION_OUTBOX_MAX_BYTES)
+            if raw is None:
+                raise FileNotFoundError(path)
+            data = json.loads(raw.decode('utf-8'))
         if not isinstance(data, dict) or not isinstance(data.get('questions'), dict):
             raise ValueError('clarification state shape')
         return data['questions']

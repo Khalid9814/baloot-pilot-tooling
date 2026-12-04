@@ -9,6 +9,7 @@ if __name__ == '__main__':
         from landed_entry import fence as _ap3_fence
         _ap3_fence(__file__)
 import argparse
+import errno
 import importlib.util
 import hashlib
 import json
@@ -21,6 +22,7 @@ import tempfile
 
 from nochange_preflight import outside, packet_paths
 from author_check_result import Report, admission_result, write as write_diagnostics
+from repair_lifecycle.records import read as read_record
 
 
 def assemble_body(body, admission, receipt, fallback):
@@ -30,11 +32,14 @@ def assemble_body(body, admission, receipt, fallback):
     the archive, and the ordinary read-only author check still checks the result.
     """
     body, admission, receipt, fallback = map(Path, (body, admission, receipt, fallback))
-    record = admission.read_bytes() if admission.is_file() else b''
+    record = read_record(admission, 65536, missing=None) or b''
     if not re.search(rb'^(?:LIBRARY_ADMISSION:|NONE:).+', record, re.M):
         # The checker uses only admission entries from the legacy current body.
         # Keep unrelated old narrative out of a complete replacement body.
-        record = b'\n'.join(re.findall(rb'^(?:LIBRARY_ADMISSION:|NONE:).+', fallback.read_bytes(), re.M))
+        fallback_bytes = read_record(fallback, 65536, missing=None)
+        if fallback_bytes is None:
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(fallback))
+        record = b'\n'.join(re.findall(rb'^(?:LIBRARY_ADMISSION:|NONE:).+', fallback_bytes, re.M))
     if not re.search(rb'^(?:LIBRARY_ADMISSION:|NONE:).+', record, re.M):
         raise ValueError('no authoritative admission entries for body assembly')
     narrative = body.read_bytes()

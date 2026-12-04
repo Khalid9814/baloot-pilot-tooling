@@ -18,6 +18,7 @@ _MAX_FILE = 32 * 1024 * 1024
 _MAX_TOTAL = 128 * 1024 * 1024
 _MAX_FILES = 4096
 _FIXED = '''prep.sh baloot-autoreview-cloud.sh
+sup/cloud_review/finding_targets.py
 sup/task_custody.py sup/claim.sh sup/lease-publish.py
 sup/pr_lifecycle.py sup/publication_fence.py sup/code_generation.py
 sup/landing.py sup/landed_entry.py sup/run-landed.py

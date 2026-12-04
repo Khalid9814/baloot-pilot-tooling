@@ -19,6 +19,7 @@ import sys
 import tempfile
 from merge_enforcement import SUP,run
 from merge_slot import REPO,pages
+from pr_lifecycle import save
 from watchdog_parts.notification_delivery import read as read_regular
 
 
@@ -56,25 +57,28 @@ def deliver(locks,state):
                     comment=next((c for c in comments if token in c.get('body','')),None)
                     if comment is None:
                         done=dict(done,token=token,delivery_status='queued',woken=False)
-                        receipt.write_text(json.dumps(done)+'\n')
+                        save(receipt,json.dumps(done)+'\n',text=True,durable=True)
                         with tempfile.TemporaryDirectory(prefix='lock-reminder-') as d:
                             text=Path(d)/'body.md';text.write_text(body+'\n\n'+token+'\n')
                             url=run(['gh','issue','comment','1527','-R',REPO,'--body-file',text]).strip()
                     else:url=comment['html_url']
                     done=dict(token=token,url=url,woken=False,delivery_status='delivered')
-                    receipt.write_text(json.dumps(done)+'\n')
+                    save(receipt,json.dumps(done)+'\n',text=True,durable=True)
                 except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
                     failed=dict(done,token=token,woken=False,delivery_status='failed')
-                    try:receipt.write_text(json.dumps(failed)+'\n')
-                    except OSError:pass
+                    try:
+                        save(receipt,json.dumps(failed)+'\n',text=True,durable=True)
+                    except OSError:
+                        pass
                     raise
             elif done.get('delivery_status')=='delivered':
-                receipt.write_text(json.dumps(done)+'\n')
+                save(receipt,json.dumps(done)+'\n',text=True,durable=True)
             # Wake is separately retried if posting succeeded but scheduling failed.
             subprocess.run(['systemd-run','--user','--collect','--quiet','/usr/bin/python3','-B',
                             '/home/khalid/work/baloot-autopilot3/sup/run-landed.py','sup/wake-supervisor.sh',
                             token.replace(':','-'),body+' Posted: '+done['url']],check=True,capture_output=True,timeout=30)
-            done['woken']=True;receipt.write_text(json.dumps(done)+'\n')
+            done['woken']=True
+            save(receipt,json.dumps(done)+'\n',text=True,durable=True)
         alert=state/'enforcement-lock-alert.json'
         if active:alert.write_text(json.dumps(dict(blocked=active))+'\n')
         else:alert.unlink(missing_ok=True)

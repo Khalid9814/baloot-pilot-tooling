@@ -34,6 +34,10 @@ for f in "$A"/watchdog.py "$A"/governor.py "$CODEX_TASKS_DEVTOOLS/gate.py" "$COD
 python3 -B "$A/sup/checks/size_guard.py" --root "$A" \
   --tools-root "$PILOT_TEST_TOOLS_ROOT" --git-root "${PILOT_SIZE_GIT_ROOT:-$A}" --base "$TRUSTED_PR_BASE" "${_size_options[@]}" \
   && ok "syntax of every pilot script; size ratchet" || bad "script size ratchet"
+python3 -B "$A/sup/ci/format_guard.py" \
+  --git-root "${PILOT_SIZE_GIT_ROOT:-$A}" \
+  --base "$TRUSTED_PR_BASE" --head HEAD \
+  && ok "Python format guard" || bad "Python format guard"
 
 # 1. #1684 merged with 2 failed chaos jobs: the checks judge MUST report them
 out=$(bash "$A/sup/checks-judge.sh" 6ee310220bd505a7aea46da0925605f532ec24d7); rc=$?

@@ -23,13 +23,14 @@ class Credit(unittest.TestCase):
             before = {p.name: p.read_bytes() for p in state.iterdir()
                       if p.is_file() and p.name != '.claimlock.mutex'}
             result = fixture.credit(root, proof, sha)
+            after = {p.name: p.read_bytes() for p in state.iterdir()
+                     if p.is_file() and p.name != '.claimlock.mutex'}
             if stop:
-                self.assertIn('credit cannot release a stopped repair checkpoint', result.stderr)
+                self.assertEqual(result.stderr.strip(), 'credit cannot release a stopped repair checkpoint')
             if claim:
                 self.assertIn('maintenance claim unavailable', result.stderr)
                 self.assertEqual((state/'claimlock-7/generation').read_text().strip(), lease['generation'])
                 fixture.release(root, lease)
-            after = {p.name: p.read_bytes() for p in state.iterdir() if p.is_file() and p.name != '.claimlock.mutex'}
             return result, before, after
 
     def test_F150_owner_stop_and_handled_owner_stop_survive_credit(self):

@@ -1,7 +1,7 @@
 {
   "parent_commit": "dc2dc5c00ab89a430df25786a541e8e69327b10c",
   "parent_sha256": "e336dd6c7beeb2c9668c70c9a44c2a6d24b0a84b35673bcca3f2e7bf10e8dc8c",
-  "entry_sha256": "9fcf02e4bb02f9dfcb5646e149b22fdd4e42a1ea0e652ca4937a4924c2837289",
+  "entry_sha256": "c48f75e44f990c84295778a6f605b585985b68501a7f41488f1f92e0368faf87",
   "functions": [
     {
       "name": "recovery_start_marker",
@@ -25,7 +25,9 @@
       "original_sha256": "da98edf9444c7273f78d741ca190018f4a71e2a0c5c74e45c14dbbef72afd309",
       "header": "def recovery_unobserved(state, now):\n",
       "body_sha256": "d9cbc5f4616b033c52f84742d0fe7f7d900ffbf63df6e7d33b595ef70cf5a18e",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])",
+      "behavior_body_sha256": "818d40080f6360f8b5d7a721f271091ca0148dc9f65198bda94283d6d72af5cb",
+      "behavior_reason": "B15-153: capture the selected recovery marker as a bounded regular-file snapshot and validate its timestamp before health severity."
     },
     {
       "name": "observation_deadline",
@@ -65,7 +67,9 @@
       "original_sha256": "02d636d3d61187850032061e352fc543635eacf4550c7a827589245588985dcc",
       "header": "def selftest_transition(state, action, rc=None, now=None):\n",
       "body_sha256": "8a5b3a6c3ab73af39e730dd7b39f0fedfca5fe9c37b2cad7b8b00eb930a9cba4",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='action'), arg(arg='rc'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None), Constant(value=None)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='action'), arg(arg='rc'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None), Constant(value=None)])",
+      "behavior_body_sha256": "5055dba4f0fb961c19fbe991377202f375ed530512deef9b28da4a641f583e26",
+      "behavior_reason": "B15-96: capture finish and retained PASS logs with bounded regular-file reads, hashing the captured bytes and preserving missing-log refusal and unreadable-PASS self-heal."
     },
     {
       "name": "selftest_alerts",
@@ -73,7 +77,9 @@
       "original_sha256": "92f0280e66e496c9000821f446cbc8d93791de3e2d721ed02f337e97647cdc1e",
       "header": "def selftest_alerts(state, now, generation=None, *, scheduling=False):\n",
       "body_sha256": "b5b894dfd28379b0999f205039e0cb074667de3b7035424090d9a3207d0f703e",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now'), arg(arg='generation')], kwonlyargs=[arg(arg='scheduling')], kw_defaults=[Constant(value=False)], defaults=[Constant(value=None)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now'), arg(arg='generation')], kwonlyargs=[arg(arg='scheduling')], kw_defaults=[Constant(value=False)], defaults=[Constant(value=None)])",
+      "behavior_body_sha256": "f31e3935cdedbe387d6ea84a90da92718d0d6623614a10ba67d2882563eb7db4",
+      "behavior_reason": "B15-96: capture finish and retained PASS logs with bounded regular-file reads, hashing the captured bytes and preserving missing-log refusal and unreadable-PASS self-heal."
     },
     {
       "name": "blocker_alerts",
@@ -81,6 +87,8 @@
       "original_sha256": "97e842d1973728a09ae5013e3c47ef865659deb6f62c211ac32b784accf25a5e",
       "header": "def blocker_alerts(state, now):\n",
       "body_sha256": "be9c79a42133e0914956b78311e672eceec20ff322f8015c6dd8e9cdf72f49de",
+      "behavior_body_sha256": "b73c40acaed276b62813b7f6349951d93a5ace7841802a89df8b351d64032fb0",
+      "behavior_reason": "B15-152: read blocker observations as bounded regular-file snapshots, reject duplicate keys, and validate the full persisted record before health decisions.",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[])"
     },
     {
@@ -146,8 +154,14 @@
       "header": "def lessons_alerts(path):\n",
       "body_sha256": "0458a0a9b21a7a5e4fd7744d5c72d95e6bc421b76650fbf7531854bd94bd4c7b",
       "signature": "arguments(posonlyargs=[], args=[arg(arg='path')], kwonlyargs=[], kw_defaults=[], defaults=[])",
-      "behavior_body_sha256": "09534b1908048453988a29ffbd2da6e08e6f3a60383d52ae355576c39463a658",
-      "behavior_reason": "P0-51: invalid or unvalidatable pending journals raise CRIT; absent journals keep shadow WARN and text findings."
+      "behavior_body_sha256": "7c7c90d83504d6d7ef06c8a9471919444461679e556004d63d6f7af82cc5587d",
+      "behavior_reason": "B15-34: report valid pending writer journals as critical while retaining intent and preserving existing absent, installer, refusal, and lock-contention outcomes.",
+      "behavior_history": [
+        {
+          "body_sha256": "09534b1908048453988a29ffbd2da6e08e6f3a60383d52ae355576c39463a658",
+          "reason": "P0-51: invalid or unvalidatable pending journals raise CRIT; absent journals keep shadow WARN and text findings."
+        }
+      ]
     },
     {
       "name": "lesson_index_alerts",

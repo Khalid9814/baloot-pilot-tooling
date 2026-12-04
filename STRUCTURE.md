@@ -25,7 +25,7 @@ Static extraction certificates retain original source identities, moved-method
 inventories and any explicitly scoped adaptations. They do not replace runtime
 qualification. Shell bootstraps verify the immutable source closure before use.
 The cmdlink distribution remains one standalone script assembled from bounded
-source modules; its historical 644-line output is an explicit exact-byte exception.
+source modules; its approved 748-line output is an explicit exact-byte exception.
 
 Unittest discovery remains at `sup/tests/test_*.py`. Extracted test bodies live
 in non-TestCase mixins under `sup/tests/support/`, retaining public test classes,
@@ -73,7 +73,7 @@ Static source checks include `sup/checks/verify_prep_extraction.py`,
 `function_extraction.py` and `landing_extraction.py`. Their hosted regression
 cases validate method inventories, retained class fields and original-byte maps.
 Local work is development/review/static-only. Provisioning, isolation, selftest
-and connected E2E qualification run in hosted CI (Ubicloud runners) for each exact candidate.
+and connected E2E qualification run in hosted CI (GitHub-hosted runners) for each exact candidate.
 
 Snapshot retirement in `sup/prep/snapshot.py` retains referenced, leased, young
 or undecidable candidates. Directory cleanup tolerates individual unreadable

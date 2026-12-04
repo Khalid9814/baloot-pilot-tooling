@@ -115,12 +115,23 @@ class DeliveryMethods:
         except self._owner_api.Refused: self.audit('notification-failed', method='answerCallbackQuery', update_id=uid)
 
     def finish(self, data, q):
+        if self.origin == 'worker':
+            raise self._owner_api.Refused('worker origin cannot acknowledge or archive Telegram updates')
         pending = q['pending']; raw = pending['raw'].encode('utf-8'); uid = pending['update_id']
-        self.acknowledge(data, pending['callback_id'], uid, accepted=True)
-        self.archive(uid, raw)
         marker = (f"TELEGRAM update_id={uid} message_id={q['message_id']} from={q['chat_id']} "
                   f"raw_sha256={self._owner_api.hashlib.sha256(raw).hexdigest()} question_sha256={q['question_sha256']}")
-        receipt = self._owner_api.record(self.ledger, self.chain, self.plan, q['key'], q['question'], pending['answer'], marker)
+        with self._owner_api.locked(self.state/'.owner-telegram.lock'):
+            current = self.load()
+            # Match the exact delivery entry: renewed attempts share the question id.
+            storage_key = next((key for key, row in data.get('questions', {}).items() if row is q), None)
+            stored = current.get('questions', {}).get(storage_key)
+            if stored and stored.get('status') in ('worker-recording', 'answered'):
+                raise self._owner_api.Refused('owner question already answered or recording')
+        self.acknowledge(data, pending['callback_id'], uid, accepted=True)
+        self.archive(uid, raw)
+        receipt = self._owner_api.record(
+            self.ledger, self.chain, self.plan, q['key'], q['question'], pending['answer'],
+            marker, origin=self.origin, state=self.state)
         q.update(status='answered', receipt=receipt, notification_pending=True)
         if pending.get('kind') == 'text': q['text_ack_pending'] = True
         q.setdefault('completion_pending', True)

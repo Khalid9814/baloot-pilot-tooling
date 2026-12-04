@@ -53,6 +53,15 @@ def completed(state, pr, row, request, observation):
     receipts = pending(row)
     if any(item['before']['run'] == request['run'] for item in receipts):
         raise ValueError('credit requires a new gate producer run')
+    if receipts and 'rounds' in row:
+        from .rounds import ledger
+        credits = {item['id']: item['request'] for item in ledger(row)['credits']}
+        for receipt in receipts:
+            credit = credits.get(receipt['credit'])
+            if credit is None:
+                raise ValueError('credit re-gate receipt has no matching repair credit')
+            if credit['checkpoint'] != row.get('incident_sha256', ''):
+                raise ValueError('repair incident changed before re-gate')
     for receipt in receipts:
         row.setdefault('credit_regated', []).append(dict(credit=receipt['credit'], result=request))
     return row

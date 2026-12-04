@@ -1,0 +1,9 @@
+PILOT_HOME=<ROOT>/tooling-pilot
+PILOT_LOG_FILE=<ROOT>/tooling-pilot/pilot-log.txt
+PILOT_OWNER_CHANNEL=
+PILOT_PRODUCT_DIR=<ROOT>/baloot-pilot-tooling
+PILOT_PRODUCT_REPO=KhalidWorks/Autopilot-tooling
+PILOT_PROFILE_NAME=baloot-pilot-tooling
+PILOT_REQUIRE_REQUIRED_LIBRARIES=1
+PILOT_STATE_DIR=<ROOT>/tooling-pilot/state
+PILOT_REQUIRE_NAMED_TESTS=0

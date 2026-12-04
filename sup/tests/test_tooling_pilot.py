@@ -107,7 +107,10 @@ exec "$REAL_PS" "$@"
         ps.chmod(0o755)
         python = bins / 'python3'
         python.write_text('''#!/bin/bash
-if [[ "$*" == *"size_guard.py --root"* ]]; then exit 0; fi
+if [[ "$*" == *"size_guard.py --root"* ]]; then
+  if [ "$TEST_LOG_SIZE_GUARD" = 1 ]; then echo "python3 $*" >> "$TEST_CALLS"; fi
+  exit 0
+fi
 case "$*" in *tooling_pilot.py*)
   if [ -n "$TEST_VALIDATOR_FAILURE" ]; then head -c 700 /dev/zero | tr '\\0' X >&2; exit 1; fi ;;
 esac

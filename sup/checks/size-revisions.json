@@ -48,6 +48,14 @@
       "to_sha256": "4e888af9138690e356b02b53e53333a2e431bd10791d01e771a0c8c194c40782",
       "reason": "Run validated non-landed lesson journal recovery before periodic code capture.",
       "parent_row": "issue-392-cmdlink-pack-launcher-pin"
+    },
+    {
+      "id": "issue-43c1-coupled-writers",
+      "target": "sknana-tools/cmdlink.sh",
+      "from_sha256": "4e888af9138690e356b02b53e53333a2e431bd10791d01e771a0c8c194c40782",
+      "to_sha256": "93fa3ba93a848ed6afac9aea8f72cfdb4c91305a3a74f477239ff5e2d5bdccec",
+      "reason": "Refuse single-file worker writes to coupled tooling members or unsafe destinations.",
+      "parent_row": "issue-444-lesson-recovery-pack"
     }
   ]
 }

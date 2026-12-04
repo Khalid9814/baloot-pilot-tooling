@@ -254,6 +254,7 @@ class WriterAssemblyRefusal(unittest.TestCase):
             shutil.copyfile(ROOT / "sup" / name, self.root / "tools/sup" / name)
         shutil.copytree(ROOT / "sup/author_check_result", self.root / "tools/sup/author_check_result")
         shutil.copyfile(ROOT / "sup/author_selfcheck.py", self.root / "tools/sup/author_selfcheck.py")
+        shutil.copytree(ROOT / "sup/repair_lifecycle", self.root / "tools/sup/repair_lifecycle", dirs_exist_ok=True)
         (self.root / "tools/sup").joinpath("nochange_preflight.py").write_bytes(
             (ROOT / "sup/nochange_preflight.py").read_bytes())
         (self.root / "tools/prep.sh").write_text("fixture\n")

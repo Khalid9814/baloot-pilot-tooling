@@ -18,6 +18,7 @@ import unittest
 from unittest.mock import patch
 
 import state_generation as sg
+from sup import decision_inventory
 from repair_lifecycle import maintenance
 from repair_lifecycle.records import digest, legacy_inventory
 from repair_lifecycle.creation_ready import ready
@@ -35,6 +36,7 @@ def adopted(state, *, baseline=1, worker=None):
                  reason='Reviewed isolated migration explicitly covers the retained host counter inventories', sources=sources)
     path = state.parent / 'reviewed-counter-adoption.json'
     path.write_text(json.dumps(proof, sort_keys=True))
+    (state / 'decision-inventory.json').write_text(json.dumps(decision_inventory.snapshot(state)))
     with patch.dict(os.environ, BALOOT_HOST='khalidWorks'):
         maintenance.perform(state, 7, 'adopt', path, hashlib.sha256(path.read_bytes()).hexdigest())
     if not ready(state, 7):
@@ -60,6 +62,10 @@ class CounterProjection(unittest.TestCase):
         self.central_root = self.root / 'central-root'
         self.central = self.central_root / 'baloot-state'
         self.central.mkdir(parents=True)
+        from sup import decision_inventory
+        (self.central / 'decision-inventory.json').write_text(
+            json.dumps(decision_inventory.snapshot(self.central))
+        )
         self.worker = self.root / 'worker'
         self.worker.mkdir()
 
@@ -439,6 +445,7 @@ class CounterProjection(unittest.TestCase):
         for name in ('state_generation.py','pr_lifecycle.py'):
             shutil.copyfile(source/name,tools/name)
         shutil.copytree(source/'repair_projection',tools/'repair_projection')
+        shutil.copytree(source/'state_generation_parts',tools/'state_generation_parts')
         self.assertFalse((tools/'repair_lifecycle').exists())
         (self.worker/'fixcount-7').write_bytes(b'99')
         (self.central/'fixcount-7').write_bytes(b'1');(self.central/'guidance-8.md').write_bytes(b'unrelated policy')

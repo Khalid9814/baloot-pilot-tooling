@@ -33,7 +33,15 @@ class PrepFixture(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / 'state').mkdir()
+        from sup import decision_inventory
+        (self.root / 'state/decision-inventory.json').write_text(
+            json.dumps(decision_inventory.snapshot(self.root / 'state'))
+        )
         (self.root / 'state/counter-projections').mkdir()
+        from sup import decision_inventory
+        (self.root / 'state/decision-inventory.json').write_text(
+            json.dumps(decision_inventory.snapshot(self.root / 'state'))
+        )
         (self.root / '.autopilot').mkdir()
         self.git('init', '-q')
         self.git('config', 'user.email', 'test@example.invalid')
@@ -226,6 +234,7 @@ class AuthoritativeRefresh(PrepFixture):
         remote_sup=central_root/'sup';remote_sup.mkdir(exist_ok=True)
         for name in ('claim_snapshot.py','decision_inventory.py','pr_lifecycle.py','state_generation.py'): shutil.copy2(ROOT/'sup'/name,remote_sup/name)
         shutil.copytree(ROOT/'sup/repair_projection',remote_sup/'repair_projection',dirs_exist_ok=True)
+        shutil.copytree(ROOT/'sup/state_generation_parts',remote_sup/'state_generation_parts',dirs_exist_ok=True)
         shutil.copytree(ROOT/'sup/repair_lifecycle',remote_sup/'repair_lifecycle',dirs_exist_ok=True)
         (remote / 'evidence-42.md').write_text('authoritative\n')
         (remote / 'repair-notes-42.md').write_text('unsealed diagnostic\n')

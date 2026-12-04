@@ -36,6 +36,8 @@ class PublicationLockDeadlines(unittest.TestCase):
             BALOOT_HOST="khalidWorks",
             BALOOT2_SHADOW="0",
         )
+        self.tokens = {}
+        self.generations = {}
 
     def run_claim(self, pr, pid=None):
         return subprocess.run(
@@ -49,9 +51,31 @@ class PublicationLockDeadlines(unittest.TestCase):
     def seed_claim(self, pr):
         lock = self.state / f"claimlock-{pr}"
         lock.mkdir()
+        generation = "a" * 32
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        created = psutil.Process(os.getpid()).create_time()
         (lock / "holder").write_text(f"khalidWorks {os.getpid()}\n")
-        (lock / "generation").write_text("fixture\n")
+        (lock / "generation").write_text(generation + "\n")
         (lock / "purpose").write_text("repair\n")
+        (lock / "identity.json").write_text(json.dumps(
+            dict(pid=os.getpid(), boot=boot, created=created)
+        ))
+        sys.path.insert(0, str(ROOT / "sup"))
+        import claim_snapshot
+        import decision_inventory
+
+        decision_inventory.publish_current(self.state)
+        holder = dict(
+            host="khalidWorks",
+            pid=os.getpid(),
+            boot_id=boot,
+            start_time=created,
+            claim_generation=generation,
+        )
+        lease = claim_snapshot.acquire(self.state, pr, holder)
+        self.tokens[pr] = lease["token"]
+        self.generations[pr] = generation
+        self.env["CLAIM_TOKEN"] = lease["token"]
 
     def lease_args(self, pr, budget=None, ssh=None):
         args = [
@@ -72,7 +96,8 @@ class PublicationLockDeadlines(unittest.TestCase):
                 "--pid",
                 str(os.getpid()),
                 "--generation",
-                "fixture",
+                self.generations.get(pr, "fixture"),
+                "--lease-token",
             ]
         )
         if ssh:
@@ -89,8 +114,9 @@ class PublicationLockDeadlines(unittest.TestCase):
             timeout=budget + 10,
         )
 
-    def start_publisher(self, pr, ready, release):
-        self.seed_claim(pr)
+    def start_publisher(self, pr, ready, release, *, seed=True):
+        if seed:
+            self.seed_claim(pr)
         return subprocess.Popen(
             [
                 *self.lease_args(pr, budget=15),
@@ -179,9 +205,10 @@ class PublicationLockDeadlines(unittest.TestCase):
 
     def test_lock_order_has_no_deadlock_when_publisher_waits_for_global_mutex(self):
         ready, release = self.root / "order-ready", self.root / "order-release"
+        self.seed_claim(7123)
         global_lock = (self.state / ".claimlock.mutex").open("a")
         fcntl.flock(global_lock, fcntl.LOCK_EX)
-        publisher = self.start_publisher(7123, ready, release)
+        publisher = self.start_publisher(7123, ready, release, seed=False)
         stopped = None
         try:
             lock_path = self.state / ".pr-lifecycle-7123.mutex"
@@ -359,7 +386,7 @@ mutate(sys.argv[1], 7111, 'head', lambda: 'head', lambda: 0)
             "for last do\n"
             "    :\n"
             "done\n"
-            'exec sh -c "$last"\n'
+            'exec env -u CLAIM_TOKEN sh -c "$last"\n'
         )
         shim.chmod(0o755)
         self.seed_claim(7106)
@@ -383,6 +410,7 @@ mutate(sys.argv[1], 7111, 'head', lambda: 'head', lambda: 0)
         self.assertIn("--budget-seconds", argvlog.read_text())
         self.assertTrue(int(ppidlog.read_text()) > 0)
         self.seed_claim(7112)
+        env = dict(env, CLAIM_TOKEN=self.tokens[7112])
         pidfile = self.root / "remote-limited-publisher-pid"
         limited = subprocess.run(
             [
@@ -445,7 +473,7 @@ mutate(sys.argv[1], 7111, 'head', lambda: 'head', lambda: 0)
             timeout=25,
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertTrue((self.state / "publication-7104.json").exists())
+        self.assertTrue((self.state / "publication-7104.json").exists(), result.stderr)
         self.assertTrue(pidfile.exists())
         with self.assertRaises(psutil.NoSuchProcess):
             psutil.Process(int(pidfile.read_text()))
@@ -464,6 +492,7 @@ mutate(sys.argv[1], 7111, 'head', lambda: 'head', lambda: 0)
                 self.assertNotEqual(result.returncode, 0, value)
                 self.assertFalse((self.state / "publication-7105.json").exists())
         self.seed_claim(7105)
+        base = self.lease_args(7105)
         pidfile = self.root / "publisher-pid"
         result = subprocess.run(
             [*base, "--budget-seconds", "3", "--", "/bin/sh", "-c", f"echo $$ > {pidfile}\nsleep 10"],

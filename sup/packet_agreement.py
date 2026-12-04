@@ -13,10 +13,12 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import agreement_sources as sources
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import re
+from repair_lifecycle.records import read
 from isolation_audit import verify
 from packet_fields import COMPLETE, POSITION_KEYS, section, position_template, position_contract, position_content, validate_position
 from isolation_policy import POSITION_HOSTS, surface
@@ -68,7 +70,10 @@ def document(path):
     if not path.is_symlink() and not path.exists():raise MissingAgreementArtifact(path)
     if path.is_symlink() or not path.is_file():
         raise ValueError('missing/non-regular agreement artifact: ' + str(path))
-    text = path.read_text()
+    raw = read(path, 262144)
+    if raw is None:
+        raise FileNotFoundError(path)
+    text = io.TextIOWrapper(io.BytesIO(raw), encoding='utf-8', newline=None).read()
     match = re.match(r'\A```json\n(.*?)\n```(?:\n|$)', text, re.S)
     if not match:
         raise ValueError(path.name + ': missing metadata record')

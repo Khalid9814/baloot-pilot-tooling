@@ -15,7 +15,7 @@ In this order:
 3. Issues: `pilot:failed` (diagnose, fix the issue text or the slot, re-label
    `pilot:ready`), `pilot:working` older than the Codex timeout (stuck run).
 4. Pilot draft PRs: review the diff yourself; if sound, mark Ready, wait for the
-   automatic Codex review, then add `pilot-qualification` once.
+   automatic Codex review; hosted qualification starts by itself on Ready and on every push.
 5. Open PRs with review findings on the current head: fix small ones directly;
    larger ones become a new `pilot:ready` issue or a direction comment.
 6. Green PRs: merge (gate below), then check main stayed green.
@@ -26,9 +26,9 @@ In this order:
 ## CI budget (owner, 2026-11-16: ration hosted CI like the Aqar pilot)
 
 There are two qualification tiers:
-- Hosted `pilot-qualification` starts when the label is applied to an eligible
-  PR into `main`. It runs on `pull_request_target` from `main`, with one hosted
-  qualification at a time.
+- Hosted `pilot-qualification` starts on opened, reopened, ready_for_review and synchronize of an eligible
+  PR into `main` (owner decision 2026-12-02); the label only re-runs it by hand. It runs on
+  `pull_request_target` from `main`, with one hosted qualification at a time.
 - The local tier is `sup/ci/local_qual.sh <PR>`, run on the supervisor host
   from a clean checkout of current `main`. It accepts a PR only when every path
   in the diff from current `main` to the PR head is under `sup/tests/` (except
@@ -53,7 +53,7 @@ Before releasing a PR to either tier:
 - Never re-run a failed qualification for the same cause; fix and pre-qualify
   again first.
 - Hosted qualification runs in parallel across PRs (one concurrency group per PR,
-  owner decision 2026-11-20). Do not relabel the same PR while its run is queued:
+  owner decision 2026-11-20). Do not push or relabel the same PR while its run is queued:
   GitHub keeps one pending job per group, so a third queued run for that PR
   displaces the older pending one, which then publishes `failure` (`sup/ci/README.md`).
 
@@ -65,11 +65,17 @@ Before releasing a PR to either tier:
 - Review threads are resolved, and the PR is mergeable.
 - The PR is not draft, has no conflicts, and its base is current enough to merge
   cleanly; re-check the next PR after main moves.
-- Squash merge with `sha=` set to the expected head SHA, one PR at a time. Never
-  use `--admin`.
+- Add the PR to the merge queue bound to the expected head
+  (`gh pr merge <n> --match-head-commit <sha>`). The queue builds a merge group with
+  current `main`, runs the required check `Pilot selftest and E2E` on it
+  (`merge_group` trigger), and squash-merges it. Never use `--admin`.
 
-The `main` ruleset is **not yet active**. Its activation is the last step, and
-the owner performs it.
+Owner decision 61 (2026-11-28): the repository moved to `KhalidWorks/Autopilot-tooling`
+so that `main` can use a merge queue. The `main-up-to-date` ruleset is active. It
+blocks deletion and force pushes, requires `Pilot selftest and E2E` with strict
+up-to-date off, and enables the merge queue (squash, all-green grouping, up to 3
+entries built, 90-minute check timeout). A PR no longer has to be updated by hand
+after another PR merges.
 
 Findings (owner order 2026-11-13, confirmed 2026-11-16): P0 and P1 block. A P2
 blocks when it is security-related or dangerous (fail-open in a gate, verifier,

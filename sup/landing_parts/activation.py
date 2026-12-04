@@ -138,7 +138,9 @@ def recover_pending(_module_context, /, deployment, tree, head, live):
 
 def wait_sync(_module_context, /, deployment, identity, queue, timeout):
     """Success requires delivered worker output AND its fenced runtime receipt."""
-    from sync_result import success
+    from decision_inventory import _unique_json_object
+    from repair_lifecycle.records import read
+    from sync_result import MAX_SYNC_JSON_BYTES, success
     required=_module_context['json'].loads((deployment/'sync-required.json').read_text())
     if required['generation']!=identity:raise ValueError('CRIT sync requirement belongs to another generation')
     generation=deployment/'generations'/identity
@@ -152,7 +154,27 @@ def wait_sync(_module_context, /, deployment, identity, queue, timeout):
             row=rows[0]
             if not success(row,expected):
                 raise ValueError('CRIT queued ap3-sync failed or mismatched: '+str(row.get('reason','invalid receipt'))+'; '+str(output))
-            delivered=_module_context['json'].loads((deployment/'runtime/baloot-state/sync-result.json').read_text())
+            path=str(deployment/'runtime/baloot-state/sync-result.json')
+            try:
+                raw=read(path,MAX_SYNC_JSON_BYTES,missing='missing')
+            except (OSError,ValueError,RecursionError) as error:
+                if str(error)=='regular bounded repair record required: sync-result.json':
+                    try:
+                        info=_module_context['os'].stat(path,follow_symlinks=False)
+                    except OSError:
+                        info=None
+                    if (info is not None and _module_context['stat'].S_ISREG(info.st_mode) and
+                            info.st_size>MAX_SYNC_JSON_BYTES):
+                        error=ValueError('repair record exceeds byte limit')
+                raise ValueError('CRIT queued ap3-sync fenced runtime result unreadable: '+str(error)) from error
+            if raw=='missing':
+                raise ValueError('CRIT queued ap3-sync fenced runtime result missing: '+path)
+            try:
+                delivered=_module_context['json'].loads(raw.decode('utf-8'),object_pairs_hook=_unique_json_object)
+                if not isinstance(delivered,dict):
+                    raise ValueError('delivered result root must be an object')
+            except (OSError,ValueError,RecursionError) as error:
+                raise ValueError('CRIT queued ap3-sync fenced runtime result unreadable: '+str(error)) from error
             if delivered!=row:raise ValueError('CRIT queued ap3-sync output differs from fenced runtime result')
             _module_context['save'](deployment/'sync-queue'/(identity+'.json'),dict(command='ap3-sync',generation=identity,status='ok',result=row,output_sha256=_module_context['digest'](output.read_bytes())))
             (deployment/'sync-required.json').unlink()

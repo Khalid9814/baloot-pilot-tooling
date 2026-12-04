@@ -17,6 +17,11 @@ class WriterVerification(Prep):
             shutil.copyfile(ROOT/'sup'/name, self.root/'tools/sup'/name)
         shutil.copytree(ROOT/'sup/author_check_result', self.root/'tools/sup/author_check_result')
         shutil.copytree(ROOT/'sup/repair_projection', self.root/'tools/sup/repair_projection',dirs_exist_ok=True)
+        shutil.copytree(
+            ROOT/'sup/state_generation_parts',
+            self.root/'tools/sup/state_generation_parts',
+            dirs_exist_ok=True,
+        )
         (self.root/'tools/sup/author_selfcheck.py').write_text(
             "import os,sys\nfrom pathlib import Path\n"
             "if sys.argv[1:2]==['--assemble']:sys.exit(0)\n"
@@ -515,6 +520,7 @@ gh(){ echo '["autopilot:needs-fix","autopilot:escalated"]'; }
         recovery = next((self.root/'state').glob('task-incident-*'))
         self.git('reset', '--hard', self.base)
         shutil.copy2(ROOT/'sup/author_selfcheck.py', self.root/'tools/sup/author_selfcheck.py')
+        shutil.copytree(ROOT/'sup/repair_lifecycle', self.root/'tools/sup/repair_lifecycle', dirs_exist_ok=True)
         # The restored source has no package budget, so assembly must succeed
         # while the independent missing-budget rule still refuses publication.
         p = self.run_round(before=f'WRITER_RECOVERY={recovery}\nwriter_verification_restore\nexit $?\n')

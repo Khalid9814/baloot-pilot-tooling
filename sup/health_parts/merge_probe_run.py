@@ -55,7 +55,7 @@ def run(task):
         task.check()
         result['repository']=prepare(source['product_repo'],workspace/'repo',before['binding'],descriptor['expires'])
         tooling=dict(head=before['binding']['tooling_commit'],product_base=before['binding']['trusted_base'],
-                     repo='Khalid9814/baloot-pilot-tooling')
+                     repo='KhalidWorks/Autopilot-tooling')
         result['tooling_repository']=prepare(source['source_root'],workspace/'tooling',tooling,descriptor['expires'])
         from health_parts.merge_probe_transport import install
         install(workspace,workspace/'tools')

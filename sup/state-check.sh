@@ -55,6 +55,12 @@ OWNER_PHASE
     fi
   fi
 done
+# Central-only receipt reconciliation; copied and older generations may lack c1 storage.
+if [ -f "$D/sup/claim_outcomes/__init__.py" ] && [ -f "$S/claim-outcomes.sqlite3" ]; then
+  _reconcile=$(python3 -B "$D/sup/claim_outcomes/__init__.py" state-reconcile \
+    "$S" "$S/wake-receipts" 2>/dev/null) || _reconcile=''
+  [ -z "$_reconcile" ] || log "wake receipt reconciliation: $_reconcile"
+fi
 for pk in "$S"/priority-queue/*.md "$S"/dedicated-queue/*.md; do
   [ -e "$pk" ] || continue
   bad=""

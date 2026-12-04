@@ -34,6 +34,7 @@ class SyncTests(unittest.TestCase):
             shutil.copytree(support/'repair_lifecycle',p/host/'baloot-autopilot3/sup/repair_lifecycle')
             shutil.copytree(Path(__file__).resolve().parents[1]/'cmdlink',p/host/'baloot-autopilot3/sup/cmdlink')
             shutil.copytree(Path(__file__).resolve().parents[1]/'repair_projection',p/host/'baloot-autopilot3/sup/repair_projection')
+            shutil.copytree(support/'state_generation_parts',p/host/'baloot-autopilot3/sup/state_generation_parts')
             rules=p/host/'baloot-autopilot3/rules';rules.mkdir()
             text='1. Keep the complete archive and index in one validated lesson generation.\n'
             (rules/'standing-lessons.md').write_text(text)

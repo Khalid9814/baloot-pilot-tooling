@@ -14,6 +14,7 @@ import warnings
 import json
 from pathlib import Path
 import re
+from pr_lifecycle import save
 from isolation_policy import digest, visible
 from isolation_strace import open_result
 from isolation_audit_parts.shapes import load_json, loads_json, config as validate_config, receipt_shape, proxy_row
@@ -509,7 +510,7 @@ def seal(directory, config, run_id, mode, rc, complete, reason=None):
     receipt = dict(version=1, run_id=run_id, mode=mode, config_hash=digest(config),
                    launcher_complete=bool(complete), exit_code=rc, reason=reason,
                    files=files, refusals=refusals)
-    (directory / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    save(directory / 'receipt.json', json.dumps(receipt, indent=2) + '\n', text=True, durable=True)
     return receipt
 
 
@@ -536,7 +537,7 @@ def verify_commands(path):
     return data
 
 
-def verify(directory, require_enforce=True):
+def verify(directory, require_enforce=True, *, snapshots=None):
     directory = Path(directory)
     receipt = load_json(directory / 'receipt.json', dict, 'invalid receipt evidence', _read_path)
     receipt_shape(receipt)
@@ -550,6 +551,8 @@ def verify(directory, require_enforce=True):
     if digest(config) != receipt['config_hash']:
         raise ValueError('sandbox configuration hash differs')
     validate_config(config, require_cwd=False, require_policy=False)
+    if snapshots is not None:
+        snapshots['config.json'] = config
     if config.get('purpose') == 'scoped-analysis':
         from isolate_parts.scope_contract import verify_files
         verify_files(directory, config)  # bound scoped members before generic file hashing
@@ -561,8 +564,13 @@ def verify(directory, require_enforce=True):
     if actual != set(receipt['files']):
         raise ValueError('evidence inventory differs')
     for name, expected in receipt['files'].items():
-        if Path(name).name != name or sha(directory / name) != expected:
+        if Path(name).name != name:
             raise ValueError('access log missing, truncated or modified: ' + name)
+        member = _read_path(directory / name)
+        if hashlib.sha256(member).hexdigest() != expected:
+            raise ValueError('access log missing, truncated or modified: ' + name)
+        if snapshots is not None and name == 'answer.sha256':
+            snapshots[name] = member
     events, complete = access_events(directory, config, receipt['mode'])
     if not complete:
         raise ValueError('syscall log is incomplete')

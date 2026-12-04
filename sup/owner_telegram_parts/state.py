@@ -1,5 +1,5 @@
 """Bridge: state methods; dependencies resolve through the public entry."""
-# LIBRARY_ADMISSION: row merge | stdlib dict 3.12 | get; membership; assignment | docs 2026-11-25 | state.py
+# LIBRARY_ADMISSION: row merge | stdlib dict 3.12 | get | docs checked 2026-11-27 | sup/owner_telegram_parts/state.py
 
 
 class StateMethods:
@@ -24,6 +24,10 @@ class StateMethods:
         return self._owner_api.json.loads(self.store.read_bytes()) if self.store.exists() else dict(offset=0, questions={})
 
     def save(self, data):
+        import copy
+        import time
+        from owner_telegram_parts.operation_state import MANAGED, PHASES, derive_operation
+
         target = getattr(self.operation, 'target', None)
         if target:
             # A worker owns exactly one row. Intake owns offsets/acks and ask()
@@ -31,6 +35,8 @@ class StateMethods:
             section, key = target
             with self._owner_api.locked(self.state/'.owner-telegram.lock'):
                 latest = self.load()
+                if not isinstance(latest, dict):
+                    latest = {}
                 incoming = data[section][key]
                 current = latest.get(section, {}).get(key, {})
                 # An in-flight notification worker may have loaded its snapshot
@@ -46,11 +52,84 @@ class StateMethods:
                         if field in current and incoming.get(field) != current[field]:
                             incoming[field] = current[field]
                     latest.setdefault(section, {})[key] = incoming
+                if section == 'questions' and latest.get(section, {}).get(key) is incoming:
+                    prior = current or None
+                    status = incoming.get('status')
+                    if status is not None:
+                        if (status not in MANAGED or
+                                (incoming.get('phase') is not None and incoming.get('phase') not in PHASES) or
+                                (prior and prior.get('phase') is not None and prior.get('phase') not in PHASES)):
+                            raise self._owner_api.Refused('operation state unavailable')
+                        try:
+                            from owner_telegram_parts.correction import recovery_eligible
+
+                            now = time.time()
+                            timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                            flags = (
+                                self.operation_pending(incoming),
+                                incoming.get('notification_pending') is True,
+                                incoming.get('result_notification_pending') is True,
+                                incoming.get('text_ack_pending') is True,
+                                recovery_eligible(self, incoming),
+                            )
+                            fields = derive_operation(incoming, prior, timestamp, now, flags)
+                        except Exception:
+                            fallback = {'id': incoming.get('id'), 'status': status}
+                            timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                            fields = derive_operation(
+                                fallback, None, timestamp, time.time(), (False, False, False, False, False)
+                            )
+                            fields.pop('last_transition_at', None)
+                            incoming.pop('last_transition_at', None)
+                        incoming.update(fields)
                 latest['callback_acks'] = list(dict.fromkeys(
                     latest.get('callback_acks', [])+data.get('callback_acks', [])))
-                self._owner_api.atomic(self.store, self._owner_api.json.dumps(latest, ensure_ascii=False, sort_keys=True).encode())
+                raw = self._owner_api.json.dumps(latest, ensure_ascii=False, sort_keys=True).encode()
+                self._owner_api.atomic(self.store, raw)
         else:
-            self._owner_api.atomic(self.store, self._owner_api.json.dumps(data, ensure_ascii=False, sort_keys=True).encode())
+            durable = self.load()
+            durable_questions = durable.get('questions') if isinstance(durable, dict) else None
+            if not isinstance(durable_questions, dict):
+                durable_questions = {}
+            snapshot = copy.deepcopy(data)
+            staged = []
+            for key, incoming in snapshot.get('questions', {}).items():
+                prior = durable_questions.get(key)
+                if prior is not None and prior.get('status') == incoming.get('status'):
+                    continue
+                if incoming.get('status') not in MANAGED:
+                    continue
+                try:
+                    from owner_telegram_parts.correction import recovery_eligible
+
+                    if incoming.get('phase') is not None and incoming.get('phase') not in PHASES:
+                        raise ValueError('operation state unavailable')
+                    now = time.time()
+                    timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                    flags = (
+                        self.operation_pending(incoming),
+                        incoming.get('notification_pending') is True,
+                        incoming.get('result_notification_pending') is True,
+                        incoming.get('text_ack_pending') is True,
+                        recovery_eligible(self, incoming),
+                    )
+                    fields = derive_operation(incoming, prior, timestamp, now, flags)
+                    reset_age = False
+                except Exception:
+                    fallback = {'id': incoming.get('id'), 'status': incoming.get('status')}
+                    timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                    fields = derive_operation(
+                        fallback, None, timestamp, time.time(), (False, False, False, False, False)
+                    )
+                    fields.pop('last_transition_at', None)
+                    reset_age = True
+                staged.append((data['questions'][key], fields, reset_age))
+            for original, fields, reset_age in staged:
+                if reset_age:
+                    original.pop('last_transition_at', None)
+                original.update(fields)
+            raw = self._owner_api.json.dumps(data, ensure_ascii=False, sort_keys=True).encode()
+            self._owner_api.atomic(self.store, raw)
 
     def call(self, method, payload, attempts=4):
         for attempt in range(attempts):

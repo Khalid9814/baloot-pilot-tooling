@@ -15,14 +15,43 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 import json
 import math
+# LIBRARY_ADMISSION: remote command tokenization | shlex | shlex.split |
+# Python 3.12 shlex documentation checked 2026-11-28 | sup/sync_dispatch.py
+# LIBRARY_ADMISSION: subprocess admission | subprocess | subprocess.run(argv, shell=False, check=False) |
+# Python 3.12 subprocess documentation checked 2026-11-28 | sup/sync_dispatch.py
+# LIBRARY_ADMISSION: exact token validation | re | re.fullmatch |
+# Python 3.12 re documentation checked 2026-11-28 | sup/sync_dispatch.py
+# LIBRARY_ADMISSION: exact command dispatch precedent | repo:sup/sync_dispatch.py#dispatch |
+# exact-list match and subprocess.run | main cde1e50d, sup/sync_dispatch.py:263-280,
+# checked 2026-11-28 | sup/sync_dispatch.py
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
 
+# LIBRARY_ADMISSION: ingress process | subprocess |
+#     subprocess.run(argv, input=..., stdout=..., stderr=..., check=False, shell=False) |
+#     Python 3.12 subprocess docs checked 2026-11-27 | sup/sync_dispatch.py
+
 MAX_RUNTIME_LOG_BYTES = 8 * 1024 * 1024
 MAX_RUNTIME_JSON_BYTES = 1 * 1024 * 1024
+MAX_HOST_DEPS_BYTES = 64 * 1024
+
+
+def _read_host_deps(stream):
+    raw = stream.read(MAX_HOST_DEPS_BYTES + 1)
+    if len(raw) > MAX_HOST_DEPS_BYTES:
+        raise ValueError('host dependency input exceeds byte limit')
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError as error:
+        raise ValueError('invalid host dependency encoding') from error
+    from health_parts.dependencies import parse_deps
+    if not parse_deps({'re': re}, text):
+        raise ValueError('empty host dependency input')
+    return raw
 
 EXACT_SAVE_PY = '''import argparse
 import fcntl
@@ -260,6 +289,57 @@ def dispatch(command):
     words=shlex.split(command)
     pilot=Path(__file__).resolve().parents[1]
     root=Path('/home/khalid/work')
+    owner_dispatch = str(root/'baloot-autopilot3/sup/sync_dispatch.py')
+    if words[:3] == ['python3', owner_dispatch, 'pack-release']:
+        if (len(words) != 7 or words[3] != str(root) or
+                not re.fullmatch(r'[1-9][0-9]*', words[4]) or
+                not re.fullmatch(r'[0-9a-f]{64}', words[5]) or
+                not re.fullmatch(r'[0-9a-f]{64}', words[6])):
+            raise ValueError('unreviewed remote sync payload operation')
+        argv = [sys.executable, '-B', str(pilot/'sup/release_bundle/pack_release.py'),
+                'pack-release', str(root), *words[4:]]
+        result = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 shell=False, check=False)
+        if result.returncode:
+            reason = result.stderr.decode('utf-8', errors='replace').strip()
+            raise ValueError(reason or 'pack-release failed with status ' + str(result.returncode))
+        sys.stdout.buffer.write(result.stdout)
+        return 0
+    if words in (["python3", owner_dispatch, 'owner-pending-fetch'],
+                 ["python3", owner_dispatch, 'owner-worker-submit'],
+                 ["python3", owner_dispatch, 'owner-worker-reconcile']):
+        operation = words[2]
+        limit = 20 * 1024 * 1024 + 1
+        reads_payload = operation in ('owner-worker-submit', 'owner-worker-reconcile')
+        payload = sys.stdin.buffer.read(limit) if reads_payload else b''
+        try:
+            result = subprocess.run(
+                [sys.executable, '-B', str(pilot/'sup/owner_worker/ingress.py'), operation],
+                input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                check=False, shell=False, timeout=120)
+        except subprocess.TimeoutExpired as error:
+            raise ValueError('owner ingress refused') from error
+        if result.returncode:
+            allowed = {
+                'duplicate worker response quarantined',
+                'worker response is not for one pending central request',
+                'worker response differs from pending central request',
+                'conflicting worker response quarantined', 'worker envelope schema refused',
+                'worker envelope malformed JSON', 'worker envelope exceeds byte limit',
+                'worker evidence source head differs', 'worker evidence has no worker-origin row',
+                'worker envelope differs from validated worker answer',
+                'worker receipt reconciliation failed',
+            }
+            prefix = 'owner ingress refused: '
+            try:
+                detail = result.stderr.decode('utf-8').strip()
+            except UnicodeDecodeError:
+                detail = ''
+            if detail.startswith(prefix) and detail[len(prefix):] in allowed:
+                raise ValueError(prefix + detail[len(prefix):])
+            raise ValueError('owner ingress refused')
+        sys.stdout.buffer.write(result.stdout)
+        return 0
     # Materialized worker rewrites this literal, as for all qualified helpers.
     if len(words)==2 and words[0]=='runtime-put' and words[1] in ('sknana-log.txt','sknana-working.json'):
         import tempfile
@@ -333,8 +413,12 @@ def dispatch(command):
     state=str(root/'baloot-autopilot3/baloot-state')
     expected=f'cat > {state}/host-deps-sknana.txt.tmp && mv {state}/host-deps-sknana.txt.tmp {state}/host-deps-sknana.txt'
     if command==expected:
-        directory=Path(os.environ.get('BALOOT_STATE',state));temporary=directory/'host-deps-sknana.txt.tmp'
-        temporary.write_bytes(sys.stdin.buffer.read());os.replace(temporary,directory/'host-deps-sknana.txt');return 0
+        directory = Path(os.environ.get('BALOOT_STATE', state))
+        temporary = directory / 'host-deps-sknana.txt.tmp'
+        raw = _read_host_deps(sys.stdin.buffer)
+        temporary.write_bytes(raw)
+        os.replace(temporary, directory / 'host-deps-sknana.txt')
+        return 0
     raise ValueError('unreviewed sync operation: '+repr(words[:2]))
 
 

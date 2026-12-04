@@ -396,9 +396,27 @@ def authority_files(record,pr):
     scoped=terminal_authority(record,pr)
     return {n:r for n,r in dict(record['files'],**record.get('authority',{})).items() if authoritative(n,pr) or n in scoped}
 
-def authority_code():
+def authority_code(captured_payload=None):
     import state_generation
-    return hashlib.sha256(Path(state_generation.__file__).read_bytes()).hexdigest()
+    module_file=Path(state_generation.__file__)
+    pilot_root=module_file.parents[1]
+    digest=hashlib.sha256()
+    package=module_file.parent/'state_generation_parts'
+    sources=(module_file,*sorted(package.glob('*.py')))
+    for source in sources:
+        relative=source.relative_to(module_file.parent).as_posix()
+        digest.update(relative.encode('utf-8'))
+        digest.update(b'\0')
+        if captured_payload is None:
+            raw=source.read_bytes()
+        else:
+            name=(Path('baloot-autopilot3')/source.relative_to(pilot_root)).as_posix()
+            try:
+                raw=captured_payload.contents[name]
+            except KeyError as error:
+                raise ValueError('captured payload missing authority code file') from error
+        digest.update(raw)
+    return digest.hexdigest()
 
 def check_exact_code(state,manifest,generation):
     pointer=Path(state).parent.parent/'codex-tasks/.ap3-current.json'
@@ -408,10 +426,19 @@ def check_exact_code(state,manifest,generation):
     if authority_code()!=manifest['authority_code']:
         raise ValueError('state_generation.py authority code mismatch: worker rules differ from central')
 
-def export_exact(state,pr,requested_revision,generation):
-    from code_generation import source_generation
+def export_exact(state,pr,requested_revision,generation,*,captured_payload=None):
+    # LIBRARY_ADMISSION: captured identity and wire entries | repo:sup/code_generation.py#SourcePayload |
+    # identity, wire_entries | main cde1e50d, sup/code_generation.py:251-264, checked 2026-11-28 |
+    # sup/release_bundle/pack_release.py, sup/sync_result.py
+    # LIBRARY_ADMISSION: PR revision lock and authority export | repo:sup/sync_result.py#export_exact |
+    # export_exact(..., captured_payload=...) | main cde1e50d, sup/sync_result.py:417-435,
+    # checked 2026-11-28 | sup/sync_result.py
+    if captured_payload is None:
+        from code_generation import source_generation
+        current=source_generation(Path(state).parent.parent)['generation']
+    else:
+        current=captured_payload.identity()
     from state_generation import snapshot,pr_revision,revision
-    current=source_generation(Path(state).parent.parent)['generation']
     if current!=generation:raise ValueError('central code generation mismatch: requested='+generation+' central='+current)
     with (Path(state)/'.claimlock.mutex').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
@@ -426,7 +453,7 @@ def export_exact(state,pr,requested_revision,generation):
                 if hashlib.sha256(raw).hexdigest()!=row['sha256']:raise ValueError('central authority changed: '+name)
                 row['data']=base64.b64encode(raw).decode()
         return dict(version=1,files=files,revision=revision(files),pr=str(pr),requested_revision=requested_revision,
-                    code_generation=generation,authority_code=authority_code())
+                    code_generation=generation,authority_code=authority_code(captured_payload))
 
 def install_exact(state,manifest,pr,requested_revision,generation):
     from state_generation import snapshot,pr_revision,install

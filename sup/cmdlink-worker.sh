@@ -22,6 +22,58 @@ ps1() {
   "$P" "$@" 2>/dev/null || /init "$P" "$@"
 }
 valid_task() { [[ "$1" =~ ^[a-z0-9][a-z0-9.-]{0,120}$ ]]; }
+AP3_COUPLED_TOOLING=(
+  devtools/common.py devtools/flutter_machine.py devtools/gate.py devtools/gate_dart_inputs.py
+  devtools/gate_dart_refs.dart devtools/gate_failures.py devtools/gate_flutter_outputs.py
+  devtools/gate_import_refs.cjs devtools/gate_run_manifest.py devtools/gate_slots.py devtools/gate_slot_run.py
+  devtools/gate_speed.py devtools/gate_test_inputs.py devtools/gate_workflow_inputs.py
+  devtools/gate_workflow_refs.cjs devtools/mainsync.py devtools/overlap-claim-paths.json
+  devtools/overlap-released-paths.json devtools/overlap-retired-claims.json devtools/overlap-stacks.json
+  devtools/overlap_claim_paths.py devtools/overlap_retirements.py devtools/overlapcheck.py
+  devtools/post_packet.py devtools/resource_lifetime.py devtools/workflow_classification.py
+  devtools/workflow_composites.py devtools/wt.py conductor/common.py conductor/tracker.py
+)
+ap3_coupled_tooling() {  # args: paths under codex-tasks; success when one is a member or undecidable
+  local verdict
+  verdict=$(python3 -c '
+import sys
+from pathlib import Path
+root, count, *rest = sys.argv[1:]
+targets, members = rest[:int(count)], rest[int(count):]
+if not members:
+    raise SystemExit(2)
+def place(name):
+    path = Path(root + "/" + name)
+    try:
+        return path.resolve(strict=True)
+    except FileNotFoundError:
+        return path.resolve()
+def same(where, member):
+    return where == member or (where.is_file() and member.is_file() and where.samefile(member))
+coupled = {place(member) for member in members}
+print("coupled" if any(same(place(t), m) for t in targets for m in coupled) else "independent")
+' "$d" "$#" "$@" "${AP3_COUPLED_TOOLING[@]}" 2>/dev/null) || return 0
+  [ "$verdict" != independent ]
+}
+ap3_safe_sync_destinations() {
+  local path target parent
+  for path in "$@"; do
+    target="$d/$path"
+    parent=${target%/*}
+    while [ "$parent" != "$d" ] && [ "$parent" != "/" ]; do
+      [ ! -L "$parent" ] || return 1
+      parent=${parent%/*}
+      [ -n "$parent" ] || parent=/
+    done
+    if [ -L "$target" ] || {
+      [ -e "$target" ] && {
+        [ ! -f "$target" ] || [ "$(stat -c %h -- "$target")" != 1 ]
+      }
+    }; then
+      return 1
+    fi
+  done
+}
 
 # One inventory drives both the transferred archive and content/type verification.
 # Runtime state is deliberately outside this code inventory.
@@ -313,6 +365,14 @@ run_handler() {  # $1 = full command line
       # /home/khalid/work/codex-tasks/<relpath> named in the task file (and in the files it names, one level) from
       # khalidWorks, md5-verified; only regular paths inside codex-tasks; never '..'; reports MISSING ones.
       valid_task "$2" || { echo "bad task name"; return; }
+      if ! ap3_safe_sync_destinations "$2.md.new" "$2.md"; then
+        echo "REFUSED: coupled tooling member requires ap3-sync bundle"
+        return
+      fi
+      if ap3_coupled_tooling "$2.md" "$2.md.new"; then
+        echo "REFUSED: coupled tooling member requires ap3-sync bundle"
+        return
+      fi
       # Claude 2026-11-07: always refresh the task file from khalidWorks, md5-verified (an edited task was never re-copied).
       tf="$d/$2.md"; twant=$($SSH $R "md5sum $d/$2.md" | cut -d' ' -f1)
       [ -n "$twant" ] && $SCP "$R:$d/$2.md" "$tf.new" && [ "$(md5sum < "$tf.new" | cut -d' ' -f1)" = "$twant" ] && mv "$tf.new" "$tf" || { rm -f "$tf.new"; echo "task file missing or md5 mismatch: $2"; return; }
@@ -323,6 +383,14 @@ run_handler() {  # $1 = full command line
         case "$r" in *-result.md|*-last.md|*-run.log|*-libadmit.md|*.patch|*/|wt-*) continue;; esac   # deliverables, not inputs
         case "$r" in "$2"/*) continue;; esac   # Claude 2026-11-07: the task's own output directory (draft-security-scans-r1/...) is a deliverable
         $SSH $R "test -d $d/$r" 2>/dev/null && continue                                              # directories
+        if ! ap3_safe_sync_destinations "$r.new" "$r"; then
+          echo "REFUSED: coupled tooling member requires ap3-sync bundle"
+          return
+        fi
+        if ap3_coupled_tooling "$r" "$r.new"; then
+          echo "COUPLED $r (delivered by ap3-sync)"
+          continue
+        fi
         if $SSH $R "test -f $d/$r" 2>/dev/null; then
           mkdir -p "$d/$(dirname "$r")"; want=$($SSH $R "md5sum $d/$r" | cut -d' ' -f1)
           $SCP "$R:$d/$r" "$d/$r.new" && [ "$(md5sum < "$d/$r.new" | cut -d' ' -f1)" = "$want" ] && mv "$d/$r.new" "$d/$r" && n=$((n+1)) || { echo "MISMATCH $r"; rm -f "$d/$r.new"; miss=$((miss+1)); }
@@ -352,7 +420,16 @@ run_handler() {  # $1 = full command line
       ;;
     sync-doc)
       case "$2" in BRIEF-CORE.md|claude-review-common.md|SUPERVISOR_RULES.md|SUPERVISOR_ROLE.md) ;; *) echo "REFUSED: doc not allowlisted"; return;; esac
-      cp "$d/$2" "$d/$2.bak-$(date -u +%H%M%S)" 2>/dev/null
+      bk="$2.bak-$(date -u +%H%M%S)"
+      if ! ap3_safe_sync_destinations "$2.new" "$bk" "$2"; then
+        echo "REFUSED: coupled tooling member requires ap3-sync bundle"
+        return
+      fi
+      if ap3_coupled_tooling "$2" "$2.new" "$bk"; then
+        echo "REFUSED: coupled tooling member requires ap3-sync bundle"
+        return
+      fi
+      cp "$d/$2" "$d/$bk" 2>/dev/null
       $SCP "$R:$d/$2" "$d/$2.new" && mv "$d/$2.new" "$d/$2" && sha256sum "$d/$2"
       ;;
     heavy-log)
@@ -389,7 +466,16 @@ run_handler() {  # $1 = full command line
     sync-devtools)
       # copy ONE allowlisted devtools file from khalidWorks (exact names only), keep a backup
       case "$2" in post_packet.py|overlap-stacks.json|gate_slots.py|gate.py|gate_test_inputs.py|gate_import_refs.cjs|trailer-grandfathered.json|heavy_receipts.py|overlap-claim-paths.json|overlap-retired-claims.json|overlap-released-paths.json|overlapcheck.py|overlap_claim_paths.py|overlap_retirements.py) ;; *) echo "REFUSED: file not allowlisted"; return;; esac
-      cp "$d/devtools/$2" "$d/devtools/$2.bak-$(date -u +%H%M%S)" 2>/dev/null
+      bk="devtools/$2.bak-$(date -u +%H%M%S)"
+      if ! ap3_safe_sync_destinations "devtools/$2.new" "$bk" "devtools/$2"; then
+        echo "REFUSED: coupled tooling member requires ap3-sync bundle"
+        return
+      fi
+      if ap3_coupled_tooling "devtools/$2" "devtools/$2.new" "$bk"; then
+        echo "REFUSED: coupled tooling member requires ap3-sync bundle"
+        return
+      fi
+      cp "$d/devtools/$2" "$d/$bk" 2>/dev/null
       $SCP "$R:$d/devtools/$2" "$d/devtools/$2.new" && mv "$d/devtools/$2.new" "$d/devtools/$2" && sha256sum "$d/devtools/$2"
       ;;
     *) echo "REFUSED: not in allowlist (status | tail <task> | kill-task <task> | win-procs | restart-dc | sync-task <task> | ping | sync-devtools <file> | install-relay-failover | queue | dequeue <task> | heavy-log <job-id> | sync-doc <file>)";;

@@ -258,6 +258,29 @@ class SpecPreflightTests(SpecPreflightFixture):
             ['DEPENDENCY_REQUEST: malformed library admission receipt'],
             self.check_text(refused))
 
+    def test_preflight_keeps_repo_receipt_and_exact_mismatch_refusal(self):
+        text = self.valid_spec().replace(
+            'None: the change only wires existing in-repo helpers',
+            '| need | library@version | exact API the writer must call | calling file |\n'
+            '|---|---|---|---|\n'
+            '| helper | repo:sup/engine/library_gate.py#derive_plan_rows | '
+            'derive_plan_rows | sup/engine/spec_preflight.py |')
+        text = text.replace(
+            'none | no generic logic is added',
+            'helper | repo:sup/engine/library_gate.py#derive_plan_rows | '
+            'derive_plan_rows | source, checked 2026-12-02 | '
+            'sup/engine/spec_preflight.py')
+        self.assertEqual([], self.check_text(text))
+        mismatch = text.replace(
+            '| derive_plan_rows | sup/engine/spec_preflight.py |',
+            '| other_api | sup/engine/spec_preflight.py |', 1)
+        self.assertEqual(['library admission rows differ from Required libraries'],
+                         self.check_text(mismatch))
+        none_mismatch = self.valid_spec().replace(
+            'none | no generic logic is added', 'none | unrelated row')
+        self.assertEqual(['library admission rows differ from Required libraries'],
+                         self.check_text(none_mismatch))
+
     def test_named_test_syntax_error_and_new_test(self):
         bad = self.root / 'sup/tests/test_existing.py'
         bad.write_text('def (:\n', encoding='utf-8')

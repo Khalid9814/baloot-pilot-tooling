@@ -24,6 +24,7 @@ publication_gate() {
       fi
       ;;
     --executed)
+      printf '%s %s\n' "${2:-full}" "${3:-}" >> "$W/executed"
       [ "${EXECUTED_RC:-0}" = 0 ] || return "$EXECUTED_RC"
       if [ "${ECHO_EXECUTED_MODE:-0}" = 1 ]; then
         printf '%s\\n' "${2:-full}"
@@ -124,17 +125,14 @@ log() {
         self.assertEqual(message, "")
         self.assertFalse((self.work / "publication-gate-pending").exists())
 
-    def test_executor_mode_defaults_to_full_when_the_executor_leaves_it_empty(self):
-        source = self.local_source()
-        result = self.run_shell(
-            source,
-            "local_gate",
-            {
-                "KEY_BEFORE": "full", "KEY_AFTER": "full", "EXEC_MODE": "",
-                "EXECUTED_KEY": "full", "ECHO_EXECUTED_MODE": "1",
-            },
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+    def test_executor_receipt_preserves_mode_author_and_default(self):
+        for mode, author in (("light", "worker"), ("full", ""), ("", "")):
+            result = self.run_local({
+                "KEY_BEFORE": "full", "KEY_AFTER": "full", "EXECUTED_KEY": "full",
+                "EXEC_MODE": mode, "EXEC_AUTHOR": author,
+            })
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.work / "executed").read_text(), "light worker\nfull \nfull \n")
         self.assertEqual((self.work / "publication-gate-pending").read_text(), "full\nheavy\n")
 
     def test_wrapper_does_not_resolve_metadata_a_second_time(self):

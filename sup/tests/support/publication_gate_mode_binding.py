@@ -8,7 +8,7 @@ import unittest
 
 from sup.tests.owner_fixture import write as owner_fixture
 
-ROOT = Path(os.environ.get("PILOT_TEST_ROOT", Path(__file__).resolve().parents[3]))
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def function(name):

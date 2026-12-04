@@ -1,8 +1,10 @@
 """Publication cache keys bind the actual executor decision and evidence."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -12,6 +14,25 @@ from sup.tests.support.publication_gate_mode_binding import ROOT, function
 
 
 class PublicationKey(PublicationHarness):
+    def test_source_root_ignores_private_test_root(self):
+        expected = Path(__file__).resolve().parents[2]
+        env = dict(os.environ, PILOT_TEST_ROOT=str(self.root / "private-expanded-tree"))
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                "from sup.tests.support.publication_gate_mode_binding import ROOT; print(ROOT)",
+            ],
+            cwd=expected,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(expected))
+
     def test_executed_arguments_are_taken_as_given_without_any_call(self):
         result = self.run_shell(
             self.key_source() + "\n" + self.key_stubs(),

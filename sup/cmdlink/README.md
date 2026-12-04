@@ -11,10 +11,12 @@ bytes. Thus self-update, SSH payload matching and copied worker distribution do
 not gain an external package dependency. `sync_dispatch` and source consumers
 read the actual closure. The sealed `companion/` vendor source is untouched.
 
-The extraction certificate proves the full generated script is byte-identical to
-the pre-split worker. That generated transport artifact intentionally remains
-644 lines; it is built from separately bounded source files, not tracked as a
-second editable source. The implemented [S12 policy](../checks/S12.md) verifies this exact generated
-output against the trusted historical blob and current source reconstruction.
-It is a separate exact-output exception, not a blanket waiver for assembled
-tools. Existing sync assertions are retained and run on hosted CI.
+The extraction certificate records the pre-split worker identity and proves the
+entry source and generated payload closure. The generated transport artifact is
+47,043 bytes and 748 lines after the reviewed writer-safety update. It is built
+from separately bounded source files, not tracked as a second editable source.
+The implemented [S12 policy](../checks/S12.md) verifies this exact output
+against the trusted historical blob, the authorized revision chain and current
+source reconstruction. It is a separate exact-output exception, not a blanket
+waiver for assembled tools. Existing sync assertions are retained and run on
+hosted CI.

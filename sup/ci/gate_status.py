@@ -23,6 +23,7 @@ API = 'https://api.github.com'
 REPO = 'KhalidWorks/Autopilot-tooling'
 CONTEXT = 'pilot-gate'
 STATES = ('pending', 'success', 'failure', 'error')
+RESPONSE_BODY_LIMIT = 1048576
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -42,7 +43,19 @@ def request(method, path, token, body=None):
         'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + token,
         'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'pilot-gate-status'})
     with _OPENER.open(req, timeout=30) as response:
-        return json.loads(response.read() or b'null')
+        body = response.read(RESPONSE_BODY_LIMIT + 1)
+    if len(body) > RESPONSE_BODY_LIMIT:
+        raise ValueError('GitHub API response exceeds 1048576 bytes')
+    if not body:
+        return None
+    try:
+        text = body.decode('utf-8')
+    except UnicodeDecodeError:
+        raise ValueError('GitHub API response is not valid UTF-8') from None
+    result = json.loads(text)
+    if not isinstance(result, dict):
+        raise ValueError('GitHub API response must be a JSON object')
+    return result
 
 
 def _read_private(path, *, secret):

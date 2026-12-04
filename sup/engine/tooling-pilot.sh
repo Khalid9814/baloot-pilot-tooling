@@ -355,6 +355,7 @@ if [ -n "$REPAIR_PR" ]; then
 fi
 admission prompt "$RUN/plan.json" > "$RUN/admission-prompt.txt" || task_fail "prompt failed"
 render_writer_prompt "$(cat "$RUN/admission-prompt.txt")" > "$RUN/prompt.md"
+cat "$ENGINE/sup/engine/prompts/core-rules.md" 2>/dev/null >> "$RUN/prompt.md" || task_fail "core rules failed to load" 2
 log "codex start #$ISSUE ($CODEX_MODEL) in $RUN"
 PHASE=implement
 # The agent runs in its own session; whatever it leaves running is killed

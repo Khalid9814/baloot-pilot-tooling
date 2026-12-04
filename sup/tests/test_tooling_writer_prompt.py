@@ -178,9 +178,3 @@ class WriterPrompt(unittest.TestCase):
         prompt = next(pilot.tmp.glob('home/runs/*/prompt.md')).read_text()
         self.assertIn('fresh clone on branch pilot/issue-7-', prompt)
         self.assertNotIn('Repair target:', prompt)
-
-
-def render_pinned_prompt(mode):
-    output = WriterPrompt('runTest').render(mode, True)
-    expected = DIGESTS[(mode, True, False)]
-    return output, hashlib.sha256(output).hexdigest(), expected

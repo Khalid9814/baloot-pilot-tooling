@@ -17,7 +17,13 @@ APPEND = (
 WRITER = ROOT / 'sup/engine/prompts/writer.sh'
 sys.path.insert(0, str(ROOT))
 from sup.tests import test_tooling_pilot as shared
-from sup.tests.test_tooling_writer_prompt import render_pinned_prompt
+from sup.tests.test_tooling_writer_prompt import DIGESTS, WriterPrompt
+
+
+def render_pinned_prompt(mode):
+    output = WriterPrompt('runTest').render(mode, True)
+    expected = DIGESTS[(mode, True, False)]
+    return output, hashlib.sha256(output).hexdigest(), expected
 
 
 class WriterCore(unittest.TestCase):
@@ -37,7 +43,7 @@ class WriterCore(unittest.TestCase):
             'REPAIR_EVIDENCE': (run / 'repair-evidence.txt').read_text()
             if mode == 'repair' else '',
         })
-        command = '. "$1"; render_writer_prompt "$(cat "$RUN/admission-prompt.txt")"'
+        command = '. "$1"\nrender_writer_prompt "$(cat "$RUN/admission-prompt.txt")"'
         result = subprocess.run(
             ['bash', '-c', command, 'bash', str(WRITER)],
             env=env,
@@ -68,7 +74,7 @@ class WriterCore(unittest.TestCase):
     def test_core_rules_digest_is_pinned(self):
         self.assertEqual(
             hashlib.sha256(CORE.read_bytes()).hexdigest(),
-            'f2fff1def6c7dd5fee2efa390913d2cc4c50e3239b84dd2933e6ba1fdd93a632',
+            '2cd7068c6ee5e515af510c851d3c11a5464e55985ba054c6cc9f7e8bee98162a',
         )
 
     def test_core_rules_fit_45_lines(self):

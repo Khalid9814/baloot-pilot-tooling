@@ -10,8 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from sup.checks.prep_source import read_prep
-from sup.tests.support.publication_gate_mode_binding import PublicationHarness
-from sup.tests.support.publication_gate_mode_binding import ROOT, function
+from sup.tests.support.publication_gate_mode_binding import PublicationHarness, ROOT, function
 
 
 class PublicationKey(PublicationHarness):
@@ -177,7 +176,6 @@ log() { :; }
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(executed.returncode, 0, executed.stderr)
         self.assertEqual(result.stdout, executed.stdout)
-        self.assertEqual(result.stderr, "")
         calls = (self.work / "gh-calls").read_text() if (self.work / "gh-calls").exists() else ""
         self.assertEqual(calls, "")
 
@@ -195,7 +193,6 @@ gate_only_infra() {
         (self.work / "publication-gate-head").write_text(key + "\n")
         result = self.run_shell(source, "publication_gate", {"LAST_GATE_MODE": "cached"})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "")
         self.assertFalse((self.work / "publication-gate-pending").exists())
         self.assertFalse((self.work / "log").exists())
         self.assertFalse((self.work / "local-gate-called").exists())

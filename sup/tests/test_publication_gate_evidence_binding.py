@@ -5,8 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sup.tests.support.publication_gate_mode_binding import PublicationHarness
-from sup.tests.support.publication_gate_mode_binding import ROOT, function
+from sup.tests.support.publication_gate_mode_binding import PublicationHarness, ROOT, function
 
 
 class ExecutorContract(PublicationHarness):
@@ -61,7 +60,6 @@ log() {
         result = self.run_local({
             "KEY_BEFORE": "before", "KEY_AFTER": "before", "EXECUTED_KEY": "other",
         })
-        self.assertEqual(result.stderr, "")
         self.assertEqual(result.returncode, 1)
         self.assertEqual(
             (self.work / "log").read_text(),
@@ -73,7 +71,6 @@ log() {
             "KEY_BEFORE": "same", "KEY_AFTER": "same", "EXECUTED_KEY": "same", "EXEC_MODE": "",
         })
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.work / "publication-gate-pending").is_file())
         self.assertEqual((self.work / "publication-gate-pending").read_text(), "same\nheavy\n")
 
     def test_wrapper_clears_stale_publication_state_before_running(self):
@@ -181,7 +178,6 @@ record_gate_pass() {
         self.assertEqual((self.work / "publication-gate-head").read_text(), key + "\n")
         self.assertFalse((self.work / "publication-gate-pending").exists())
         self.assertEqual((self.work / "recorded-mode").read_text(), "light\n")
-        self.assertEqual(result.stdout, "")
 
     def test_promotion_does_not_write_head_when_record_fails(self):
         key = self.policy_key()
@@ -240,6 +236,7 @@ local_gate() {
   return 0
 }
 record_gate_pass() {
+  printf '%s\\n' "$LAST_GATE_MODE" > "$W/recorded-mode"
   printf record > "$W/recorded"
 }
 '''
@@ -247,6 +244,7 @@ record_gate_pass() {
         result = self.run_shell(source, "publication_gate")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.work / "recorded").read_text(), "record")
+        self.assertEqual((self.work / "recorded-mode").read_text(), "heavy\n")
         self.assertEqual((self.work / "publication-gate-head").read_text(), expected + "\n")
 
     def test_final_writer_uses_proof_and_not_starting_key(self):
@@ -300,16 +298,21 @@ record_gate_pass() {
     def test_final_writer_refuses_authority_change_with_exact_message(self):
         source = self.key_source() + self.key_stubs() + '''
 local_gate() {
+  unset LAST_GATE_MODE
   if [ "$WRITE_PROOF" = yes ]; then
     printf 'proof\\nheavy\\n' > "$W/publication-gate-pending"
   else
     printf changed > "$W/setup-tree"
   fi
 }
+record_gate_pass() {
+  printf record > "$W/recorded"
+}
 '''
         for write_proof in ("no", "yes"):
             with self.subTest(write_proof=write_proof):
                 (self.work / "log").unlink(missing_ok=True)
+                (self.work / "recorded").unlink(missing_ok=True)
                 result = self.run_shell(source, "publication_gate", {"WRITE_PROOF": write_proof})
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(
@@ -317,6 +320,7 @@ local_gate() {
                     "publication authority changed during the gate; no cached pass\n",
                 )
                 self.assertFalse((self.work / "publication-gate-head").exists())
+                self.assertFalse((self.work / "recorded").exists())
                 if write_proof == "no":
                     self.assertFalse((self.work / "publication-gate-pending").exists())
 

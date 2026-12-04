@@ -67,7 +67,9 @@
       "original_sha256": "02d636d3d61187850032061e352fc543635eacf4550c7a827589245588985dcc",
       "header": "def selftest_transition(state, action, rc=None, now=None):\n",
       "body_sha256": "8a5b3a6c3ab73af39e730dd7b39f0fedfca5fe9c37b2cad7b8b00eb930a9cba4",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='action'), arg(arg='rc'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None), Constant(value=None)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='action'), arg(arg='rc'), arg(arg='now')], kwonlyargs=[], kw_defaults=[], defaults=[Constant(value=None), Constant(value=None)])",
+      "behavior_body_sha256": "5055dba4f0fb961c19fbe991377202f375ed530512deef9b28da4a641f583e26",
+      "behavior_reason": "B15-96: capture finish and retained PASS logs with bounded regular-file reads, hashing the captured bytes and preserving missing-log refusal and unreadable-PASS self-heal."
     },
     {
       "name": "selftest_alerts",
@@ -75,7 +77,9 @@
       "original_sha256": "92f0280e66e496c9000821f446cbc8d93791de3e2d721ed02f337e97647cdc1e",
       "header": "def selftest_alerts(state, now, generation=None, *, scheduling=False):\n",
       "body_sha256": "b5b894dfd28379b0999f205039e0cb074667de3b7035424090d9a3207d0f703e",
-      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now'), arg(arg='generation')], kwonlyargs=[arg(arg='scheduling')], kw_defaults=[Constant(value=False)], defaults=[Constant(value=None)])"
+      "signature": "arguments(posonlyargs=[], args=[arg(arg='state'), arg(arg='now'), arg(arg='generation')], kwonlyargs=[arg(arg='scheduling')], kw_defaults=[Constant(value=False)], defaults=[Constant(value=None)])",
+      "behavior_body_sha256": "f31e3935cdedbe387d6ea84a90da92718d0d6623614a10ba67d2882563eb7db4",
+      "behavior_reason": "B15-96: capture finish and retained PASS logs with bounded regular-file reads, hashing the captured bytes and preserving missing-log refusal and unreadable-PASS self-heal."
     },
     {
       "name": "blocker_alerts",

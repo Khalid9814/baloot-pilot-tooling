@@ -13,6 +13,10 @@ from sup.ci import writer_selfgate as gate
 
 
 ROOT = Path(__file__).resolve().parents[2]
+FIXTURE_FILES = (
+    "sup/checks/size-debt.json",
+    "sup/engine/rule_cards/catalog.json",
+)
 
 
 class FixtureMixin:
@@ -20,11 +24,17 @@ class FixtureMixin:
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.repo = Path(self.temporary.name) / "repo"
-        subprocess.run(["git", "clone", "--shared", str(ROOT), str(self.repo)],
+        self.repo.mkdir()
+        subprocess.run(["git", "init", str(self.repo)],
                        capture_output=True, check=True, timeout=60)
-        shallow = self.repo / ".git/shallow"
-        if shallow.exists():
-            shallow.unlink()
+        self.git("config", "user.name", "Selfgate Test")
+        self.git("config", "user.email", "selfgate@example.invalid")
+        for name in FIXTURE_FILES:
+            target = self.repo / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((ROOT / name).read_bytes())
+        self.git("add", "--", *FIXTURE_FILES)
+        self.git("commit", "-m", "selfgate fixture baseline")
         self.base = subprocess.run(
             ["git", "-C", str(self.repo), "rev-parse", "HEAD"], capture_output=True, check=True, timeout=60
         ).stdout.decode().strip()
@@ -64,6 +74,12 @@ class FixtureMixin:
 
 
 class WriterSelfGateReplay(FixtureMixin, unittest.TestCase):
+    def test_fixture_repository_contains_only_plain_seed_files(self):
+        names = self.git("ls-tree", "-r", "--name-only", self.base).decode().splitlines()
+        parents = self.git("rev-list", "--parents", "-n", "1", self.base).decode().split()
+        self.assertEqual(names, list(FIXTURE_FILES))
+        self.assertEqual(len(parents), 1)
+
     def test_f1_trailing_whitespace(self):
         with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
                 mock.patch.object(gate.size_guard, "check", return_value=([], [])), \

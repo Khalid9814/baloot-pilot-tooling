@@ -155,6 +155,21 @@ class Transitions(unittest.TestCase):
         path.write_text(original + "\n## Required transition ids\n\nA\n")
         self.assertEqual(["required transition ids section missing or duplicated"], self.check())
 
+    def test_required_ids_heading_must_be_exact(self):
+        path = self.root / "docs/engine/transitions.md"
+        original = path.read_text()
+        self.assertEqual([], self.check())
+        heading_variants = [
+            "## Required transition ids ##",
+            "##  Required transition ids",
+            "Required transition ids\n---",
+        ]
+        message = ["required transition ids section missing or duplicated"]
+        for heading in heading_variants:
+            with self.subTest(heading=heading):
+                path.write_text(original.replace("## Required transition ids", heading, 1))
+                self.assertEqual(message, self.check())
+
     def test_duplicate_required_id_refuses_exactly(self):
         for text in ["", "A, A", "A,"]:
             self.write_ledger(text)

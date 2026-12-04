@@ -6,14 +6,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-SUP = Path(__file__).resolve().parents[1]
-if str(SUP) not in sys.path:
-    sys.path.insert(0, str(SUP))
+ROOT = Path(__file__).resolve().parents[2]
+SUP = ROOT / 'sup'
+for path in (ROOT, SUP):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
 
 from primary_evidence import seal
 from pr_lifecycle import load, save
 from repair_lifecycle.regate import HeadObservation, completed, pending, require
-from tests.repair_credit_fixture import claim, credit, credit_proof, release, rpc, seed
+from sup.tests import repair_credit_fixture as fixture
 
 
 class CreditRegateIncidentIdentity(unittest.TestCase):
@@ -23,9 +25,9 @@ class CreditRegateIncidentIdentity(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.state = self.root / 'baloot-state'
         self.state.mkdir()
-        self.attempts = seed(self.root)
-        proof, sha = credit_proof(self.root, self.attempts)
-        result = credit(self.root, proof, sha)
+        self.attempts = fixture.seed(self.root)
+        proof, sha = fixture.credit_proof(self.root, self.attempts)
+        result = fixture.credit(self.root, proof, sha)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.row = load(self.state, 7)
         self.credit_id = self.row['credit_regate'][0]['credit']
@@ -38,17 +40,17 @@ class CreditRegateIncidentIdentity(unittest.TestCase):
 
     def regate(self, payload):
         with patch('primary_evidence.current_head', return_value='a' * 40):
-            return rpc(self.state, self.lease, 'round-regated', **payload)
+            return fixture.rpc(self.state, self.lease, 'round-regated', **payload)
 
     def take_lease(self):
-        self.lease = claim(self.root)
-        self.addCleanup(release, self.root, self.lease)
+        self.lease = fixture.claim(self.root)
+        self.addCleanup(fixture.release, self.root, self.lease)
 
     def test_regate_refuses_after_credit_incident_changes(self):
         self.take_lease()
         old_checkpoint = self.row['rounds']['credits'][0]['request']['checkpoint']
         self.assertEqual(old_checkpoint, '')
-        rpc(self.state, self.lease, 'checkpoint', kind='nochange', inputs_sha256='c' * 64)
+        fixture.rpc(self.state, self.lease, 'checkpoint', kind='nochange', inputs_sha256='c' * 64)
         changed = load(self.state, 7)
         self.assertTrue(changed['incident_sha256'])
         self.assertNotEqual(changed['incident_sha256'], old_checkpoint)
@@ -56,8 +58,9 @@ class CreditRegateIncidentIdentity(unittest.TestCase):
         before = (self.state / 'pr-lifecycle-7.json').read_bytes()
         evidence = (self.state / 'evidence-7.md').read_bytes()
         identity = (self.state / 'evidence-7.md.identity.json').read_bytes()
-        with self.assertRaisesRegex(ValueError, '^repair incident changed before re-gate$'):
+        with self.assertRaises(ValueError) as error:
             self.regate(payload)
+        self.assertEqual(str(error.exception), 'repair incident changed before re-gate')
         self.assertEqual((self.state / 'pr-lifecycle-7.json').read_bytes(), before)
         self.assertEqual((self.state / 'evidence-7.md').read_bytes(), evidence)
         self.assertEqual((self.state / 'evidence-7.md.identity.json').read_bytes(), identity)
@@ -72,9 +75,10 @@ class CreditRegateIncidentIdentity(unittest.TestCase):
         before = (self.state / 'pr-lifecycle-7.json').read_bytes()
         evidence = (self.state / 'evidence-7.md').read_bytes()
         identity = (self.state / 'evidence-7.md.identity.json').read_bytes()
-        with self.assertRaisesRegex(
-                ValueError, '^credit re-gate receipt has no matching repair credit$'):
+        with self.assertRaises(ValueError) as error:
             self.regate(payload)
+        self.assertEqual(
+            str(error.exception), 'credit re-gate receipt has no matching repair credit')
         self.assertEqual((self.state / 'pr-lifecycle-7.json').read_bytes(), before)
         self.assertEqual((self.state / 'evidence-7.md').read_bytes(), evidence)
         self.assertEqual((self.state / 'evidence-7.md.identity.json').read_bytes(), identity)

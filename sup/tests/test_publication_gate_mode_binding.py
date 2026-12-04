@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from sup.checks.prep_source import read_prep
 from sup.tests.support.publication_gate_mode_binding import PublicationHarness
@@ -40,10 +41,62 @@ class PublicationKey(PublicationHarness):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.work / "tree-calls").exists())
+        calls = (self.work / "gh-calls").read_text() if (self.work / "gh-calls").exists() else ""
+        self.assertEqual(calls, "")
         self.assertEqual(
             result.stdout.strip(),
             self.policy_key({"OWNER_GRANT": "yes", "GH_AUTHOR": "worker"}),
         )
+
+    def test_executed_empty_mode_uses_the_full_key(self):
+        source = self.key_source() + "\n" + self.key_stubs()
+        empty = self.run_shell(source, 'publication_gate --executed "" ""')
+        full = self.run_shell(source, 'publication_gate --executed full ""')
+        light = self.run_shell(source, 'publication_gate --executed light ""')
+        self.assertEqual(empty.returncode, 0, empty.stderr)
+        self.assertEqual(full.returncode, 0, full.stderr)
+        self.assertEqual(light.returncode, 0, light.stderr)
+        self.assertEqual(empty.stdout, full.stdout)
+        self.assertNotEqual(empty.stdout, light.stdout)
+
+    def test_executed_and_key_paths_make_no_unexpected_gh_calls(self):
+        source = self.key_source() + self.key_stubs() + '''
+gh() {
+  printf '%s\\n' "$*" >> "$W/gh-calls"
+  printf '%s\\n' "$GH_AUTHOR"
+}
+'''
+        result = self.run_shell(source, 'publication_gate --executed light worker')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = (self.work / "gh-calls").read_text() if (self.work / "gh-calls").exists() else ""
+        self.assertEqual(calls, "")
+
+    def test_inherited_host_and_state_variables_never_reach_the_fixture(self):
+        canary = self.root / "canary-ran"
+        canary_script = self.root / "canary.sh"
+        canary_script.write_text(f"#!/bin/sh\ntouch {canary}\n")
+        canary_script.chmod(0o700)
+        host_state = self.root / "host-state"
+        host_ledger = self.root / "host-ledger"
+        source = '''
+env | sort > "$W/fixture-env"
+if [ -n "${KW_SSH:-}" ]; then
+  "$KW_SSH"
+fi
+'''
+        with patch.dict(os.environ, {
+            "KW_SSH": str(canary_script),
+            "BALOOT_STATE": str(host_state),
+            "OWNER_CHAIN": str(host_ledger),
+        }):
+            result = self.run_shell(source, ":")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        inherited = (self.work / "fixture-env").read_text()
+        self.assertNotIn("KW_SSH=", inherited)
+        self.assertNotIn(f"BALOOT_STATE={host_state}", inherited)
+        self.assertNotIn(f"OWNER_CHAIN={host_ledger}", inherited)
+        self.assertIn(f"OWNER_CHAIN={self.env['OWNER_CHAIN']}", inherited)
+        self.assertFalse(canary.exists())
 
     def test_executed_key_reads_pinned_inputs_and_never_runs_the_setup(self):
         source = self.key_source() + "\n" + self.key_stubs()
@@ -93,15 +146,20 @@ class PublicationKey(PublicationHarness):
 
     def test_light_author_resolution_uses_fresh_metadata(self):
         source = self.key_source() + self.key_stubs() + '''
+gh() {
+  printf '%s|%s\\n' "$GH_NOCACHE" "$*" >> "$W/metadata-calls"
+  printf worker
+}
 gate_light_authorized() {
   printf '%s\\n' "${GH_NOCACHE:-unset}" > "$W/metadata-cache"
-  GATE_LIGHT_AUTHOR=worker
+  GATE_LIGHT_AUTHOR=$(gh pr view "$1")
   return 0
 }
 '''
         result = self.run_shell(source, "publication_gate --key")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.work / "metadata-cache").read_text(), "1\n")
+        self.assertEqual((self.work / "metadata-calls").read_text(), "1|pr view \n")
 
     def test_task_code_changes_the_policy_key(self):
         baseline = self.policy_key()
@@ -113,6 +171,43 @@ gate_light_authorized() {
 
     def test_task_payload_changes_the_policy_key(self):
         self.assertNotEqual(self.policy_key(), self.policy_key({"BALOOT_TASK": "task-705"}))
+
+    def test_unrelated_owner_answer_and_exclusion_bytes_do_not_change_the_key(self):
+        baseline = self.policy_key()
+        Path(self.env["LEDGER"]).write_text("unrelated owner answer\n")
+        (self.root / "state/no-light-gate-codes").write_text("OTHER\n")
+        self.assertEqual(self.policy_key(), baseline)
+
+    def test_real_published_ref_advance_does_not_move_the_key(self):
+        def git(*args):
+            return subprocess.run(
+                ["git", *args], cwd=self.work, text=True, capture_output=True, check=True,
+            ).stdout.strip()
+
+        git("init", "-q")
+        git("config", "user.email", "fixture@example.invalid")
+        git("config", "user.name", "Fixture")
+        (self.work / "commit.txt").write_text("first\n")
+        git("add", "commit.txt")
+        git("commit", "-qm", "first")
+        first = git("rev-parse", "HEAD")
+        (self.work / "commit.txt").write_text("second\n")
+        git("add", "commit.txt")
+        git("commit", "-qm", "second")
+        second = git("rev-parse", "HEAD")
+        git("checkout", "-q", first)
+        git("update-ref", "refs/remotes/origin/main", first)
+        git("update-ref", "refs/remotes/origin/work", first)
+        source = self.key_source() + '''
+setup_tree() { :; }
+gate_light_authorized() { return 1; }
+'''
+        before = self.run_shell(source, 'publication_gate --executed full ""')
+        git("update-ref", "refs/remotes/origin/work", second)
+        after = self.run_shell(source, 'publication_gate --executed full ""')
+        self.assertEqual(before.returncode, 0, before.stderr)
+        self.assertEqual(after.returncode, 0, after.stderr)
+        self.assertEqual(before.stdout, after.stdout)
 
     def test_executed_mode_changes_the_policy_key(self):
         full = self.run_shell(self.key_source() + self.key_stubs(), 'publication_gate --executed full ""')
@@ -127,6 +222,52 @@ gate_light_authorized() {
         self.assertEqual(worker.returncode, 0, worker.stderr)
         self.assertEqual(other.returncode, 0, other.stderr)
         self.assertNotEqual(worker.stdout, other.stdout)
+
+    def test_without_a_policy_function_the_mode_is_full_and_the_author_empty(self):
+        source = self.key_source() + self.key_stubs()
+        source = source.replace(self.key_stubs(), """
+setup_tree() { :; }
+git() {
+  if [ "$1" = diff ]; then return 0; fi
+  if [ "$1" = rev-parse ] && [ "$2" = HEAD ]; then echo head; return 0; fi
+  if [ "$1" = rev-parse ] && [ "$2" = origin/main ]; then echo base; return 0; fi
+  return 1
+}
+gh() {
+  printf called >> "$W/gh-calls"
+}
+log() { :; }
+""")
+        result = self.run_shell(source, 'publication_gate --key')
+        executed = self.run_shell(source, 'publication_gate --executed full ""')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(executed.returncode, 0, executed.stderr)
+        self.assertEqual(result.stdout, executed.stdout)
+        self.assertEqual(result.stderr, "")
+        calls = (self.work / "gh-calls").read_text() if (self.work / "gh-calls").exists() else ""
+        self.assertEqual(calls, "")
+
+    def test_a_push_that_advances_the_published_ref_does_not_move_the_key(self):
+        source = self.key_source() + '''
+git() {
+  if [ "$1" = rev-parse ] && [ "$2" = HEAD ]; then echo head; return 0; fi
+  if [ "$1" = rev-parse ] && [ "$2" = origin/main ]; then echo base; return 0; fi
+  if [ "$1" = rev-parse ] && [ "$2" = origin/work ]; then echo "${PUBLISHED_REF:-first}"; return 0; fi
+  return 1
+}
+setup_tree() { :; }
+gh() { printf worker; }
+gate_light_authorized() { return 1; }
+'''
+        before = self.run_shell(source, 'publication_gate --executed full ""')
+        after = self.run_shell(
+            source,
+            'publication_gate --executed full ""',
+            {"PUBLISHED_REF": "advanced"},
+        )
+        self.assertEqual(before.returncode, 0, before.stderr)
+        self.assertEqual(after.returncode, 0, after.stderr)
+        self.assertEqual(before.stdout, after.stdout)
 
     def test_publication_reuses_head_when_key_is_unchanged(self):
         source = self.key_source() + "\n" + self.key_stubs() + '''
@@ -179,7 +320,14 @@ publication_gate() {
         printf '%s\\n' "$KEY_AFTER"
       fi
       ;;
-    --executed) printf '%s\\n' "$EXECUTED_KEY" ;;
+    --executed)
+      [ "${EXECUTED_RC:-0}" = 0 ] || return "$EXECUTED_RC"
+      if [ "${ECHO_EXECUTED_MODE:-0}" = 1 ]; then
+        printf '%s\\n' "${2:-full}"
+      else
+        printf '%s\\n' "$EXECUTED_KEY"
+      fi
+      ;;
   esac
 }
 prep_local_gate() {
@@ -274,6 +422,62 @@ log() {
         })
         self.assertEqual(result.returncode, 7)
         self.assertFalse((self.work / "publication-gate-pending").exists())
+
+    def test_a_failed_executor_clears_the_cached_pass_and_the_proof_and_keeps_its_status(self):
+        result = self.run_local(
+            {
+                "KEY_BEFORE": "same", "KEY_AFTER": "same", "EXECUTED_KEY": "same",
+                "EXEC_RC": "9",
+            },
+            {"publication-gate-head": "stale\n", "publication-gate-pending": "old-proof\n"},
+        )
+        self.assertEqual(result.returncode, 9)
+        self.assertFalse((self.work / "publication-gate-head").exists())
+        self.assertFalse((self.work / "publication-gate-pending").exists())
+
+    def test_a_failing_executed_key_refuses_the_cache_without_a_mode_message(self):
+        result = self.run_local(
+            {
+                "KEY_BEFORE": "same", "KEY_AFTER": "same", "EXECUTED_KEY": "same",
+                "EXECUTED_RC": "8",
+            },
+        )
+        self.assertEqual(result.returncode, 1)
+        message = (self.work / "log").read_text() if (self.work / "log").exists() else ""
+        self.assertEqual(message, "")
+        self.assertFalse((self.work / "publication-gate-pending").exists())
+
+    def test_executor_mode_defaults_to_full_when_the_executor_leaves_it_empty(self):
+        source = self.local_source()
+        result = self.run_shell(
+            source,
+            "local_gate",
+            {
+                "KEY_BEFORE": "full", "KEY_AFTER": "full", "EXEC_MODE": "",
+                "EXECUTED_KEY": "full", "ECHO_EXECUTED_MODE": "1",
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.work / "publication-gate-pending").read_text(), "full\nheavy\n")
+
+    def test_wrapper_does_not_resolve_metadata_a_second_time(self):
+        source = self.local_source() + '''
+gate_light_authorized() {
+  printf '%s\\n' "$*" >> "$W/gh-calls"
+  return 1
+}
+gh() {
+  printf '%s\\n' "$*" >> "$W/gh-calls"
+}
+'''
+        result = self.run_shell(
+            source,
+            "local_gate",
+            {"KEY_BEFORE": "same", "KEY_AFTER": "same", "EXECUTED_KEY": "same"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = (self.work / "gh-calls").read_text() if (self.work / "gh-calls").exists() else ""
+        self.assertEqual(calls, "")
 
 
 class EvidenceOrdering(PublicationHarness):
@@ -559,6 +763,29 @@ record_gate_pass() {
         self.assertEqual((self.work / "recorded").read_text(), "record")
         self.assertFalse((self.work / "publication-gate-head").exists())
 
+    def test_revocation_during_a_stubbed_gate_cannot_cache_a_pass(self):
+        (self.work / "publication-gate-head").write_text("stale-head\n")
+        source = self.prep_source() + '''
+setup_tree() { :; }
+publication_gate() {
+  if [ "$1" = --key ]; then
+    KEY_CALLS=$(cat "$W/key-calls" 2>/dev/null || echo 0)
+    KEY_CALLS=$(( KEY_CALLS + 1 ))
+    printf '%s\\n' "$KEY_CALLS" > "$W/key-calls"
+    if [ "$KEY_CALLS" = 1 ]; then echo before; else echo revoked; fi
+    return 0
+  fi
+  return 1
+}
+gate_and_fix() {
+  return 0
+}
+record_gate_pass() { :; }
+'''
+        result = self.run_shell(source, "prep_gate_and_fix")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.work / "publication-gate-head").exists())
+
 
 class SealedRecords(PublicationHarness):
     def test_publication_revision_reason_has_one_slice_clause(self):
@@ -571,13 +798,21 @@ class SealedRecords(PublicationHarness):
         self.assertEqual(record["reason"].count(clause), 1)
 
     def test_closure_verifier_accepts_the_sealed_publication_source(self):
-        result = subprocess.run(
-            ["python3", "-B", "sup/checks/verify_prep_extraction.py"],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            copied_root = Path(directory) / "candidate"
+            shutil.copytree(
+                ROOT,
+                copied_root,
+                ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "node_modules"),
+            )
+            self.assertFalse((copied_root / ".git").exists())
+            result = subprocess.run(
+                ["python3", "-B", "sup/checks/verify_prep_extraction.py", str(copied_root)],
+                cwd=copied_root,
+                text=True,
+                capture_output=True,
+                timeout=30,
+            )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 

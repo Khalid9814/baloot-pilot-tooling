@@ -49,10 +49,8 @@ class PublicationHarness(unittest.TestCase):
         }
 
     def run_shell(self, source, tail, env=None):
-        selected = dict(os.environ)
-        for key in list(selected):
-            if key.startswith("BALOOT_") or key.startswith("OWNER_"):
-                selected.pop(key)
+        allowed = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TZ")
+        selected = {key: os.environ[key] for key in allowed if key in os.environ}
         selected.update(self.env)
         selected.update(env or {})
         selected["PATH"] = "/usr/bin:/bin"
@@ -97,6 +95,7 @@ log() {
   printf '%s\\n' "$*" >> "$W/log"
 }
 gh() {
+  printf '%s\\n' "$*" >> "$W/gh-calls"
   printf '%s\\n' "$GH_AUTHOR"
 }
 gate_light_authorized() {

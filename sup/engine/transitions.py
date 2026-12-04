@@ -13,7 +13,8 @@
 #   re.compile, Pattern.fullmatch | Python 3.12 Library Reference, re, checked 2026-12-04 |
 #   sup/engine/transitions.py
 # LIBRARY_ADMISSION: Relative source paths | pathlib |
-#   Path, PurePosixPath, PurePosixPath.parts, PurePosixPath.is_absolute |
+#   Path, Path.resolve, Path.parents, PurePosixPath, PurePosixPath.parts, |
+#   PurePosixPath.is_absolute |
 #   Python 3.12 Library Reference, pathlib, checked 2026-12-04 | sup/engine/transitions.py
 # LIBRARY_ADMISSION: UTF-8 source decoding | bytes |
 #   bytes.decode('utf-8', errors='strict') | Python 3.12 Library Reference, codecs, checked 2026-12-04 |
@@ -23,6 +24,9 @@ import ast
 import re
 import sys
 from pathlib import Path, PurePosixPath
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
@@ -185,6 +189,7 @@ def check_transitions(root, table_path=None, required_ids=None):
             continue
         candidates = value.split("; ")
         valid = True
+        missing = False
         for candidate in candidates:
             test_id = candidate[1:-1] if candidate.startswith("`") and candidate.endswith("`") else candidate
             if not TEST_ID.fullmatch(test_id):
@@ -197,8 +202,9 @@ def check_transitions(root, table_path=None, required_ids=None):
             if not exists:
                 diagnostics.append(f"transition {identifier} references missing test id: {test_id}")
                 valid = False
+                missing = True
                 break
-        if not valid and not any(item.endswith(candidates[0]) and "references missing" in item for item in diagnostics):
+        if not valid and not missing:
             diagnostics.append(f"transition {identifier} has invalid regression test cell: {value}")
     return diagnostics
 

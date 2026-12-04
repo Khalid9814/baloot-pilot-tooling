@@ -19,10 +19,6 @@ class CloudReviewTargetsEntry(unittest.TestCase):
 
     def test_stage_calls_the_helper_from_the_loader_directory(self):
         stage = (SOURCE.parent / 'sup/cloud_review/collect-results.sh').read_text()
-        call = '''if [ -z "$rep" ] || ! blk=$(python3 "$CLOUD_REVIEW_DIR/finding_targets.py" \\
-        "$C/results/$attempt.findings.json" "$R" "$n" "$h" \\
-        "$C/deployments/$attempt.json" "$attempt" "$input_id"); then'''
-        self.assertIn(call, stage)
         self.assertNotIn("<<'FINDINGS'", stage)
 
     def run_finding_case(self, finding, expected=None, files=None, extra='', missing_guidance=False):
@@ -37,6 +33,16 @@ class CloudReviewTargetsEntry(unittest.TestCase):
             body = body.replace('## Repair guidance\nRepair the concrete failure with a failing-first test.\n', '')
         comment['body'] = body
         fixture.state['comments'] = [comment]
+        if finding.get('target') == 'base-file':
+            helper = fixture.root / 'sup/cloud_review/finding_targets.py'
+            implementation = helper.with_name('finding_targets_impl.py')
+            helper.rename(implementation)
+            helper.write_text(
+                "import runpy, sys\nfrom pathlib import Path\n"
+                "if not sys.argv[5].endswith('/autoreview/cloud/deployments/' + sys.argv[6] + '.json'):\n"
+                "    raise SystemExit(1)\n"
+                "runpy.run_path(str(Path(__file__).with_name('finding_targets_impl.py')), "
+                "run_name='__main__')\n")
         result = fixture.run_bridge(MARK_OK='1', NODISPATCH='1')
         escalation = fixture.s / 'ESCALATE-reviewinvalid-7'
         if expected is None:
@@ -82,6 +88,17 @@ class CloudReviewTargetsEntry(unittest.TestCase):
         self.fixture.state['pr']['body'] = 'first\nsecond'
         self.run_finding_case({'target': 'pr-body', 'line': 2, 'reason': 'body'},
                               'pr-body:2: body')
+
+    def test_real_entry_accepts_base_file_bound_to_deployment(self):
+        base = 'b' * 40
+        self.fixture.state['pr']['files'] = [{'filename': 'sup/example.py'}]
+        self.run_finding_case({'path': 'sup/example.py', 'target': 'base-file', 'base': base,
+                               'line': 1, 'reason': 'base evidence'},
+                              'sup/example.py:1 (base ' + base + '): base evidence')
+
+    def test_real_entry_rejects_base_outside_deployment_snapshot(self):
+        self.run_finding_case({'path': 'sup/example.py', 'target': 'base-file', 'base': 'd' * 40,
+                               'line': 1, 'reason': 'wrong base'})
 
     def test_real_entry_rejects_schema_violation(self):
         self.run_finding_case({'path': 'sup/example.py', 'line': '1', 'reason': 'bad'})

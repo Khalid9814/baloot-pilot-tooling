@@ -38,12 +38,13 @@ print(json.dumps(data[endpoint]))
 ''')
         self.fake_gh.chmod(0o755)
 
-    def run_program(self, source, findings, endpoints, args=None):
+    def run_program(self, source, findings, endpoints, args=None, findings_text=None, receipt=None):
         path = self.root / 'findings.json'
-        path.write_text(json.dumps(findings))
-        receipt = {'attempt': 'attempt', 'head': 'a' * 40,
-                   'input_sha256': 'c' * 64, 'base': 'b' * 40}
-        (self.root / 'receipt.json').write_text(json.dumps(receipt))
+        path.write_text(findings_text if findings_text is not None else json.dumps(findings))
+        if receipt is not False:
+            value = receipt or {'attempt': 'attempt', 'head': 'a' * 40,
+                                'input_sha256': 'c' * 64, 'base': 'b' * 40}
+            (self.root / 'receipt.json').write_text(json.dumps(value))
         old = source == 'old'
         command = [sys.executable, '-', str(path), 'org/repo', '7', 'a' * 40,
                    str(self.root / 'receipt.json'), 'attempt', 'c' * 64]
@@ -109,6 +110,65 @@ print(json.dumps(data[endpoint]))
                                  (new.returncode, new.stdout, new_tail))
                 self.assertEqual((new.returncode, new.stdout, new_tail),
                                  (status, stdout, stderr_tail))
+
+    def test_hostile_corpus_matches_heredoc_and_expected_values(self):
+        head = 'a' * 40
+        base = 'b' * 40
+        compare = 'compare/' + base + '...' + head
+        file_item = {'type': 'file', 'path': 'src/a.py', 'encoding': 'base64',
+                     'content': base64.b64encode(b'one\r\ntwo\r').decode()}
+        base_item = dict(file_item, content=base64.b64encode(b'base\n').decode())
+        def check(findings, endpoints, message='', output='', raw=None, receipt=None):
+            old = self.run_program('old', findings, endpoints, findings_text=raw, receipt=receipt)
+            new = self.run_program('new', findings, endpoints, findings_text=raw, receipt=receipt)
+            self.assertEqual((old.returncode, old.stdout, old.stderr.splitlines()[-1:]),
+                             (new.returncode, new.stdout, new.stderr.splitlines()[-1:]))
+            self.assertEqual((new.returncode, new.stdout), (0 if output else 1, output))
+            self.assertEqual(not message or message in new.stderr, True, new.stderr)
+
+        for path in ('', '.', '/x', 'a//b', 'a/../b', '../x', 'a\\b', 'a\x00b', 'a\x01b',
+                     'a\x1fb', 'a\x7fb', 'a/./b'):
+            expected = "'' is too short" if not path else 'unsafe finding path'
+            check([{'path': path, 'line': 1, 'reason': 'unsafe'}], {}, expected)
+        for line, error in ((0, '0 is less than the minimum of 1'),
+                            (True, "True is not of type 'integer'"),
+                            (1.5, "1.5 is not of type 'integer'")):
+            check([{'path': 'src/a.py', 'line': line, 'reason': 'schema'}], {}, error)
+        contents = 'contents/src/a.py?ref=' + head
+        check([{'path': 'src/a.py', 'line': 3, 'reason': 'bounds'}], {contents: file_item},
+              'finding source line is outside exact-head file')
+        check([{'path': 'src/a.py', 'line': 2, 'reason': 'CRLF'}], {contents: file_item},
+              output='src/a.py:2: CRLF\n')
+        check([{'path': 'src/a.py', 'line': 2, 'reason': 'NUL'}],
+              {contents: dict(file_item, content='b25lAHR3bw==')},
+              'finding source line is outside exact-head file')
+        for item, error in (({'type': 'dir'}, 'finding target is not a readable file'),
+                            (dict(file_item, content='%%%'), 'binascii.Error: Only base64 data is allowed')):
+            check([{'path': 'src/a.py', 'line': 1, 'reason': 'reply'}], {contents: item}, error)
+        check([{'path': 'src/a.py', 'line': 1, 'reason': 'gh'}], {},
+              'finding target unreadable: ' + contents)
+        for finding, diff, error in (
+                ({'path': 'src/a.py', 'target': 'base-file', 'base': 'd' * 40, 'line': 1,
+                  'reason': 'receipt'}, {'files': []}, 'base-side finding is not bound to the dispatched snapshot'),
+                ({'path': 'src/a.py', 'target': 'base-file', 'base': base, 'line': 1,
+                  'reason': 'files'}, {}, 'base-side target is not in the exact diff')):
+            check([finding], {compare: diff}, error)
+        membership = {'files': [{'filename': 'src/a.py'}]}
+        check([{'path': 'src/a.py', 'target': 'base-file', 'base': base, 'line': 2, 'reason': 'newline'}],
+              {compare: membership, 'contents/src/a.py?ref=' + base: base_item},
+              'finding source line is outside exact-head file')
+        for item, error in (({'head': {'sha': 'b' * 40}, 'title': 'x'}, 'metadata target head moved'),
+                            ({'head': None, 'title': 'x'}, "'NoneType' object has no attribute 'get'")):
+            check([{'target': 'pr-title', 'line': 1, 'reason': 'metadata'}], {'pulls/7': item}, error)
+        check([{'path': 'src/a.py', 'line': 1, 'reason': 'one'},
+               {'path': 'src/a.py', 'line': 2, 'reason': 'two'}], {contents: file_item},
+              output='src/a.py:1: one\nsrc/a.py:2: two\n')
+        check(None, {}, 'Expecting value: line 1 column 1 (char 0)', raw='not json')
+        check(None, {}, 'maximum recursion depth exceeded while decoding a JSON array',
+              raw='[' * 100000 + '0' + ']' * 100000)
+        (self.root / 'receipt.json').unlink()
+        check([{'path': 'src/a.py', 'target': 'base-file', 'line': 1, 'reason': 'missing base'}], {},
+              'No such file or directory', receipt=False)
 
     def test_argument_shapes_match_heredoc(self):
         path = self.root / 'missing.json'

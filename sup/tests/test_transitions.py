@@ -103,6 +103,32 @@ class Transitions(unittest.TestCase):
         self.write_ledger(rows=[row])
         self.assertEqual([], self.check())
 
+    def test_escaped_pipe_cell_uses_parser_metadata(self):
+        row = r"| A | t\|x | x | g | s | l | UNCOVERED | n |"
+        self.write_ledger(rows=[row])
+        self.assertEqual([], self.check())
+
+    def test_source_paths_refuse_traversal_and_symlinked_parents_exactly(self):
+        outside_file = self.root.parent / (self.root.name + "-outside.md")
+        outside = self.root.parent / (self.root.name + "-outside")
+        try:
+            outside_file.write_text((self.root / "docs/engine/transitions.md").read_text())
+            self.assertEqual(
+                ["cannot read transition ledger: ../" + outside_file.name],
+                self.check(table_path="../" + outside_file.name),
+            )
+            outside.mkdir()
+            (outside / "transitions.md").write_text("external")
+            (self.root / "docs/engine/linked").symlink_to(outside, target_is_directory=True)
+            message = "cannot read transition ledger: docs/engine/linked/transitions.md"
+            self.assertEqual([message], self.check(table_path="docs/engine/linked/transitions.md"))
+        finally:
+            (self.root / "docs/engine/linked").unlink(missing_ok=True)
+            (outside / "transitions.md").unlink(missing_ok=True)
+            if outside.exists():
+                outside.rmdir()
+            outside_file.unlink(missing_ok=True)
+
     def test_duplicate_transition_table_refuses_exactly(self):
         path = self.root / "docs/engine/transitions.md"
         path.write_text(path.read_text() + "\n| a | b |\n|---|---|\n| x | y |\n")

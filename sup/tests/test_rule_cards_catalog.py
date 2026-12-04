@@ -14,6 +14,7 @@ from decision_inventory import _reject_json_constant, _unique_json_object
 
 CATALOG_PATH = ROOT / "sup/engine/rule_cards/catalog.json"
 CORE_PATH = ROOT / "sup/engine/prompts/core-rules.md"
+CATALOG_SHA256 = "fc13862af3d5c9cd1ae3ef43c0cd9707c0655f2f48581c4df243bfbaef69e7e4"
 CORE_SHA256 = "4d5293b5d8c17a4e5ea7b2465f5c93e210bb2ce3098f91ab15279e6843459e66"
 IDS = """R1 R2 R3 W4 D8 V1 V2 V3 V4 V5 V6 V7 W1 W2 W3 W5 W6 W7 W8 A1 D4
 D9 E1 D5 K1 T1 T2 T3 T4 T5 T6 T8 Z2 B2 D1 D2 D3 D6 D7 D10 D11 L1 L2
@@ -50,6 +51,12 @@ def load_catalog(raw=None):
 
 
 class RuleCardCatalog(unittest.TestCase):
+    def test_catalog_bytes_and_digest_are_pinned(self):
+        raw = CATALOG_PATH.read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), CATALOG_SHA256)
+        self.assertEqual(len(raw), 5554)
+        self.assertEqual(raw.count(b"\n"), 308)
+
     def test_catalog_contains_all_50_entries(self):
         self.assertEqual(len(load_catalog()["id_inventory"]), 50)
 

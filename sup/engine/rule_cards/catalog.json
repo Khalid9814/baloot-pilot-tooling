@@ -1,77 +1,291 @@
 {
   "schema_version": 1,
   "id_inventory": [
-    {"id": "R1", "payload_ref": "cards.json#R1"},
-    {"id": "R2", "payload_ref": "cards.json#R2"},
-    {"id": "R3", "payload_ref": "cards.json#R3"},
-    {"id": "W4", "payload_ref": "cards.json#W4"},
-    {"id": "D8", "payload_ref": "cards.json#D8"},
-    {"id": "V1", "payload_ref": "cards.json#V1"},
-    {"id": "V2", "payload_ref": "cards.json#V2"},
-    {"id": "V3", "payload_ref": "cards.json#V3"},
-    {"id": "V4", "payload_ref": "cards.json#V4"},
-    {"id": "V5", "payload_ref": "cards.json#V5"},
-    {"id": "V6", "payload_ref": "cards.json#V6"},
-    {"id": "V7", "payload_ref": "cards.json#V7"},
-    {"id": "W1", "payload_ref": "cards.json#W1"},
-    {"id": "W2", "payload_ref": "cards.json#W2"},
-    {"id": "W3", "payload_ref": "cards.json#W3"},
-    {"id": "W5", "payload_ref": "cards.json#W5"},
-    {"id": "W6", "payload_ref": "cards.json#W6"},
-    {"id": "W7", "payload_ref": "cards.json#W7"},
-    {"id": "W8", "payload_ref": "cards.json#W8"},
-    {"id": "A1", "payload_ref": "cards.json#A1"},
-    {"id": "D4", "payload_ref": "cards.json#D4"},
-    {"id": "D9", "payload_ref": "cards.json#D9"},
-    {"id": "E1", "payload_ref": "cards.json#E1"},
-    {"id": "D5", "payload_ref": "cards.json#D5"},
-    {"id": "K1", "payload_ref": "cards.json#K1"},
-    {"id": "T1", "payload_ref": "cards.json#T1"},
-    {"id": "T2", "payload_ref": "cards.json#T2"},
-    {"id": "T3", "payload_ref": "cards.json#T3"},
-    {"id": "T4", "payload_ref": "cards.json#T4"},
-    {"id": "T5", "payload_ref": "cards.json#T5"},
-    {"id": "T6", "payload_ref": "cards.json#T6"},
-    {"id": "T8", "payload_ref": "cards.json#T8"},
-    {"id": "Z2", "payload_ref": "cards.json#Z2"},
-    {"id": "B2", "payload_ref": "cards.json#B2"},
-    {"id": "D1", "payload_ref": "cards.json#D1"},
-    {"id": "D2", "payload_ref": "cards.json#D2"},
-    {"id": "D3", "payload_ref": "cards.json#D3"},
-    {"id": "D6", "payload_ref": "cards.json#D6"},
-    {"id": "D7", "payload_ref": "cards.json#D7"},
-    {"id": "D10", "payload_ref": "cards.json#D10"},
-    {"id": "D11", "payload_ref": "cards.json#D11"},
-    {"id": "L1", "payload_ref": "cards.json#L1"},
-    {"id": "L2", "payload_ref": "cards.json#L2"},
-    {"id": "L3", "payload_ref": "cards.json#L3"},
-    {"id": "L4", "payload_ref": "cards.json#L4"},
-    {"id": "B1", "payload_ref": "cards.json#B1"},
-    {"id": "P1", "payload_ref": "cards.json#P1"},
-    {"id": "P7", "payload_ref": "cards.json#P7"},
-    {"id": "G1", "payload_ref": "cards.json#G1"},
-    {"id": "C16", "payload_ref": "cards.json#C16"}
+    {
+      "id": "R1",
+      "payload_ref": "cards.json#R1"
+    },
+    {
+      "id": "R2",
+      "payload_ref": "cards.json#R2"
+    },
+    {
+      "id": "R3",
+      "payload_ref": "cards.json#R3"
+    },
+    {
+      "id": "W4",
+      "payload_ref": "cards.json#W4"
+    },
+    {
+      "id": "D8",
+      "payload_ref": "cards.json#D8"
+    },
+    {
+      "id": "V1",
+      "payload_ref": "cards.json#V1"
+    },
+    {
+      "id": "V2",
+      "payload_ref": "cards.json#V2"
+    },
+    {
+      "id": "V3",
+      "payload_ref": "cards.json#V3"
+    },
+    {
+      "id": "V4",
+      "payload_ref": "cards.json#V4"
+    },
+    {
+      "id": "V5",
+      "payload_ref": "cards.json#V5"
+    },
+    {
+      "id": "V6",
+      "payload_ref": "cards.json#V6"
+    },
+    {
+      "id": "V7",
+      "payload_ref": "cards.json#V7"
+    },
+    {
+      "id": "W1",
+      "payload_ref": "cards.json#W1"
+    },
+    {
+      "id": "W2",
+      "payload_ref": "cards.json#W2"
+    },
+    {
+      "id": "W3",
+      "payload_ref": "cards.json#W3"
+    },
+    {
+      "id": "W5",
+      "payload_ref": "cards.json#W5"
+    },
+    {
+      "id": "W6",
+      "payload_ref": "cards.json#W6"
+    },
+    {
+      "id": "W7",
+      "payload_ref": "cards.json#W7"
+    },
+    {
+      "id": "W8",
+      "payload_ref": "cards.json#W8"
+    },
+    {
+      "id": "A1",
+      "payload_ref": "cards.json#A1"
+    },
+    {
+      "id": "D4",
+      "payload_ref": "cards.json#D4"
+    },
+    {
+      "id": "D9",
+      "payload_ref": "cards.json#D9"
+    },
+    {
+      "id": "E1",
+      "payload_ref": "cards.json#E1"
+    },
+    {
+      "id": "D5",
+      "payload_ref": "cards.json#D5"
+    },
+    {
+      "id": "K1",
+      "payload_ref": "cards.json#K1"
+    },
+    {
+      "id": "T1",
+      "payload_ref": "cards.json#T1"
+    },
+    {
+      "id": "T2",
+      "payload_ref": "cards.json#T2"
+    },
+    {
+      "id": "T3",
+      "payload_ref": "cards.json#T3"
+    },
+    {
+      "id": "T4",
+      "payload_ref": "cards.json#T4"
+    },
+    {
+      "id": "T5",
+      "payload_ref": "cards.json#T5"
+    },
+    {
+      "id": "T6",
+      "payload_ref": "cards.json#T6"
+    },
+    {
+      "id": "T8",
+      "payload_ref": "cards.json#T8"
+    },
+    {
+      "id": "Z2",
+      "payload_ref": "cards.json#Z2"
+    },
+    {
+      "id": "B2",
+      "payload_ref": "cards.json#B2"
+    },
+    {
+      "id": "D1",
+      "payload_ref": "cards.json#D1"
+    },
+    {
+      "id": "D2",
+      "payload_ref": "cards.json#D2"
+    },
+    {
+      "id": "D3",
+      "payload_ref": "cards.json#D3"
+    },
+    {
+      "id": "D6",
+      "payload_ref": "cards.json#D6"
+    },
+    {
+      "id": "D7",
+      "payload_ref": "cards.json#D7"
+    },
+    {
+      "id": "D10",
+      "payload_ref": "cards.json#D10"
+    },
+    {
+      "id": "D11",
+      "payload_ref": "cards.json#D11"
+    },
+    {
+      "id": "L1",
+      "payload_ref": "cards.json#L1"
+    },
+    {
+      "id": "L2",
+      "payload_ref": "cards.json#L2"
+    },
+    {
+      "id": "L3",
+      "payload_ref": "cards.json#L3"
+    },
+    {
+      "id": "L4",
+      "payload_ref": "cards.json#L4"
+    },
+    {
+      "id": "B1",
+      "payload_ref": "cards.json#B1"
+    },
+    {
+      "id": "P1",
+      "payload_ref": "cards.json#P1"
+    },
+    {
+      "id": "P7",
+      "payload_ref": "cards.json#P7"
+    },
+    {
+      "id": "G1",
+      "payload_ref": "cards.json#G1"
+    },
+    {
+      "id": "C16",
+      "payload_ref": "cards.json#C16"
+    }
   ],
   "core": {
     "path": "sup/engine/prompts/core-rules.md",
     "sha256": "4d5293b5d8c17a4e5ea7b2465f5c93e210bb2ce3098f91ab15279e6843459e66",
     "obligation_crosswalk": [
-      {"id": "CORE-01", "line_start": 3, "line_end": 4},
-      {"id": "CORE-02", "line_start": 5, "line_end": 6},
-      {"id": "CORE-03", "line_start": 7, "line_end": 8},
-      {"id": "CORE-04", "line_start": 9, "line_end": 10},
-      {"id": "CORE-05", "line_start": 11, "line_end": 12},
-      {"id": "CORE-06", "line_start": 13, "line_end": 14},
-      {"id": "CORE-07", "line_start": 15, "line_end": 16},
-      {"id": "CORE-08", "line_start": 17, "line_end": 18},
-      {"id": "CORE-09", "line_start": 19, "line_end": 20},
-      {"id": "CORE-10", "line_start": 21, "line_end": 22},
-      {"id": "CORE-11", "line_start": 23, "line_end": 24},
-      {"id": "CORE-12", "line_start": 25, "line_end": 26},
-      {"id": "CORE-13", "line_start": 27, "line_end": 27},
-      {"id": "CORE-14", "line_start": 28, "line_end": 29},
-      {"id": "CORE-15", "line_start": 30, "line_end": 31},
-      {"id": "CORE-16", "line_start": 32, "line_end": 33}
+      {
+        "id": "CORE-01",
+        "line_start": 3,
+        "line_end": 4
+      },
+      {
+        "id": "CORE-02",
+        "line_start": 5,
+        "line_end": 6
+      },
+      {
+        "id": "CORE-03",
+        "line_start": 7,
+        "line_end": 8
+      },
+      {
+        "id": "CORE-04",
+        "line_start": 9,
+        "line_end": 10
+      },
+      {
+        "id": "CORE-05",
+        "line_start": 11,
+        "line_end": 12
+      },
+      {
+        "id": "CORE-06",
+        "line_start": 13,
+        "line_end": 14
+      },
+      {
+        "id": "CORE-07",
+        "line_start": 15,
+        "line_end": 16
+      },
+      {
+        "id": "CORE-08",
+        "line_start": 17,
+        "line_end": 18
+      },
+      {
+        "id": "CORE-09",
+        "line_start": 19,
+        "line_end": 20
+      },
+      {
+        "id": "CORE-10",
+        "line_start": 21,
+        "line_end": 22
+      },
+      {
+        "id": "CORE-11",
+        "line_start": 23,
+        "line_end": 24
+      },
+      {
+        "id": "CORE-12",
+        "line_start": 25,
+        "line_end": 26
+      },
+      {
+        "id": "CORE-13",
+        "line_start": 27,
+        "line_end": 27
+      },
+      {
+        "id": "CORE-14",
+        "line_start": 28,
+        "line_end": 29
+      },
+      {
+        "id": "CORE-15",
+        "line_start": 30,
+        "line_end": 31
+      },
+      {
+        "id": "CORE-16",
+        "line_start": 32,
+        "line_end": 33
+      }
     ],
     "placement": "always_rendered_outside_selection"
   },
@@ -84,6 +298,11 @@
       "correct_stale_references",
       "record_old_reference_search_evidence"
     ],
-    "phases": ["plan", "write", "test", "final"]
+    "phases": [
+      "plan",
+      "write",
+      "test",
+      "final"
+    ]
   }
 }

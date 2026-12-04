@@ -333,8 +333,9 @@ CURRENT_GIT_CONFIG_MANIFEST=$(git_guard_manifest) || task_fail "cannot inspect g
 [ "$plan_rc" -eq 0 ] || task_fail "plan codex exited $plan_rc"
 [ -z "$(hgit status --porcelain --ignored)" ] || task_fail "plan wrote files"
 PLAN_CHECK=$RUN/plan-check.txt
-python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" "$RUN/issue.md" "$RUN/plan.md" "$RUN/plan.json" 2>"$PLAN_CHECK" || {
-  PLAN_REASON=$(head -c 500 "$PLAN_CHECK" | tr '\n' ' ')
+PILOT_REPAIR_PLAN=${REPAIR_PR:+1} python3 -I -B "$ENGINE/sup/engine/tooling_pilot.py" \
+  "$RUN/issue.md" "$RUN/plan.md" "$RUN/plan.json" 2>"$PLAN_CHECK" || {
+  PLAN_REASON=$(head -c 500 "$PLAN_CHECK" | tr '\n' ' ' | sed 's/^DEPENDENCY_REQUEST:/plan library gate: /')
   task_fail "plan refused: $PLAN_REASON" 2
 }
 admission required-plan "$RUN/issue.md" "$RUN/plan.json" 2> "$RUN/required-plan.txt" \
@@ -352,7 +353,6 @@ printf '%s\n' "$PLAN_TEXT" > "$RUN/plan-summary.txt"
 if [ -n "$REPAIR_PR" ]; then
   repair_identity_check "$RUN/identity-middle.json" || repair_refuse 2 "PR identity changed between plan and writer"
 fi
-
 admission prompt "$RUN/plan.json" > "$RUN/admission-prompt.txt" || task_fail "prompt failed"
 render_writer_prompt "$(cat "$RUN/admission-prompt.txt")" > "$RUN/prompt.md"
 log "codex start #$ISSUE ($CODEX_MODEL) in $RUN"

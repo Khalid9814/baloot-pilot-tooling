@@ -1,0 +1,269 @@
+"""Contract tests for the frozen-tree writer self-gate."""
+
+import contextlib
+import io
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from sup.ci import writer_selfgate as gate
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class FixtureMixin:
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.repo = Path(self.temporary.name) / "repo"
+        subprocess.run(["git", "clone", "--shared", str(ROOT), str(self.repo)],
+                       capture_output=True, check=True, timeout=60)
+        shallow = self.repo / ".git/shallow"
+        if shallow.exists():
+            shallow.unlink()
+        self.base = subprocess.run(
+            ["git", "-C", str(self.repo), "rev-parse", "HEAD"], capture_output=True, check=True, timeout=60
+        ).stdout.decode().strip()
+
+    def candidate(self, files):
+        with tempfile.TemporaryDirectory() as temporary:
+            index = Path(temporary) / "index"
+            env = os.environ.copy()
+            env["GIT_INDEX_FILE"] = str(index)
+            self.git("read-tree", self.base, env=env)
+            for name, content in files.items():
+                if content is None:
+                    self.git("update-index", "--force-remove", name, env=env)
+                    continue
+                blob = subprocess.run(
+                    ["git", "-C", str(self.repo), "hash-object", "-w", "--stdin"],
+                    input=content, capture_output=True, check=True, timeout=60,
+                ).stdout.decode().strip()
+                self.git("update-index", "--add", "--cacheinfo", "100644", blob, name, env=env)
+            tree = self.git("write-tree", env=env).decode().strip()
+            commit = subprocess.run(
+                ["git", "-C", str(self.repo), "commit-tree", tree, "-p", self.base],
+                input=b"selfgate test\n", capture_output=True, check=True, timeout=60,
+                env={**os.environ, "GIT_AUTHOR_NAME": "Selfgate Test", "GIT_AUTHOR_EMAIL": "selfgate@example.invalid",
+                     "GIT_COMMITTER_NAME": "Selfgate Test", "GIT_COMMITTER_EMAIL": "selfgate@example.invalid"},
+            ).stdout.decode().strip()
+            return commit, tree
+
+    def git(self, *args, env=None):
+        return subprocess.run(
+            ["git", "-C", str(self.repo), *args], capture_output=True, check=True, timeout=60, env=env
+        ).stdout
+
+    def rows(self, files):
+        commit, tree = self.candidate(files)
+        return gate.run_gate(self.repo, commit, self.base, tree)
+
+
+class WriterSelfGateReplay(FixtureMixin, unittest.TestCase):
+    def test_f1_trailing_whitespace(self):
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
+            rows = self.rows({"sup/fixtures/f1-trailing-space.py": b"VALUE = 1 \n"})
+        self.assertEqual(rows[1].diagnostic,
+                         "git diff --check: sup/fixtures/f1-trailing-space.py:1: trailing whitespace.")
+
+    def test_f5_line_over_120(self):
+        line = "VALUE = '" + "x" * 112 + "'"
+        with mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
+            rows = self.rows({"sup/fixtures/f5-wide.py": (line + "\n").encode()})
+        self.assertEqual(rows[2].diagnostic,
+                         "python format: added lines break the format rules (one statement per line, at most 120 "
+                         "characters, no semicolon-joined statements, no one-line compound statements). Fix: "
+                         "sup/fixtures/f5-wide.py:1: " + line)
+
+    def test_f7_file_over_600_lines(self):
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check",
+                                  return_value=(["sup/fixtures/f7-size.py: 601 > 600"], [])):
+            rows = self.rows({"sup/fixtures/f7-size.py": b"pass\n" * 601})
+        self.assertEqual(rows[3].diagnostic,
+                         "S12: sup/fixtures/f7-size.py: 601 > 600; caps: production: 601 (limit 400) | "
+                         "touched file: sup/fixtures/f7-size.py has 601 lines (limit 600)")
+
+    def test_f8_catalog_fingerprint_mismatch(self):
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
+            rows = self.rows({"sup/engine/rule_cards/catalog.json": b" " +
+                              (ROOT / "sup/engine/rule_cards/catalog.json").read_bytes()})
+        diagnostic = rows[4].diagnostic
+        self.assertEqual(
+            diagnostic,
+            "catalog byte/fingerprint mismatch: "
+            "'561e66c1aee6043ee11ec7d694e7c7ad733660d445819b645857ddedadf99cf0' != "
+            "'fc13862af3d5c9cd1ae3ef43c0cd9707c0655f2f48581c4df243bfbaef69e7e4' | - "
+            "561e66c1aee6043ee11ec7d694e7c7ad733660d445819b645857ddedadf99cf0 | + "
+            "fc13862af3d5c9cd1ae3ef43c0cd9707c0655f2f48581c4df243bfbaef69e7e4",
+        )
+
+    def test_whitespace_drops_payload_and_joins_multiple_headers(self):
+        output = (b"path:1: trailing whitespace.\n+bad \n"
+                  b"other:2: trailing whitespace.\n+bad\n")
+        process = subprocess.CompletedProcess([], 2, output, b"")
+        original_git = gate._git
+        def fake_git(root, *args, **kwargs):
+            if args[:2] == ("diff", "--check"):
+                return process
+            return original_git(root, *args, **kwargs)
+        with mock.patch.object(gate, "_git", side_effect=fake_git), \
+                mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}), \
+                mock.patch.object(gate, "_pins", return_value=(True, "")):
+                rows = gate.run_gate(self.repo, "a" * 40, "b" * 40, "c" * 40)
+        self.assertEqual(
+            rows[1].diagnostic,
+            "git diff --check: path:1: trailing whitespace. | other:2: trailing whitespace.",
+        )
+
+    def test_candidate_python_is_never_imported(self):
+        marker = b"raise RuntimeError('executed')\n"
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
+            rows = self.rows({"sup/fixtures/sentinel.py": marker})
+        self.assertTrue(rows[0].passed)
+
+    def test_catalog_helper_comes_from_trusted_engine_worktree(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            export = Path(temporary)
+            (export / "sup/engine/rule_cards").mkdir(parents=True)
+            (export / "sup/engine/rule_cards/catalog.json").write_bytes(
+                (ROOT / "sup/engine/rule_cards/catalog.json").read_bytes())
+            candidate_helper = export / "sup/tests/test_rule_cards_catalog.py"
+            candidate_helper.parent.mkdir(parents=True)
+            candidate_helper.write_text("raise RuntimeError('candidate helper executed')\n")
+            self.assertEqual(gate._catalog_check(export), (True, ""))
+
+    def test_symlinked_catalog_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            export = Path(temporary)
+            catalog = export / "sup/engine/rule_cards/catalog.json"
+            catalog.parent.mkdir(parents=True)
+            catalog.symlink_to(ROOT / "sup/engine/rule_cards/catalog.json")
+            passed, reason = gate._catalog_check(export)
+        self.assertFalse(passed)
+        self.assertIn("not a regular file", reason)
+
+
+class WriterSelfGateContracts(FixtureMixin, unittest.TestCase):
+    def test_commit_pin_must_bind_base_and_tree(self):
+        commit, tree = self.candidate({"sup/fixtures/a.py": b"pass\n"})
+        rows = gate.run_gate(self.repo, commit, self.base, "0" * 40)
+        self.assertEqual([(r.check, r.passed) for r in rows], [("pins", False)])
+
+    def test_wrong_parent_is_rejected_before_other_checks(self):
+        with mock.patch.object(gate, "_pins", return_value=(False, "wrong parent")), \
+                mock.patch.object(gate.static_format, "check") as formatting:
+            rows = gate.run_gate(self.repo, "a" * 40, "b" * 40, "c" * 40)
+        self.assertEqual(len(rows), 1)
+        formatting.assert_not_called()
+
+    def test_merge_commit_is_rejected_before_other_checks(self):
+        with mock.patch.object(gate, "_pins", return_value=(False, "candidate is not a single-parent commit")):
+            rows = gate.run_gate(self.repo, "a" * 40, "b" * 40, "c" * 40)
+        self.assertFalse(rows[0].passed)
+
+    def test_results_include_commit_base_tree_and_gate_version(self):
+        commit, tree = self.candidate({})
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertEqual(len(rows), 5)
+        self.assertTrue(all((r.commit, r.base, r.tree, r.gate_version) ==
+                            (commit, self.base, tree, "writer-selfgate-1") for r in rows))
+
+    def test_per_pr_production_cap_over_400(self):
+        commit, tree = self.candidate({"sup/fixtures/large.py": b"pass\n" * 401})
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
+                mock.patch.object(
+                    gate.diff_size,
+                    "measure_diff",
+                    return_value={"failures": ["production: 401 (limit 400)"]},
+                ):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertEqual(rows[3].diagnostic, "caps: production: 401 (limit 400)")
+
+    def test_size_helper_unpacks_errors_and_ignores_report(self):
+        commit, tree = self.candidate({})
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check", return_value=([], ["ignored"])), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertTrue(rows[3].passed)
+
+    def test_size_helper_exception_is_a_failed_one_line_result(self):
+        commit, tree = self.candidate({})
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check", side_effect=RuntimeError("broken\nhelper")), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertEqual(rows[3].diagnostic, "S12: helper failed: broken helper")
+
+    def test_caps_helper_timeout_is_a_failed_one_line_result(self):
+        commit, tree = self.candidate({})
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
+                mock.patch.object(gate.diff_size, "measure_diff", side_effect=subprocess.TimeoutExpired("caps", 1)):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertTrue(rows[3].diagnostic.startswith("caps: helper failed:"))
+        self.assertNotIn("\n", rows[3].diagnostic)
+
+    def test_format_guard_rc_2_is_a_failed_result(self):
+        commit, tree = self.candidate({})
+        with mock.patch.object(gate.static_format, "check", return_value=(2, "ignored")), \
+                mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertEqual(rows[2].diagnostic, "python format guard could not inspect the diff")
+
+    def test_format_helper_exception_is_a_one_line_failure(self):
+        commit, tree = self.candidate({})
+        with mock.patch.object(gate.static_format, "check", side_effect=RuntimeError("bad\nformat")), \
+                mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertEqual(rows[2].diagnostic, "python format helper failed: bad format")
+
+    def test_candidate_removing_size_debt_is_a_failed_result(self):
+        commit, tree = self.candidate({"sup/checks/size-debt.json": None})
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check", side_effect=FileNotFoundError("size-debt.json")), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertFalse(rows[3].passed)
+        self.assertIn("size-debt.json", rows[3].diagnostic)
+
+
+class WriterSelfGateCLI(unittest.TestCase):
+    def test_failure_exit_has_one_line_per_failed_check(self):
+        failures = [gate.CheckResult(name, False, "bad", "a", "b", "c", gate.GATE_VERSION)
+                    for name in ("pins", "format")]
+        output = io.StringIO()
+        with mock.patch.object(gate, "run_gate", return_value=failures), contextlib.redirect_stdout(output):
+            code = gate.main(["--git-root", ".", "--commit", "a", "--base", "b", "--tree", "c"])
+        self.assertEqual((code, output.getvalue()), (1, "pins: bad\nformat: bad\n"))
+
+    def test_invalid_git_root_exits_2(self):
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output):
+            code = gate.main(["--git-root", "/not/a/repository", "--commit", "a", "--base", "b", "--tree", "c"])
+        self.assertEqual(code, 2)
+        self.assertEqual(len(output.getvalue().splitlines()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

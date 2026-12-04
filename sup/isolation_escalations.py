@@ -9,22 +9,31 @@ if __name__ == '__main__':
         _ap3_fence(__file__)
 from datetime import datetime, timezone
 import fcntl
-import json
+import io
+import os
 from pathlib import Path
 import re
 
-from isolation_audit import sha, verify
+from isolation_audit import _read_path, load_json, read_artifact, sha, verify
 from isolation_policy import digest
 
 RUN = re.compile(r'[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}')
+ESCALATION_BYTES = 65536
+
+
+def escalation_bytes(path):
+    directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        return read_artifact(directory_fd, path.name, ESCALATION_BYTES)
+    finally:
+        os.close(directory_fd)
 
 
 def sealed_config(directory):
     """Failure receipts cannot pass verify(), but their binding must be intact."""
-    receipt = json.loads((directory/'receipt.json').read_text())
-    config = json.loads((directory/'config.json').read_text())
-    if (not isinstance(receipt, dict) or not isinstance(config, dict) or
-            directory.is_symlink() or receipt['run_id'] != directory.name or
+    receipt = load_json(directory/'receipt.json', dict, 'unbound isolation evidence', _read_path)
+    config = load_json(directory/'config.json', dict, 'unbound isolation evidence', _read_path)
+    if (directory.is_symlink() or receipt['run_id'] != directory.name or
             config.get('run_id') != directory.name or receipt.get('version') != 1 or
             receipt['mode'] not in ('enforce', 'prove') or
             receipt['config_hash'] != digest(config)):
@@ -52,6 +61,7 @@ def resolution(state, escalation):
         return None
     directory = state/'isolation'/run
     old, config = sealed_config(directory)
+    note = escalation_bytes(escalation)
     try:
         verify(directory)
     except (OSError, ValueError, KeyError, TypeError):
@@ -60,7 +70,10 @@ def resolution(state, escalation):
         return 'reverified', directory
     # The failed seal must explain this escalation, not an unrelated refusal.
     reason = old.get('reason')
-    if (not reason or escalation.read_text() !=
+    if not reason:
+        return None
+    text = note.decode('utf-8')
+    if io.StringIO(text, newline=None).read() != (
             'Isolation failed closed; no unsandboxed retry.\n'+reason+'\n'):
         return None
     position = config.get('position')
@@ -76,7 +89,7 @@ def resolution(state, escalation):
                 candidate.is_symlink() or not candidate.is_dir()):
             continue
         try:
-            later = json.loads((candidate/'config.json').read_text())
+            later = load_json(candidate/'config.json', dict, 'unbound isolation evidence', _read_path)
             if (later.get('profile') != config['profile'] or later.get('purpose','packet-position') != 'packet-position' or
                     later.get('position_agent') != config['position_agent'] or
                     later.get('position') != position or

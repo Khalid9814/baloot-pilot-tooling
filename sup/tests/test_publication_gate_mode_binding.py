@@ -119,22 +119,21 @@ fi
             finally:
                 path.write_bytes(original)
 
-    def test_light_author_resolution_uses_fresh_metadata(self):
-        source = self.key_source() + self.key_stubs() + '''
+    def test_denied_light_authorization_uses_empty_author_for_full_execution(self):
+        source = self.key_source() + self.key_stubs() + function("local_gate") + '''
 gh() {
-  printf '%s|%s\\n' "$GH_NOCACHE" "$*" >> "$W/metadata-calls"
-  printf worker
+  [ "${GH_NOCACHE:-}" = 1 ] || return 9
+  printf '%s\\n' reviewer
 }
-gate_light_authorized() {
-  printf '%s\\n' "${GH_NOCACHE:-unset}" > "$W/metadata-cache"
-  GATE_LIGHT_AUTHOR=$(gh pr view "$1")
-  return 0
+prep_local_gate() {
+  gate_light_authorized "${pr:-}"
+  LAST_GATE_MODE=full
 }
 '''
-        result = self.run_shell(source, "publication_gate --key")
+        result = self.run_shell(source, "local_gate", {"OWNER_GRANT": "no"})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.work / "metadata-cache").read_text(), "1\n")
-        self.assertEqual((self.work / "metadata-calls").read_text(), "1|pr view \n")
+        pending = (self.work / "publication-gate-pending").read_text().splitlines()
+        self.assertEqual(pending, [self.policy_key(), "full"])
 
     def test_task_code_changes_the_policy_key(self):
         baseline = self.policy_key()

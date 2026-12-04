@@ -16,15 +16,25 @@ commit_repair() { # A hook rejection must never reach the gate's destructive cle
 prep_gate_and_fix() { # Retain the existing gate; reuse its pass only for its exact final inputs.
   local rc key final proof proof_mode
   setup_tree || return 1
-  key=""; if declare -F publication_gate > /dev/null; then key=$(publication_gate --key) || return 1; fi
+  key=""
+  if declare -F publication_gate > /dev/null; then
+    key=$(publication_gate --key) || return 1
+  fi
   gate_and_fix; rc=$?
   [ "$rc" = 0 ] || return "$rc"
   proof=$(sed -n '1p' "$W/publication-gate-pending" 2>/dev/null) || proof=
   proof_mode=$(sed -n '2p' "$W/publication-gate-pending" 2>/dev/null) || proof_mode=
   record_gate_pass || return 1
-  final=changed; if [ -n "$key" ]; then final=$(publication_gate --key) || return 1; fi
+  final=changed
+  if [ -n "$key" ]; then
+    final=$(publication_gate --key) || return 1
+  fi
   rm -f "$W/publication-gate-head" "$W/publication-gate-pending"
-  if { [ -n "$proof" ] && [ "$final" = "$proof" ]; } || { [ -z "$proof" ] && [ "$final" = "$key" ]; }; then
+  if [ -n "$proof" ]; then
+    if [ "$final" = "$proof" ]; then
+      printf '%s\n' "$final" > "$W/publication-gate-head"
+    fi
+  elif [ "$final" = "$key" ]; then
     printf '%s\n' "$final" > "$W/publication-gate-head"
   fi
 }
@@ -34,12 +44,16 @@ local_gate() { # Each real execution publishes only its unchanged final-input re
   before=$(publication_gate --key) || return 1
   LAST_GATE_MODE=
   GATE_LIGHT_AUTHOR=
-  GH_NOCACHE=1 prep_local_gate; rc=$?
+  GH_NOCACHE=1 prep_local_gate
+  rc=$?
   [ "$rc" = 0 ] || return "$rc"
   after=$(publication_gate --key) || return 1
   [ "$before" = "$after" ] && git diff --quiet && git diff --cached --quiet || return 1
   mode=${LAST_GATE_MODE:-full}
-  author=${GATE_LIGHT_AUTHOR:-}
+  author=
+  if [ "$mode" = light ]; then
+    author=${GATE_LIGHT_AUTHOR:-}
+  fi
   executed=$(publication_gate --executed "$mode" "$author") || return 1
   if [ "$before" != "$executed" ]; then
     log "executed gate mode differs from the publication decision"
@@ -52,14 +66,21 @@ publication_gate() { # Verification belongs to the final clean HEAD, after any s
   if ! declare -F publication_gate_key > /dev/null; then
     publication_gate_key() {
       local mode=${1:-full} author=${2:-} head base task_code tools file policy cp=${pr:-${fixpr:-${adopt:-}}}
-      head=$(git rev-parse HEAD) && base=$(git rev-parse origin/main) || return 1
-      task_code=$(sed -n '/^TASK_CODE:/ {p;q;}' "$W/task.md" 2>/dev/null) || task_code=
+      head=$(git rev-parse HEAD) || return 1
+      base=$(git rev-parse origin/main) || return 1
+      if ! task_code=$(sed -n '/^TASK_CODE:/ {p;q;}' "$W/task.md" 2>/dev/null); then
+        task_code=
+      fi
       tools=${CODEX_TASKS_DEVTOOLS:-${PILOT_TEST_TOOLS_ROOT:-/home/khalid/work/codex-tasks}/devtools}
       policy=$({
         printf '%s\n' "$mode" "$author" "${BALOOT_HEAVY_LOCKS:-1}" "$cp" "${BALOOT_TASK:-}" "$task_code"
         for file in "$D/gate.sh" "$D/gate-summary.sh" "$D/sup/author_selfcheck.py" \
             "$tools"/*.py "$tools"/*.cjs; do
-          if [ -e "$file" ]; then sha256sum "$file" || return 1; else printf 'missing %s\n' "$file"; fi
+          if [ -e "$file" ]; then
+            sha256sum "$file" || return 1
+          else
+            printf 'missing %s\n' "$file"
+          fi
         done
       } | sha256sum) || return 1
       printf '%s %s %s %s\n' "$head" "$base" "$(cat "$W/setup-tree" 2>/dev/null)" "$policy"
@@ -81,7 +102,10 @@ publication_gate() { # Verification belongs to the final clean HEAD, after any s
     author=${GATE_LIGHT_AUTHOR:-}
   fi
   key=$(publication_gate_key "$mode" "$author") || return 1
-  [ "${1:-}" != --key ] || { printf '%s\n' "$key"; return 0; }
+  if [ "${1:-}" = --key ]; then
+    printf '%s\n' "$key"
+    return 0
+  fi
   [ "$(cat "$W/publication-gate-head" 2>/dev/null)" != "$key" ] || return 0
   proof=$(sed -n '1p' "$W/publication-gate-pending" 2>/dev/null) || proof=
   proof_mode=$(sed -n '2p' "$W/publication-gate-pending" 2>/dev/null) || proof_mode=
@@ -103,9 +127,15 @@ publication_gate() { # Verification belongs to the final clean HEAD, after any s
   proof_mode=$(sed -n '2p' "$W/publication-gate-pending" 2>/dev/null) || proof_mode=
   final=$(publication_gate --key) || return 1
   if [ -n "$proof" ]; then
-    [ "$final" = "$proof" ] || { log "publication authority changed during the gate; no cached pass"; return 1; }
+    if [ "$final" != "$proof" ]; then
+      log "publication authority changed during the gate; no cached pass"
+      return 1
+    fi
   else
-    [ "$final" = "$key" ] || { log "publication authority changed during the gate; no cached pass"; return 1; }
+    if [ "$final" != "$key" ]; then
+      log "publication authority changed during the gate; no cached pass"
+      return 1
+    fi
     proof=$key
     proof_mode=${LAST_GATE_MODE:-heavy}
   fi

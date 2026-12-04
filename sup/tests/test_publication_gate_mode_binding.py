@@ -91,10 +91,16 @@ fi
             ({"BALOOT_HEAVY_LOCKS": "2"}, "heavy lock count"),
             ({"pr": "707"}, "PR number"),
             ({"BALOOT_TASK": "task-705"}, "BALOOT_TASK"),
+            ({"BASE_REF": "other-base"}, "origin/main base"),
             ({"OWNER_GRANT": "yes", "GH_AUTHOR": "worker"}, "light author decision"),
         )
         for env, label in cases:
             self.assertNotEqual(baseline, self.policy_key(env), label)
+
+    def test_a_published_ref_does_not_move_the_policy_key(self):
+        before = self.policy_key({"PUBLISHED_REF": "published-one"})
+        after = self.policy_key({"PUBLISHED_REF": "published-two"})
+        self.assertEqual(before, after)
 
     def test_policy_key_binds_each_configured_code_file(self):
         baseline = self.policy_key()

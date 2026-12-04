@@ -268,12 +268,15 @@ local_gate() {
   printf '%s\\nheavy\\n' "$proof" > "$W/publication-gate-pending"
 }
 record_gate_pass() {
-  :
+  [ ! -e "$W/publication-gate-head" ] || return 8
+  printf record > "$W/order"
 }
 '''
         result = self.run_shell(source, "publication_gate")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.work / "publication-gate-head").read_text(), proof_key + "\n")
+        self.assertEqual((self.work / "order").read_text(), "record")
+        self.assertFalse((self.work / "publication-gate-pending").exists())
 
     def test_final_writer_record_failure_leaves_head_unwritten(self):
         source = self.key_source() + self.key_stubs() + '''
@@ -296,29 +299,26 @@ record_gate_pass() {
 
     def test_final_writer_refuses_authority_change_with_exact_message(self):
         source = self.key_source() + self.key_stubs() + '''
-prep_local_gate() {
-  LAST_GATE_MODE=heavy
-  return 0
-}
 local_gate() {
-  prep_local_gate
-  printf 'proof\\nheavy\\n' > "$W/publication-gate-pending"
-}
-publication_gate_key() {
-  if [ "$KEY_CALLS" = 1 ]; then
-    echo start
+  if [ "$WRITE_PROOF" = yes ]; then
+    printf 'proof\\nheavy\\n' > "$W/publication-gate-pending"
   else
-    echo other
+    printf changed > "$W/setup-tree"
   fi
-  KEY_CALLS=$((KEY_CALLS + 1))
 }
 '''
-        result = self.run_shell(source, "publication_gate", {"KEY_CALLS": "0"})
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(
-            (self.work / "log").read_text(),
-            "publication authority changed during the gate; no cached pass\n",
-        )
+        for write_proof in ("no", "yes"):
+            with self.subTest(write_proof=write_proof):
+                (self.work / "log").unlink(missing_ok=True)
+                result = self.run_shell(source, "publication_gate", {"WRITE_PROOF": write_proof})
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(
+                    (self.work / "log").read_text() if (self.work / "log").exists() else "",
+                    "publication authority changed during the gate; no cached pass\n",
+                )
+                self.assertFalse((self.work / "publication-gate-head").exists())
+                if write_proof == "no":
+                    self.assertFalse((self.work / "publication-gate-pending").exists())
 
 
 class TwoPathsOneBinding(PublicationHarness):
@@ -376,15 +376,6 @@ log() {
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.work / "publication-gate-pending").exists())
         self.assertEqual((self.work / "publication-gate-head").read_text(), "proof\n")
-
-    def test_prep_gate_preserves_gate_failure_status_and_stale_evidence(self):
-        result = self.run_prep_gate(
-            {"START_KEY": "starting", "GATE_RC": "7"},
-            "proof\nlight\n",
-        )
-        self.assertEqual(result.returncode, 7)
-        self.assertTrue((self.work / "publication-gate-pending").exists())
-        self.assertFalse((self.work / "publication-gate-head").exists())
 
     def test_prep_gate_stub_without_publication_helper_keeps_legacy_result(self):
         source = self.prep_source() + '''

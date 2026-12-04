@@ -86,7 +86,11 @@ git() {
     return 0
   fi
   if [ "$1" = rev-parse ] && [ "$2" = origin/main ]; then
-    echo base
+    echo "${BASE_REF:-base}"
+    return 0
+  fi
+  if [ "$1" = rev-parse ] && [ "$2" = refs/remotes/origin/work ]; then
+    echo "${PUBLISHED_REF:-absent}"
     return 0
   fi
   return 1

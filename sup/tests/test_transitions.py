@@ -3,6 +3,8 @@
 import contextlib
 import io
 import os
+import runpy
+import sys
 import tempfile
 import threading
 import unittest
@@ -282,6 +284,73 @@ class Transitions(unittest.TestCase):
         )
         self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
         self.assertEqual([], self.check())
+
+    def test_foreign_testcase_import_is_refused(self):
+        self.write_test(
+            "from other import TestCase\n"
+            "class Case(TestCase):\n"
+            " def test_ok(self): pass\n"
+        )
+        self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
+        message = "transition A references missing test id: sup.tests.test_sample.Case.test_ok"
+        self.assertEqual([message], self.check())
+
+    def test_non_testcase_unittest_import_alias_is_refused(self):
+        self.write_test(
+            "from unittest import SomethingElse as TestCase\n"
+            "class Case(TestCase):\n"
+            " def test_ok(self): pass\n"
+        )
+        self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
+        message = "transition A references missing test id: sup.tests.test_sample.Case.test_ok"
+        self.assertEqual([message], self.check())
+
+    def test_function_local_testcase_import_is_refused(self):
+        self.write_test(
+            "class Case(TestCase):\n"
+            " def test_ok(self): pass\n"
+            "def helper():\n"
+            " from unittest import TestCase\n"
+        )
+        self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
+        message = "transition A references missing test id: sup.tests.test_sample.Case.test_ok"
+        self.assertEqual([message], self.check())
+
+    def test_nested_testcase_class_is_refused(self):
+        self.write_test(
+            "import unittest\n"
+            "class Container:\n"
+            " class Case(unittest.TestCase):\n"
+            "  def test_ok(self): pass\n"
+        )
+        self.write_ledger("A", "sup.tests.test_sample.Case.test_ok")
+        message = "transition A references missing test id: sup.tests.test_sample.Case.test_ok"
+        self.assertEqual([message], self.check())
+
+    def test_direct_run_adds_repository_root_to_import_path(self):
+        module_path = Path(__file__).resolve().parents[1] / "engine" / "transitions.py"
+        repository_root = module_path.parents[2]
+        saved_sup_modules = {
+            name: module
+            for name, module in sys.modules.items()
+            if name == "sup" or name.startswith("sup.")
+        }
+        try:
+            for name in saved_sup_modules:
+                sys.modules.pop(name, None)
+            restricted_path = [
+                item
+                for item in sys.path
+                if Path(item or ".").resolve() != repository_root
+            ]
+            with patch.object(sys, "path", restricted_path):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    runpy.run_path(str(module_path), run_name="transitions_direct_probe")
+        finally:
+            for name in list(sys.modules):
+                if name == "sup" or name.startswith("sup."):
+                    sys.modules.pop(name, None)
+            sys.modules.update(saved_sup_modules)
 
     def test_unimported_bare_testcase_is_refused(self):
         self.write_test(

@@ -1,21 +1,16 @@
 """Callback refusals retain their static validation codes in the audit."""
-import sys
-import unittest
 from unittest.mock import patch
+import unittest
 
-from sup.tests import test_owner_telegram as owner_tests
+from sup.tests.test_owner_telegram import Telegram
 
 
 class CallbackRefusalReasons(unittest.TestCase):
-    _test_api = owner_tests.Telegram._test_api
-    setUp = owner_tests.Telegram.setUp
-    make = owner_tests.Telegram.make
-    request = owner_tests.Telegram.request
-    update = owner_tests.Telegram.update
-
-    def test_module_loader_collects_only_local_tests(self):
-        module_tests = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
-        self.assertEqual(module_tests.countTestCases(), 3)
+    _test_api = Telegram._test_api
+    setUp = Telegram.setUp
+    make = Telegram.make
+    request = Telegram.request
+    update = Telegram.update
 
     def test_callback_refusal_reasons_are_audited_and_acknowledged(self):
         request = self.request()

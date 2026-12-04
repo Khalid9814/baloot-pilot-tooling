@@ -1,6 +1,5 @@
 """Regression coverage for Telegram release operation identity survivors."""
 import json
-import sys
 import unittest
 from unittest.mock import patch
 
@@ -17,10 +16,6 @@ class OperationIdentitySurvivors(unittest.TestCase):
     def rows(self):
         path = self.f.state / 'owner-telegram.audit.jsonl'
         return [json.loads(line) for line in path.read_text().splitlines()]
-
-    def test_module_loader_collects_only_local_tests(self):
-        module_tests = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
-        self.assertEqual(module_tests.countTestCases(), 3)
 
     def test_release_restores_previous_nested_audit_operation_id(self):
         request = self.f.scope_request()

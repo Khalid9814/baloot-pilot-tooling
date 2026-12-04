@@ -177,7 +177,7 @@ def check_transitions(root, table_path=None, required_ids=None):
         if not identifier or identifier in entries:
             return ["transition row id missing or duplicated"]
         entries[identifier] = inline
-    for identifier in required:
+    for identifier in sorted(required):
         if identifier not in entries:
             diagnostics.append(f"required transition missing: {identifier}")
     for identifier, cells in entries.items():

@@ -135,6 +135,18 @@ class Transitions(unittest.TestCase):
         self.write_ledger("A, B")
         self.assertEqual(["required transition missing: B"], self.check())
 
+    def test_missing_required_transition_ids_are_sorted_exactly(self):
+        expected = [
+            "required transition missing: X1",
+            "required transition missing: X2",
+            "required transition missing: X3",
+            "required transition missing: X4",
+        ]
+        self.write_ledger("X4, X3, X2, X1")
+        self.assertEqual(expected, self.check())
+        self.write_ledger("A")
+        self.assertEqual(expected, self.check(required_ids={"X4", "X3", "X2", "X1"}))
+
     def test_required_ids_section_refuses_exactly(self):
         path = self.root / "docs/engine/transitions.md"
         original = path.read_text()

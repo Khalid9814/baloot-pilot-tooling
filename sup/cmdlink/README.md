@@ -13,7 +13,7 @@ read the actual closure. The sealed `companion/` vendor source is untouched.
 
 The extraction certificate records the pre-split worker identity and proves the
 entry source and generated payload closure. The generated transport artifact is
-46,845 bytes and 742 lines after the reviewed writer-safety update. It is built
+47,043 bytes and 748 lines after the reviewed writer-safety update. It is built
 from separately bounded source files, not tracked as a second editable source.
 The implemented [S12 policy](../checks/S12.md) verifies this exact output
 against the trusted historical blob, the authorized revision chain and current

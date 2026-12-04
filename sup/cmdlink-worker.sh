@@ -56,9 +56,15 @@ print("coupled" if any(same(place(t), m) for t in targets for m in coupled) else
   [ "$verdict" != independent ]
 }
 ap3_safe_sync_destinations() {
-  local path target
+  local path target parent
   for path in "$@"; do
     target="$d/$path"
+    parent=${target%/*}
+    while [ "$parent" != "$d" ] && [ "$parent" != "/" ]; do
+      [ ! -L "$parent" ] || return 1
+      parent=${parent%/*}
+      [ -n "$parent" ] || parent=/
+    done
     if [ -L "$target" ] || {
       [ -e "$target" ] && {
         [ ! -f "$target" ] || [ "$(stat -c %h -- "$target")" != 1 ]
@@ -376,6 +382,7 @@ run_handler() {  # $1 = full command line
       for r in $refs; do
         case "$r" in *-result.md|*-last.md|*-run.log|*-libadmit.md|*.patch|*/|wt-*) continue;; esac   # deliverables, not inputs
         case "$r" in "$2"/*) continue;; esac   # Claude 2026-11-07: the task's own output directory (draft-security-scans-r1/...) is a deliverable
+        $SSH $R "test -d $d/$r" 2>/dev/null && continue                                              # directories
         if ! ap3_safe_sync_destinations "$r.new" "$r"; then
           echo "REFUSED: coupled tooling member requires ap3-sync bundle"
           return
@@ -384,7 +391,6 @@ run_handler() {  # $1 = full command line
           echo "COUPLED $r (delivered by ap3-sync)"
           continue
         fi
-        $SSH $R "test -d $d/$r" 2>/dev/null && continue                                              # directories
         if $SSH $R "test -f $d/$r" 2>/dev/null; then
           mkdir -p "$d/$(dirname "$r")"; want=$($SSH $R "md5sum $d/$r" | cut -d' ' -f1)
           $SCP "$R:$d/$r" "$d/$r.new" && [ "$(md5sum < "$d/$r.new" | cut -d' ' -f1)" = "$want" ] && mv "$d/$r.new" "$d/$r" && n=$((n+1)) || { echo "MISMATCH $r"; rm -f "$d/$r.new"; miss=$((miss+1)); }

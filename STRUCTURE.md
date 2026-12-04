@@ -25,7 +25,7 @@ Static extraction certificates retain original source identities, moved-method
 inventories and any explicitly scoped adaptations. They do not replace runtime
 qualification. Shell bootstraps verify the immutable source closure before use.
 The cmdlink distribution remains one standalone script assembled from bounded
-source modules; its approved 742-line output is an explicit exact-byte exception.
+source modules; its approved 748-line output is an explicit exact-byte exception.
 
 Unittest discovery remains at `sup/tests/test_*.py`. Extracted test bodies live
 in non-TestCase mixins under `sup/tests/support/`, retaining public test classes,

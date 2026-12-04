@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -98,6 +99,16 @@ class PlanfixTests(unittest.TestCase):
             body,
             r'PILOT_REPAIR_PLAN=\$\{REPAIR_PR:\+1\}\s+python3 -I -B '
             r'"\$ENGINE/sup/engine/tooling_admission\.py"')
+
+    def test_plan_normalizer_receives_repair_mode(self):
+        source = (ROOT / 'sup/engine/tooling-pilot.sh').read_text(encoding='utf-8')
+        start = source.index('PLAN_CHECK=$RUN/plan-check.txt')
+        end = source.index('\nadmission required-plan', start)
+        body = source[start:end]
+        self.assertRegex(
+            body,
+            r'PILOT_REPAIR_PLAN=\$\{REPAIR_PR:\+1\}\s+python3 -I -B '
+            r'"\$ENGINE/sup/engine/tooling_pilot\.py"')
 
     def test_plan_prompt_requests_receipts_not_rows(self):
         with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
@@ -232,6 +243,17 @@ class PlanfixTests(unittest.TestCase):
                 'exception | parse fixed records | exception: handwritten parser | SPEC-1 section 2 | '
                 'edge-case tests:malformed records; bypass tests:duplicate keys'])
 
+    def test_writer_none_admission_is_accepted_with_required_library_profile(self):
+        none_issue = (
+            '## Required libraries\n\n'
+            'None: the change only wires existing in-repo helpers\n\n'
+            'Existing helpers: repo:sup/engine/library_gate.py#bind_plan\n'
+            '\n## LIBRARY_ADMISSION\n\n'
+            '```text\nnone | no generic logic is added\n```\n')
+        with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
+            rows = GATE.derive_plan_rows(none_issue, [])
+        self.assertEqual(rows, ['none | no generic logic is added'])
+
     def test_bind_plan_still_refuses_changed_api_or_provider(self):
         good = GATE.derive_plan_rows(ISSUE, receipt_rows())
         for index, replacement in ((0, 'shlex.split, shlex.join; altered'),
@@ -251,6 +273,36 @@ class PlanfixTests(unittest.TestCase):
                 with mock.patch.dict(os.environ, {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'}):
                     with self.assertRaisesRegex(ValueError, 'does not match Required libraries'):
                         GATE.bind_plan(issue_path, plan_path)
+
+    def test_bind_plan_still_accepts_planner_receipts(self):
+        rows = [('configured command parsing', 'shlex (stdlib)',
+                 'shlex.split', 'sup/engine/tooling_pilot.py')]
+        issue_body = (issue_table(rows)
+                      + '\n\n## LIBRARY_ADMISSION\n\n'
+                      + '```text\nconfigured command parsing | shlex | shlex.split | '
+                      + 'Writer docs, checked 2026-12-01 | sup/engine/tooling_pilot.py\n```\n')
+        plan_row = (
+            'configured command parsing | shlex | shlex.split | Planner docs, checked 2026-12-02 '
+            '| sup/engine/tooling_pilot.py')
+        with tempfile.TemporaryDirectory() as directory:
+            issue_path = Path(directory) / 'issue.md'
+            plan_path = Path(directory) / 'plan.json'
+            issue_path.write_text(issue_body, encoding='utf-8')
+            plan_path.write_text(json.dumps({'library_admission': [plan_row]}), encoding='utf-8')
+            for env in ({'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1'},
+                        {'PILOT_REQUIRE_REQUIRED_LIBRARIES': '1', 'PILOT_REPAIR_PLAN': '1'}):
+                with mock.patch.dict(os.environ, env, clear=True):
+                    result = GATE.bind_plan(issue_path, plan_path)
+                self.assertEqual(result, 0)
+
+    def test_plan_refusal_rewrites_dependency_request_message_exactly(self):
+        source = (ROOT / 'sup/engine/tooling-pilot.sh').read_text(encoding='utf-8')
+        self.assertIn("sed 's/^DEPENDENCY_REQUEST:/plan library gate: /'", source)
+        result = subprocess.run(
+            ['sed', 's/^DEPENDENCY_REQUEST:/plan library gate: /'],
+            input='DEPENDENCY_REQUEST: malformed library admission\n',
+            capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, 'plan library gate:  malformed library admission\n')
 
     def test_rows_only_plan_keeps_existing_path_unchanged(self):
         rows = [admission_row(0, 'shlex')]

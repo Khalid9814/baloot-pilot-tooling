@@ -114,6 +114,28 @@ class DirectRoundCliTests(unittest.TestCase):
         self.assertEqual(result.stderr.decode().splitlines()[0],
                          'DEPENDENCY_REQUEST: library admission does not match Required libraries')
 
+    def test_direct_round_accepts_planner_receipt_different_from_writer_receipt(self):
+        writer_receipt = 'Writer docs, checked 2026-12-01'
+        planner_receipt = 'Planner docs, checked 2026-12-02'
+        writer_row = REPO_ROW.replace('Python 3.12 Library Reference, argparse, checked 2026-11-27',
+                                      writer_receipt)
+        planner_row = REPO_ROW.replace('Python 3.12 Library Reference, argparse, checked 2026-11-27',
+                                       planner_receipt)
+        issue_body = (ISSUE + '\n## LIBRARY_ADMISSION\n\n```text\n'
+                      + writer_row + '\n```\n')
+        pr_body = PR.replace(REPO_ROW, planner_row)
+        self.write_bodies(issue_body, pr_body)
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(result.stderr, b'')
+
+    def test_direct_round_ignores_malformed_writer_section_as_on_main(self):
+        issue_body = ISSUE + '\n## LIBRARY_ADMISSION\n\n```text\nnot a row\n```\n'
+        self.write_bodies(issue_body, PR)
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(result.stderr, b'')
+
     def test_direct_round_refuses_unapproved_import_on_base_head_diff(self):
         self.commit('src/change.py', SOURCE + '\nimport unknown_direct_round_package\n')
         head = self.git('rev-parse', 'HEAD').decode().strip()

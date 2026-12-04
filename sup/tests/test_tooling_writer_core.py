@@ -74,7 +74,7 @@ class WriterCore(unittest.TestCase):
     def test_core_rules_digest_is_pinned(self):
         self.assertEqual(
             hashlib.sha256(CORE.read_bytes()).hexdigest(),
-            '2cd7068c6ee5e515af510c851d3c11a5464e55985ba054c6cc9f7e8bee98162a',
+            '4d5293b5d8c17a4e5ea7b2465f5c93e210bb2ce3098f91ab15279e6843459e66',
         )
 
     def test_core_rules_fit_45_lines(self):

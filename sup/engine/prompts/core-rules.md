@@ -22,8 +22,8 @@
   [wave-rules.md]
 - For tests that need Git, build a temporary repository fixture or pass the
   index explicitly. [wave-rules.md]
-- Run focused modules for changed files with `python3 -B -m unittest`; never run
-  the full suite locally; hosted qualification runs it. [wave-rules.md; 58/64]
+- Run focused modules for changed files with `python3 -B -m unittest`. The writer never runs the full suite
+  locally and never pushes; the supervisor runs the pre-push full suite on hosted qualification. [58/64; 50]
 - Run Python as python3 -B. [LESSONS.md B5]
 - Never write secrets to files, logs, commits, PRs, or messages.
   [AGENTS.md §2]

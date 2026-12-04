@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "parent_row": "issue-444-lesson-recovery-pack",
+  "from_sha256": "4e888af9138690e356b02b53e53333a2e431bd10791d01e771a0c8c194c40782",
+  "target": "sknana-tools/cmdlink.sh",
+  "successor_id": "issue-43c1-coupled-writers",
+  "to_sha256": "0ed00dfa4984644e508016f66a50e4f8903571e2ed1ed30797addc9651e072c6"
+}

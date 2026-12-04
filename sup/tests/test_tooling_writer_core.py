@@ -7,7 +7,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / 'sup/engine/prompts/core-rules.md'
 SCRIPT = ROOT / 'sup/engine/tooling-pilot.sh'
-APPEND = 'cat "$ENGINE/sup/engine/prompts/core-rules.md" 2>/dev/null >> "$RUN/prompt.md" || task_fail "core rules failed to load" 2'
+APPEND = (
+    'cat "$ENGINE/sup/engine/prompts/core-rules.md" 2>/dev/null >> "$RUN/prompt.md" '
+    '|| task_fail "core rules failed to load" 2'
+)
 sys.path.insert(0, str(ROOT))
 from sup.tests import test_tooling_pilot as shared
 

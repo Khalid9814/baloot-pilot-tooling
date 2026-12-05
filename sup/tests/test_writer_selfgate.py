@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from sup.ci import writer_selfgate as gate
+from sup.checks import size_guard
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,8 +66,11 @@ class FixtureMixin:
 
     def git(self, *args, env=None):
         return subprocess.run(
-            ["git", "-C", str(self.repo), *args], capture_output=True, check=True, timeout=60, env=env
+            ["git", "-C", str(self.repo), *args], capture_output=True, check=True, timeout=60, env=env,
         ).stdout
+
+    def replace_tree(self, tree, replacement):
+        self.git("replace", tree, replacement)
 
     def rows(self, files):
         commit, tree = self.candidate(files)
@@ -212,6 +216,47 @@ class WriterSelfGateContracts(FixtureMixin, unittest.TestCase):
                 ):
             rows = gate.run_gate(self.repo, commit, self.base, tree)
         self.assertEqual(rows[3].diagnostic, "caps: production: 401 (limit 400)")
+
+    def test_replace_ref_does_not_hide_caps_from_selfgate(self):
+        commit, tree = self.candidate({"sup/fixtures/large.py": b"pass\n" * 401})
+        self.replace_tree(tree, self.base_tree())
+        with mock.patch.dict(os.environ):
+            os.environ.pop("GIT_NO_REPLACE_OBJECTS", None)
+            with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                    mock.patch.object(gate.size_guard, "check", return_value=([], [])):
+                rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertEqual(rows[3].diagnostic, "caps: production: 401 (limit 400)")
+
+    def test_export_ignores_smudge_filter_for_over_s12_blob(self):
+        path = "sup/fixtures/oversized.txt"
+        content = b"x" * (size_guard.BYTE_LIMIT + 1)
+        files = {
+            ".gitattributes": f"{path} filter=shrink\n".encode(),
+            path: content,
+        }
+        commit, tree = self.candidate(files)
+        self.git("config", "filter.shrink.smudge", "printf x")
+        with tempfile.TemporaryDirectory() as temporary:
+            export = Path(temporary) / "tree"
+            export.mkdir()
+            gate._export(self.repo, tree, export)
+            raw = size_guard.candidate_bytes(export, path)
+        self.assertEqual(
+            size_guard.text_bounds(path, raw, {}, {}, size_guard.count),
+            [f"{path}: {size_guard.BYTE_LIMIT + 1} bytes > {size_guard.BYTE_LIMIT}"],
+        )
+
+    def test_export_keeps_pinned_catalog_bytes_with_autocrlf(self):
+        commit, tree = self.candidate({})
+        self.git("config", "core.autocrlf", "true")
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertEqual((rows[4].passed, rows[4].diagnostic), (True, ""))
+
+    def base_tree(self):
+        return self.git("rev-parse", f"{self.base}^{{tree}}").decode().strip()
 
     def test_size_helper_unpacks_errors_and_ignores_report(self):
         commit, tree = self.candidate({})

@@ -42,9 +42,9 @@ def _one_line(value):
 
 def _git(root, *args, timeout=30, env=None):
     environment = os.environ.copy()
-    environment["GIT_NO_REPLACE_OBJECTS"] = "1"
     if env:
         environment.update(env)
+    environment["GIT_NO_REPLACE_OBJECTS"] = "1"
     return subprocess.run(
         ["git", "-C", str(root), *args], capture_output=True, timeout=timeout,
         check=False, env=environment,
@@ -72,12 +72,32 @@ def _pins(root, commit, base, tree):
 
 
 def _export(root, tree, destination):
-    index = str(Path(destination).parent / "writer-selfgate.index")
-    environment = {"GIT_INDEX_FILE": index}
-    for args in (("read-tree", tree), ("checkout-index", "--all", "--prefix=" + str(destination) + os.sep)):
-        result = _git(root, *args, env=environment)
-        if result.returncode:
-            raise RuntimeError(_one_line(result.stderr.decode("utf-8", "replace")) or "candidate export failed")
+    listing = _git(root, "ls-tree", "-r", "-z", "--full-tree", tree)
+    if listing.returncode:
+        raise RuntimeError(_one_line(listing.stderr.decode("utf-8", "replace")) or "candidate export failed")
+    for record in listing.stdout.split(b"\0"):
+        if not record:
+            continue
+        metadata, separator, encoded_path = record.partition(b"\t")
+        fields = metadata.split()
+        if not separator or len(fields) != 3:
+            raise RuntimeError("candidate tree listing is malformed")
+        mode, kind, object_id = fields
+        path = Path(os.fsdecode(encoded_path))
+        if path.is_absolute() or ".." in path.parts or not path.parts:
+            raise RuntimeError("candidate tree path is unsafe")
+        target = destination / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        content = _git(root, "cat-file", "blob", object_id.decode("ascii"))
+        if content.returncode:
+            raise RuntimeError(_one_line(content.stderr.decode("utf-8", "replace")) or "candidate blob unavailable")
+        if mode == b"120000" and kind == b"blob":
+            os.symlink(os.fsdecode(content.stdout), target)
+        elif mode in (b"100644", b"100755") and kind == b"blob":
+            target.write_bytes(content.stdout)
+            target.chmod(0o755 if mode == b"100755" else 0o644)
+        else:
+            raise RuntimeError("candidate tree contains an unsupported entry")
 
 
 def _catalog_check(export):
@@ -105,7 +125,7 @@ def _catalog_check(export):
     return True, ""
 
 
-def run_gate(git_root, commit, base, tree):
+def _run_gate(git_root, commit, base, tree):
     try:
         root = Path(git_root).resolve(strict=True)
         check = _git(root, "rev-parse", "--is-inside-work-tree")
@@ -169,6 +189,18 @@ def run_gate(git_root, commit, base, tree):
         passed, diagnostic = _catalog_check(export)
         results.append(_result("catalog", passed, diagnostic, commit, base, tree))
     return results
+
+
+def run_gate(git_root, commit, base, tree):
+    previous = os.environ.get("GIT_NO_REPLACE_OBJECTS")
+    os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
+    try:
+        return _run_gate(git_root, commit, base, tree)
+    finally:
+        if previous is None:
+            os.environ.pop("GIT_NO_REPLACE_OBJECTS", None)
+        else:
+            os.environ["GIT_NO_REPLACE_OBJECTS"] = previous
 
 
 def main(argv=None):

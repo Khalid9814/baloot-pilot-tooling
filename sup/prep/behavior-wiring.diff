@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '95b3741b20668de6f133e96af61f44f54cc8151ba0512db81166319bbb622cd1':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '645b98c3fa045023de671f0118cd37f48f4d48252fe9f2f6677859df9e97dce1':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -166,9 +166,9 @@
 ++    MIRROR_INCIDENT=$(python3 -B "$D/sup/claim_outcomes/__init__.py" new-incident 2>/dev/null) || MIRROR_INCIDENT=''
 ++    MIRROR_INCIDENT=$(printf '%s' "$MIRROR_INCIDENT" | jq -er . 2>/dev/null) || MIRROR_INCIDENT=''
 ++  fi
-+@@ -3,4 +16,108 @@
++@@ -3,4 +16,112 @@
 +-  local p=$1
-@@ -255,5 +393,105 @@
+@@ -255,5 +393,109 @@
 -+  if [ -s "$S/repair-notes-$p.md" ]; then
 -+    $KW_SSH "t=\$(mktemp '$KW_S/.repair-notes-$p.XXXXXX') && cat > \"\$t\" && mv -fT \"\$t\" '$KW_S/repair-notes-$p.md'" < "$S/repair-notes-$p.md" || return 1
 -+  fi
@@ -210,15 +210,19 @@
 ++  fi
 ++  [ -s "$S/repair-notes-$p.md" ] && _notes="$S/repair-notes-$p.md"
 ++  _frame=$(mktemp) || return 1
-++  _receipt=$(mktemp) || { rm -f "$_frame"; return 1; }
+++  if ! _receipt=$(mktemp); then
+++    rm -f "$_frame"
+++    return 1
+++  fi
 ++  if ! python3 -B "$D/sup/claim_outcomes/__init__.py" mirror-payload \
 ++    "$S/ESCALATE-$p" "$_notes" > "$_frame" 2>/dev/null; then
 ++    rm -f "$_frame" "$_receipt"
 ++    return 1
 ++  fi
 ++  if [ -n "$MIRROR_INCIDENT" ] && [ "$_mirror_recorded" = 1 ]; then
-++    _mirror_result=$($KW_SSH "f='${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'; \
-++      [ -f \"\$f\" ] || exit 127; grep -Fq mirror-publish \"\$f\" || exit 127; \
+++    _mirror_result=$($KW_SSH "f='${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'
+++      [ -f \"\$f\" ] || exit 127
+++      grep -Fq mirror-publish \"\$f\" || exit 127
 ++      exec python3 -B \"\$f\" mirror-publish '$KW_S' '$p' '$MIRROR_INCIDENT'" \
 ++      < "$_frame") || _publish_status=$?
 ++  fi
@@ -279,7 +283,7 @@
 ++    return 1
 ++  fi
 ++  rm -f "$_frame" "$_receipt"
-@@ -273 +511,20 @@
+@@ -273 +515,20 @@
 -@@ -94 +94 @@
 +@@ -35 +35 @@
 +-  local pr=$1 v pid base review_head
@@ -301,10 +305,10 @@
 ++    mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 2
 ++    rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 2
 +@@ -94 +104 @@
-@@ -276 +533 @@
+@@ -276 +537 @@
 -@@ -128 +128 @@
 +@@ -128 +138 @@
-@@ -278,0 +536,41 @@
+@@ -278,0 +540,41 @@
 +@@ -160 +170,3 @@
 +-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
 ++    # A review BLOCK on the published head remains a needs-fix handoff. Local
@@ -346,7 +350,7 @@
 ++    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
 +@@ -109,0 +124 @@
 ++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
-@@ -281 +579,57 @@
+@@ -281 +583,57 @@
 -@@ -224 +224 @@
 +@@ -0,0 +1,8 @@
 ++# LIBRARY_ADMISSION: attempt receipts | Python@3.12 json | json.dumps/json.loads |
@@ -405,10 +409,10 @@
 ++    return 1
 ++  fi
 +@@ -224 +276 @@
-@@ -284 +638 @@
+@@ -284 +642 @@
 -@@ -273 +273 @@
 +@@ -273 +325 @@
-@@ -302 +656,154 @@
+@@ -302 +660,154 @@
 -@@ -105 +105 @@
 +@@ -17 +17 @@
 +-  local rc head base key final
@@ -558,3 +562,29 @@
 ++  if [ "${_author_selfcheck_passed:-0}" != 1 ]; then
 ++    author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" --stage-only || return 1
 ++  fi
+++  if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ]; then
+++    [ -s .autopilot/pr-body-update-head ] && [ "$(cat .autopilot/pr-body-update-head)" = "$(git rev-parse HEAD)" ] || {
+++      log "staged body head differs from current HEAD; no handoff"; return 1;
+++    }
+++  fi
++@@ -105 +193 @@
+@@ -304,0 +816,74 @@
++@@ -114,0 +203,19 @@
+++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
+++        local _staged_head _fresh_head _fresh_body
+++        _staged_head=$(cat .autopilot/pr-body-update-head 2>/dev/null) || _staged_head=
+++        [ -n "$_staged_head" ] && [ "$_staged_head" = "$(git rev-parse HEAD)" ] || {
+++          log "staged body head differs from current HEAD; no handoff"; return 1;
+++        }
+++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
+++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
+++        if ! cmp -s .autopilot/pr-body-current.md .autopilot/pr-body-update.md; then
+++          if ! { claim_fence "$_bp" && lease_publish gh pr edit "$_bp" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null; }; then
+++            log "body publication failed; staged body retained"; return 64 # Dedicated post-push body failure status; git push already succeeded.
+++          fi
+++        fi
+++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
+++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
+++        GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md.tmp || return 1
+++        mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 1
+++        rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 1

@@ -1,29 +1,3 @@
-++  if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ]; then
-++    [ -s .autopilot/pr-body-update-head ] && [ "$(cat .autopilot/pr-body-update-head)" = "$(git rev-parse HEAD)" ] || {
-++      log "staged body head differs from current HEAD; no handoff"; return 1;
-++    }
-++  fi
-+@@ -105 +193 @@
-@@ -304,0 +812,74 @@
-+@@ -114,0 +203,19 @@
-++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
-++        local _staged_head _fresh_head _fresh_body
-++        _staged_head=$(cat .autopilot/pr-body-update-head 2>/dev/null) || _staged_head=
-++        [ -n "$_staged_head" ] && [ "$_staged_head" = "$(git rev-parse HEAD)" ] || {
-++          log "staged body head differs from current HEAD; no handoff"; return 1;
-++        }
-++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
-++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
-++        if ! cmp -s .autopilot/pr-body-current.md .autopilot/pr-body-update.md; then
-++          if ! { claim_fence "$_bp" && lease_publish gh pr edit "$_bp" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null; }; then
-++            log "body publication failed; staged body retained"; return 64 # Dedicated post-push body failure status; git push already succeeded.
-++          fi
-++        fi
-++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
-++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
-++        GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md.tmp || return 1
-++        mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 1
-++        rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 1
 ++      fi
 +--- parent range -> sup/prep/wake-supervisor.sh
 ++++ sup/prep/wake-supervisor.sh
@@ -79,11 +53,11 @@
 +-    systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
 ++    systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" \
 ++      sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
-@@ -310 +891,2 @@
+@@ -310 +895,2 @@
 -@@ -11 +11 @@
 +@@ -10,2 +10,10 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -311,0 +894,9 @@
+@@ -311,0 +898,9 @@
 ++  if [ "$op" = ask-scope ]; then
 ++    local encoded
 ++    encoded=$(printf '%s' "$sig" | base64 | tr -d '\n') || return 1
@@ -93,7 +67,7 @@
 ++    return
 ++  fi
 ++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -313 +904,51 @@
+@@ -313 +908,51 @@
 -@@ -32 +32 @@
 +@@ -15 +23 @@
 +-  local pr=${fixpr:-${adopt:-}}
@@ -146,7 +120,7 @@
 ++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
 +@@ -31,3 +67,9 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -315,2 +956,18 @@
+@@ -315,2 +960,18 @@
 -+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
 -@@ -40 +40 @@
 +-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
@@ -167,13 +141,13 @@
 ++  local boot created claim_error claim_status
 ++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
 +@@ -40,5 +86,183 @@
-@@ -318,2 +975,3 @@
+@@ -318,2 +979,3 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 +-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 +-}
-@@ -321,2 +979,190 @@
+@@ -321,2 +983,190 @@
 -+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
 ++    local remote_claim
@@ -366,7 +340,7 @@
 ++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
 +@@ -49,2 +275,17 @@
 +-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +1170,20 @@
+@@ -324,2 +1174,20 @@
 -+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
 ++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
@@ -389,7 +363,7 @@
 +@@ -52,24 +292,0 @@
 +-root, pr = Path(sys.argv[1]), sys.argv[2]
 +-def scan():
-@@ -327,2 +1191,22 @@
+@@ -327,2 +1195,22 @@
 -+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
@@ -414,7 +388,7 @@
 +-        raise ValueError("required authoritative evidence missing")
 +-    return result
 +@@ -77,12 +294,55 @@
-@@ -332,6 +1216,7 @@
+@@ -332,6 +1220,7 @@
 -+    with (root/".claimlock.mutex").open("a") as lock:
 -+        fcntl.flock(lock,fcntl.LOCK_EX)
 -+        records = scan()
@@ -428,7 +402,7 @@
 +-    sys.exit(1)
 +-PYSNAPSHOT
 +-  then rm -f "$snapshot"; return 1; fi
-@@ -340 +1225,56 @@
+@@ -340 +1229,56 @@
 --from pathlib import Path
 ++    row=json.loads(Path(sys.argv[1]).read_bytes())
 ++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
@@ -486,7 +460,7 @@
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
 +@@ -90,45 +350,93 @@
-@@ -383 +1323,96 @@
+@@ -383 +1327,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -558,3 +532,59 @@
 ++  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
 ++  [ -n "$pr" ] || return 0
 ++  if [ -z "${REPAIR_GUIDANCE_CAPTURE:-}" ]; then
+++    standing_guidance "$pr" "$W/standing-guidance.md" || [ "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" = - ] || return 1
+++  fi
+++  python3 - "$D/sup" "${REPAIR_GUIDANCE_CAPTURE:-}" "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" "$1" <<'PYGUIDANCEINPUT'
+++import hashlib,sys
+++from pathlib import Path
+++sys.path.insert(0,sys.argv[1])
+++from repair_lifecycle.records import read
+++raw=read(Path(sys.argv[2]),16*1024*1024,missing=None) if sys.argv[2] else None
+++if raw is None:raise ValueError('captured delivered guidance missing')
+++identity=hashlib.sha256(raw).hexdigest() if raw else '-'
+++if identity!=sys.argv[3]:raise ValueError('captured delivered guidance changed')
+++with open(sys.argv[4],'ab') as stream:
+++    if raw:stream.write(b'\n'+raw)
+++PYGUIDANCEINPUT
+++}
+++
+++repair_writer_finished() {
+++  python3 - "$D/sup" "$1" "$2" "$3" <<'PYWRITERFINISHED'
+++import sys
+++sys.path.insert(0,sys.argv[1])
+++from repair_lifecycle.results import finished
+++try:valid=finished(sys.argv[2],int(sys.argv[3]),int(sys.argv[4]))
+++except (OSError,ValueError,TypeError,KeyError):valid=False
+++sys.exit(0 if valid else 1)
+++PYWRITERFINISHED
+++}
+@@ -391 +1430,87 @@
+-@@ -133,2 +133,2 @@
++@@ -0,0 +1,4 @@
+++# LIBRARY_ADMISSION: archive validation | PyYAML@6.0.1 | yaml.safe_load |
+++#   PyYAML documentation, safe_load, checked 2026-11-26 | sup/prep/library-admission.sh
+++# LIBRARY_ADMISSION: archive digest | Python@3.12 hashlib | hashlib.sha256 |
+++#   Python 3.12 Library Reference, hashlib, checked 2026-11-26 | sup/prep/library-admission.sh
++@@ -44 +48,6 @@
++-    $KW_SSH "test -r '${file%/*}' && test -x '${file%/*}' || exit 1; if [ ! -e '$file' ] && [ ! -L '$file' ]; then exit 44; fi; test -f '$file' && cat '$file'" 2>/dev/null
+++    $KW_SSH "test -r '${file%/*}' && test -x '${file%/*}' || exit 1
+++      if [ ! -e '$file' ] && [ ! -L '$file' ]; then
+++        exit 44
+++      fi
+++      test -f '$file' || exit 45
+++      cat '$file'" 2>/dev/null
++@@ -48 +57,2 @@
++-    [ -f "$file" ] && cat "$file" 2>/dev/null
+++    [ -f "$file" ] || return 45
+++    cat "$file" 2>/dev/null
++@@ -53,0 +64 @@
+++  LA_LOAD_RESULT=transport-error
++@@ -66 +77,4 @@
++-) || return 1
+++) || {
+++    LA_LOAD_RESULT=authority-invalid
+++    return 1
+++  }
++@@ -69,0 +84 @@
+++    LA_LOAD_RESULT=legacy
++@@ -71,0 +87,8 @@

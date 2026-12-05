@@ -52,15 +52,19 @@ print("yes" if json.load(sys.stdin).get("delivered") else "no")
   fi
   [ -s "$S/repair-notes-$p.md" ] && _notes="$S/repair-notes-$p.md"
   _frame=$(mktemp) || return 1
-  _receipt=$(mktemp) || { rm -f "$_frame"; return 1; }
+  if ! _receipt=$(mktemp); then
+    rm -f "$_frame"
+    return 1
+  fi
   if ! python3 -B "$D/sup/claim_outcomes/__init__.py" mirror-payload \
     "$S/ESCALATE-$p" "$_notes" > "$_frame" 2>/dev/null; then
     rm -f "$_frame" "$_receipt"
     return 1
   fi
   if [ -n "$MIRROR_INCIDENT" ] && [ "$_mirror_recorded" = 1 ]; then
-    _mirror_result=$($KW_SSH "f='${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'; \
-      [ -f \"\$f\" ] || exit 127; grep -Fq mirror-publish \"\$f\" || exit 127; \
+    _mirror_result=$($KW_SSH "f='${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'
+      [ -f \"\$f\" ] || exit 127
+      grep -Fq mirror-publish \"\$f\" || exit 127
       exec python3 -B \"\$f\" mirror-publish '$KW_S' '$p' '$MIRROR_INCIDENT'" \
       < "$_frame") || _publish_status=$?
   fi

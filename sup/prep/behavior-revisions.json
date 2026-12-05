@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "d4aaaf1ee71507b3a3be07593af66b512b77ce5bdac783a419a6bd891d41faf7",
-  "closure_sha256": "95b3741b20668de6f133e96af61f44f54cc8151ba0512db81166319bbb622cd1",
+  "entry_sha256": "890abd284595c45b1912eb678593018bddf6725a97c205df8f6aa13de8c9bf4c",
+  "closure_sha256": "645b98c3fa045023de671f0118cd37f48f4d48252fe9f2f6677859df9e97dce1",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -81,8 +81,11 @@
       "path": "sup/prep/mirror-escalation.sh",
       "historical_path": "sup/prep/history/mirror-escalation.sh.before",
       "historical_sha256": "43b42c015f7f6823e7ac4d2d88f00bcf5ac93df2696bb6fcec11cab43b7529e6",
-      "current_sha256": "eb06fe9ba80c582de0673dc8dc5362ce51381af0ab9f2cdbf1e56189f719302e",
-      "reason": "Explicit behavior change P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts. Review correction: use JSON CLI output and keep wake identity fields immutable. Follow-up review repair: expose MIRROR_INCIDENT after mirror_esc returns so wake_sup persists the wake attempt. Round 4 decodes the JSON token before exposing global MIRROR_INCIDENT. P0-35: publish escalation marker and optional notes in one generation, validate the full receipt, and preserve legacy fallback. P1 repair: when local pending-outcome bookkeeping fails, use the notes-before-marker legacy transport so bookkeeping cannot suppress delivery. Repair round restores legacy failure logging and derives receipt fields from the sent frame."
+      "current_sha256": "4e67122ce2d02d8e19f7ea770e03a5be2bcb2beab53d43cd6d42f1ebba2229b4",
+      "reason": "Explicit behavior change P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts. Review correction: use JSON CLI output and keep wake identity fields immutable. Follow-up review repair: expose MIRROR_INCIDENT after mirror_esc returns so wake_sup persists the wake attempt. Round 4 decodes the JSON token before exposing global MIRROR_INCIDENT. P0-35: publish escalation marker and optional notes in one generation, validate the full receipt, and preserve legacy fallback. P1 repair: when local pending-outcome bookkeeping fails, use the notes-before-marker legacy transport so bookkeeping cannot suppress delivery. Repair round restores legacy failure logging and derives receipt fields from the sent frame.",
+      "prior_current_sha256": [
+        "eb06fe9ba80c582de0673dc8dc5362ce51381af0ab9f2cdbf1e56189f719302e"
+      ]
     },
     {
       "path": "sup/prep/owner-grants.sh",
@@ -279,8 +282,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "aa4e5d991c7045c33a0867d9398324508bc05357a145f2d7f053a7eb56e5edaf",
-  "wiring_delta_sha256": "35944a2276278c3e84d61bb07f61e7f1b7c8120e86dba28884ff882d215823c9",
+  "current_wiring_sha256": "6170bed36b7efef562ffe61e435c71555aa545728481167e4385c37dd1b37213",
+  "wiring_delta_sha256": "f38fba3a3d519270c772ce12922bbd42b5bf953bb45e173b66301336f0b27b40",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -367,15 +370,15 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "b3d9b07f0a826e453c5f6215b2a4016c1049abe719c23dc3b86bdb346f4bde73"
+      "sha256": "1308a7a453cd3a48c44df8a3342a3050dbebb1b7e46824346e75eb5010436b83"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "67745407e47fd36082aa940107794131e3c08f1991d48b7392260b939f49a0b5"
+      "sha256": "abf27ac0f8c93640ef3288d80ef513aa096624b507a540b4487779fa2673cfe3"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "847ad12bea8d138bb5c0bc03d850e3dfc0aa42783e4e4a53fe1d5d761c9f5eef"
+      "sha256": "5e794e1aa7030388e7fe66ea9c153a15f77d1cf47294dd384dd75d4cfda33835"
     }
   ]
 }

@@ -1,34 +1,28 @@
 """Immutable, indexed primary evidence publication and resolution."""
 # LIBRARY_ADMISSION: SQLite evidence index persistence | sqlite3 stdlib Python 3.12 |
-#     sqlite3.connect, Connection.execute, in_transaction, close |
-#     PRAGMA journal_mode, CREATE TABLE, BEGIN IMMEDIATE, COMMIT, ROLLBACK |
-#     Python 3.12 Library Reference sqlite3, checked 2026-11-28 |
-#     sup/primary_evidence_parts/evidence.py
+#   sqlite3.connect, Connection.execute, in_transaction, close, PRAGMA, CREATE TABLE, transactions |
+#   sqlite3 docs 2026-11-28 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: SQLite snapshot copy | sqlite3 stdlib Python 3.12 |
+#   Connection.backup, Connection.execute | sqlite3 docs 2026-12-05 | sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: shared lock | in-repo pr_lifecycle |
-#   claim_mutex(state), held-lock boundary | sup/pr_lifecycle.py origin/main 5b051c5 |
-#   source checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+#   claim_mutex(state) | pr_lifecycle.py 5b051c5, checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: durable evidence directory chain | in-repo pr_lifecycle |
-#   ensure_durable_directory(state, tuple_directory) | sup/pr_lifecycle.py source checked 2026-11-26 |
-#   sup/primary_evidence_parts/evidence.py
+#   ensure_durable_directory | pr_lifecycle.py, checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: object validation | jsonschema 4.10.3 |
-#   Draft202012Validator.validate | pinned CI docs checked 2026-11-27 |
-#     sup/primary_evidence_parts/evidence.py
+#   Draft202012Validator.validate | pinned CI docs 2026-11-27 | sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: JSON parsing and serialization | json stdlib Python 3.12 |
-#   object_pairs_hook, parse_constant, dumps |
-#   Python 3.12 Library Reference json checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+#   loads, object_pairs_hook, parse_constant, dumps | json docs 2026-11-26 | sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: token grammar | re stdlib Python 3.12 | fullmatch |
 #   Python 3.12 Library Reference re checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
-# LIBRARY_ADMISSION: path derivation | pathlib stdlib Python 3.12 | Path, relative_to, parts |
-#   Python 3.12 Library Reference pathlib checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+# LIBRARY_ADMISSION: path derivation | pathlib stdlib Python 3.12 | Path, relative_to, parts, Path.as_uri |
+#   pathlib docs checked 2026-12-05 | sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: component and bounded leaf safety | os/stat stdlib Python 3.12 |
-#   lstat, open flags, fstat, S_ISREG, read |
-#   Python 3.12 Library Reference os/stat checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+#   lstat, open, fstat, S_ISREG, read | os/stat docs 2026-11-26 | sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: staged durable writes | tempfile/os stdlib Python 3.12 |
-#   mkstemp, replace, fsync |
-#   Python 3.12 Library Reference tempfile/os checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+#   mkstemp, replace, fsync | tempfile/os docs 2026-11-26 | sup/primary_evidence_parts/evidence.py
 # LIBRARY_ADMISSION: hashing and response encoding | hashlib/base64 stdlib Python 3.12 |
-#   sha256, b64encode |
-#   Python 3.12 Library Reference hashlib/base64 checked 2026-11-26 | sup/primary_evidence_parts/evidence.py
+#   sha256, b64encode, base64.b64decode(validate=True) |
+#   hashlib/base64 docs checked 2026-12-05 | sup/primary_evidence_parts/evidence.py
 import base64
 import hashlib
 import json
@@ -322,6 +316,14 @@ def snapshot_transfer(state, claim_locked=False):
                 if str(error) == 'evidence path escaped state':
                     raise
                 raise ValueError('invalid indexed evidence tuple: ' + member) from error
+            if member.endswith('/identity.json') and _digest(raw) != row['identity_sha256']:
+                try:
+                    identity = _json(raw)
+                    jsonschema.Draft202012Validator(IDENTITY_SCHEMA).validate(identity)
+                except (ValueError, jsonschema.ValidationError):
+                    pass
+                else:
+                    _refuse('indexed evidence tuple incomplete or stale')
             artifacts[member] = raw
         digests = {}
         validated_records = {}

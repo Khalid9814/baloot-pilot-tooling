@@ -67,11 +67,42 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
 
     def test_snapshot_transfer_returns_complete_records(self):
         raw, rows, digest, digests, records = evidence.snapshot_transfer(self.state)
+        row = self._row()
         self.assertEqual(digest, evidence.canonical_index_digest(rows))
-        self.assertEqual(set(records), set(digests))
+        transcript = self.reference['transcript_path']
+        identity = self.reference['identity_path']
+        self.assertEqual(records, {transcript: row, identity: row})
+        self.assertEqual(digests, {
+            transcript: row['transcript_sha256'],
+            identity: row['identity_sha256'],
+        })
         self.assertEqual(len(raw), (self.state / 'evidence/index.sqlite3').stat().st_size)
 
+    def test_tuple_maps_return_canonical_member_order(self):
+        second = evidence.publish(self.state, 7, HEAD, 'later', b'later transcript\n')
+        rows = [self._row_for_run('later'), self._row_for_run('gate')]
+        digests = evidence.tuple_digests(rows)
+        records = evidence.tuple_records(rows)
+        self.assertEqual(list(digests), [
+            self.reference['transcript_path'],
+            self.reference['identity_path'],
+            second['transcript_path'],
+            second['identity_path'],
+        ])
+        self.assertEqual(list(records), list(digests))
+        self.assertEqual(records[second['identity_path']], self._row_for_run('later'))
+
+    def _row_for_run(self, run):
+        connection = sqlite3.connect(self.state / 'evidence/index.sqlite3')
+        values = connection.execute(
+            'SELECT pr, head, run, transcript_sha256, identity_sha256 FROM evidence WHERE run = ?',
+            (run,),
+        ).fetchone()
+        connection.close()
+        return dict(zip(('pr', 'head', 'run', 'transcript_sha256', 'identity_sha256'), values))
+
     def test_snapshot_transfer_describes_each_pr_once_with_same_results(self):
+        evidence.publish(self.state, 7, HEAD, 'second', b'second transcript\n')
         evidence.publish(self.state, 8, 'b' * 40, 'gate', b'another transcript\n')
         expected = evidence.snapshot_transfer(self.state)
         with patch.object(
@@ -92,18 +123,22 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
 
     def test_snapshot_index_uses_sqlite_backup_for_committed_view(self):
         source = sqlite3.connect(self.state / 'evidence/index.sqlite3')
-        source.execute('BEGIN')
+        source.execute('PRAGMA journal_mode=WAL')
         source.execute('INSERT INTO evidence VALUES (?, ?, ?, ?, ?)',
                        (8, 'b' * 40, 'other', 'c' * 64, 'd' * 64))
+        source.commit()
         destination = self.state / 'snapshot.sqlite3'
         raw, rows = evidence.snapshot_index(self.state, destination)
-        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([row['pr'] for row in rows], [7, 8])
         self.assertEqual(raw, destination.read_bytes())
-        source.rollback()
         source.close()
 
     def test_snapshot_transfer_handles_uri_special_characters(self):
-        self.assertTrue(evidence.snapshot_transfer(self.state)[0])
+        state = Path(self.temp.name) / 'st#a?b%20 c'
+        state.mkdir()
+        evidence.publish(state, 9, 'c' * 40, 'gate', b'special path\n')
+        self.assertTrue(evidence.snapshot_transfer(state)[0])
 
     def test_snapshot_transfer_refuses_missing_index_and_cleans_temp(self):
         (self.state / 'evidence/index.sqlite3').unlink()
@@ -252,7 +287,17 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
     def test_prepare_index_transfer_validates_canonical_digest_and_records(self):
         raw = (self.state / 'evidence/index.sqlite3').read_bytes()
         row = {'data': base64.b64encode(raw).decode(), 'sha256': evidence.canonical_index_digest([self._row()])}
-        self.assertEqual(len(evidence.prepare_index_transfer(row, self.state)[2]), 2)
+        actual_raw, digests, records = evidence.prepare_index_transfer(row, self.state)
+        indexed_row = self._row()
+        self.assertEqual(actual_raw, raw)
+        self.assertEqual(digests, {
+            self.reference['transcript_path']: indexed_row['transcript_sha256'],
+            self.reference['identity_path']: indexed_row['identity_sha256'],
+        })
+        self.assertEqual(records, {
+            self.reference['transcript_path']: indexed_row,
+            self.reference['identity_path']: indexed_row,
+        })
 
     def _row(self):
         connection = sqlite3.connect(self.state / 'evidence/index.sqlite3')
@@ -272,6 +317,14 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
         self.error(lambda: evidence.prepare_index_transfer({'data': '!', 'sha256': ''}, self.state),
                    'invalid evidence index snapshot')
 
+    def test_prepare_index_transfer_rejects_non_alphabet_base64(self):
+        raw = (self.state / 'evidence/index.sqlite3').read_bytes()
+        encoded = base64.b64encode(raw).decode()
+        row = {'data': encoded[:5] + '!' + encoded[5:],
+               'sha256': evidence.canonical_index_digest([self._row()])}
+        self.error(lambda: evidence.prepare_index_transfer(row, self.state),
+                   'invalid evidence index snapshot')
+
     def test_prepare_index_transfer_refuses_malformed_sqlite(self):
         row = {'data': base64.b64encode(b'bad').decode(), 'sha256': ''}
         self.error(lambda: evidence.prepare_index_transfer(row, self.state), 'invalid evidence index snapshot')
@@ -289,6 +342,14 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
     def test_snapshot_transfer_refuses_stale_tuple(self):
         (self.state / self.reference['transcript_path']).write_bytes(b'changed')
         self.error(lambda: evidence.snapshot_transfer(self.state), 'indexed evidence tuple incomplete or stale')
+
+    def test_snapshot_transfer_refuses_modified_valid_identity_as_stale(self):
+        path = self.state / self.reference['identity_path']
+        identity = json.loads(path.read_bytes())
+        identity['head'] = 'b' * 40
+        path.write_text(json.dumps(identity))
+        self.error(lambda: evidence.snapshot_transfer(self.state),
+                   'indexed evidence tuple incomplete or stale')
 
     def test_snapshot_transfer_refuses_tuple_symlink(self):
         path = self.state / self.reference['transcript_path']
@@ -348,6 +409,54 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
         path = self._write_leaf(b'a' * (evidence.TRANSCRIPT_LIMIT + 1))
         self.error(lambda: evidence._read(path, evidence.TRANSCRIPT_LIMIT), 'evidence leaf oversized')
 
+    def test_snapshot_transfer_accepts_identity_exact_cap(self):
+        raw = self._padded_identity(evidence.IDENTITY_LIMIT)
+        self.assertEqual(len(raw), evidence.IDENTITY_LIMIT)
+        result = evidence.snapshot_transfer(self.state)
+        self.assertEqual(result[3][self.reference['identity_path']], hashlib.sha256(raw).hexdigest())
+
+    def test_snapshot_transfer_maps_identity_cap_plus_one_to_member(self):
+        self._padded_identity(evidence.IDENTITY_LIMIT + 1)
+        self._member_refusal(self.state / self.reference['identity_path'])
+
+    def test_snapshot_transfer_accepts_transcript_exact_cap(self):
+        self._replace_transcript(b'a' * evidence.TRANSCRIPT_LIMIT)
+        result = evidence.snapshot_transfer(self.state)
+        self.assertEqual(
+            result[3][self.reference['transcript_path']],
+            hashlib.sha256(b'a' * evidence.TRANSCRIPT_LIMIT).hexdigest(),
+        )
+
+    def test_snapshot_transfer_maps_transcript_cap_plus_one_to_member(self):
+        self._replace_transcript(b'a' * (evidence.TRANSCRIPT_LIMIT + 1))
+        self._member_refusal(self.state / self.reference['transcript_path'])
+
+    def _padded_identity(self, size):
+        path = self.state / self.reference['identity_path']
+        raw = path.read_bytes()
+        updated = raw + b' ' * (size - len(raw))
+        path.write_bytes(updated)
+        self._update_index_digest('identity_sha256', hashlib.sha256(updated).hexdigest())
+        return updated
+
+    def _replace_transcript(self, raw):
+        path = self.state / self.reference['transcript_path']
+        path.write_bytes(raw)
+        transcript_digest = hashlib.sha256(raw).hexdigest()
+        identity_path = self.state / self.reference['identity_path']
+        identity = json.loads(identity_path.read_bytes())
+        identity['transcript_sha256'] = transcript_digest
+        identity_raw = json.dumps(identity, separators=(',', ':')).encode()
+        identity_path.write_bytes(identity_raw)
+        self._update_index_digest('transcript_sha256', transcript_digest)
+        self._update_index_digest('identity_sha256', hashlib.sha256(identity_raw).hexdigest())
+
+    def _update_index_digest(self, column, digest):
+        connection = sqlite3.connect(self.state / 'evidence/index.sqlite3')
+        connection.execute('UPDATE evidence SET ' + column + ' = ?', (digest,))
+        connection.commit()
+        connection.close()
+
     def test_identity_invalid_utf8_inside_json_string_and_valid_twin(self):
         self.error(lambda: evidence._json(b'{"x":"a\xffb"}'), 'invalid evidence JSON')
         self.assertEqual(evidence._json(b'{"x":"axb"}'), {'x': 'axb'})
@@ -357,12 +466,17 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
 
     def test_identity_nonobject_roots_refuse(self):
         for raw in (b'[1]', b'null'):
-            with self.assertRaises(ValueError):
-                evidence._validate_tuple_member(self.reference['identity_path'], raw, self._row())
+            self.error(lambda: evidence._validate_tuple_member(
+                self.reference['identity_path'], raw, self._row()
+            ), 'invalid evidence index row')
 
     def test_identity_deep_nesting_refuses_without_recursion_error(self):
-        with self.assertRaises(ValueError):
-            evidence._json(b'[' * 100000 + b'0' + b']' * 100000)
+        deep_identity = b'[' * 2000 + b'0' + b']' * 2000
+        self.error(lambda: evidence._validate_tuple_member(
+            self.reference['identity_path'], deep_identity, self._row()
+        ), 'invalid evidence index row')
+        self.error(lambda: evidence._json(b'[' * 100000 + b'0' + b']' * 100000),
+                   'invalid evidence JSON')
 
     def test_limit_constants_match_literals(self):
         self.assertEqual(evidence.IDENTITY_LIMIT, 4096)

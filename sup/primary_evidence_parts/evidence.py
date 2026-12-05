@@ -45,6 +45,7 @@ from pr_lifecycle import claim_mutex, ensure_durable_directory
 
 
 TRANSCRIPT_LIMIT = 32 * 1024 * 1024
+IDENTITY_LIMIT = 4096
 IDENTITY_SCHEMA = {
     'type': 'object', 'required': ['version', 'pr', 'head', 'run', 'transcript_sha256'],
     'additionalProperties': False,
@@ -116,8 +117,13 @@ def _pairs(pairs):
 
 
 def _json(raw):
-    return json.loads(raw, object_pairs_hook=_pairs,
-                      parse_constant=lambda value: _refuse('non-finite JSON value'))
+    try:
+        if isinstance(raw, bytes):
+            raw = raw.decode('utf-8', errors='strict')
+        return json.loads(raw, object_pairs_hook=_pairs,
+                          parse_constant=lambda value: _refuse('non-finite JSON value'))
+    except (UnicodeDecodeError, RecursionError) as error:
+        raise ValueError('invalid evidence JSON') from error
 
 
 def _safe_tree(state, target):
@@ -216,6 +222,106 @@ def describe_index_group(rows, pr, artifacts=None, *, complete=True):
 def canonical_index_digest(rows):
     from .index import canonical_digest
     return canonical_digest(rows)
+
+
+def _tuple_maps(rows):
+    from .index import canonical_rows
+    canonical = canonical_rows(rows)
+    records = {}
+    digests = {}
+    for row in canonical:
+        group = describe_index_group([row], row['pr'])
+        records.update(group['records'])
+        digests.update(group['members'])
+    return digests, records
+
+
+def tuple_digests(rows):
+    return _tuple_maps(rows)[0]
+
+
+def tuple_records(rows):
+    return _tuple_maps(rows)[1]
+
+
+def prepare_index_transfer(row, directory):
+    try:
+        raw = base64.b64decode(row['data'], validate=True)
+        rows = transferred_rows(raw, directory)
+    except (ValueError, KeyError, TypeError) as error:
+        if str(error) == 'invalid evidence index snapshot':
+            raise
+        raise ValueError('invalid evidence index snapshot') from error
+    if canonical_index_digest(rows) != row.get('sha256'):
+        _refuse('state content hash differs: evidence/index.sqlite3')
+    return raw, tuple_digests(rows), tuple_records(rows)
+
+
+def snapshot_index(state, destination: Path, *, claim_locked=False):
+    import sqlite3
+
+    source = Path(state).absolute() / 'evidence' / 'index.sqlite3'
+    journal = source.with_name(source.name + '-journal')
+    if claim_locked and (journal.exists() or journal.is_symlink()):
+        _refuse('immutable primary evidence snapshot has hot journal')
+    try:
+        if source.is_symlink() or not stat.S_ISREG(os.lstat(source).st_mode):
+            _refuse('invalid evidence index snapshot')
+        uri = source.as_uri() + '?mode=ro'
+        source_connection = sqlite3.connect(uri, uri=True)
+    except Exception as error:
+        raise ValueError('invalid evidence index snapshot') from error
+    destination_connection = None
+    try:
+        destination_connection = sqlite3.connect(destination)
+        source_connection.backup(destination_connection)
+        if destination_connection.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+            _refuse('invalid evidence index snapshot')
+        rows = _validated_rows(destination_connection)
+        destination_connection.close()
+        destination_connection = None
+        return Path(destination).read_bytes(), rows
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError('invalid evidence index snapshot') from error
+    finally:
+        source_connection.close()
+        if destination_connection is not None:
+            destination_connection.close()
+
+
+def snapshot_transfer(state, claim_locked=False):
+    state = Path(state)
+    fd, name = tempfile.mkstemp(prefix='.snapshot-index-', dir=state)
+    os.close(fd)
+    try:
+        raw_index, rows = snapshot_index(state, Path(name), claim_locked=claim_locked)
+        records = tuple_records(rows)
+        digests = tuple_digests(rows)
+        artifacts = {}
+        for member, row in records.items():
+            path = state / member
+            try:
+                _safe_tree(state, path)
+                limit = TRANSCRIPT_LIMIT if member.endswith('/transcript.md') else IDENTITY_LIMIT
+                raw = _read(path, limit)
+            except FileNotFoundError as error:
+                raise ValueError('indexed evidence tuple incomplete or stale') from error
+            except (OSError, ValueError) as error:
+                if str(error) == 'evidence leaf oversized':
+                    _refuse('invalid indexed evidence tuple: ' + member)
+                if str(error) == 'evidence path escaped state':
+                    raise
+                raise ValueError('invalid indexed evidence tuple: ' + member) from error
+            artifacts[member] = raw
+        for pr in {row['pr'] for row in rows}:
+            describe_index_group(rows, pr, {name: raw for name, raw in artifacts.items()
+                                             if name in describe_index_group(rows, pr)['members']})
+        return raw_index, rows, canonical_index_digest(rows), digests, records
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
 
 
 def validate_tuple_member(name, raw, row):
@@ -454,7 +560,7 @@ def resolve(state, pr, head, run):
         _safe_tree(state, identity_path)
         try:
             transcript = _read(transcript_path, TRANSCRIPT_LIMIT)
-            identity_bytes = _read(identity_path, 4096)
+            identity_bytes = _read(identity_path, IDENTITY_LIMIT)
         except FileNotFoundError as error:
             raise ValueError('indexed evidence tuple incomplete or stale') from error
         identity = _json(identity_bytes)

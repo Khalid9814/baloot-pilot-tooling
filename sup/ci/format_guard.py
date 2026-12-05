@@ -26,7 +26,7 @@ class InspectError(Exception):
 
 
 def _git(root, args, literal=False):
-    command = ["git"]
+    command = ["git", "--no-replace-objects"]
     if literal:
         command.append("--literal-pathspecs")
     process = subprocess.Popen(

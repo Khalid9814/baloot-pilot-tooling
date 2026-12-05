@@ -128,6 +128,13 @@ def _identity(pr, incident, marker, notes):
 def _json(raw, kind):
     if len(raw) > MEMBER_LIMIT:
         _fail("mirror generation manifest exceeds byte limit")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        _fail("mirror generation manifest is not UTF-8")
+    if text.startswith("\ufeff"):
+        _fail("mirror generation manifest is invalid JSON")
+
     depth = 0
     quoted = False
     escaped = False
@@ -148,10 +155,6 @@ def _json(raw, kind):
                 _fail("mirror generation manifest nesting limit exceeded")
         elif char in "]}":
             depth -= 1
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        _fail("mirror generation manifest is not UTF-8")
 
     try:
         value = json.loads(text, object_pairs_hook=_pairs,

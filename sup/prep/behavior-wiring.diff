@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '1b765647913832a25d4d8a0caf21fb9f4d63f59665f2d9d0fec5727f0d1d91ed':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '95b3741b20668de6f133e96af61f44f54cc8151ba0512db81166319bbb622cd1':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -558,23 +558,3 @@
 ++  if [ "${_author_selfcheck_passed:-0}" != 1 ]; then
 ++    author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" --stage-only || return 1
 ++  fi
-++  if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ]; then
-++    [ -s .autopilot/pr-body-update-head ] && [ "$(cat .autopilot/pr-body-update-head)" = "$(git rev-parse HEAD)" ] || {
-++      log "staged body head differs from current HEAD; no handoff"; return 1;
-++    }
-++  fi
-+@@ -105 +193 @@
-@@ -304,0 +812,74 @@
-+@@ -114,0 +203,19 @@
-++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
-++        local _staged_head _fresh_head _fresh_body
-++        _staged_head=$(cat .autopilot/pr-body-update-head 2>/dev/null) || _staged_head=
-++        [ -n "$_staged_head" ] && [ "$_staged_head" = "$(git rev-parse HEAD)" ] || {
-++          log "staged body head differs from current HEAD; no handoff"; return 1;
-++        }
-++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
-++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
-++        if ! cmp -s .autopilot/pr-body-current.md .autopilot/pr-body-update.md; then
-++          if ! { claim_fence "$_bp" && lease_publish gh pr edit "$_bp" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null; }; then
-++            log "body publication failed; staged body retained"; return 64 # Dedicated post-push body failure status; git push already succeeded.
-++          fi

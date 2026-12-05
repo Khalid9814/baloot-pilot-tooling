@@ -435,6 +435,70 @@ class EscalationMirrorGeneration(unittest.TestCase):
                 generation._json(raw, "manifest")
             self.assertEqual(str(caught.exception), "mirror generation manifest nesting limit exceeded")
 
+    def nested_manifest(self, depth, shape):
+        openers = [b'{"x":']
+        for index in range(depth - 1):
+            if shape == "arrays":
+                openers.append(b"[")
+            elif shape == "objects":
+                openers.append(b'{"x":')
+            else:
+                openers.append(b"[" if index % 2 == 0 else b'{"x":')
+        closers = [b"]" if opener == b"[" else b"}" for opener in openers]
+        return b"".join(openers) + b"0" + b"".join(reversed(closers))
+
+    def test_manifest_depth_64_accepts_arrays_objects_and_mixed(self):
+        for shape in ("arrays", "objects", "mixed"):
+            with self.subTest(shape=shape):
+                result = generation._json(self.nested_manifest(64, shape), "manifest")
+                self.assertEqual(isinstance(result, dict), True)
+                padded = b" \n" + self.nested_manifest(64, shape) + b" \t"
+                self.assertEqual(isinstance(generation._json(padded, "manifest"), dict), True)
+
+    def test_manifest_depth_65_refuses_arrays_objects_and_mixed(self):
+        for shape in ("arrays", "objects", "mixed"):
+            with self.subTest(shape=shape):
+                with self.assertRaises(ValueError) as caught:
+                    generation._json(self.nested_manifest(65, shape), "manifest")
+                self.assertEqual(str(caught.exception),
+                                 "mirror generation manifest nesting limit exceeded")
+
+    def test_brackets_and_braces_inside_strings_do_not_count(self):
+        value = "[" * 70 + "{}" * 20
+        raw = json.dumps({"value": value}, separators=(",", ":")).encode()
+        self.assertEqual(generation._json(raw, "manifest"), {"value": value})
+
+    def test_escaped_quotes_and_backslashes_before_quote_do_not_end_string(self):
+        value = 'quote " with brackets ' + "[" * 70 + ' and trailing slash \\'
+        raw = json.dumps({"value": value}, separators=(",", ":")).encode()
+        self.assertEqual(generation._json(raw, "manifest"), {"value": value})
+
+    def test_malformed_manifest_documents_use_invalid_json_refusal(self):
+        for raw in (b'{"value":"unterminated', b'{"value":', b"]"):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ValueError) as caught:
+                    generation._json(raw, "manifest")
+                self.assertEqual(str(caught.exception), "mirror generation manifest is invalid JSON")
+
+    def test_encoding_refusals_precede_nesting_scan(self):
+        deep = self.nested_manifest(65, "arrays")
+        cases = ((deep.decode().encode("utf-16"), "mirror generation manifest is not UTF-8"),
+                 (b"\xef\xbb\xbf" + deep, "mirror generation manifest is invalid JSON"),
+                 (deep[:-1] + b"\xff", "mirror generation manifest is not UTF-8"))
+        for raw, message in cases:
+            with self.subTest(message=message):
+                with self.assertRaises(ValueError) as caught:
+                    generation._json(raw, "manifest")
+                self.assertEqual(str(caught.exception), message)
+
+    def test_depth_bomb_refuses_in_bounded_time(self):
+        raw = self.nested_manifest(100000, "arrays")
+        started = time.monotonic()
+        with self.assertRaises(ValueError) as caught:
+            generation._json(raw, "manifest")
+        self.assertEqual(str(caught.exception), "mirror generation manifest nesting limit exceeded")
+        self.assertLess(time.monotonic() - started, 2)
+
     def test_invalid_utf8_value_refused_and_valid_twin_accepted(self):
         with self.assertRaises(ValueError) as caught:
             generation._json(b'{"value":"\xff"}', "manifest")

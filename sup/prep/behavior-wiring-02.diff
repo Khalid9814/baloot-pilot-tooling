@@ -1,3 +1,23 @@
+++  if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ]; then
+++    [ -s .autopilot/pr-body-update-head ] && [ "$(cat .autopilot/pr-body-update-head)" = "$(git rev-parse HEAD)" ] || {
+++      log "staged body head differs from current HEAD; no handoff"; return 1;
+++    }
+++  fi
++@@ -105 +193 @@
+@@ -304,0 +812,74 @@
++@@ -114,0 +203,19 @@
+++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
+++        local _staged_head _fresh_head _fresh_body
+++        _staged_head=$(cat .autopilot/pr-body-update-head 2>/dev/null) || _staged_head=
+++        [ -n "$_staged_head" ] && [ "$_staged_head" = "$(git rev-parse HEAD)" ] || {
+++          log "staged body head differs from current HEAD; no handoff"; return 1;
+++        }
+++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
+++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
+++        if ! cmp -s .autopilot/pr-body-current.md .autopilot/pr-body-update.md; then
+++          if ! { claim_fence "$_bp" && lease_publish gh pr edit "$_bp" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null; }; then
+++            log "body publication failed; staged body retained"; return 64 # Dedicated post-push body failure status; git push already succeeded.
+++          fi
 ++        fi
 ++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
 ++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
@@ -538,43 +558,3 @@
 ++  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
 ++  [ -n "$pr" ] || return 0
 ++  if [ -z "${REPAIR_GUIDANCE_CAPTURE:-}" ]; then
-++    standing_guidance "$pr" "$W/standing-guidance.md" || [ "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" = - ] || return 1
-++  fi
-++  python3 - "$D/sup" "${REPAIR_GUIDANCE_CAPTURE:-}" "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" "$1" <<'PYGUIDANCEINPUT'
-++import hashlib,sys
-++from pathlib import Path
-++sys.path.insert(0,sys.argv[1])
-++from repair_lifecycle.records import read
-++raw=read(Path(sys.argv[2]),16*1024*1024,missing=None) if sys.argv[2] else None
-++if raw is None:raise ValueError('captured delivered guidance missing')
-++identity=hashlib.sha256(raw).hexdigest() if raw else '-'
-++if identity!=sys.argv[3]:raise ValueError('captured delivered guidance changed')
-++with open(sys.argv[4],'ab') as stream:
-++    if raw:stream.write(b'\n'+raw)
-++PYGUIDANCEINPUT
-++}
-++
-++repair_writer_finished() {
-++  python3 - "$D/sup" "$1" "$2" "$3" <<'PYWRITERFINISHED'
-++import sys
-++sys.path.insert(0,sys.argv[1])
-++from repair_lifecycle.results import finished
-++try:valid=finished(sys.argv[2],int(sys.argv[3]),int(sys.argv[4]))
-++except (OSError,ValueError,TypeError,KeyError):valid=False
-++sys.exit(0 if valid else 1)
-++PYWRITERFINISHED
-++}
-@@ -391 +1426,87 @@
--@@ -133,2 +133,2 @@
-+@@ -0,0 +1,4 @@
-++# LIBRARY_ADMISSION: archive validation | PyYAML@6.0.1 | yaml.safe_load |
-++#   PyYAML documentation, safe_load, checked 2026-11-26 | sup/prep/library-admission.sh
-++# LIBRARY_ADMISSION: archive digest | Python@3.12 hashlib | hashlib.sha256 |
-++#   Python 3.12 Library Reference, hashlib, checked 2026-11-26 | sup/prep/library-admission.sh
-+@@ -44 +48,6 @@
-+-    $KW_SSH "test -r '${file%/*}' && test -x '${file%/*}' || exit 1; if [ ! -e '$file' ] && [ ! -L '$file' ]; then exit 44; fi; test -f '$file' && cat '$file'" 2>/dev/null
-++    $KW_SSH "test -r '${file%/*}' && test -x '${file%/*}' || exit 1
-++      if [ ! -e '$file' ] && [ ! -L '$file' ]; then
-++        exit 44
-++      fi
-++      test -f '$file' || exit 45

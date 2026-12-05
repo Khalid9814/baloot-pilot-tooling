@@ -184,14 +184,12 @@ def describe_index_group(rows, pr, artifacts=None, *, complete=True):
     """Describe and optionally validate one PR's indexed evidence group."""
     from .index import canonical_digest, rows_for_pr
     selected = rows_for_pr(rows, pr)
-    expected = {}
-    records = {}
-    for row in selected:
-        base = 'evidence/%s/%s/%s/' % (row['pr'], row['head'], row['run'])
-        expected[base + 'transcript.md'] = row['transcript_sha256']
-        expected[base + 'identity.json'] = row['identity_sha256']
-        records[base + 'transcript.md'] = row
-        records[base + 'identity.json'] = row
+    records = _index_member_records(selected)
+    expected = {
+        name: row['transcript_sha256'] if name.endswith('/transcript.md')
+        else row['identity_sha256']
+        for name, row in records.items()
+    }
     supplied = artifacts or {}
     if artifacts is not None and not set(supplied) <= set(expected):
         _refuse('invalid evidence index row')
@@ -217,6 +215,15 @@ def describe_index_group(rows, pr, artifacts=None, *, complete=True):
         'members': members,
         'records': records,
     }
+
+
+def _index_member_records(rows):
+    records = {}
+    for row in rows:
+        base = 'evidence/%s/%s/%s/' % (row['pr'], row['head'], row['run'])
+        records[base + 'transcript.md'] = row
+        records[base + 'identity.json'] = row
+    return records
 
 
 def canonical_index_digest(rows):
@@ -260,11 +267,13 @@ def prepare_index_transfer(row, directory):
 def snapshot_index(state, destination: Path, *, claim_locked=False):
     import sqlite3
 
-    source = Path(state).absolute() / 'evidence' / 'index.sqlite3'
+    state = Path(state).absolute()
+    source = state / 'evidence' / 'index.sqlite3'
     journal = source.with_name(source.name + '-journal')
     if claim_locked and (journal.exists() or journal.is_symlink()):
         _refuse('immutable primary evidence snapshot has hot journal')
     try:
+        _safe_tree(state, source)
         if source.is_symlink() or not stat.S_ISREG(os.lstat(source).st_mode):
             _refuse('invalid evidence index snapshot')
         uri = source.as_uri() + '?mode=ro'
@@ -297,8 +306,7 @@ def snapshot_transfer(state, claim_locked=False):
     os.close(fd)
     try:
         raw_index, rows = snapshot_index(state, Path(name), claim_locked=claim_locked)
-        records = tuple_records(rows)
-        digests = tuple_digests(rows)
+        records = _index_member_records(rows)
         artifacts = {}
         for member, row in records.items():
             path = state / member
@@ -315,9 +323,17 @@ def snapshot_transfer(state, claim_locked=False):
                     raise
                 raise ValueError('invalid indexed evidence tuple: ' + member) from error
             artifacts[member] = raw
+        digests = {}
+        validated_records = {}
         for pr in {row['pr'] for row in rows}:
-            describe_index_group(rows, pr, {name: raw for name, raw in artifacts.items()
-                                             if name in describe_index_group(rows, pr)['members']})
+            group_artifacts = {
+                member: raw for member, raw in artifacts.items()
+                if records[member]['pr'] == pr
+            }
+            group = describe_index_group(rows, pr, group_artifacts)
+            digests.update(group['members'])
+            validated_records.update(group['records'])
+        records = validated_records
         return raw_index, rows, canonical_index_digest(rows), digests, records
     finally:
         if os.path.exists(name):

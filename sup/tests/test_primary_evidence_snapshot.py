@@ -71,6 +71,17 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
         self.assertEqual(set(records), set(digests))
         self.assertEqual(len(raw), (self.state / 'evidence/index.sqlite3').stat().st_size)
 
+    def test_snapshot_transfer_describes_each_pr_once_with_same_results(self):
+        evidence.publish(self.state, 8, 'b' * 40, 'gate', b'another transcript\n')
+        expected = evidence.snapshot_transfer(self.state)
+        with patch.object(
+            evidence, 'describe_index_group', wraps=evidence.describe_index_group
+        ) as describe:
+            actual = evidence.snapshot_transfer(self.state)
+        self.assertEqual(actual[1:], expected[1:])
+        self.assertEqual(describe.call_count, 2)
+        self.assertEqual(sorted(call.args[1] for call in describe.call_args_list), [7, 8])
+
     def test_snapshot_transfer_cleans_temporary_snapshot_on_success_and_failure(self):
         evidence.snapshot_transfer(self.state)
         self.assertEqual(list(self.state.glob('.snapshot-index-*')), [])
@@ -163,6 +174,27 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
         self.error(lambda: evidence.snapshot_index(self.state, self.state / 'out'),
                    'invalid evidence index snapshot')
 
+    def test_snapshot_index_refuses_symlinked_evidence_directory(self):
+        external = self._external_evidence_directory()
+        self._replace_evidence_with_symlink(external)
+        self.error(lambda: evidence.snapshot_index(self.state, self.state / 'out'),
+                   'invalid evidence index snapshot')
+
+    def test_snapshot_index_refuses_symlinked_state_ancestor(self):
+        alias = Path(self.temp.name) / 'state-alias'
+        alias.symlink_to(self.state, target_is_directory=True)
+        self.error(lambda: evidence.snapshot_index(alias, self.state / 'out'),
+                   'invalid evidence index snapshot')
+
+    def test_snapshot_transfer_refuses_empty_external_index(self):
+        external = self._external_evidence_directory()
+        with sqlite3.connect(external / 'index.sqlite3') as connection:
+            connection.execute('DELETE FROM evidence')
+        self._replace_evidence_with_symlink(external)
+        self.error(lambda: evidence.snapshot_transfer(self.state),
+                   'invalid evidence index snapshot')
+        self.assertEqual(list(self.state.glob('.snapshot-index-*')), [])
+
     def test_snapshot_index_refuses_dangling_source_symlink(self):
         source = self.state / 'evidence/index.sqlite3'
         source.unlink()
@@ -193,6 +225,19 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
             evidence.snapshot_index(self.state, self.state / 'out')
         except ValueError as error:
             return str(error)
+
+    def _external_evidence_directory(self):
+        external = Path(self.temp.name) / 'external-evidence'
+        external.mkdir()
+        shutil.copy(
+            self.state / 'evidence/index.sqlite3', external / 'index.sqlite3'
+        )
+        return external
+
+    def _replace_evidence_with_symlink(self, target):
+        evidence_directory = self.state / 'evidence'
+        evidence_directory.rename(self.state / 'evidence-local')
+        evidence_directory.symlink_to(target, target_is_directory=True)
 
     def test_snapshot_index_refuses_hot_journal_under_claim_lock(self):
         (self.state / 'evidence/index.sqlite3-journal').touch()
@@ -356,7 +401,14 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
 
     def test_snapshot_transfer_maps_non_directory_component_to_member(self):
         path = self.state / self.reference['transcript_path']
-        with patch.object(evidence, '_safe_tree', side_effect=ValueError('evidence component is not a directory')):
+        safe_tree = evidence._safe_tree
+
+        def refuse_member(state, target):
+            if target == self.state / 'evidence/index.sqlite3':
+                return safe_tree(state, target)
+            raise ValueError('evidence component is not a directory')
+
+        with patch.object(evidence, '_safe_tree', side_effect=refuse_member):
             self._member_refusal(path)
 
     def test_snapshot_transfer_passes_claim_locked_to_snapshot_index(self):

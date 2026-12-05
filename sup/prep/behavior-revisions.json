@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "2acede1cd0023746b6e0db28576b51c342335746bf50d9089a2805060adb906c",
-  "closure_sha256": "f073826f97ce942cdba7b9d089934f77408e85ae8e483c5ea6220d367fde66c3",
+  "entry_sha256": "25234fdbe8ab4eca846acad771112adac822839355b21520815f3319f74a3676",
+  "closure_sha256": "802cfc2d133f6086c8c7ce69c54017f3f2dc1c6e56a98a56a7bbadf23984b5c1",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -81,8 +81,8 @@
       "path": "sup/prep/mirror-escalation.sh",
       "historical_path": "sup/prep/history/mirror-escalation.sh.before",
       "historical_sha256": "43b42c015f7f6823e7ac4d2d88f00bcf5ac93df2696bb6fcec11cab43b7529e6",
-      "current_sha256": "2886b839388a3ba953030d48c20bbd1c924b1e065b39b8667ad282e20d4176ec",
-      "reason": "Explicit behavior change P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts. Review correction: use JSON CLI output and keep wake identity fields immutable. Follow-up review repair: expose MIRROR_INCIDENT after mirror_esc returns so wake_sup persists the wake attempt. Round 4 decodes the JSON token before exposing global MIRROR_INCIDENT."
+      "current_sha256": "0c5c13e0a189d5f1f712e64274fe332dbedce1cf60e6821fb90e151f09988430",
+      "reason": "Explicit behavior change P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts. Review correction: use JSON CLI output and keep wake identity fields immutable. Follow-up review repair: expose MIRROR_INCIDENT after mirror_esc returns so wake_sup persists the wake attempt. Round 4 decodes the JSON token before exposing global MIRROR_INCIDENT. P0-35: publish escalation marker and optional notes in one generation, validate the full receipt, and preserve legacy fallback."
     },
     {
       "path": "sup/prep/owner-grants.sh",
@@ -279,8 +279,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "b71ac147b96069f74b816357b3b52d124074810cf29e09135524ba7ccafeed94",
-  "wiring_delta_sha256": "8f9b908ed7c10ecfaf89dd521b34d5637071351fc256c894d1dddf30a6456a25",
+  "current_wiring_sha256": "89dc233edce3d9b37df59341a13677a208b9469607f0c65c1b4489a29b08289b",
+  "wiring_delta_sha256": "cba16079ed51877969c3116849f3a275b165041b2210948e97ae74e48c1907da",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -363,15 +363,15 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "61a7c7ca13adcfafbbebab79b2cab212cf0a93d851e0ec01a8a1b1ca6d17cbc3"
+      "sha256": "3a168207dc155984dcfb030ee3efb349b09f0c55dfedab8386d6df293435930d"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "f6886784333bd4cfa5bd305d652f87eb2affbd3852833969612e22efe2b6fb0a"
+      "sha256": "e0a3c091e1b60d316bc92ffa1e52265b374aa77645b001dcedd6ca5474ae02c6"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "c918f966f37e9046fd530bed50c98b72568e420e0de389473e3aa3ff411656fc"
+      "sha256": "27cb8d35b92ba7d5cec422be8c70b945c819a1a3ae3a6d3faa464c8d7d84582d"
     }
   ]
 }

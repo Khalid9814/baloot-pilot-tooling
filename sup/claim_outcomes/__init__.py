@@ -341,6 +341,33 @@ def mirror_check(state, pr, incident, remote):
     identity(pr, "mirror", incident)
     return {"delivered": local == remote}
 
+def _mirror_generation_module():
+    root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(root))
+    from sup.claim_outcomes import mirror_generation
+    return mirror_generation
+
+def mirror_payload(marker, notes):
+    helper = _mirror_generation_module()
+    return helper.payload_paths(marker, notes)
+
+def mirror_publish(state, pr, incident):
+    helper = _mirror_generation_module()
+    raw = sys.stdin.buffer.read(helper.FRAME_LIMIT + 1)
+    return helper.publish(state, pr, incident, raw)
+
+def mirror_receipt_check(raw, pr, incident, generation, marker_bytes, marker_sha256,
+                         notes_bytes, notes_sha256):
+    try:
+        row = json.loads(raw, object_pairs_hook=_pairs)
+        expected = {"pr": pr, "incident": incident, "generation": generation,
+                    "marker_bytes": int(marker_bytes), "marker_sha256": marker_sha256,
+                    "notes_bytes": None if notes_bytes == "null" else int(notes_bytes),
+                    "notes_sha256": None if notes_sha256 == "null" else notes_sha256}
+        return {"valid": isinstance(row, dict) and row == expected}
+    except (ValueError, TypeError):
+        return {"valid": False}
+
 def _parser():
     class CommandParser(argparse.ArgumentParser):
         def error(self, message):
@@ -350,6 +377,11 @@ def _parser():
     definitions = {
         "new-incident": ((), (), uuid.uuid4),
         "mirror-check": (("state", "pr", "incident", "remote_sha256"), (), mirror_check),
+        "mirror-payload": (("marker", "notes"), (), mirror_payload),
+        "mirror-publish": (("state", "pr", "incident"), (), mirror_publish),
+        "mirror-receipt-check": (("pr", "incident", "generation", "marker_bytes",
+                                  "marker_sha256", "notes_bytes", "notes_sha256"),
+                                 ("--stdin",), mirror_receipt_check),
         "wake-begin": (("state", "pr", "operation", "incident", "key", "message"), (), wake_begin),
         "pending-wakes": (("state",), (), pending_wakes),
         "wake-check": (("generation", "attempt", "key", "message_sha256"), ("--stdin",), _receipt),
@@ -378,8 +410,18 @@ def _run_new_cli():
         values = [getattr(args, name) for name in args.arguments]
         if args.verb == "wake-check":
             values.insert(0, sys.stdin.read())
-        result = args.handler(*values)
+        if args.verb == "mirror-payload":
+            result = args.handler(args.marker, args.notes)
+        elif args.verb == "mirror-publish":
+            result = args.handler(*values)
+        elif args.verb == "mirror-receipt-check":
+            result = args.handler(sys.stdin.read(), *values)
+        else:
+            result = args.handler(*values)
         status = 0
+        if args.verb == "mirror-payload":
+            sys.stdout.buffer.write(result)
+            return True
         if args.verb == "wake-check":
             if result is None:
                 output = json.dumps({"valid": False})

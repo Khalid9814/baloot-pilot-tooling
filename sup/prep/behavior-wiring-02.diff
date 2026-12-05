@@ -1,3 +1,65 @@
+++  local draft_pr=${fixpr:-${adopt:-${newpr:-}}} _bp=${fixpr:-${adopt:-${newpr:-}}}
+++  claim_fence "${_review_pr:-${fixpr:-${adopt:-}}}" || return 1
++@@ -94 +175,8 @@
++-  author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1
+++  if [ "${_author_selfcheck_passed:-0}" != 1 ]; then
+++    author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" --stage-only || return 1
+++  fi
+++  if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ]; then
+++    [ -s .autopilot/pr-body-update-head ] && [ "$(cat .autopilot/pr-body-update-head)" = "$(git rev-parse HEAD)" ] || {
+++      log "staged body head differs from current HEAD; no handoff"; return 1;
+++    }
+++  fi
++@@ -105 +193 @@
+@@ -304,0 +811,74 @@
++@@ -114,0 +203,19 @@
+++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
+++        local _staged_head _fresh_head _fresh_body
+++        _staged_head=$(cat .autopilot/pr-body-update-head 2>/dev/null) || _staged_head=
+++        [ -n "$_staged_head" ] && [ "$_staged_head" = "$(git rev-parse HEAD)" ] || {
+++          log "staged body head differs from current HEAD; no handoff"; return 1;
+++        }
+++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
+++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
+++        if ! cmp -s .autopilot/pr-body-current.md .autopilot/pr-body-update.md; then
+++          if ! { claim_fence "$_bp" && lease_publish gh pr edit "$_bp" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null; }; then
+++            log "body publication failed; staged body retained"; return 64 # Dedicated post-push body failure status; git push already succeeded.
+++          fi
+++        fi
+++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
+++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
+++        GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md.tmp || return 1
+++        mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 1
+++        rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 1
+++      fi
++--- parent range -> sup/prep/wake-supervisor.sh
+++++ sup/prep/wake-supervisor.sh
++@@ -1,6 +1,35 @@
++-# Supervisor 2026-11-08 (lesson 37, ESCALATE-1686 and ESCALATE-1659 never woke the supervisor): the wake ran as a background
++-# subshell followed by `exit 0`, and systemd stops every process of the prep@ unit when its main process exits, so the wake was
++-# killed before it even stamped. It now runs as its own transient unit (survives the slot), on khalidWorks (sknana goes over KW_SSH).
++-# The message must not contain single quotes.
++-wake_sup() { # <dedupe-key> <message>
++-  local k=$1 m=${2//\'/}
+++# Lesson 37: systemd killed background wakes on prep@ exit; wake now runs in a transient unit.
+++wake_sup() { # <dedupe-key> <message> [pr operation incident]
+++  local k=$1 m=${2//\'/} pr=${3:-} operation=${4:-} incident=${5:-} row generation attempt receipt delivery
+++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] && m="$m (from sknana)"
+++  if [ -n "$incident" ] && [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
+++    row=$(python3 -B "$D/sup/claim_outcomes/__init__.py" wake-begin \
+++      "$S" "$pr" "$operation" "$incident" "$k" "$m" 2>/dev/null) || row=''
+++    if [ -n "$row" ]; then
+++      row=$(printf '%s' "$row" | python3 -c '
+++import json
+++import sys
+++row = json.load(sys.stdin)
+++fields = ("generation", "attempt", "delivery")
+++print("\t".join(str(row[field]) for field in fields))
+++') || row=''
+++      IFS=$'\t' read -r generation attempt delivery <<< "$row"
+++      [ "$delivery" = pending ] || return 0
+++      if [ -n "$generation" ] && [ -n "$attempt" ]; then
+++        receipt="$KW_S/wake-receipts/$generation-$attempt.json"
 ++        if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
 ++          $KW_SSH "mkdir -p -- '$KW_S/wake-receipts'" >/dev/null 2>&1 || true
 ++          _notify="systemd-run --user --collect --quiet /usr/bin/python3 -B"
@@ -24,11 +86,11 @@
 +-    systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
 ++    systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" \
 ++      sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
-@@ -310 +806,2 @@
+@@ -310 +890,2 @@
 -@@ -11 +11 @@
 +@@ -10,2 +10,10 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -311,0 +809,9 @@
+@@ -311,0 +893,9 @@
 ++  if [ "$op" = ask-scope ]; then
 ++    local encoded
 ++    encoded=$(printf '%s' "$sig" | base64 | tr -d '\n') || return 1
@@ -38,7 +100,7 @@
 ++    return
 ++  fi
 ++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -313 +819,51 @@
+@@ -313 +903,51 @@
 -@@ -32 +32 @@
 +@@ -15 +23 @@
 +-  local pr=${fixpr:-${adopt:-}}
@@ -91,7 +153,7 @@
 ++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
 +@@ -31,3 +67,9 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -315,2 +871,18 @@
+@@ -315,2 +955,18 @@
 -+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
 -@@ -40 +40 @@
 +-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
@@ -112,13 +174,13 @@
 ++  local boot created claim_error claim_status
 ++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
 +@@ -40,5 +86,183 @@
-@@ -318,2 +890,3 @@
+@@ -318,2 +974,3 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 +-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 +-}
-@@ -321,2 +894,190 @@
+@@ -321,2 +978,190 @@
 -+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
 ++    local remote_claim
@@ -311,7 +373,7 @@
 ++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
 +@@ -49,2 +275,17 @@
 +-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +1085,20 @@
+@@ -324,2 +1169,20 @@
 -+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
 ++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
@@ -334,7 +396,7 @@
 +@@ -52,24 +292,0 @@
 +-root, pr = Path(sys.argv[1]), sys.argv[2]
 +-def scan():
-@@ -327,2 +1106,22 @@
+@@ -327,2 +1190,22 @@
 -+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
@@ -359,7 +421,7 @@
 +-        raise ValueError("required authoritative evidence missing")
 +-    return result
 +@@ -77,12 +294,55 @@
-@@ -332,6 +1131,7 @@
+@@ -332,6 +1215,7 @@
 -+    with (root/".claimlock.mutex").open("a") as lock:
 -+        fcntl.flock(lock,fcntl.LOCK_EX)
 -+        records = scan()
@@ -373,7 +435,7 @@
 +-    sys.exit(1)
 +-PYSNAPSHOT
 +-  then rm -f "$snapshot"; return 1; fi
-@@ -340 +1140,56 @@
+@@ -340 +1224,56 @@
 --from pathlib import Path
 ++    row=json.loads(Path(sys.argv[1]).read_bytes())
 ++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
@@ -431,7 +493,7 @@
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
 +@@ -90,45 +350,93 @@
-@@ -383 +1238,96 @@
+@@ -383 +1322,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -488,34 +550,3 @@
 ++  row=$(repair_rpc round-view "$pr") || return 1
 ++  [ "$(python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["regate_required"]))' <<< "$row")" = 1 ] || return 0
 ++  run=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["run"])' "$S/evidence-$pr.md.identity.json") || return 1
-++  sha=$(sha256sum "$S/evidence-$pr.md" | cut -d' ' -f1) || return 1
-++  repair_rpc round-regated "$pr" "head=$head" "run=$run" "sha256=$sha" > /dev/null
-++}
-++
-++repair_guidance_pending() {
-++  local row
-++  row=$(repair_rpc round-view "$1") || return 1
-++  python3 -c 'import json,sys;print(int(json.load(sys.stdin)["round_receipt"]["guidance_pending"]))' <<< "$row"
-++}
-++
-++repair_guidance_append() { # Use the immutable captured bytes, never re-read mutable guidance for a prompt.
-++  case "${ISOLATION_FLOW:-prep-implementation}" in prep-library|prep-review) return 0 ;; esac
-++  local pr=${fixpr:-${adopt:-${_initial_disposition_pr:-}}}
-++  [ -n "$pr" ] || return 0
-++  if [ -z "${REPAIR_GUIDANCE_CAPTURE:-}" ]; then
-++    standing_guidance "$pr" "$W/standing-guidance.md" || [ "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" = - ] || return 1
-++  fi
-++  python3 - "$D/sup" "${REPAIR_GUIDANCE_CAPTURE:-}" "${REPAIR_GUIDANCE_FILE_SHA:-invalid}" "$1" <<'PYGUIDANCEINPUT'
-++import hashlib,sys
-++from pathlib import Path
-++sys.path.insert(0,sys.argv[1])
-++from repair_lifecycle.records import read
-++raw=read(Path(sys.argv[2]),16*1024*1024,missing=None) if sys.argv[2] else None
-++if raw is None:raise ValueError('captured delivered guidance missing')
-++identity=hashlib.sha256(raw).hexdigest() if raw else '-'
-++if identity!=sys.argv[3]:raise ValueError('captured delivered guidance changed')
-++with open(sys.argv[4],'ab') as stream:
-++    if raw:stream.write(b'\n'+raw)
-++PYGUIDANCEINPUT
-++}
-++

@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != 'f073826f97ce942cdba7b9d089934f77408e85ae8e483c5ea6220d367fde66c3':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '802cfc2d133f6086c8c7ce69c54017f3f2dc1c6e56a98a56a7bbadf23984b5c1':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -153,24 +153,83 @@
 -@@ -4,3 +4,8 @@
 +@@ -1,0 +2,8 @@
 ++  local p=$1 _mirror_recorded='' _remote_digest=''
-++  local _mirror_result='' _mirror_delivered=''
+++  local _mirror_result='' _mirror_delivered='' _notes='-' _frame='' _receipt='' _publish_status=0
 ++  # Deliberate global: select-work.sh reads this incident after mirror_esc returns.
 ++  MIRROR_INCIDENT=''
 ++  if [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
 ++    MIRROR_INCIDENT=$(python3 -B "$D/sup/claim_outcomes/__init__.py" new-incident 2>/dev/null) || MIRROR_INCIDENT=''
 ++    MIRROR_INCIDENT=$(printf '%s' "$MIRROR_INCIDENT" | jq -er . 2>/dev/null) || MIRROR_INCIDENT=''
 ++  fi
-+@@ -3,4 +11,29 @@
++@@ -3,4 +11,113 @@
 +-  local p=$1
-@@ -254,0 +387,6 @@
+@@ -255,5 +387,110 @@
+-+  if [ -s "$S/repair-notes-$p.md" ]; then
+-+    $KW_SSH "t=\$(mktemp '$KW_S/.repair-notes-$p.XXXXXX') && cat > \"\$t\" && mv -fT \"\$t\" '$KW_S/repair-notes-$p.md'" < "$S/repair-notes-$p.md" || return 1
+-+  fi
+-+  $KW_SSH "t=\$(mktemp '$KW_S/.ESCALATE-$p.XXXXXX') && cat > \"\$t\" && mv -fT \"\$t\" '$KW_S/ESCALATE-$p'" < "$S/ESCALATE-$p" \
+-+    || { log "PR #$p: could not mirror the escalation to khalidWorks"; return 1; }
 ++  if [ -n "$MIRROR_INCIDENT" ]; then
 ++    if python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$p" mirror \
 ++      "$MIRROR_INCIDENT" record - pending >/dev/null 2>&1; then
 ++      _mirror_recorded=1
 ++    fi
 ++  fi
-@@ -259,0 +398,15 @@
+++  if [ ! -f "$D/sup/claim_outcomes/__init__.py" ] || \
+++    [ ! -f "$D/sup/claim_outcomes/mirror_generation.py" ]; then
+++    if [ -s "$S/repair-notes-$p.md" ]; then
+++      $KW_SSH "t=\$(mktemp '$KW_S/.repair-notes-$p.XXXXXX') && cat > \
+++        \"\$t\" && mv -fT \"\$t\" '$KW_S/repair-notes-$p.md'" \
+++        < "$S/repair-notes-$p.md" || return 1
+++    fi
+++    $KW_SSH "t=\$(mktemp '$KW_S/.ESCALATE-$p.XXXXXX') && cat > \
+++      \"\$t\" && mv -fT \"\$t\" '$KW_S/ESCALATE-$p'" \
+++      < "$S/ESCALATE-$p" || return 1
+++    if [ -n "$MIRROR_INCIDENT" ] && [ "$_mirror_recorded" = 1 ]; then
+++      _remote_digest=$($KW_SSH "sha256sum '$KW_S/ESCALATE-$p' 2>/dev/null | cut -d' ' -f1" \
+++        2>/dev/null) || _remote_digest=''
+++      _mirror_result=$(python3 -B "$D/sup/claim_outcomes/__init__.py" mirror-check \
+++        "$S" "$p" "$MIRROR_INCIDENT" "$_remote_digest" 2>/dev/null) || _mirror_result=''
+++      _mirror_delivered=$(printf '%s' "$_mirror_result" | python3 -c '
+++import json
+++import sys
+++print("yes" if json.load(sys.stdin).get("delivered") else "no")
+++' 2>/dev/null) || _mirror_delivered='no'
+++      if [ "$_mirror_delivered" = yes ]; then
+++        python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$p" mirror \
+++          "$MIRROR_INCIDENT" record - delivered >/dev/null 2>&1 || true
+++      fi
+++    fi
+++    return 0
+++  fi
+++  [ -s "$S/repair-notes-$p.md" ] && _notes="$S/repair-notes-$p.md"
+++  _frame=$(mktemp) || return 1
+++  _receipt=$(mktemp) || { rm -f "$_frame"; return 1; }
+++  if ! python3 -B "$D/sup/claim_outcomes/__init__.py" mirror-payload \
+++    "$S/ESCALATE-$p" "$_notes" > "$_frame" 2>/dev/null; then
+++    rm -f "$_frame" "$_receipt"
+++    return 1
+++  fi
 ++  if [ -n "$MIRROR_INCIDENT" ] && [ "$_mirror_recorded" = 1 ]; then
+++    _mirror_result=$($KW_SSH "f='${KW_S%/baloot-state}/sup/claim_outcomes/__init__.py'; \
+++      [ -f \"\$f\" ] || exit 127; grep -Fq mirror-publish \"\$f\" || exit 127; \
+++      exec python3 -B \"\$f\" mirror-publish '$KW_S' '$p' '$MIRROR_INCIDENT'" \
+++      < "$_frame") || _publish_status=$?
+++  fi
+++  if [ "$_publish_status" -ne 0 ] && [ "$_publish_status" -ne 127 ]; then
+++    rm -f "$_frame" "$_receipt"
+++    return 1
+++  fi
+++  if [ "$_publish_status" -eq 127 ]; then
+++    rm -f "$_frame" "$_receipt"
+++    if [ -s "$S/repair-notes-$p.md" ]; then
+++      $KW_SSH "t=\$(mktemp '$KW_S/.repair-notes-$p.XXXXXX') && cat > \
+++        \"\$t\" && mv -fT \"\$t\" '$KW_S/repair-notes-$p.md'" \
+++        < "$S/repair-notes-$p.md" || return 1
+++    fi
+++    $KW_SSH "t=\$(mktemp '$KW_S/.ESCALATE-$p.XXXXXX') && cat > \
+++      \"\$t\" && mv -fT \"\$t\" '$KW_S/ESCALATE-$p'" \
+++      < "$S/ESCALATE-$p" || return 1
+++    if [ -n "$MIRROR_INCIDENT" ] && [ "$_mirror_recorded" = 1 ]; then
 ++    _remote_digest=$($KW_SSH "sha256sum '$KW_S/ESCALATE-$p' 2>/dev/null | cut -d' ' -f1" \
 ++      2>/dev/null) || _remote_digest=''
 ++    _mirror_result=$(python3 -B "$D/sup/claim_outcomes/__init__.py" mirror-check \
@@ -184,8 +243,42 @@
 ++      python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$p" mirror \
 ++        "$MIRROR_INCIDENT" record - delivered >/dev/null 2>&1 || true
 ++    fi
+++    fi
+++    return 0
 ++  fi
-@@ -273 +426,20 @@
+++  _remote_digest=$(python3 -B - "$D/sup/claim_outcomes/__init__.py" "$p" "$MIRROR_INCIDENT" \
+++    "$S/ESCALATE-$p" "$_notes" <<'PYMIRROR'
+++import sys
+++sys.path.insert(0, str(__import__('pathlib').Path(sys.argv[1]).resolve().parents[2]))
+++from sup.claim_outcomes.mirror_generation import generation_id, _read, _digest
+++from pathlib import Path
+++p, incident, marker, notes = sys.argv[2:]
+++notes_path = None if notes == '-' else notes
+++marker_raw = _read(marker, 262144)
+++notes_raw = _read(notes_path, 262144) if notes_path else None
+++if notes_raw == b'': notes_raw = None
+++print(generation_id(p, incident, marker, notes_path))
+++print(len(marker_raw))
+++print(_digest(marker_raw))
+++print('null' if notes_raw is None else len(notes_raw))
+++print('null' if notes_raw is None else _digest(notes_raw))
+++PYMIRROR
+++  ) || { rm -f "$_frame" "$_receipt"; return 1; }
+++  printf '%s\n' "$_mirror_result" > "$_receipt"
+++  mapfile -t _expected <<< "$_remote_digest"
+++  _mirror_delivered=$(python3 -B "$D/sup/claim_outcomes/__init__.py" mirror-receipt-check \
+++    "$p" "$MIRROR_INCIDENT" "${_expected[0]}" "${_expected[1]}" "${_expected[2]}" \
+++    "${_expected[3]}" "${_expected[4]}" \
+++    --stdin < "$_receipt" 2>/dev/null) || _mirror_delivered=''
+++  if printf '%s' "$_mirror_delivered" | jq -e '.valid == true' >/dev/null 2>&1; then
+++    python3 -B "$D/sup/claim_outcomes/__init__.py" "$S" "$p" mirror \
+++      "$MIRROR_INCIDENT" record - delivered >/dev/null 2>&1 || true
+++  else
+++    rm -f "$_frame" "$_receipt"
+++    return 1
+++  fi
+++  rm -f "$_frame" "$_receipt"
+@@ -273 +510,20 @@
 -@@ -94 +94 @@
 +@@ -35 +35 @@
 +-  local pr=$1 v pid base review_head
@@ -207,10 +300,10 @@
 ++    mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 2
 ++    rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 2
 +@@ -94 +104 @@
-@@ -276 +448 @@
+@@ -276 +532 @@
 -@@ -128 +128 @@
 +@@ -128 +138 @@
-@@ -278,0 +451,41 @@
+@@ -278,0 +535,41 @@
 +@@ -160 +170,3 @@
 +-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
 ++    # A review BLOCK on the published head remains a needs-fix handoff. Local
@@ -252,7 +345,7 @@
 ++    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
 +@@ -109,0 +124 @@
 ++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
-@@ -281 +494,57 @@
+@@ -281 +578,57 @@
 -@@ -224 +224 @@
 +@@ -0,0 +1,8 @@
 ++# LIBRARY_ADMISSION: attempt receipts | Python@3.12 json | json.dumps/json.loads |
@@ -311,10 +404,10 @@
 ++    return 1
 ++  fi
 +@@ -224 +276 @@
-@@ -284 +553 @@
+@@ -284 +637 @@
 -@@ -273 +273 @@
 +@@ -273 +325 @@
-@@ -302 +571,154 @@
+@@ -302 +655,154 @@
 -@@ -105 +105 @@
 +@@ -17 +17 @@
 +-  local rc head base key final
@@ -457,65 +550,3 @@
 +@@ -91,2 +172,2 @@
 +-  local draft_pr=${fixpr:-${adopt:-${newpr:-}}}
 +-  claim_fence "${fixpr:-${adopt:-}}" || return 1
-++  local draft_pr=${fixpr:-${adopt:-${newpr:-}}} _bp=${fixpr:-${adopt:-${newpr:-}}}
-++  claim_fence "${_review_pr:-${fixpr:-${adopt:-}}}" || return 1
-+@@ -94 +175,8 @@
-+-  author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1
-++  if [ "${_author_selfcheck_passed:-0}" != 1 ]; then
-++    author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" --stage-only || return 1
-++  fi
-++  if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ]; then
-++    [ -s .autopilot/pr-body-update-head ] && [ "$(cat .autopilot/pr-body-update-head)" = "$(git rev-parse HEAD)" ] || {
-++      log "staged body head differs from current HEAD; no handoff"; return 1;
-++    }
-++  fi
-+@@ -105 +193 @@
-@@ -304,0 +727,74 @@
-+@@ -114,0 +203,19 @@
-++      if [ -n "$_bp" ] && [ -e .autopilot/pr-body-update.md ] && [ "${_review_defer_body:-0}" != 1 ]; then
-++        local _staged_head _fresh_head _fresh_body
-++        _staged_head=$(cat .autopilot/pr-body-update-head 2>/dev/null) || _staged_head=
-++        [ -n "$_staged_head" ] && [ "$_staged_head" = "$(git rev-parse HEAD)" ] || {
-++          log "staged body head differs from current HEAD; no handoff"; return 1;
-++        }
-++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
-++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
-++        if ! cmp -s .autopilot/pr-body-current.md .autopilot/pr-body-update.md; then
-++          if ! { claim_fence "$_bp" && lease_publish gh pr edit "$_bp" -R "$R" --body-file .autopilot/pr-body-update.md > /dev/null; }; then
-++            log "body publication failed; staged body retained"; return 64 # Dedicated post-push body failure status; git push already succeeded.
-++          fi
-++        fi
-++        _fresh_head=$(GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json headRefOid --jq .headRefOid) || return 1
-++        [ "$_fresh_head" = "$_staged_head" ] || { log "PR #$_bp head differs from the verified local head; no handoff"; return 1; }
-++        GH_NOCACHE=1 gh pr view "$_bp" -R "$R" --json body --jq .body > .autopilot/pr-body-current.md.tmp || return 1
-++        mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 1
-++        rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 1
-++      fi
-+--- parent range -> sup/prep/wake-supervisor.sh
-++++ sup/prep/wake-supervisor.sh
-+@@ -1,6 +1,35 @@
-+-# Supervisor 2026-11-08 (lesson 37, ESCALATE-1686 and ESCALATE-1659 never woke the supervisor): the wake ran as a background
-+-# subshell followed by `exit 0`, and systemd stops every process of the prep@ unit when its main process exits, so the wake was
-+-# killed before it even stamped. It now runs as its own transient unit (survives the slot), on khalidWorks (sknana goes over KW_SSH).
-+-# The message must not contain single quotes.
-+-wake_sup() { # <dedupe-key> <message>
-+-  local k=$1 m=${2//\'/}
-++# Lesson 37: systemd killed background wakes on prep@ exit; wake now runs in a transient unit.
-++wake_sup() { # <dedupe-key> <message> [pr operation incident]
-++  local k=$1 m=${2//\'/} pr=${3:-} operation=${4:-} incident=${5:-} row generation attempt receipt delivery
-++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] && m="$m (from sknana)"
-++  if [ -n "$incident" ] && [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
-++    row=$(python3 -B "$D/sup/claim_outcomes/__init__.py" wake-begin \
-++      "$S" "$pr" "$operation" "$incident" "$k" "$m" 2>/dev/null) || row=''
-++    if [ -n "$row" ]; then
-++      row=$(printf '%s' "$row" | python3 -c '
-++import json
-++import sys
-++row = json.load(sys.stdin)
-++fields = ("generation", "attempt", "delivery")
-++print("\t".join(str(row[field]) for field in fields))
-++') || row=''
-++      IFS=$'\t' read -r generation attempt delivery <<< "$row"
-++      [ "$delivery" = pending ] || return 0
-++      if [ -n "$generation" ] && [ -n "$attempt" ]; then
-++        receipt="$KW_S/wake-receipts/$generation-$attempt.json"

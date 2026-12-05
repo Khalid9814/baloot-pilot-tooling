@@ -84,37 +84,75 @@ def _pins(root, commit, base, tree):
 
 
 def _export(root, tree, destination):
-    listing = _git(root, "ls-tree", "-r", "-z", "--full-tree", tree)
-    if listing.returncode:
-        raise RuntimeError(_one_line(listing.stderr.decode("utf-8", "replace")) or "candidate export failed")
-    for record in listing.stdout.split(b"\0"):
-        if not record:
-            continue
-        metadata, separator, encoded_path = record.partition(b"\t")
-        fields = metadata.split()
-        if not separator or len(fields) != 3:
-            raise RuntimeError("candidate tree listing is malformed")
-        mode, kind, object_id = fields
-        path = Path(os.fsdecode(encoded_path))
-        if path.is_absolute() or ".." in path.parts or not path.parts:
-            raise RuntimeError("candidate tree path is unsafe")
-        target = destination / path
-        target.parent.mkdir(parents=True, exist_ok=True)
+    pending = [(tree, "")]
+    entries = []
+    paths = set()
+    seen_paths = set()
+    while pending:
+        tree_id, prefix = pending.pop()
+        listing = _git(root, "ls-tree", "-z", tree_id)
+        if listing.returncode:
+            raise RuntimeError(_one_line(listing.stderr.decode("utf-8", "replace")) or "candidate export failed")
+        for record in listing.stdout.split(b"\0"):
+            if not record:
+                continue
+            metadata, separator, encoded_path = record.partition(b"\t")
+            fields = metadata.split()
+            name = os.fsdecode(encoded_path)
+            if (not separator or len(fields) != 3 or not name or "/" in name or
+                    name in (".", "..", ".git")):
+                raise RuntimeError("candidate tree path is unsafe")
+            mode, kind, object_id = fields
+            full_name = prefix + name
+            if full_name in seen_paths:
+                raise RuntimeError("candidate tree contains a duplicate path")
+            seen_paths.add(full_name)
+            if kind == b"tree" and mode in (b"40000", b"040000"):
+                pending.append((object_id.decode("ascii"), full_name + "/"))
+            else:
+                paths.add(full_name)
+                entries.append((Path(full_name), mode, kind, object_id))
+    for path, _mode, _kind, _object_id in entries:
+        if any(str(path) == str(parent) or str(path).startswith(str(parent) + os.sep)
+               for parent in paths if parent != str(path)):
+            raise RuntimeError("candidate tree path has an entry ancestor")
+        if any(str(parent).startswith(str(path) + os.sep) for parent in paths):
+            raise RuntimeError("candidate tree path has an entry ancestor")
+    export_root = destination.resolve(strict=True)
+    for path, mode, kind, object_id in entries:
+        target = export_root / path
+        current = export_root
+        for part in path.parts[:-1]:
+            current = current / part
+            try:
+                parent_mode = current.lstat().st_mode
+            except FileNotFoundError:
+                current.mkdir()
+                parent_mode = current.lstat().st_mode
+            if not stat.S_ISDIR(parent_mode):
+                raise RuntimeError("candidate tree path has a non-directory ancestor")
         content = _git(root, "cat-file", "blob", object_id.decode("ascii"))
         if content.returncode:
             raise RuntimeError(_one_line(content.stderr.decode("utf-8", "replace")) or "candidate blob unavailable")
         if mode == b"120000" and kind == b"blob":
             os.symlink(os.fsdecode(content.stdout), target)
         elif mode in (b"100644", b"100755") and kind == b"blob":
-            target.write_bytes(content.stdout)
+            descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(content.stdout)
             target.chmod(0o755 if mode == b"100755" else 0o644)
         else:
             raise RuntimeError("candidate tree contains an unsupported entry")
 
 
 def _catalog_check(export):
-    catalog = export / "sup/engine/rule_cards/catalog.json"
+    catalog = export
     try:
+        for part in ("sup", "engine", "rule_cards", "catalog.json"):
+            catalog = catalog / part
+            mode = catalog.lstat().st_mode
+            if part != "catalog.json" and not stat.S_ISDIR(mode):
+                raise ValueError("catalog path has a non-directory ancestor")
         if not stat.S_ISREG(catalog.lstat().st_mode):
             raise ValueError("catalog is not a regular file")
         test_path = ENGINE_ROOT / "sup/tests/test_rule_cards_catalog.py"
@@ -160,7 +198,7 @@ def _run_gate(git_root, commit, base, tree):
         else:
             reason = _one_line(whitespace.stderr.decode("utf-8", "replace")) or "unexpected git status"
             result = False, "git diff --check: could not inspect diff: " + reason
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except Exception as error:
         result = False, "git diff --check: could not inspect diff: " + (_one_line(error) or type(error).__name__)
     results.append(_result("whitespace", *result, commit, base, tree))
     try:

@@ -64,9 +64,10 @@ class FixtureMixin:
             ).stdout.decode().strip()
             return commit, tree
 
-    def git(self, *args, env=None):
+    def git(self, *args, env=None, input=None):
         return subprocess.run(
-            ["git", "-C", str(self.repo), *args], capture_output=True, check=True, timeout=60, env=env,
+            ["git", "-C", str(self.repo), *args], capture_output=True, check=True,
+            timeout=60, env=env, input=input,
         ).stdout
 
     def blob(self, content):
@@ -78,12 +79,48 @@ class FixtureMixin:
             timeout=60,
         ).stdout.decode().strip()
 
+    def raw_tree(self, entries):
+        payload = b"".join(
+            mode + b" " + name + b"\0" + bytes.fromhex(object_id)
+            for mode, name, object_id in entries
+        )
+        return subprocess.run(
+            ["git", "-C", str(self.repo), "hash-object", "--literally", "-t", "tree", "-w", "--stdin"],
+            input=payload, capture_output=True, check=True, timeout=60,
+        ).stdout.decode().strip()
+
+    def commit_tree(self, tree, parents):
+        args = ["git", "-C", str(self.repo), "commit-tree", tree]
+        for parent in parents:
+            args.extend(("-p", parent))
+        return subprocess.run(
+            args, input=b"crafted tree\n", capture_output=True, check=True, timeout=60,
+            env=self.commit_env(),
+        ).stdout.decode().strip()
+
+    def commit_env(self):
+        return {**os.environ, "GIT_AUTHOR_NAME": "Selfgate Test",
+                "GIT_AUTHOR_EMAIL": "selfgate@example.invalid",
+                "GIT_COMMITTER_NAME": "Selfgate Test",
+                "GIT_COMMITTER_EMAIL": "selfgate@example.invalid"}
+
     def replace_tree(self, tree, replacement):
         self.git("replace", tree, replacement)
 
     def rows(self, files):
         commit, tree = self.candidate(files)
         return gate.run_gate(self.repo, commit, self.base, tree)
+
+    def assert_export_error(self, tree, expected):
+        with tempfile.TemporaryDirectory() as temporary:
+            export = Path(temporary) / "tree"
+            export.mkdir()
+            try:
+                gate._export(self.repo, tree, export)
+            except RuntimeError as error:
+                self.assertEqual(str(error), expected)
+            else:
+                self.fail("export unexpectedly accepted the candidate tree")
 
 
 class WriterSelfGateReplay(FixtureMixin, unittest.TestCase):
@@ -157,12 +194,38 @@ class WriterSelfGateReplay(FixtureMixin, unittest.TestCase):
         )
 
     def test_candidate_python_is_never_imported(self):
-        marker = b"raise RuntimeError('executed')\n"
+        marker_path = Path(self.temporary.name) / "candidate-executed"
+        marker = f"from pathlib import Path\nPath({str(marker_path)!r}).write_text('yes')\n".encode()
         with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
                 mock.patch.object(gate.size_guard, "check", return_value=([], [])), \
                 mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}):
             rows = self.rows({"sup/fixtures/sentinel.py": marker})
-        self.assertTrue(rows[0].passed)
+        self.assertEqual(rows[0].passed, True)
+        self.assertEqual(marker_path.exists(), False)
+
+    def test_export_rejects_symlink_ancestor_before_writing_trusted_file(self):
+        trusted = ROOT / "sup/tests/test_rule_cards_catalog.py"
+        before = trusted.read_bytes()
+        payload = self.blob(b"raise RuntimeError('candidate executed')\n")
+        subtree = self.raw_tree([(b"100644", b"test_rule_cards_catalog.py", payload)])
+        link = self.blob(str(ROOT / "sup/tests").encode())
+        tree = self.raw_tree([(b"120000", b"zz", link), (b"040000", b"zz", subtree)])
+        commit = self.commit_tree(tree, [self.base])
+        rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertEqual(rows[3].passed, False)
+        self.assertEqual(rows[3].diagnostic,
+                         "S12: helper failed: candidate tree contains a duplicate path")
+        self.assertEqual(trusted.read_bytes(), before)
+
+    def test_export_rejects_slash_in_tree_entry_name(self):
+        payload = self.blob(b"pass\n")
+        tree = self.raw_tree([(b"100644", b"unsafe/name", payload)])
+        self.assert_export_error(tree, "candidate tree path is unsafe")
+
+    def test_export_rejects_duplicate_tree_entries(self):
+        payload = self.blob(b"pass\n")
+        tree = self.raw_tree([(b"100644", b"same.py", payload), (b"100644", b"same.py", payload)])
+        self.assert_export_error(tree, "candidate tree contains a duplicate path")
 
     def test_catalog_helper_comes_from_trusted_engine_worktree(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -184,6 +247,16 @@ class WriterSelfGateReplay(FixtureMixin, unittest.TestCase):
             passed, reason = gate._catalog_check(export)
         self.assertFalse(passed)
         self.assertIn("not a regular file", reason)
+
+    def test_catalog_with_symlinked_parent_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            export = Path(temporary)
+            (export / "sup/engine").mkdir(parents=True)
+            (export / "sup/engine/rule_cards").symlink_to(
+                ROOT / "sup/engine/rule_cards", target_is_directory=True)
+            passed, reason = gate._catalog_check(export)
+        self.assertEqual((passed, reason),
+                         (False, "catalog byte/fingerprint mismatch: catalog path has a non-directory ancestor"))
 
 
 class WriterSelfGateContracts(FixtureMixin, unittest.TestCase):
@@ -211,16 +284,30 @@ class WriterSelfGateContracts(FixtureMixin, unittest.TestCase):
         self.assert_pin_failure(commit, self.base, self.blob(b"tree\n"), "tree pin is not a tree")
 
     def test_wrong_parent_is_rejected_before_other_checks(self):
-        with mock.patch.object(gate, "_pins", return_value=(False, "wrong parent")), \
-                mock.patch.object(gate.static_format, "check") as formatting:
-            rows = gate.run_gate(self.repo, "a" * 40, "b" * 40, "c" * 40)
-        self.assertEqual(len(rows), 1)
-        formatting.assert_not_called()
+        commit, tree = self.candidate({})
+        other = self.git("commit-tree", self.base_tree(), input=b"other\n",
+                         env=self.commit_env()).decode().strip()
+        wrong = self.git("commit-tree", tree, "-p", other, input=b"wrong parent\n",
+                         env=self.commit_env()).decode().strip()
+        self.assertEqual(gate._pins(self.repo, wrong, self.base, tree),
+                         (False, "candidate parent does not match base"))
+        self.assertEqual(gate.run_gate(self.repo, wrong, self.base, tree)[0].passed, False)
 
     def test_merge_commit_is_rejected_before_other_checks(self):
-        with mock.patch.object(gate, "_pins", return_value=(False, "candidate is not a single-parent commit")):
-            rows = gate.run_gate(self.repo, "a" * 40, "b" * 40, "c" * 40)
-        self.assertFalse(rows[0].passed)
+        commit, tree = self.candidate({})
+        other = self.git("commit-tree", tree, "-p", self.base, input=b"other\n",
+                         env=self.commit_env()).decode().strip()
+        merge = self.git("commit-tree", tree, "-p", self.base, "-p", other,
+                         input=b"merge\n", env=self.commit_env()).decode().strip()
+        self.assertEqual(gate._pins(self.repo, merge, self.base, tree),
+                         (False, "candidate is not a single-parent commit"))
+
+    def test_tree_pin_mismatch_uses_a_real_tree(self):
+        commit, tree = self.candidate({"sup/fixtures/other.py": b"pass\n"})
+        other_tree = self.base_tree()
+        self.assertNotEqual(tree, other_tree)
+        self.assertEqual(gate._pins(self.repo, commit, self.base, other_tree),
+                         (False, "candidate tree does not match tree pin"))
 
     def test_results_include_commit_base_tree_and_gate_version(self):
         commit, tree = self.candidate({})
@@ -284,6 +371,42 @@ class WriterSelfGateContracts(FixtureMixin, unittest.TestCase):
 
     def base_tree(self):
         return self.git("rev-parse", f"{self.base}^{{tree}}").decode().strip()
+
+    def test_export_exception_is_a_one_line_size_failure(self):
+        commit, tree = self.candidate({})
+        with mock.patch.object(gate.static_format, "check", return_value=(0, "")), \
+                mock.patch.object(gate.diff_size, "measure_diff", return_value={"failures": []}), \
+                mock.patch.object(gate, "_export", side_effect=RuntimeError("export\nbroke")):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertEqual(rows[3].passed, False)
+        self.assertEqual(rows[3].diagnostic, "S12: helper failed: export broke")
+
+    def test_whitespace_exception_is_a_one_line_failure(self):
+        commit, tree = self.candidate({})
+        original_git = gate._git
+        def fail_diff(root, *args, **kwargs):
+            if args[:2] == ("diff", "--check"):
+                raise RuntimeError("git\nbroke")
+            return original_git(root, *args, **kwargs)
+        with mock.patch.object(gate, "_git", side_effect=fail_diff):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertEqual(rows[1].passed, False)
+        self.assertEqual(rows[1].diagnostic, "git diff --check: could not inspect diff: git broke")
+
+    def test_whitespace_timeout_is_a_one_line_failure(self):
+        commit, tree = self.candidate({})
+        original_git = gate._git
+        def timeout_diff(root, *args, **kwargs):
+            if args[:2] == ("diff", "--check"):
+                raise subprocess.TimeoutExpired("git diff", 1)
+            return original_git(root, *args, **kwargs)
+        with mock.patch.object(gate, "_git", side_effect=timeout_diff):
+            rows = gate.run_gate(self.repo, commit, self.base, tree)
+        self.assertEqual(rows[1].passed, False)
+        self.assertEqual(
+            rows[1].diagnostic,
+            "git diff --check: could not inspect diff: Command 'git diff' timed out after 1 seconds",
+        )
 
     def test_size_helper_unpacks_errors_and_ignores_report(self):
         commit, tree = self.candidate({})

@@ -8,6 +8,7 @@ import re
 import stat
 import struct
 import sys
+from . import _pairs
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -145,16 +146,8 @@ def _json(raw, kind):
     except UnicodeDecodeError:
         _fail("mirror generation manifest is not UTF-8")
 
-    def pairs(rows):
-        result = {}
-        for key, value in rows:
-            if key in result:
-                raise ValueError("duplicate")
-            result[key] = value
-        return result
-
     try:
-        value = json.loads(text, object_pairs_hook=pairs,
+        value = json.loads(text, object_pairs_hook=_pairs,
                            parse_constant=lambda _: (_ for _ in ()).throw(ValueError("constant")))
     except (ValueError, json.JSONDecodeError):
         _fail("mirror generation manifest is invalid JSON")

@@ -29,7 +29,7 @@ class EscalationMirrorGeneration(unittest.TestCase):
     def publish(self, marker=b"marker", notes=b"notes", incident="incident"):
         return generation.publish(self.state, "726", incident, generation.frame(marker, notes))
 
-    def run_shell(self, ssh_body):
+    def run_shell(self, ssh_body, corrupt_outcomes=False):
         worker = Path(self.temp.name) / "worker"
         central = Path(self.temp.name) / "central"
         source = Path(__file__).resolve().parents[2]
@@ -45,6 +45,8 @@ class EscalationMirrorGeneration(unittest.TestCase):
         remote.mkdir(parents=True)
         (state / "ESCALATE-726").write_bytes(b"marker")
         (state / "repair-notes-726.md").write_bytes(b"notes")
+        if corrupt_outcomes:
+            (state / "claim-outcomes.sqlite3").write_bytes(b"not a sqlite database")
         call_log = Path(self.temp.name) / "ssh-calls"
         script = "KW_SSH() { printf x >> '" + str(call_log) + "'; "
         script += ssh_body + "; }\n"
@@ -89,6 +91,13 @@ class EscalationMirrorGeneration(unittest.TestCase):
         self.assertGreater(len(call_log.read_text()), 1)
         self.assertFalse((remote / "mirror-generations/726/current.json").exists())
         self.assertEqual((remote / "ESCALATE-726").read_bytes(), b"marker")
+
+    def test_shell_bookkeeping_failure_still_publishes_both_files(self):
+        result, _, remote, _ = self.run_shell('eval "$1"', corrupt_outcomes=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((remote / "ESCALATE-726").read_bytes(), b"marker")
+        self.assertEqual((remote / "repair-notes-726.md").read_bytes(), b"notes")
+        self.assertFalse((remote / "mirror-generations/726/current.json").exists())
 
     def test_projection_failure_keeps_generation_readable(self):
         self.publish(marker=b"old", notes=b"old notes")

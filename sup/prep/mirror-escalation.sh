@@ -18,7 +18,8 @@ mirror_esc() {
     fi
   fi
   if [ ! -f "$D/sup/claim_outcomes/__init__.py" ] || \
-    [ ! -f "$D/sup/claim_outcomes/mirror_generation.py" ]; then
+    [ ! -f "$D/sup/claim_outcomes/mirror_generation.py" ] || \
+    [ -z "$_mirror_recorded" ]; then
     if [ -s "$S/repair-notes-$p.md" ]; then
       $KW_SSH "t=\$(mktemp '$KW_S/.repair-notes-$p.XXXXXX') && cat > \
         \"\$t\" && mv -fT \"\$t\" '$KW_S/repair-notes-$p.md'" \

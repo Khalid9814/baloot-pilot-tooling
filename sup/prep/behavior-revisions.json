@@ -2,8 +2,8 @@
   "version": 1,
   "base_certificate_sha256": "97d28a1824d18bffcc73a61ba0485ee5e6aa9543400b9f6b9fc4d43cc7b221b3",
   "base_wiring_sha256": "5b35d4e6f5cb0ff2ef49d3cc1076ae054ea231ff52433761cff7d79d207400f8",
-  "entry_sha256": "25234fdbe8ab4eca846acad771112adac822839355b21520815f3319f74a3676",
-  "closure_sha256": "802cfc2d133f6086c8c7ce69c54017f3f2dc1c6e56a98a56a7bbadf23984b5c1",
+  "entry_sha256": "a8f4c81a66c053a6ab5c5e4d00552f504970fe9e6324a52d30074c1a01ba2e2b",
+  "closure_sha256": "328acca450f8423e82f24d97a22effa2a647690ba115397b77a42f7839e6adf7",
   "behavior_revisions": [
     {
       "path": "sup/prep/author-selfcheck.sh",
@@ -81,8 +81,8 @@
       "path": "sup/prep/mirror-escalation.sh",
       "historical_path": "sup/prep/history/mirror-escalation.sh.before",
       "historical_sha256": "43b42c015f7f6823e7ac4d2d88f00bcf5ac93df2696bb6fcec11cab43b7529e6",
-      "current_sha256": "0c5c13e0a189d5f1f712e64274fe332dbedce1cf60e6821fb90e151f09988430",
-      "reason": "Explicit behavior change P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts. Review correction: use JSON CLI output and keep wake identity fields immutable. Follow-up review repair: expose MIRROR_INCIDENT after mirror_esc returns so wake_sup persists the wake attempt. Round 4 decodes the JSON token before exposing global MIRROR_INCIDENT. P0-35: publish escalation marker and optional notes in one generation, validate the full receipt, and preserve legacy fallback."
+      "current_sha256": "bbc4e92646ac5f5f66a4d3185c1213c9195e175177f8f694032eb0eb03a14d09",
+      "reason": "Explicit behavior change P0-12c2: persist mirror and wake delivery attempts and reconcile only matching terminal receipts. Review correction: use JSON CLI output and keep wake identity fields immutable. Follow-up review repair: expose MIRROR_INCIDENT after mirror_esc returns so wake_sup persists the wake attempt. Round 4 decodes the JSON token before exposing global MIRROR_INCIDENT. P0-35: publish escalation marker and optional notes in one generation, validate the full receipt, and preserve legacy fallback. P1 repair: when local pending-outcome bookkeeping fails, use the notes-before-marker legacy transport so bookkeeping cannot suppress delivery."
     },
     {
       "path": "sup/prep/owner-grants.sh",
@@ -279,8 +279,8 @@
       ]
     }
   ],
-  "current_wiring_sha256": "89dc233edce3d9b37df59341a13677a208b9469607f0c65c1b4489a29b08289b",
-  "wiring_delta_sha256": "cba16079ed51877969c3116849f3a275b165041b2210948e97ae74e48c1907da",
+  "current_wiring_sha256": "5c179b41d4a45430a4a94ff4b9beff8ba80142d980edc44580b435f62ed05e81",
+  "wiring_delta_sha256": "d0b87d3ed38034d735e3018376153497d1c04c49549e6e281d38f6a65e767eea",
   "prior_entry_sha256": [
     "65d4619db388986926f59aed2ff4a01ee7e9e8e015566eedf03ac9b826e85788",
     "932b7cb6ea66e2ee2a27bdfdff263e8881dc410988a1bbc5497f21f364b29591",
@@ -363,15 +363,15 @@
   "wiring_delta_parts": [
     {
       "path": "sup/prep/behavior-wiring.diff",
-      "sha256": "3a168207dc155984dcfb030ee3efb349b09f0c55dfedab8386d6df293435930d"
+      "sha256": "13bfa2116235cf391b7efc0e241af6b278488be229cf0e5e6833ba81d1d121bb"
     },
     {
       "path": "sup/prep/behavior-wiring-02.diff",
-      "sha256": "e0a3c091e1b60d316bc92ffa1e52265b374aa77645b001dcedd6ca5474ae02c6"
+      "sha256": "67745407e47fd36082aa940107794131e3c08f1991d48b7392260b939f49a0b5"
     },
     {
       "path": "sup/prep/behavior-wiring-03.diff",
-      "sha256": "27cb8d35b92ba7d5cec422be8c70b945c819a1a3ae3a6d3faa464c8d7d84582d"
+      "sha256": "847ad12bea8d138bb5c0bc03d850e3dfc0aa42783e4e4a53fe1d5d761c9f5eef"
     }
   ]
 }

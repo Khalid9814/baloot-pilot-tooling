@@ -2,7 +2,7 @@
 +++ current prep behavior wiring
 @@ -27 +27 @@
 -+    if hashlib.sha256(manifest_raw).hexdigest() != 'd297088bdad9f7b922fff2e745714456dee538b4be681018086665f3293af3f0':
-++    if hashlib.sha256(manifest_raw).hexdigest() != '802cfc2d133f6086c8c7ce69c54017f3f2dc1c6e56a98a56a7bbadf23984b5c1':
+++    if hashlib.sha256(manifest_raw).hexdigest() != '328acca450f8423e82f24d97a22effa2a647690ba115397b77a42f7839e6adf7':
 @@ -207,0 +208,45 @@
 +--- parent range -> sup/prep/guidance.sh
 ++++ sup/prep/guidance.sh
@@ -160,9 +160,9 @@
 ++    MIRROR_INCIDENT=$(python3 -B "$D/sup/claim_outcomes/__init__.py" new-incident 2>/dev/null) || MIRROR_INCIDENT=''
 ++    MIRROR_INCIDENT=$(printf '%s' "$MIRROR_INCIDENT" | jq -er . 2>/dev/null) || MIRROR_INCIDENT=''
 ++  fi
-+@@ -3,4 +11,113 @@
++@@ -3,4 +11,114 @@
 +-  local p=$1
-@@ -255,5 +387,110 @@
+@@ -255,5 +387,111 @@
 -+  if [ -s "$S/repair-notes-$p.md" ]; then
 -+    $KW_SSH "t=\$(mktemp '$KW_S/.repair-notes-$p.XXXXXX') && cat > \"\$t\" && mv -fT \"\$t\" '$KW_S/repair-notes-$p.md'" < "$S/repair-notes-$p.md" || return 1
 -+  fi
@@ -175,7 +175,8 @@
 ++    fi
 ++  fi
 ++  if [ ! -f "$D/sup/claim_outcomes/__init__.py" ] || \
-++    [ ! -f "$D/sup/claim_outcomes/mirror_generation.py" ]; then
+++    [ ! -f "$D/sup/claim_outcomes/mirror_generation.py" ] || \
+++    [ -z "$_mirror_recorded" ]; then
 ++    if [ -s "$S/repair-notes-$p.md" ]; then
 ++      $KW_SSH "t=\$(mktemp '$KW_S/.repair-notes-$p.XXXXXX') && cat > \
 ++        \"\$t\" && mv -fT \"\$t\" '$KW_S/repair-notes-$p.md'" \
@@ -278,7 +279,7 @@
 ++    return 1
 ++  fi
 ++  rm -f "$_frame" "$_receipt"
-@@ -273 +510,20 @@
+@@ -273 +511,20 @@
 -@@ -94 +94 @@
 +@@ -35 +35 @@
 +-  local pr=$1 v pid base review_head
@@ -300,10 +301,10 @@
 ++    mv .autopilot/pr-body-current.md.tmp .autopilot/pr-body-current.md || return 2
 ++    rm -f .autopilot/pr-body-update.md .autopilot/pr-body-update-head || return 2
 +@@ -94 +104 @@
-@@ -276 +532 @@
+@@ -276 +533 @@
 -@@ -128 +128 @@
 +@@ -128 +138 @@
-@@ -278,0 +535,41 @@
+@@ -278,0 +536,41 @@
 +@@ -160 +170,3 @@
 +-    gh pr edit "$pr" -R "$R" --remove-label autopilot:preparing --remove-label autopilot:prepared --add-label autopilot:needs-fix > /dev/null
 ++    # A review BLOCK on the published head remains a needs-fix handoff. Local
@@ -345,7 +346,7 @@
 ++    if python3 "$D/sup/launch_accounting.py" "$3.log" "$_cl0" "$_crc"; then log "INFRA: model completion is unproved; any reserved repair round remains charged"; fi
 +@@ -109,0 +124 @@
 ++  [ "$_repair_effect" = 0 ] || REPAIR_WRITER_UNCERTAIN=0 # Existing completion predicate passed.
-@@ -281 +578,57 @@
+@@ -281 +579,57 @@
 -@@ -224 +224 @@
 +@@ -0,0 +1,8 @@
 ++# LIBRARY_ADMISSION: attempt receipts | Python@3.12 json | json.dumps/json.loads |
@@ -404,10 +405,10 @@
 ++    return 1
 ++  fi
 +@@ -224 +276 @@
-@@ -284 +637 @@
+@@ -284 +638 @@
 -@@ -273 +273 @@
 +@@ -273 +325 @@
-@@ -302 +655,154 @@
+@@ -302 +656,154 @@
 -@@ -105 +105 @@
 +@@ -17 +17 @@
 +-  local rc head base key final
@@ -550,3 +551,10 @@
 +@@ -91,2 +172,2 @@
 +-  local draft_pr=${fixpr:-${adopt:-${newpr:-}}}
 +-  claim_fence "${fixpr:-${adopt:-}}" || return 1
+++  local draft_pr=${fixpr:-${adopt:-${newpr:-}}} _bp=${fixpr:-${adopt:-${newpr:-}}}
+++  claim_fence "${_review_pr:-${fixpr:-${adopt:-}}}" || return 1
++@@ -94 +175,8 @@
++-  author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" || return 1
+++  if [ "${_author_selfcheck_passed:-0}" != 1 ]; then
+++    author_selfcheck "${fixpr:-${adopt:-${newpr:-}}}" --stage-only || return 1
+++  fi

@@ -74,6 +74,13 @@ def payload_paths(marker, notes=None):
     return frame(marker_raw, notes_raw)
 
 
+def receipt_values(pr, incident, raw):
+    marker, notes = decode_frame(raw)
+    return (_identity(_pr(pr), incident, marker, notes), str(len(marker)), _digest(marker),
+            "null" if notes is None else str(len(notes)),
+            "null" if notes is None else _digest(notes))
+
+
 def frame(marker, notes=None):
     marker = bytes(marker)
     notes = None if notes is None else bytes(notes)
@@ -197,10 +204,7 @@ def read_generation(state, pr):
     state = _state(state)
     pr = _pr(pr)
     pointer_path = state / "mirror-generations" / pr / "current.json"
-    try:
-        pointer_raw = _read(pointer_path, MEMBER_LIMIT, missing=True)
-    except ValueError:
-        raise
+    pointer_raw = _read(pointer_path, MEMBER_LIMIT, missing=True)
     if pointer_raw is None:
         return None
     pointer = _json(pointer_raw, "manifest")

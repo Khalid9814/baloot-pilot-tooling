@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from sup.claim_outcomes import mirror_generation as generation
+from sup.claim_outcomes import mirror_receipt_check
 
 
 class EscalationMirrorGeneration(unittest.TestCase):
@@ -29,16 +30,39 @@ class EscalationMirrorGeneration(unittest.TestCase):
     def publish(self, marker=b"marker", notes=b"notes", incident="incident"):
         return generation.publish(self.state, "726", incident, generation.frame(marker, notes))
 
-    def run_shell(self, ssh_body, corrupt_outcomes=False):
+    def run_shell(self, ssh_body, corrupt_outcomes=False, worker_helper=True,
+                  central_module=True, old_central_cli=False, central_fifo=False,
+                  capture_log=False, central_projection_failure=False, timeout=60):
         worker = Path(self.temp.name) / "worker"
         central = Path(self.temp.name) / "central"
         source = Path(__file__).resolve().parents[2]
+        shutil.rmtree(worker, ignore_errors=True)
+        shutil.rmtree(central, ignore_errors=True)
         shutil.copytree(source / "sup/claim_outcomes", worker / "sup/claim_outcomes")
         shutil.copytree(source / "sup/scope_production", worker / "sup/scope_production")
         shutil.copy2(source / "sup/plan_records.py", worker / "sup/plan_records.py")
         shutil.copytree(source / "sup/claim_outcomes", central / "sup/claim_outcomes")
         shutil.copytree(source / "sup/scope_production", central / "sup/scope_production")
         shutil.copy2(source / "sup/plan_records.py", central / "sup/plan_records.py")
+        if not worker_helper:
+            (worker / "sup/claim_outcomes/mirror_generation.py").unlink()
+        if not central_module:
+            (central / "sup/claim_outcomes/__init__.py").unlink()
+        if central_fifo:
+            path = central / "sup/claim_outcomes/__init__.py"
+            path.unlink()
+            os.mkfifo(path)
+        if old_central_cli:
+            path = central / "sup/claim_outcomes/__init__.py"
+            text = path.read_text()
+            path.write_text("\n".join(line for line in text.splitlines()
+                                       if '"mirror-publish":' not in line) + "\n")
+        if central_projection_failure:
+            path = central / "sup/claim_outcomes/mirror_generation.py"
+            text = path.read_text()
+            text = text.replace('atomic(state / ("ESCALATE-" + pr), marker)',
+                                'raise OSError("injected projection failure")')
+            path.write_text(text)
         state = worker / "baloot-state"
         remote = central / "baloot-state"
         state.mkdir(parents=True)
@@ -48,15 +72,16 @@ class EscalationMirrorGeneration(unittest.TestCase):
         if corrupt_outcomes:
             (state / "claim-outcomes.sqlite3").write_bytes(b"not a sqlite database")
         call_log = Path(self.temp.name) / "ssh-calls"
-        script = "KW_SSH() { printf x >> '" + str(call_log) + "'; "
-        script += ssh_body + "; }\n"
-        script += 'source "$MIRROR_SCRIPT"\nlog() { :; }\nmirror_esc 726\n'
+        script = "KW_SSH() {\n  printf x >> '" + str(call_log) + "'\n"
+        script += ssh_body + "\n}\n"
+        log = 'printf "%s\\n" "$*" >&2' if capture_log else ':'
+        script += 'source "$MIRROR_SCRIPT"\nlog() {\n' + log + '\n}\nmirror_esc 726\n'
         env = {**os.environ, "D": str(worker), "S": str(state), "KW_S": str(remote),
                "KW_SSH": "KW_SSH", "BALOOT_HOST": "sknana",
                "MIRROR_SCRIPT": str(source / "sup/prep/mirror-escalation.sh"),
                "PYTHONDONTWRITEBYTECODE": "1"}
         result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
-                                timeout=60, env=env)
+                                timeout=timeout, env=env)
         return result, state, remote, call_log
 
     def test_shell_publishes_one_remote_generation(self):
@@ -68,29 +93,94 @@ class EscalationMirrorGeneration(unittest.TestCase):
         self.assertEqual(call_log.read_text(), "x")
 
     def test_shell_publish_failure_keeps_pending(self):
-        result, state, _, _ = self.run_shell("return 1")
+        body = 'remote=${1/exec python3/python3}\neval "$remote"\nreturn 1'
+        result, state, _, _ = self.run_shell(body)
         self.assertEqual(result.returncode, 1)
         import sqlite3
         connection = sqlite3.connect(state / "claim-outcomes.sqlite3")
         self.assertEqual(connection.execute("SELECT delivery FROM outcomes").fetchone()[0], "pending")
+        connection.close()
+        body = ('eval "$1" | python3 -c \'import json,sys\nrow=json.load(sys.stdin)\n'
+                'row["notes_sha256"]="0"*64\nprint(json.dumps(row))\'')
+        result, state, _, _ = self.run_shell(body)
+        self.assertEqual(result.returncode, 1)
+        connection = sqlite3.connect(state / "claim-outcomes.sqlite3")
+        self.assertEqual(connection.execute("SELECT delivery FROM outcomes").fetchone()[0], "pending")
 
     def test_shell_rejects_mismatched_receipt_and_keeps_pending(self):
-        body = ('eval "$1" | python3 -c \'import json,sys; row=json.load(sys.stdin); '
-                'row["notes_sha256"]="0"*64; print(json.dumps(row))\'')
+        body = ('eval "$1" | python3 -c \'import json,sys\nrow=json.load(sys.stdin)\n'
+                'row["notes_sha256"]="0"*64\nprint(json.dumps(row))\'')
         result, state, _, _ = self.run_shell(body)
         self.assertEqual(result.returncode, 1)
         import sqlite3
         connection = sqlite3.connect(state / "claim-outcomes.sqlite3")
         self.assertEqual(connection.execute("SELECT delivery FROM outcomes").fetchone()[0], "pending")
 
-    def test_shell_legacy_fallback_handles_absence_and_old_central_cli(self):
-        body = ('case "$1" in *mirror-publish*) return 127 ;; '
-                '*) eval "$1" ;; esac')
-        result, _, remote, call_log = self.run_shell(body)
+    def test_shell_legacy_fallback_handles_each_missing_component(self):
+        cases = (("worker helper", {"worker_helper": False}),
+                 ("central module", {"central_module": False}),
+                 ("old central CLI", {"old_central_cli": True}))
+        for label, options in cases:
+            with self.subTest(label=label):
+                result, _, remote, call_log = self.run_shell('eval "$1"', **options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertGreater(len(call_log.read_text()), 1)
+                self.assertFalse((remote / "mirror-generations/726/current.json").exists())
+                self.assertEqual((remote / "ESCALATE-726").read_bytes(), b"marker")
+                self.assertEqual((remote / "repair-notes-726.md").read_bytes(), b"notes")
+
+    def test_shell_central_nonregular_module_takes_legacy_fallback(self):
+        result, _, remote, _ = self.run_shell('eval "$1"', central_fifo=True, timeout=3)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertGreater(len(call_log.read_text()), 1)
-        self.assertFalse((remote / "mirror-generations/726/current.json").exists())
         self.assertEqual((remote / "ESCALATE-726").read_bytes(), b"marker")
+        self.assertEqual((remote / "repair-notes-726.md").read_bytes(), b"notes")
+
+    def test_legacy_marker_copy_failure_logs_on_both_legacy_paths(self):
+        cases = (("missing helper", 'case "$1" in *ESCALATE-726*) return 1 ;; '
+                 '*) eval "$1" ;; esac', {"worker_helper": False}),
+                 ("exit 127", 'case "$1" in *mirror-publish*) return 127 ;; '
+                 '*ESCALATE-726*) return 1 ;; *) eval "$1" ;; esac', {}))
+        for label, body, options in cases:
+            with self.subTest(label=label):
+                result, _, _, _ = self.run_shell(body, capture_log=True, **options)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("PR #726: could not mirror the escalation to khalidWorks",
+                              result.stderr)
+
+    def test_mirror_expected_fields_derive_from_sent_frame(self):
+        raw = generation.frame(b"marker", b"notes")
+        result = generation.receipt_values("726", "incident", raw)
+        self.assertEqual(result[1], "6")
+        self.assertEqual(result[3], "5")
+        self.assertEqual(result[2], hashlib.sha256(b"marker").hexdigest())
+        self.assertEqual(result[4], hashlib.sha256(b"notes").hexdigest())
+
+    def test_mirror_receipt_rejects_boolean_and_float_member_sizes(self):
+        receipt = self.publish(marker=b"x")
+        row = {"pr": "726", "incident": "incident", **receipt}
+        for value in (True, 1.0):
+            row["marker_bytes"] = value
+            result = mirror_receipt_check(json.dumps(row), "726", "incident",
+                                          receipt["generation"], str(receipt["marker_bytes"]),
+                                          receipt["marker_sha256"], str(receipt["notes_bytes"]),
+                                          receipt["notes_sha256"])
+            self.assertEqual(result, {"valid": False})
+
+    def test_capture_treats_empty_notes_as_absent(self):
+        marker = self.state / "marker"
+        notes = self.state / "notes"
+        marker.write_bytes(b"marker")
+        notes.write_bytes(b"")
+        self.assertEqual(generation.decode_frame(generation.capture(marker, notes)),
+                         (b"marker", None))
+
+    def test_payload_paths_treats_empty_notes_as_absent(self):
+        marker = self.state / "marker"
+        notes = self.state / "notes"
+        marker.write_bytes(b"marker")
+        notes.write_bytes(b"")
+        self.assertEqual(generation.decode_frame(generation.payload_paths(marker, notes)),
+                         (b"marker", None))
 
     def test_shell_bookkeeping_failure_still_publishes_both_files(self):
         result, _, remote, _ = self.run_shell('eval "$1"', corrupt_outcomes=True)
@@ -114,6 +204,16 @@ class EscalationMirrorGeneration(unittest.TestCase):
         self.assertEqual(str(caught.exception), "mirror generation storage write refused")
         self.assertEqual(generation.read_generation(self.state, 726)["marker"], b"new")
         self.assertEqual((self.state / "ESCALATE-726").read_bytes(), b"old")
+
+    def test_projection_failure_keeps_outcome_pending(self):
+        result, state, remote, _ = self.run_shell('eval "$1"', central_projection_failure=True)
+        self.assertEqual(result.returncode, 1)
+        row = generation.read_generation(remote, 726)
+        self.assertEqual(row["marker"], b"marker")
+        self.assertEqual(row["notes"], b"notes")
+        import sqlite3
+        connection = sqlite3.connect(state / "claim-outcomes.sqlite3")
+        self.assertEqual(connection.execute("SELECT delivery FROM outcomes").fetchone()[0], "pending")
 
     def test_storage_write_refusal_returns_no_receipt(self):
         with patch.object(generation, "immutable", side_effect=OSError("injected")):
@@ -163,18 +263,6 @@ class EscalationMirrorGeneration(unittest.TestCase):
                 generation.decode_frame(raw)
             self.assertEqual(str(caught.exception), expected)
 
-    def test_member_path_escape_is_refused(self):
-        receipt = self.publish()
-        pointer = self.state / "mirror-generations" / "726" / "current.json"
-        manifest_path = (self.state / "mirror-generations" / "726" / "generations" /
-                         receipt["generation"] / "manifest.json")
-        manifest = json.loads(manifest_path.read_bytes())
-        manifest["marker_path"] = "../../escape"
-        manifest_path.write_text(json.dumps(manifest))
-        with self.assertRaises(ValueError) as caught:
-            generation.read_generation(self.state, 726)
-        self.assertEqual(str(caught.exception), "mirror generation member path is invalid")
-
     def test_pointer_failure_preserves_prior_generation_and_pending(self):
         first = self.publish()
         pointer = self.state / "mirror-generations" / "726" / "current.json"
@@ -185,6 +273,8 @@ class EscalationMirrorGeneration(unittest.TestCase):
         self.assertEqual(str(caught.exception), "mirror generation pointer replace failed")
         self.assertEqual(pointer.read_bytes(), before)
         self.assertEqual(generation.read_generation(self.state, 726)["generation"], first["generation"])
+        retry = self.publish(marker=b"next", incident="next")
+        self.assertEqual(generation.read_generation(self.state, 726)["generation"], retry["generation"])
 
     def test_generation_members_are_mode_0600_and_immutable(self):
         receipt = self.publish()
@@ -193,8 +283,9 @@ class EscalationMirrorGeneration(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         pointer = self.state / "mirror-generations/726/current.json"
         self.assertEqual(pointer.stat().st_mode & 0o777, 0o600)
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError) as caught:
             generation.immutable(root / "ESCALATE-726", b"xxxxxx")
+        self.assertEqual(str(caught.exception), "immutable scope artifact collision")
 
     def test_symlink_dangling_directory_and_fifo_are_refused(self):
         link = self.state / "link"
@@ -234,17 +325,93 @@ class EscalationMirrorGeneration(unittest.TestCase):
         self.assertEqual(str(caught.exception), "mirror generation member path is invalid")
 
     def test_member_and_manifest_limits_accept_cap_and_refuse_cap_plus_one(self):
-        marker = b"m" * generation.MEMBER_LIMIT
+        marker = b"m" * 262144
         frame = generation.frame(marker)
         self.assertEqual(generation.decode_frame(frame)[0], marker)
         with self.assertRaises(ValueError) as caught:
             generation.frame(marker + b"x")
         self.assertEqual(str(caught.exception), "mirror generation input exceeds byte limit")
         with self.assertRaises(ValueError) as caught:
-            generation._json(b" " * (generation.MEMBER_LIMIT + 1), "manifest")
+            generation._json(b" " * 262145, "manifest")
         self.assertEqual(str(caught.exception), "mirror generation manifest exceeds byte limit")
-        exact_manifest = b"{}" + b" " * (generation.MEMBER_LIMIT - 2)
+        exact_manifest = b"{}" + b" " * (262144 - 2)
         self.assertEqual(generation._json(exact_manifest, "manifest"), {})
+
+    def test_frame_limit_accepts_both_literal_member_caps(self):
+        marker = b"m" * 262144
+        notes = b"n" * 262144
+        raw = generation.frame(marker, notes)
+        self.assertEqual(len(raw), 524296)
+        self.assertEqual(generation.decode_frame(raw), (marker, notes))
+        with self.assertRaises(ValueError) as caught:
+            generation.decode_frame(raw + b"x")
+        self.assertEqual(str(caught.exception), "mirror generation frame exceeds byte limit")
+
+    def test_frame_decoder_rejects_trailing_empty_and_oversize_members(self):
+        raw = generation.frame(b"m", b"n")
+        cases = ((raw + b"x", "mirror generation frame is malformed"),
+                 (struct.pack(">II", 1, 0) + b"m", "mirror generation frame is malformed"),
+                 (struct.pack(">II", 1, 262145) + b"m",
+                  "mirror generation input exceeds byte limit"))
+        for framed, message in cases:
+            with self.subTest(message=message):
+                with self.assertRaises(ValueError) as caught:
+                    generation.decode_frame(framed)
+                self.assertEqual(str(caught.exception), message)
+
+    def test_literal_refusal_messages_are_asserted(self):
+        with self.assertRaises(ValueError) as caught:
+            generation._read(self.state / "missing", 262144)
+        self.assertEqual(str(caught.exception), "mirror generation input is missing")
+        with self.assertRaises(ValueError) as caught:
+            generation._schema({}, ("pr",))
+        self.assertEqual(str(caught.exception), "mirror generation manifest schema is invalid")
+        receipt = self.publish()
+        root = self.state / "mirror-generations/726/generations" / receipt["generation"]
+        (root / "ESCALATE-726").write_bytes(b"tamper")
+        with self.assertRaises(ValueError) as caught:
+            generation.read_generation(self.state, 726)
+        self.assertEqual(str(caught.exception), "mirror generation member missing or digest mismatch")
+
+    def test_generation_manifest_member_digest_mismatch_is_refused(self):
+        receipt = self.publish()
+        root = self.state / "mirror-generations/726/generations" / receipt["generation"]
+        path = root / "manifest.json"
+        manifest = json.loads(path.read_bytes())
+        manifest["marker_sha256"] = "0" * 64
+        path.write_text(json.dumps(manifest))
+        with self.assertRaises(ValueError) as caught:
+            generation.read_generation(self.state, 726)
+        self.assertEqual(str(caught.exception), "mirror generation member missing or digest mismatch")
+
+    def test_generation_identity_recheck_rejects_mismatched_manifest_identity(self):
+        receipt = self.publish()
+        root = self.state / "mirror-generations/726/generations" / receipt["generation"]
+        path = root / "manifest.json"
+        value = json.loads(path.read_bytes())
+        value["incident"] = "other"
+        path.write_text(json.dumps(value))
+        with self.assertRaises(ValueError) as caught:
+            generation.read_generation(self.state, 726)
+        self.assertEqual(str(caught.exception), "mirror generation member missing or digest mismatch")
+
+    def test_pointer_schema_pr_and_relative_state_are_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            generation.read_generation("relative-state", 726)
+        self.assertEqual(str(caught.exception), "mirror generation manifest schema is invalid")
+        receipt = self.publish()
+        pointer = self.state / "mirror-generations/726/current.json"
+        cases = (({"pr": "726"},
+                  "mirror generation manifest schema is invalid"),
+                 ({"pr": "727", "generation": receipt["generation"]},
+                  "mirror generation manifest schema is invalid"),
+                 ({"pr": "726", "generation": receipt["generation"], "extra": True},
+                  "mirror generation manifest schema is invalid"))
+        for value, message in cases:
+            pointer.write_text(json.dumps(value))
+            with self.assertRaises(ValueError) as caught:
+                generation.read_generation(self.state, 726)
+            self.assertEqual(str(caught.exception), message)
 
     def test_utf16_and_non_object_roots_are_refused(self):
         for raw, expected in ((b"[]", "mirror generation manifest root is not an object"),
@@ -255,6 +422,11 @@ class EscalationMirrorGeneration(unittest.TestCase):
             with self.assertRaises(ValueError) as caught:
                 generation._json(raw, "manifest")
             self.assertEqual(str(caught.exception), expected)
+
+    def test_manifest_nonfinite_constant_is_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            generation._json(b'{"value":NaN}', "manifest")
+        self.assertEqual(str(caught.exception), "mirror generation manifest is invalid JSON")
 
     def test_deep_manifest_refuses_without_recursion_error(self):
         for depth in (2000, 100000):

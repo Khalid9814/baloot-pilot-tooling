@@ -364,7 +364,9 @@ def mirror_receipt_check(raw, pr, incident, generation, marker_bytes, marker_sha
                     "marker_bytes": int(marker_bytes), "marker_sha256": marker_sha256,
                     "notes_bytes": None if notes_bytes == "null" else int(notes_bytes),
                     "notes_sha256": None if notes_sha256 == "null" else notes_sha256}
-        return {"valid": isinstance(row, dict) and row == expected}
+        return {"valid": isinstance(row, dict) and type(row.get("marker_bytes")) is int and
+                (row.get("notes_bytes") is None or type(row.get("notes_bytes")) is int) and
+                row == expected}
     except (ValueError, TypeError):
         return {"valid": False}
 

@@ -54,6 +54,18 @@ def _git(root, *args, timeout=30, env=None):
 def _pins(root, commit, base, tree):
     if not all(OBJECT_ID.fullmatch(value) for value in (commit, base, tree)):
         return False, "malformed object id"
+    for object_id, expected_type, label in (
+        (commit, "commit", "candidate"),
+        (base, "commit", "base"),
+        (tree, "tree", "tree pin"),
+    ):
+        try:
+            result = _git(root, "cat-file", "-t", object_id)
+        except (OSError, subprocess.TimeoutExpired):
+            return False, f"{label} is not a {expected_type}"
+        actual_type = result.stdout.decode("ascii", "replace").strip()
+        if result.returncode or actual_type != expected_type:
+            return False, f"{label} is not a {expected_type}"
     try:
         result = _git(root, "show", "-s", "--format=%P %T", commit)
     except (OSError, subprocess.TimeoutExpired) as error:

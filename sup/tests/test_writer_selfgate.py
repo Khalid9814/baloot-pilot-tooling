@@ -69,6 +69,15 @@ class FixtureMixin:
             ["git", "-C", str(self.repo), *args], capture_output=True, check=True, timeout=60, env=env,
         ).stdout
 
+    def blob(self, content):
+        return subprocess.run(
+            ["git", "-C", str(self.repo), "hash-object", "-w", "--stdin"],
+            input=content,
+            capture_output=True,
+            check=True,
+            timeout=60,
+        ).stdout.decode().strip()
+
     def replace_tree(self, tree, replacement):
         self.git("replace", tree, replacement)
 
@@ -178,10 +187,28 @@ class WriterSelfGateReplay(FixtureMixin, unittest.TestCase):
 
 
 class WriterSelfGateContracts(FixtureMixin, unittest.TestCase):
+    def assert_pin_failure(self, commit, base, tree, diagnostic):
+        self.assertEqual(gate._pins(self.repo, commit, base, tree), (False, diagnostic))
+
     def test_commit_pin_must_bind_base_and_tree(self):
         commit, tree = self.candidate({"sup/fixtures/a.py": b"pass\n"})
         rows = gate.run_gate(self.repo, commit, self.base, "0" * 40)
         self.assertEqual([(r.check, r.passed) for r in rows], [("pins", False)])
+
+    def test_blob_commit_is_rejected_with_exact_pin_diagnostic(self):
+        commit = self.blob(b" \n")
+        self.assert_pin_failure(commit, self.base, self.base_tree(), "candidate is not a commit")
+
+    def test_tree_commit_is_rejected_with_exact_pin_diagnostic(self):
+        self.assert_pin_failure(self.base_tree(), self.base, self.base_tree(), "candidate is not a commit")
+
+    def test_blob_base_is_rejected_with_exact_pin_diagnostic(self):
+        commit, tree = self.candidate({})
+        self.assert_pin_failure(commit, self.blob(b"base\n"), tree, "base is not a commit")
+
+    def test_blob_tree_pin_is_rejected_with_exact_pin_diagnostic(self):
+        commit, _tree = self.candidate({})
+        self.assert_pin_failure(commit, self.base, self.blob(b"tree\n"), "tree pin is not a tree")
 
     def test_wrong_parent_is_rejected_before_other_checks(self):
         with mock.patch.object(gate, "_pins", return_value=(False, "wrong parent")), \

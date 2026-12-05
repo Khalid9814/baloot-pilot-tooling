@@ -28,7 +28,7 @@ DEBT = 'sup/checks/size-debt.json'
 
 
 def git(root, *args):
-    return subprocess.check_output(['git', '-C', str(root), *args])
+    return subprocess.check_output(['git', '--no-replace-objects', '-C', str(root), *args])
 
 
 def count(raw):

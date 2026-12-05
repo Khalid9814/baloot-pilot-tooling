@@ -73,7 +73,7 @@ class MeasurementError(ValueError):
 
 
 def _git(repository, *args, input_data=None):
-    command = ["git", "-C", str(repository), *GIT_CONFIG, *args]
+    command = ["git", "--no-replace-objects", "-C", str(repository), *GIT_CONFIG, *args]
     result = subprocess.run(
         command,
         check=False,

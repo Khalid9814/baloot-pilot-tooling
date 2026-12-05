@@ -351,6 +351,14 @@ class PrimaryEvidenceSnapshotTests(unittest.TestCase):
         self.error(lambda: evidence.snapshot_transfer(self.state),
                    'indexed evidence tuple incomplete or stale')
 
+    def test_snapshot_transfer_refuses_malformed_identity_as_invalid_row(self):
+        path = self.state / self.reference['identity_path']
+        for raw in (b'{', b'[1]'):
+            with self.subTest(raw=raw):
+                path.write_bytes(raw)
+                self.error(lambda: evidence.snapshot_transfer(self.state),
+                           'invalid evidence index row')
+
     def test_snapshot_transfer_refuses_tuple_symlink(self):
         path = self.state / self.reference['transcript_path']
         path.unlink()

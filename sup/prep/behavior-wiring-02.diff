@@ -1,3 +1,32 @@
+++      fi
++--- parent range -> sup/prep/wake-supervisor.sh
+++++ sup/prep/wake-supervisor.sh
++@@ -1,6 +1,35 @@
++-# Supervisor 2026-11-08 (lesson 37, ESCALATE-1686 and ESCALATE-1659 never woke the supervisor): the wake ran as a background
++-# subshell followed by `exit 0`, and systemd stops every process of the prep@ unit when its main process exits, so the wake was
++-# killed before it even stamped. It now runs as its own transient unit (survives the slot), on khalidWorks (sknana goes over KW_SSH).
++-# The message must not contain single quotes.
++-wake_sup() { # <dedupe-key> <message>
++-  local k=$1 m=${2//\'/}
+++# Lesson 37: systemd killed background wakes on prep@ exit; wake now runs in a transient unit.
+++wake_sup() { # <dedupe-key> <message> [pr operation incident]
+++  local k=$1 m=${2//\'/} pr=${3:-} operation=${4:-} incident=${5:-} row generation attempt receipt delivery
+++  [ "${BALOOT_HOST:-khalidWorks}" = sknana ] && m="$m (from sknana)"
+++  if [ -n "$incident" ] && [ -f "$D/sup/claim_outcomes/__init__.py" ]; then
+++    row=$(python3 -B "$D/sup/claim_outcomes/__init__.py" wake-begin \
+++      "$S" "$pr" "$operation" "$incident" "$k" "$m" 2>/dev/null) || row=''
+++    if [ -n "$row" ]; then
+++      row=$(printf '%s' "$row" | python3 -c '
+++import json
+++import sys
+++row = json.load(sys.stdin)
+++fields = ("generation", "attempt", "delivery")
+++print("\t".join(str(row[field]) for field in fields))
+++') || row=''
+++      IFS=$'\t' read -r generation attempt delivery <<< "$row"
+++      [ "$delivery" = pending ] || return 0
+++      if [ -n "$generation" ] && [ -n "$attempt" ]; then
+++        receipt="$KW_S/wake-receipts/$generation-$attempt.json"
 ++        if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
 ++          $KW_SSH "mkdir -p -- '$KW_S/wake-receipts'" >/dev/null 2>&1 || true
 ++          _notify="systemd-run --user --collect --quiet /usr/bin/python3 -B"
@@ -24,11 +53,11 @@
 +-    systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
 ++    systemd-run --user --collect --quiet /usr/bin/python3 -B "$D/sup/run-landed.py" \
 ++      sup/wake-supervisor.sh "$k" "$m" > /dev/null 2>&1 || true
-@@ -310 +806,2 @@
+@@ -310 +895,2 @@
 -@@ -11 +11 @@
 +@@ -10,2 +10,10 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -311,0 +809,9 @@
+@@ -311,0 +898,9 @@
 ++  if [ "$op" = ask-scope ]; then
 ++    local encoded
 ++    encoded=$(printf '%s' "$sig" | base64 | tr -d '\n') || return 1
@@ -38,7 +67,7 @@
 ++    return
 ++  fi
 ++  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -313 +819,51 @@
+@@ -313 +908,51 @@
 -@@ -32 +32 @@
 +@@ -15 +23 @@
 +-  local pr=${fixpr:-${adopt:-}}
@@ -91,7 +120,7 @@
 ++  local pr=${1:-${_review_pr:-${fixpr:-${adopt:-${_initial_disposition_pr:-}}}}}
 +@@ -31,3 +67,9 @@
 +-  if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then
-@@ -315,2 +871,18 @@
+@@ -315,2 +960,18 @@
 -+    $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' check '$pr' sknana '$$' '$CLAIM_GENERATION'"
 -@@ -40 +40 @@
 +-  else bash "$D/sup/claim.sh" check "$pr" khalidWorks $$ "$CLAIM_GENERATION"; fi
@@ -112,13 +141,13 @@
 ++  local boot created claim_error claim_status
 ++  claim_error=$(mktemp "${S:-/tmp}/.claim-error.XXXXXX") || return 1
 +@@ -40,5 +86,183 @@
-@@ -318,2 +890,3 @@
+@@ -318,2 +979,3 @@
 -+    CLAIM_GENERATION=$($KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' claim '$1' sknana '$$' '$boot' '$created'") || return 1
 -@@ -44 +44 @@
 +-  else CLAIM_GENERATION=$(bash "$D/sup/claim.sh" claim "$1" khalidWorks $$) || return 1; fi
 +-  [[ "$CLAIM_GENERATION" =~ ^[0-9a-f]{32}$ ]]
 +-}
-@@ -321,2 +894,190 @@
+@@ -321,2 +983,190 @@
 -+release_pr() { [ -n "${1:-}" ] || return 0; if [ "${BALOOT_HOST:-khalidWorks}" = sknana ]; then $KW_SSH "bash '${KW_S%/baloot-state}/sup/claim.sh' release $1 sknana $$ ${CLAIM_GENERATION:-}" 2>/dev/null; else bash "$D/sup/claim.sh" release "$1" khalidWorks $$ "${CLAIM_GENERATION:-}"; fi; true; }
 -@@ -50 +50 @@
 ++    local remote_claim
@@ -311,7 +340,7 @@
 ++  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] || return 1
 +@@ -49,2 +275,17 @@
 +-  if ! $KW_SSH "python3 - '$KW_S' '$1'" > "$snapshot" <<'PYSNAPSHOT'
-@@ -324,2 +1085,20 @@
+@@ -324,2 +1174,20 @@
 -+import base64, fcntl, hashlib, json, sys
 -@@ -54 +54 @@
 ++  baseline=$(mktemp "$S/.claim-baseline-$1.XXXXXX") || { rm -f "$snapshot"; return 1; }
@@ -334,7 +363,7 @@
 +@@ -52,24 +292,0 @@
 +-root, pr = Path(sys.argv[1]), sys.argv[2]
 +-def scan():
-@@ -327,2 +1106,22 @@
+@@ -327,2 +1195,22 @@
 -+    names = [f"evidence-{pr}.md", f"evidence-{pr}.md.identity.json", f"pending-squash-{pr}.json", f"pending-squash-{pr}.bundle", f"guidance-{pr}.md", f"repair-notes-{pr}.md", f"owner-continue-{pr}",
 -@@ -77,3 +77,5 @@
 +-             f"fixcount-{pr}", f"github-ci-only-{pr}", "fix-round-limit",
@@ -359,7 +388,7 @@
 +-        raise ValueError("required authoritative evidence missing")
 +-    return result
 +@@ -77,12 +294,55 @@
-@@ -332,6 +1131,7 @@
+@@ -332,6 +1220,7 @@
 -+    with (root/".claimlock.mutex").open("a") as lock:
 -+        fcntl.flock(lock,fcntl.LOCK_EX)
 -+        records = scan()
@@ -373,7 +402,7 @@
 +-    sys.exit(1)
 +-PYSNAPSHOT
 +-  then rm -f "$snapshot"; return 1; fi
-@@ -340 +1140,56 @@
+@@ -340 +1229,56 @@
 --from pathlib import Path
 ++    row=json.loads(Path(sys.argv[1]).read_bytes())
 ++    snapshot=json.loads(Path(sys.argv[2]).read_bytes())
@@ -431,7 +460,7 @@
 ++  python3 - "$S/ESCALATE-$pr" "$row" <<'PYREPAIRCHECKPOINT'
 ++import json,sys
 +@@ -90,45 +350,93 @@
-@@ -383 +1238,96 @@
+@@ -383 +1327,96 @@
 -+  python3 "$D/sup/claim_snapshot.py" "$snapshot" "$S" "$1"
 +-  rc=$?; rm -f "$snapshot"; return "$rc"
 +-}
@@ -519,3 +548,43 @@
 ++PYGUIDANCEINPUT
 ++}
 ++
+++repair_writer_finished() {
+++  python3 - "$D/sup" "$1" "$2" "$3" <<'PYWRITERFINISHED'
+++import sys
+++sys.path.insert(0,sys.argv[1])
+++from repair_lifecycle.results import finished
+++try:valid=finished(sys.argv[2],int(sys.argv[3]),int(sys.argv[4]))
+++except (OSError,ValueError,TypeError,KeyError):valid=False
+++sys.exit(0 if valid else 1)
+++PYWRITERFINISHED
+++}
+@@ -391 +1430,87 @@
+-@@ -133,2 +133,2 @@
++@@ -0,0 +1,4 @@
+++# LIBRARY_ADMISSION: archive validation | PyYAML@6.0.1 | yaml.safe_load |
+++#   PyYAML documentation, safe_load, checked 2026-11-26 | sup/prep/library-admission.sh
+++# LIBRARY_ADMISSION: archive digest | Python@3.12 hashlib | hashlib.sha256 |
+++#   Python 3.12 Library Reference, hashlib, checked 2026-11-26 | sup/prep/library-admission.sh
++@@ -44 +48,6 @@
++-    $KW_SSH "test -r '${file%/*}' && test -x '${file%/*}' || exit 1; if [ ! -e '$file' ] && [ ! -L '$file' ]; then exit 44; fi; test -f '$file' && cat '$file'" 2>/dev/null
+++    $KW_SSH "test -r '${file%/*}' && test -x '${file%/*}' || exit 1
+++      if [ ! -e '$file' ] && [ ! -L '$file' ]; then
+++        exit 44
+++      fi
+++      test -f '$file' || exit 45
+++      cat '$file'" 2>/dev/null
++@@ -48 +57,2 @@
++-    [ -f "$file" ] && cat "$file" 2>/dev/null
+++    [ -f "$file" ] || return 45
+++    cat "$file" 2>/dev/null
++@@ -53,0 +64 @@
+++  LA_LOAD_RESULT=transport-error
++@@ -66 +77,4 @@
++-) || return 1
+++) || {
+++    LA_LOAD_RESULT=authority-invalid
+++    return 1
+++  }
++@@ -69,0 +84 @@
+++    LA_LOAD_RESULT=legacy
++@@ -71,0 +87,8 @@

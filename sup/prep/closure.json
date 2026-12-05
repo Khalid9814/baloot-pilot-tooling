@@ -8,7 +8,7 @@
     "sup/prep/premerge-runtime.sh": "3164829962a01162432a507d0df764aab54d22c8c52ec664f832831ad7cc88d8",
     "sup/prep/packet-admission.sh": "45b456adc420edda04b70dd3887b95d15720b1a15b50d4ce1d2de4a29570d5b6",
     "sup/prep/packet-reservation.sh": "24234689907f3c6f09e4eac7d84880965e265b0ede06da686dce39e30a3a2090",
-    "sup/prep/mirror-escalation.sh": "2886b839388a3ba953030d48c20bbd1c924b1e065b39b8667ad282e20d4176ec",
+    "sup/prep/mirror-escalation.sh": "4e67122ce2d02d8e19f7ea770e03a5be2bcb2beab53d43cd6d42f1ebba2229b4",
     "sup/prep/startup.sh": "44e3770abe36dcd5be99fa5c11d2b14501858629cc3d4f8fa62aea9c82537bd2",
     "sup/prep/postgres.sh": "612e36b84160980fd10206d95c697c5aca133ee7b19e9f8cec98d0b16159a965",
     "sup/prep/load-admission.sh": "3729262d82f2fd712fbc3e023fec16c72b49e1131cc797d7e93e8cabe1effde1",
@@ -48,9 +48,10 @@
     "sup/prep/journal.py": "d5a9b75a8747017ad9edc73456e42f4d899015c872fce55433c10325ebc2c516",
     "sup/review_batch/sources.py": "4b085edaa2a23d0d4758a66921c8ddc2f6725b74d54c0325a06ad6dfc66e08c0",
     "sup/review_batch/findings.py": "f5ec926db9c580b619c91bbb2a40c3709c3be3130f1cd29a2bdd4cdcb2e18e01",
-    "sup/claim_outcomes/__init__.py": "276506a545c06af73af3b1644e228aeae612742789faf8e2b36480e1efb5606a",
+    "sup/claim_outcomes/__init__.py": "0deac5754ed315a3f8da406db184a7075cb2c067feb86e50c2f9ceff8e08f69b",
     "sup/claim.sh": "b13637d9165a84d83f561a7607c23807153a6a9c93fbdec20678df5869ffa6c7",
-    "sup/claim_identity.py": "b00cf13aa57cae4f38fb460137d82878a1cf0e5784b4653a1cd59654d1868084"
+    "sup/claim_identity.py": "b00cf13aa57cae4f38fb460137d82878a1cf0e5784b4653a1cd59654d1868084",
+    "sup/claim_outcomes/mirror_generation.py": "c4834e98655b1a01ffa843cd047e4ea3faeabbd86bf0082b117c089e27c09ceb"
   },
   "source_wiring": {
     "gate.sh": [
